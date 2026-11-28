@@ -444,10 +444,14 @@ final class MaterialController extends Controller
 
         $action->execute($material, $request->validated(), $actor);
 
+        $fresh = $material->fresh(['category', 'branchStocks.branch']);
+
+        if ($actor->role === 'owner') {
+            $fresh?->setAttribute('resolved_stock_branch_id', (string) $request->validated('branch_id'));
+        }
+
         return response()->json([
-            'material' => new MaterialResource(
-                $material->fresh(['category', 'branchStocks.branch'])
-            ),
+            'material' => new MaterialResource($fresh),
         ]);
     }
 

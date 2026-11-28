@@ -567,6 +567,14 @@ class CatalogWriteApiTest extends TestCase
             'id' => $this->material->id, 'price' => 2000, 'cost' => 1000,
         ]);
 
+        $this->actingAs($this->owner)
+            ->patchJson("/api/v1/materials/{$this->material->id}/branch-price", [
+                'branch_id' => $this->branchOne->id, 'price' => '15000', 'cost' => '7000',
+            ])
+            ->assertOk()
+            ->assertJsonPath('material.price', '15000.00')
+            ->assertJsonPath('material.cost', '7000.00');
+
         $log = ActivityLog::query()
             ->where('action', 'UPDATE')
             ->where('model_type', Material::class)

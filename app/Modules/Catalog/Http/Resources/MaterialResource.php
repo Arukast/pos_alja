@@ -21,15 +21,20 @@ final class MaterialResource extends JsonResource
     {
         $stocks = $this->branchStocks;
         $actor = $request->user();
+        $resolvedBranchId = $this->resource->getAttribute('resolved_stock_branch_id');
+        $branchFilter = $actor instanceof User
+            ? ($actor->role === 'owner'
+                ? (is_string($resolvedBranchId) && $resolvedBranchId !== 'all' ? $resolvedBranchId : null)
+                : $actor->branch_id)
+            : null;
 
-        if ($actor instanceof User && $actor->role !== 'owner') {
+        if ($actor instanceof User && ($branchFilter !== null || $actor->role !== 'owner')) {
             $stocks = $stocks
-                ->filter(fn (MaterialBranchStock $stock): bool => $stock->branch_id === $actor->branch_id)
+                ->filter(fn (MaterialBranchStock $stock): bool => $stock->branch_id === $branchFilter)
                 ->values();
         }
 
         $single = $stocks->count() === 1 ? $stocks->first() : null;
-        $resolvedBranchId = $this->resource->getAttribute('resolved_stock_branch_id');
         $useBranchMoney = $actor instanceof User
             && ($actor->role !== 'owner' || (is_string($resolvedBranchId) && $resolvedBranchId !== 'all'));
 
