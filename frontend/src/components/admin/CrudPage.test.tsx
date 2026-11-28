@@ -3,9 +3,30 @@ import { type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
+const modalProps: Array<{ title: string; footer?: ReactNode }> = [];
+
 vi.mock('../ui/Modal', () => ({
-    Modal: ({ children, title }: { children: ReactNode; title: string }) => <div>{title}{children}</div>,
+    Modal: (props: { children: ReactNode; title: string; footer?: ReactNode }) => {
+        modalProps.push(props);
+
+        return <div>{props.title}{props.children}</div>;
+    },
 }));
+
+let buttonProps: Array<Record<string, unknown>> = [];
+
+vi.mock('../ui/Button', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../ui/Button')>();
+
+    return {
+        ...actual,
+        Button: (props: Record<string, unknown>) => {
+            buttonProps.push(props);
+
+            return (actual.Button as unknown as (props: Record<string, unknown>) => ReactNode)(props);
+        },
+    };
+});
 
 import { CrudPage, valuesForFields, type CrudField } from './CrudPage';
 
@@ -117,5 +138,32 @@ describe('CrudPage', () => {
         expect(html).toContain('>Flag</th>');
         expect(html).not.toContain('Urutkan Flag');
         expect(html.match(/aria-sort=/g)).toHaveLength(1);
+    });
+
+    it('test_guardSave_intercepts_simpan_before_the_save_mutation', async () => {
+        const create = vi.fn().mockResolvedValue({});
+        let intercepted: { row: unknown; save: () => void } | undefined;
+        buttonProps = [];
+
+        renderPage([{ key: 'name', label: 'Nama' }], {
+            create,
+            guardSave: (_values: unknown, row: unknown, save: () => void) => {
+                intercepted = { row, save };
+            },
+        });
+
+        const pageModal = modalProps.findLast((props) => props.title === 'Tambah data');
+        renderToStaticMarkup(<div>{pageModal?.footer}</div>);
+        const simpan = buttonProps.findLast((props) => props.children === 'Simpan');
+        expect(simpan).toBeDefined();
+
+        (simpan?.onClick as () => void)?.();
+
+        expect(create).not.toHaveBeenCalled();
+        expect(intercepted?.row).toBeNull();
+
+        intercepted?.save();
+
+        await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
     });
 });

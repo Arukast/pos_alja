@@ -90,6 +90,7 @@ export function CrudPage<T extends { id: string }>({
     readOnly = false,
     viewTitle,
     initialSort = null,
+    guardSave,
 }: {
     eyebrow: string;
     title: string;
@@ -120,6 +121,7 @@ export function CrudPage<T extends { id: string }>({
     readOnly?: boolean;
     viewTitle?: string;
     initialSort?: TableSort | null;
+    guardSave?: (values: FormValues, row: T | null, save: () => void) => void;
 }) {
     const queryClient = useQueryClient();
     const [page, setPage] = useState(1);
@@ -395,7 +397,14 @@ export function CrudPage<T extends { id: string }>({
                             <Button variant="secondary" disabled={save.isPending} onClick={closeModal}>
                                 Batal
                             </Button>
-                            <Button loading={save.isPending} onClick={() => save.mutate()}>
+                            <Button
+                                loading={save.isPending}
+                                onClick={() =>
+                                    guardSave
+                                        ? guardSave(values, editing, () => save.mutate())
+                                        : save.mutate()
+                                }
+                            >
                                 Simpan
                             </Button>
                         </>

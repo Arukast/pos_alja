@@ -23,6 +23,7 @@ import {
 } from '../../components/ui/Table';
 import { Toast } from '../../components/ui/Toast';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
+import { useDeactivationConfirm } from './useDeactivationConfirm';
 
 export function CategoriesPage({
     eyebrow,
@@ -44,6 +45,7 @@ export function CategoriesPage({
         message: string;
         tone: 'success' | 'error';
     } | null>(null);
+    const { guard, dialog } = useDeactivationConfirm();
 
     const queryKey = [queryKeyPrefix, 'categories'] as const;
     const query = useQuery({
@@ -247,13 +249,22 @@ export function CategoriesPage({
                             >
                                 Batal
                             </Button>
-                            <Button loading={save.isPending} onClick={() => save.mutate()}>
+                            <Button
+                                loading={save.isPending}
+                                onClick={() =>
+                                    guard(editing?.is_active === true, { is_active: isActive }, () =>
+                                        save.mutate()
+                                    )
+                                }
+                            >
                                 Simpan
                             </Button>
                         </div>
                     </div>
                 </Modal>
             )}
+
+            {dialog}
 
             {notice ? (
                 <Toast

@@ -1,11 +1,64 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+type FormValues = Record<string, string | number | boolean | string[] | Array<Record<string, unknown>>>;
+type GuardSave = (values: FormValues, row: Record<string, unknown> | null, save: () => void) => void;
+type CapturedConfirmProps = {
+    open: boolean;
+    onClose: () => void;
+    onConfirm: () => void;
+    title: string;
+    description?: string;
+    confirmLabel: string;
+};
+
+const description = 'Data tetap tersimpan, tetapi tidak akan tersedia untuk pesanan baru sampai diaktifkan kembali.';
+let crudProps: Record<string, unknown>;
+const confirmProps: Array<CapturedConfirmProps> = [];
 
 vi.mock('../../auth/useAuth', () => ({
     useAuth: () => ({ user: { role: 'owner' } }),
 }));
 
+vi.mock('../../api/queries', () => ({
+    api: {
+        branches: vi.fn().mockResolvedValue({ data: [] }),
+        attributeTypes: vi.fn().mockResolvedValue({ data: [] }),
+        materials: vi.fn().mockResolvedValue({ data: [], meta: { last_page: 1 } }),
+        attributes: vi.fn().mockResolvedValue({ data: [] }),
+        admin: {
+            createAttribute: vi.fn().mockResolvedValue({}),
+            updateAttribute: vi.fn().mockResolvedValue({}),
+            createAttributeType: vi.fn().mockResolvedValue({}),
+            updateAttributeType: vi.fn().mockResolvedValue({}),
+        },
+    },
+}));
+
+vi.mock('../../components/admin/CrudPage', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../components/admin/CrudPage')>();
+
+    return {
+        ...actual,
+        CrudPage: (props: Record<string, unknown>) => {
+            crudProps = props;
+
+            return (actual.CrudPage as (props: Record<string, unknown>) => ReactNode)(props);
+        },
+    };
+});
+
+vi.mock('../../components/ui/ConfirmDialog', () => ({
+    ConfirmDialog: (props: CapturedConfirmProps) => {
+        confirmProps.push(props);
+
+        return <div>{props.title}{props.description}</div>;
+    },
+}));
+
+import { api } from '../../api/queries';
 import { attributePayload } from './attributePayload';
 import { AttributesPage } from './AttributesPage';
 
@@ -29,6 +82,12 @@ function renderAttributes(prefix: 'owner' | 'manager'): string {
 }
 
 describe('AttributesPage material link', () => {
+    beforeEach(() => {
+        confirmProps.length = 0;
+        vi.mocked(api.admin.createAttribute).mockClear();
+        vi.mocked(api.admin.updateAttribute).mockClear();
+    });
+
     it('renders the Bahan select with Tanpa bahan for owner and manager', () => {
         const owner = renderAttributes('owner');
 
@@ -51,5 +110,62 @@ describe('AttributesPage material link', () => {
 
         expect(attributePayload(values)).toMatchObject({ material_id: 'm-1' });
         expect(attributePayload({ ...values, material_id: '' })).toMatchObject({ material_id: null });
+    });
+
+    it('test_deactivating_saved_attribute_waits_for_confirmation', async () => {
+        renderAttributes('owner');
+
+        const guardSave = crudProps.guardSave as GuardSave;
+        const update = crudProps.update as (id: string, values: FormValues) => Promise<unknown>;
+        const values: FormValues = {
+            name: 'Laminating',
+            type: 'finishing',
+            price: 1500,
+            cost: 700,
+            is_active: false,
+            material_id: 'm-1',
+        };
+        let pending: Promise<unknown> | undefined;
+
+        expect(guardSave).toBeTypeOf('function');
+
+        guardSave(values, { id: 'a1', is_active: true }, () => {
+            pending = update('a1', values);
+        });
+
+        expect(api.admin.updateAttribute).not.toHaveBeenCalled();
+
+        const dialog = confirmProps.find((props) => props.title === 'Nonaktifkan data?');
+        expect(dialog?.description).toBe(description);
+        expect(dialog?.confirmLabel).toBe('Nonaktifkan');
+
+        dialog?.onConfirm();
+        await pending;
+
+        expect(api.admin.updateAttribute).toHaveBeenCalledWith('a1', attributePayload(values));
+    });
+
+    it('test_activation_and_non_deactivating_attribute_saves_are_immediate', async () => {
+        renderAttributes('owner');
+
+        const guardSave = crudProps.guardSave as GuardSave;
+        const update = crudProps.update as (id: string, values: FormValues) => Promise<unknown>;
+        const values: FormValues = { name: 'Laminating', type: 'finishing', is_active: true };
+        let pending: Promise<unknown> | undefined;
+
+        guardSave(values, { id: 'a1', is_active: false }, () => {
+            pending = update('a1', values);
+        });
+        await pending;
+
+        expect(api.admin.updateAttribute).toHaveBeenCalledWith('a1', attributePayload(values));
+
+        const withoutStatus: FormValues = { name: 'Laminating', type: 'finishing' };
+        guardSave(withoutStatus, { id: 'a1', is_active: true }, () => {
+            pending = update('a1', withoutStatus);
+        });
+        await pending;
+
+        expect(api.admin.updateAttribute).toHaveBeenCalledWith('a1', attributePayload(withoutStatus));
     });
 });
