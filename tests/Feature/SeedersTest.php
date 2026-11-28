@@ -8,14 +8,19 @@ use App\Models\Attribute;
 use App\Models\AttributeType;
 use App\Models\Branch;
 use App\Models\Customer;
+use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\Material;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\StockLedger;
+use App\Models\User;
+use App\Models\WastedMaterial;
 use App\Modules\Reporting\Queries\NetProfitQuery;
 use App\Support\Decimal;
 use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\HugeDatasetSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -132,5 +137,116 @@ class SeedersTest extends TestCase
         $branchMain = Branch::query()->where('name', 'Main Branch (Jakarta)')->sole();
         $report = (new NetProfitQuery)->get($branchMain->id, $today, $today);
         $this->assertTrue($report['invoices']->pluck('id')->contains($completedInvoice->id));
+    }
+
+    public function test_huge_dataset_seeder_with_capped_days_produces_valid_structure(): void
+    {
+        $connection = DB::connection();
+        $dispatcher = $connection->getEventDispatcher();
+
+        try {
+            (new HugeDatasetSeeder(days: 3))->run();
+
+            $roles = User::query()->distinct()->pluck('role')->all();
+            foreach ($roles as $role) {
+                $this->assertContains($role, ['owner', 'manager', 'cashier', 'designer', 'production']);
+            }
+
+            $this->assertSame(3, User::query()->where('role', 'owner')->count());
+            $this->assertSame(3, User::query()->where('role', 'owner')->whereNull('branch_id')->count());
+
+            $branchIds = Branch::query()->pluck('id')->all();
+            $this->assertCount(3, $branchIds);
+            foreach (User::query()->where('role', '!=', 'owner')->get() as $user) {
+                $this->assertContains($user->branch_id, $branchIds);
+            }
+
+            foreach (Product::query()->inRandomOrder()->limit(5)->get() as $product) {
+                $this->assertSame(1, preg_match('/^\d+\.\d{2}$/', Decimal::money($product->price)));
+                $this->assertSame(1, preg_match('/^\d+\.\d{2}$/', Decimal::money($product->cost)));
+                $this->assertIsBool($product->requires_material);
+                $this->assertIsBool($product->uses_attributes);
+            }
+
+            foreach (Product::query()->where('requires_material', true)->get() as $product) {
+                $this->assertTrue($product->materials()->exists());
+            }
+
+            foreach (Branch::query()->inRandomOrder()->limit(3)->get() as $branch) {
+                $this->assertSame('10.00', Decimal::money($branch->reseller_discount_percent));
+            }
+
+            foreach (Customer::query()->inRandomOrder()->limit(5)->get() as $customer) {
+                $this->assertIsArray($customer->institutions);
+                $this->assertNotEmpty($customer->institutions);
+                $this->assertSame($customer->institutions[0], $customer->institution);
+                $this->assertContains($customer->institution, Customer::INSTITUTIONS);
+            }
+
+            foreach (Invoice::query()->inRandomOrder()->limit(5)->get() as $invoice) {
+                $this->assertContains($invoice->institution, Customer::INSTITUTIONS);
+            }
+
+            $selectedOrder = Order::query()->whereNotNull('width')->whereNotNull('length')->first();
+            $this->assertNotNull($selectedOrder);
+            $this->assertIsArray($selectedOrder->selected_attributes);
+            $this->assertNotEmpty($selectedOrder->selected_attributes);
+            $this->assertIsArray($selectedOrder->attribute_quantities);
+            $this->assertNotEmpty($selectedOrder->attribute_quantities);
+
+            foreach ($selectedOrder->selected_attributes as $attributeId) {
+                $this->assertIsString($attributeId);
+                $this->assertTrue(Attribute::query()->whereKey($attributeId)->exists());
+            }
+
+            foreach ($selectedOrder->attribute_quantities as $attributeId => $count) {
+                $this->assertIsString($attributeId);
+                $this->assertContains($attributeId, $selectedOrder->selected_attributes);
+                $this->assertIsInt($count);
+                $this->assertGreaterThan(0, $count);
+            }
+
+            $dates = [];
+            foreach (Invoice::query()->inRandomOrder()->limit(5)->get() as $invoice) {
+                foreach ([$invoice->created_date, $invoice->deadline, $invoice->pickup_date, $invoice->dp_date, $invoice->payment_date] as $date) {
+                    if ($date !== null) {
+                        $dates[] = $date;
+                    }
+                }
+            }
+
+            foreach (Order::query()->inRandomOrder()->limit(5)->get() as $order) {
+                foreach ([$order->ordered_at, $order->pickup_date] as $date) {
+                    if ($date !== null) {
+                        $dates[] = $date;
+                    }
+                }
+            }
+
+            foreach (Expense::query()->inRandomOrder()->limit(5)->get() as $expense) {
+                $dates[] = $expense->incurred_at;
+            }
+
+            foreach (WastedMaterial::query()->inRandomOrder()->limit(5)->get() as $waste) {
+                $dates[] = $waste->logged_at;
+            }
+
+            foreach (StockLedger::query()->inRandomOrder()->limit(5)->get() as $ledger) {
+                $dates[] = $ledger->logged_at;
+            }
+
+            $this->assertNotEmpty($dates);
+            foreach ($dates as $date) {
+                $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', (string) $date);
+            }
+
+            $rawPaymentCreatedAt = DB::table('payments')->value('created_at');
+            $this->assertNotNull($rawPaymentCreatedAt);
+            $this->assertDoesNotMatchRegularExpression('/^\d{4}-\d{2}-\d{2}$/', (string) $rawPaymentCreatedAt);
+        } finally {
+            $connection->setEventDispatcher($dispatcher);
+        }
+
+        $this->assertSame($dispatcher, $connection->getEventDispatcher());
     }
 }
