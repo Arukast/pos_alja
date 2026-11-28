@@ -22,7 +22,15 @@ class AttributeMaterialLinkApiTest extends TestCase
 
     private Branch $branch;
 
+    private Branch $otherBranch;
+
     private User $designer;
+
+    private User $owner;
+
+    private User $manager;
+
+    private User $otherManager;
 
     private Material $material;
 
@@ -37,10 +45,15 @@ class AttributeMaterialLinkApiTest extends TestCase
             'code' => Str::upper(Str::random(6)),
         ]);
 
-        $this->designer = User::factory()->create([
-            'role' => 'designer',
-            'branch_id' => $this->branch->id,
+        $this->otherBranch = Branch::create([
+            'name' => 'Other Attribute Material Branch',
+            'code' => Str::upper(Str::random(6)),
         ]);
+
+        $this->designer = $this->user('designer', $this->branch);
+        $this->owner = $this->user('owner', null);
+        $this->manager = $this->user('manager', $this->branch);
+        $this->otherManager = $this->user('manager', $this->otherBranch);
 
         $category = ProductCategory::create([
             'name' => 'Attribute Material Category',
@@ -112,5 +125,123 @@ class AttributeMaterialLinkApiTest extends TestCase
         $this->assertArrayHasKey('attribute_quantities', $order);
         $this->assertSame([$this->attribute->id => 3], $order['attribute_quantities']);
         $this->assertSame([$this->attribute->id], $order['selected_attributes']);
+    }
+
+    public function test_guest_cannot_link_material(): void
+    {
+        $this->postJson('/api/v1/attributes', $this->payload([
+            'material_id' => $this->material->id,
+        ]))->assertUnauthorized();
+
+        $this->putJson('/api/v1/attributes/'.$this->attribute->id, $this->payload([
+            'material_id' => $this->material->id,
+        ]))->assertUnauthorized();
+
+        $this->assertSame($this->material->id, $this->attribute->fresh()?->material_id);
+    }
+
+    public function test_designer_cannot_link_material(): void
+    {
+        $this->actingAs($this->designer)
+            ->postJson('/api/v1/attributes', $this->payload([
+                'material_id' => $this->material->id,
+            ]))
+            ->assertForbidden();
+
+        $this->actingAs($this->designer)
+            ->putJson('/api/v1/attributes/'.$this->attribute->id, $this->payload([
+                'material_id' => null,
+            ]))
+            ->assertForbidden();
+
+        $this->assertSame($this->material->id, $this->attribute->fresh()?->material_id);
+    }
+
+    public function test_manager_cannot_configure_another_branch_attribute(): void
+    {
+        $this->actingAs($this->otherManager)
+            ->putJson('/api/v1/attributes/'.$this->attribute->id, $this->payload([
+                'material_id' => null,
+            ]))
+            ->assertForbidden();
+
+        $this->assertSame($this->material->id, $this->attribute->fresh()?->material_id);
+
+        $this->actingAs($this->manager)
+            ->putJson('/api/v1/attributes/'.$this->attribute->id, $this->payload([
+                'material_id' => $this->material->id,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('attribute.material_id', $this->material->id);
+    }
+
+    public function test_invalid_material_id_returns_422(): void
+    {
+        foreach ([(string) Str::uuid(), 'not-a-uuid'] as $invalid) {
+            $this->actingAs($this->owner)
+                ->postJson('/api/v1/attributes', $this->payload([
+                    'material_id' => $invalid,
+                ]))
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('material_id');
+
+            $this->actingAs($this->owner)
+                ->putJson('/api/v1/attributes/'.$this->attribute->id, $this->payload([
+                    'material_id' => $invalid,
+                ]))
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('material_id');
+        }
+    }
+
+    public function test_owner_can_link_and_unlink_material(): void
+    {
+        $created = $this->actingAs($this->owner)
+            ->postJson('/api/v1/attributes', $this->payload([
+                'material_id' => $this->material->id,
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('attribute.material_id', $this->material->id)
+            ->json('attribute');
+
+        $this->assertIsString($created['id']);
+        $this->assertDatabaseHas('attributes', [
+            'id' => $created['id'],
+            'material_id' => $this->material->id,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->putJson('/api/v1/attributes/'.$created['id'], $this->payload([
+                'material_id' => null,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('attribute.material_id', null);
+
+        $this->assertDatabaseHas('attributes', [
+            'id' => $created['id'],
+            'material_id' => null,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function payload(array $overrides = []): array
+    {
+        return array_merge([
+            'name' => 'Lamination Test',
+            'type' => 'finishing',
+            'price' => 1500,
+            'cost' => 700,
+        ], $overrides);
+    }
+
+    private function user(string $role, ?Branch $branch): User
+    {
+        return User::factory()->create([
+            'role' => $role,
+            'branch_id' => $branch?->id,
+        ]);
     }
 }
