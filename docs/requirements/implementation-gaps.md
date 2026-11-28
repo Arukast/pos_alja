@@ -131,7 +131,7 @@ Priority order:
 - **Customer-management portability (remaining unverified):** the two additive migrations `2026_11_27_000009_add_institutions_to_customers_table.php` and `2026_11_27_000010_add_institution_to_invoices_table.php`, the JSON label array, and the invoice snapshot were verified on SQLite only; no PostgreSQL run or concurrency check was performed. Unknown legacy labels are deliberately preserved by the backfill; a later migration is needed if they must be mapped to the six-label allow-list.
 - **Product base price/cost overflow (known debt):** `products.price` and `products.cost` are `decimal(12,2)` with validation `sometimes|numeric|min:0` but no maximum. A value above `9,999,999,999.99` passes validation on SQLite (which stores it as a wider numeric type) but overflows PostgreSQL's `decimal(12,2)`, producing a 500 instead of a 422. Add an explicit `max:` validation rule (and matching FormRequest tests on both backends) before exposing this range to callers. This is accepted debt for the 2026-11-28 service product base price change.
 - **Attribute material consumption portability (remaining unverified):** the additive migrations `2026_11_28_000001_add_material_id_to_attributes_table.php` (nullable indexed `uuid`, no foreign key) and `2026_11_28_000002_add_attribute_quantities_to_orders_table.php` (nullable JSON) were exercised on SQLite only; PostgreSQL DDL, their `down()` rollback on populated tables, and production consumption concurrency under `lockForUpdate()` are unverified. No backfill is performed: existing attributes stay unlinked and existing orders default every count to `1`. No browser smoke was recorded for this change; the new designer count input is covered by component tests only.
-- **Attribute id normalization (deferred minor):** `StoreInvoiceRequest` validates `selected_attributes[]` with `exists` but does not apply `distinct`, and `CreateInvoice` persists `selected_attributes` as submitted rather than lowercased, so a caller can store duplicate or uppercase ids. The stock side is defensive (`ProductionMaterialUsage::usageLines()` lowercases, de-duplicates, and `withTrashed()`-loads ids), and quote/edit price normalization also lowercases, so money and stock stay correct; only the persisted rows may be untidy. Left as-is to keep the shared validation gate unchanged.
+- **Attribute id normalization (resolved in the final-review fix wave):** `StoreInvoiceRequest` now applies `distinct` to `items.*.selected_attributes.*` and `CreateInvoice` lowercases persisted ids. The stock side remains defensive (`ProductionMaterialUsage::usageLines()` lowercases, de-duplicates, and `withTrashed()`-loads ids), and quote/edit price normalization also lowercases. No duplicate or uppercase ids are persisted by the API path.
 - **Task 6 mutation check (skipped):** the optional mutation check for the production rollback test was skipped by user decision after a shell denial on a command containing `git checkout --`; the temporary edit was restored and no destructive git command was run. The rollback test therefore passed without a RED phase being observed for it.
 
 ## 2026-11-27 Customer Management Verification Evidence
@@ -204,6 +204,23 @@ Recorded in the worktree at `feat/attribute-material-consumption` HEAD `a2fd24e`
 | `npm --prefix frontend run build` | exit 0. `2356 modules transformed`, built in 580 ms; only the pre-existing >500 kB chunk advisory. |
 
 Baselines preserved: 778 backend tests before this feature, 813 after (35 new tests across `AttributeMaterialLinkApiTest`, `AttributeQuantityQuoteTest`, `AttributeQuantityInvoiceTest`, `ProductionAttributeConsumptionTest`, and `AttributeQuantitiesTest`); 194 frontend tests before and after. No pre-existing warning was fixed and no unrelated test was changed. No product code was changed by this documentation task.
+
+## 2026-11-28 Attribute Material Consumption Fix Wave Verification Evidence
+
+Recorded in the worktree at `feat/attribute-material-consumption` after the final-review fix wave, from commands actually run. Every command exited 0. No browser smoke was performed for this fix wave; it remains pending.
+
+| Command | Result |
+| :--- | :--- |
+| `php artisan test` | exit 0. `{"tool":"phpunit","result":"passed","tests":818,"passed":818,"assertions":4928,"duration_ms":14342}`. |
+| `./vendor/bin/pint --test` | exit 0. `{"tool":"pint","result":"passed"}`. |
+| `./vendor/bin/phpstan analyse --memory-limit=1G` | exit 0. `{"tool":"phpstan","result":"passed","errors":0}`. |
+| `composer audit` | exit 0. `No security vulnerability advisories found.` |
+| `npm --prefix frontend run typecheck` | exit 0 (`tsc -b`). |
+| `npm --prefix frontend run lint` | exit 0 (`oxlint`) with only the two pre-existing `react(only-export-components)` warnings (`CrudPage.tsx:42`, `ProductTiersField.tsx:84`). |
+| `npm --prefix frontend run test` | exit 0. 34 test files / 196 tests passed. |
+| `npm --prefix frontend run build` | exit 0. `2357 modules transformed`, built in 607 ms; only the pre-existing >500 kB chunk advisory. |
+
+Baselines preserved: 813 backend tests and 33 frontend files / 194 frontend tests before the fix wave; 818 backend tests (five new regression tests) and 34 frontend files / 196 frontend tests after. The fix wave records the ruling that the attribute count is per banner: production stock deducts `count * line quantity` with no area factor while attribute price keeps the existing area-scaled formula, so an `m2` customer charge and stock deduction are intentionally asymmetric.
 
 ## Verification Evidence
 

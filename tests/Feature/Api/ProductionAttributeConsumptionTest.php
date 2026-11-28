@@ -91,9 +91,9 @@ class ProductionAttributeConsumptionTest extends TestCase
             ->assertOk()
             ->assertJsonPath('order.status', 1);
 
-        // Main: area 3 x quantity 2 = 6 of 10; attribute: count 3 of 20.
+        // Main: area 3 x quantity 2 = 6 of 10; attribute: count 3 x quantity 2 = 6 of 20.
         $this->assertSame(4.0, $this->stock($this->mainMaterial));
-        $this->assertSame(17.0, $this->stock($this->attributeMaterial));
+        $this->assertSame(14.0, $this->stock($this->attributeMaterial));
 
         $this->assertDatabaseHas('stock_ledgers', [
             'branch_id' => $this->branch->id,
@@ -110,8 +110,8 @@ class ProductionAttributeConsumptionTest extends TestCase
             'type' => 'usage',
             'reference_type' => 'order',
             'reference_id' => $this->order->id,
-            'used_stock' => 3,
-            'remaining_stock' => 17,
+            'used_stock' => 6,
+            'remaining_stock' => 14,
         ]);
 
         $log = ActivityLog::query()
@@ -127,7 +127,7 @@ class ProductionAttributeConsumptionTest extends TestCase
 
         $this->assertSame($expectedIds, array_column($usage, 'material_id'));
         $this->assertSame(
-            [$this->mainMaterial->id => 6.0, $this->attributeMaterial->id => 3.0],
+            [$this->mainMaterial->id => 6.0, $this->attributeMaterial->id => 6.0],
             array_map('floatval', array_column($usage, 'quantity', 'material_id'))
         );
     }
@@ -150,12 +150,12 @@ class ProductionAttributeConsumptionTest extends TestCase
             'attribute_quantities' => [$this->attribute->id => 3, $secondAttribute->id => 2],
         ]);
 
-        // 20 initial - (6 main + 3 first attribute + 2 second attribute) = 9.
+        // 20 initial - (6 main + 3x2 first attribute + 2x2 second attribute) = 4.
         $this->mainMaterial->stocks()->first()?->update(['current_stock' => 20]);
 
         $this->start($order)->assertOk();
 
-        $this->assertSame(9.0, $this->stock($this->mainMaterial));
+        $this->assertSame(4.0, $this->stock($this->mainMaterial));
         $this->assertSame(20.0, $this->stock($this->attributeMaterial));
         $this->assertSame(1, $this->ledgerCount($this->mainMaterial, $order, 'usage'));
 
@@ -165,7 +165,7 @@ class ProductionAttributeConsumptionTest extends TestCase
             ->where('type', 'usage')
             ->firstOrFail();
 
-        $this->assertEquals(11, $ledger->used_stock);
+        $this->assertEquals(16, $ledger->used_stock);
 
         $log = ActivityLog::query()
             ->where('action', 'ORDER_START')
@@ -174,7 +174,7 @@ class ProductionAttributeConsumptionTest extends TestCase
 
         $this->assertCount(1, $log->payload['material_usage']);
         $this->assertSame($this->mainMaterial->id, $log->payload['material_usage'][0]['material_id']);
-        $this->assertSame(11.0, (float) $log->payload['material_usage'][0]['quantity']);
+        $this->assertSame(16.0, (float) $log->payload['material_usage'][0]['quantity']);
         $this->assertSame($ledger->id, $log->payload['material_usage'][0]['ledger_id']);
     }
 
@@ -187,11 +187,11 @@ class ProductionAttributeConsumptionTest extends TestCase
 
         $this->start($order)->assertOk();
 
-        // Main 6 of 10; the repeated attribute contributes its count of 3 once, not twice.
+        // Main 6 of 10; the repeated attribute contributes count 3 x quantity 2 = 6 once, not twice.
         $this->assertSame(4.0, $this->stock($this->mainMaterial));
-        $this->assertSame(17.0, $this->stock($this->attributeMaterial));
+        $this->assertSame(14.0, $this->stock($this->attributeMaterial));
         $this->assertSame(1, $this->ledgerCount($this->attributeMaterial, $order, 'usage'));
-        $this->assertEquals(3, StockLedger::query()
+        $this->assertEquals(6, StockLedger::query()
             ->where('material_id', $this->attributeMaterial->id)
             ->where('reference_id', $order->id)
             ->where('type', 'usage')
@@ -257,7 +257,7 @@ class ProductionAttributeConsumptionTest extends TestCase
             'material_id' => $this->attributeMaterial->id,
             'type' => 'usage_reversal',
             'reference_id' => $this->order->id,
-            'added_stock' => 3,
+            'added_stock' => 6,
             'remaining_stock' => 20,
         ]);
 
@@ -269,7 +269,7 @@ class ProductionAttributeConsumptionTest extends TestCase
         $reversals = $log->payload['material_usage'];
         $this->assertCount(2, $reversals);
         $this->assertSame(
-            [$this->mainMaterial->id => 6.0, $this->attributeMaterial->id => 3.0],
+            [$this->mainMaterial->id => 6.0, $this->attributeMaterial->id => 6.0],
             array_map('floatval', array_column($reversals, 'quantity', 'material_id'))
         );
         $this->assertSame(['reversal', 'reversal'], array_column($reversals, 'direction'));
@@ -354,7 +354,7 @@ class ProductionAttributeConsumptionTest extends TestCase
                 ->assertOk()
                 ->assertJsonPath('order.status', 1);
 
-            $this->assertSame(17.0 - (3.0 * $index), $this->stock($this->attributeMaterial));
+            $this->assertSame(14.0 - (6.0 * $index), $this->stock($this->attributeMaterial));
         }
     }
 
@@ -389,6 +389,47 @@ class ProductionAttributeConsumptionTest extends TestCase
             ->assertForbidden();
 
         $this->assertNoStockMovement();
+    }
+
+    public function test_attribute_count_is_per_banner_stock_scales_by_quantity_while_price_keeps_area_factor(): void
+    {
+        $product = Product::query()->value('id');
+        Product::query()->findOrFail($product)->materials()->sync([$this->mainMaterial->id]);
+        $this->mainMaterial->stocks()
+            ->where('branch_id', $this->branch->id)
+            ->update(['current_stock' => 100]);
+
+        $created = $this->actingAs($this->user('designer', $this->branch))
+            ->postJson('/api/v1/invoices', [
+                'customer_id' => Customer::query()->value('id'),
+                'items' => [[
+                    'product_id' => $product,
+                    'material_id' => $this->mainMaterial->id,
+                    'quantity' => 2,
+                    'width' => 2,
+                    'length' => 3,
+                    'selected_attributes' => [$this->attribute->id],
+                    'attribute_quantities' => [$this->attribute->id => 4],
+                    'is_manual_price' => false,
+                ]],
+            ])
+            ->assertCreated()
+            // (product 0 + main 2000 + 4 x 1500) x quantity 2 x area 6.
+            ->assertJsonPath('invoice.orders.0.unit_price', '8000.00')
+            ->assertJsonPath('invoice.orders.0.subtotal', '96000.00');
+
+        $order = Order::query()->findOrFail($created->json('invoice.orders.0.id'));
+
+        $this->start($order)->assertOk()->assertJsonPath('order.status', 1);
+
+        // Main m2: area 6 x quantity 2 = 12; attribute eyelets: count 4 x quantity 2 = 8, no area factor.
+        $this->assertSame(88.0, $this->stock($this->mainMaterial));
+        $this->assertSame(12.0, $this->stock($this->attributeMaterial));
+        $this->assertEquals(8, StockLedger::query()
+            ->where('material_id', $this->attributeMaterial->id)
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage')
+            ->value('used_stock'));
     }
 
     private function assertNoStockMovement(): void

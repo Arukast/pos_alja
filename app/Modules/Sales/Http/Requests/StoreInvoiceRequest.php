@@ -61,7 +61,7 @@ final class StoreInvoiceRequest extends FormRequest
             'items.*.length' => ['nullable', 'numeric', 'gt:0', 'max:999'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:100000'],
             'items.*.selected_attributes' => ['nullable', 'array'],
-            'items.*.selected_attributes.*' => ['uuid', 'exists:attributes,id'],
+            'items.*.selected_attributes.*' => ['uuid', 'distinct', 'exists:attributes,id'],
             'items.*.attribute_quantities' => ['nullable', 'array'],
             'items.*.attribute_quantities.*' => ['integer:strict', 'min:1', 'max:1000'],
             'items.*.is_manual_price' => ['sometimes', 'boolean'],

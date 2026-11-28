@@ -58,10 +58,11 @@ final class ProductionMaterialUsage
                 ]);
             }
 
+            // The count is per banner: scale by line quantity, never by m2 area.
             $this->add(
                 $lines,
                 (string) $attribute->material_id,
-                (float) AttributeQuantities::countFor($attributeId, $quantities)
+                (float) AttributeQuantities::countFor($attributeId, $quantities) * (float) $order->quantity
             );
         }
 

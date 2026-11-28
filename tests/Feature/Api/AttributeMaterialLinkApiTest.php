@@ -223,6 +223,16 @@ class AttributeMaterialLinkApiTest extends TestCase
         ]);
     }
 
+    public function test_update_without_material_key_preserves_the_link(): void
+    {
+        $this->actingAs($this->owner)
+            ->putJson('/api/v1/attributes/'.$this->attribute->id, $this->payload())
+            ->assertOk()
+            ->assertJsonPath('attribute.material_id', $this->material->id);
+
+        $this->assertSame($this->material->id, $this->attribute->fresh()?->material_id);
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>

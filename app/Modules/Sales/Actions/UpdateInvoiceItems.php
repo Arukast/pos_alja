@@ -121,7 +121,7 @@ final class UpdateInvoiceItems
                     : [];
                 $quantities = array_key_exists('attribute_quantities', $item)
                     ? AttributeQuantities::normalize($item['attribute_quantities'], $selectedAttributes)
-                    : $storedQuantities;
+                    : AttributeQuantities::normalize($storedQuantities, $selectedAttributes);
                 $existingQuantities = AttributeQuantities::normalize($storedQuantities, $selectedAttributes);
 
                 // C2: only a whole unchanged line is grandfathered; no client flag widens this.

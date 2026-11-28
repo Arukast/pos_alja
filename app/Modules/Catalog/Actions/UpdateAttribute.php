@@ -44,7 +44,9 @@ final class UpdateAttribute
                     'type' => $data['type'],
                     'price' => $data['price'],
                     'cost' => $data['cost'],
-                    'material_id' => $data['material_id'] ?? null,
+                    'material_id' => array_key_exists('material_id', $data)
+                        ? $data['material_id']
+                        : $attribute->material_id,
                     'is_active' => array_key_exists('is_active', $data)
                         ? (bool) $data['is_active']
                         : (bool) $attribute->is_active,

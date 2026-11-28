@@ -178,7 +178,7 @@ final class CreateInvoice
                     'area' => $quote['area'],
                     'width' => $item['width'] ?? null,
                     'length' => $item['length'] ?? null,
-                    'selected_attributes' => array_values($item['selected_attributes'] ?? []),
+                    'selected_attributes' => $this->normalizeAttributeIds($item['selected_attributes'] ?? []),
                     'attribute_quantities' => $quantities,
                     'quantity' => $quote['quantity'],
                     'unit_price' => $quote['unit_price'],
@@ -349,6 +349,21 @@ final class CreateInvoice
         }
 
         return strtoupper(substr($cleaned, 0, 2)) ?: 'BR';
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function normalizeAttributeIds(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_map(
+            static fn (mixed $id): string => is_string($id) ? strtolower($id) : '',
+            $value
+        ));
     }
 
     /**

@@ -13,6 +13,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\User;
+use App\Modules\Sales\Actions\CreateInvoice;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -243,6 +244,66 @@ class AttributeQuantityInvoiceTest extends TestCase
             ])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('items.0.attribute_quantities.'.$this->attribute->id);
+    }
+
+    public function test_create_rejects_duplicate_selected_attribute_ids(): void
+    {
+        $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item([
+                'selected_attributes' => [$this->attribute->id, $this->attribute->id],
+            ])]]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items.0.selected_attributes.1');
+    }
+
+    public function test_create_persists_lowercased_selected_attribute_ids(): void
+    {
+        $invoice = $this->app->make(CreateInvoice::class)->execute($this->payload([
+            'items' => [$this->item([
+                'selected_attributes' => [Str::upper($this->attribute->id)],
+            ])],
+        ]), $this->designer);
+
+        $this->assertSame(
+            [$this->attribute->id],
+            $invoice->orders()->firstOrFail()->selected_attributes
+        );
+    }
+
+    public function test_edit_without_counts_drops_keys_for_removed_attributes(): void
+    {
+        $removed = Attribute::create([
+            'branch_id' => $this->branch->id,
+            'name' => 'Removed Cut',
+            'type' => 'cut',
+            'price' => 500,
+            'cost' => 200,
+            'is_active' => true,
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item([
+                'selected_attributes' => [$this->attribute->id, $removed->id],
+                'attribute_quantities' => [$this->attribute->id => 3, $removed->id => 2],
+            ])]]))
+            ->assertCreated();
+
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        $this->actingAs($this->designer)
+            ->putJson('/api/v1/invoices/'.$created->json('invoice.id').'/items', [
+                'items' => [$this->item([
+                    'id' => $orderId,
+                    'selected_attributes' => [$this->attribute->id],
+                ])],
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.attribute_quantities', [$this->attribute->id => 3]);
+
+        $this->assertSame(
+            [$this->attribute->id => 3],
+            Order::query()->findOrFail($orderId)->attribute_quantities
+        );
     }
 
     /**
