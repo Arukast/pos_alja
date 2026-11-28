@@ -9,6 +9,12 @@ describe('costNote', () => {
         );
     });
 
+    it('returns the exact note when price is zero and cost is positive', () => {
+        expect(costNote('150000', '0.00')).toBe(
+            'Biaya dasar lebih besar dari harga dasar — cek kembali'
+        );
+    });
+
     it('returns null when cost equals price', () => {
         expect(costNote('100000', '100000')).toBeNull();
     });

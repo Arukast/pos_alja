@@ -430,33 +430,42 @@ export function OwnerMaterialsPage() {
                 </Card>
             }
             columns={[
-                { header: 'Bahan', sortKey: 'name', cell: (material) => (
-                    <div>
-                        <span
-                            className="block font-medium break-words"
-                            title={material.name}
-                        >
-                            {material.name}
-                        </span>
-                        <Badge
-                            tone={material.is_active ? 'success' : 'danger'}
-                            className="mt-1"
-                        >
-                            {material.is_active ? 'Aktif' : 'Nonaktif'}
-                        </Badge>
-                        {material.category && !material.category.is_active ? (
-                            <Badge tone="warning" className="mt-1">
-                                Kategori nonaktif
+                { header: 'Bahan', sortKey: 'name', cell: (material) => {
+                    const note = costNote(material.cost, material.price);
+
+                    return (
+                        <div>
+                            <span
+                                className="block font-medium break-words"
+                                title={material.name}
+                            >
+                                {material.name}
+                            </span>
+                            <Badge
+                                tone={material.is_active ? 'success' : 'danger'}
+                                className="mt-1"
+                            >
+                                {material.is_active ? 'Aktif' : 'Nonaktif'}
                             </Badge>
-                        ) : null}
-                        <p className="text-light-muted text-xs dark:text-gray-400">
-                            {[material.type, material.dimensions, unitLabel(material.unit)]
-                                .filter(Boolean)
-                                .join(' · ')}
-                        </p>
-                        <div className="mt-2 sm:hidden">{renderStocks(material)}</div>
-                    </div>
-                ) },
+                            {material.category && !material.category.is_active ? (
+                                <Badge tone="warning" className="mt-1">
+                                    Kategori nonaktif
+                                </Badge>
+                            ) : null}
+                            <p className="text-light-muted text-xs dark:text-gray-400">
+                                {[material.type, material.dimensions, unitLabel(material.unit)]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                            </p>
+                            {note ? (
+                                <p className="mt-1 text-xs text-amber-700 dark:text-amber-300 sm:hidden">
+                                    {note}
+                                </p>
+                            ) : null}
+                            <div className="mt-2 sm:hidden">{renderStocks(material)}</div>
+                        </div>
+                    );
+                } },
                 { header: 'Kategori', className: 'hidden sm:table-cell', cell: (material) => material.category?.name ?? '-' },
                 {
                     header: 'Stok per cabang',
@@ -466,7 +475,7 @@ export function OwnerMaterialsPage() {
                 {
                     header: 'Biaya',
                     sortKey: 'cost',
-                    className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell',
+                    className: 'hidden text-right tabular-nums lg:table-cell',
                     cell: (material) => {
                         const note = costNote(material.cost, material.price);
 

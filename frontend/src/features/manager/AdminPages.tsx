@@ -250,47 +250,56 @@ export function ManagerMaterialsPage() {
                 {
                     header: 'Bahan',
                     sortKey: 'name',
-                    cell: (material) => (
-                        <div>
-                            <span className="block font-medium">{material.name}</span>
-                            {material.is_active === false ? (
-                                <Badge tone="danger" className="mt-1">
-                                    Nonaktif
-                                </Badge>
-                            ) : null}
-                            {material.category && !material.category.is_active ? (
-                                <Badge tone="warning" className="mt-1">
-                                    Kategori nonaktif
-                                </Badge>
-                            ) : null}
-                            <p className="text-light-muted text-xs dark:text-gray-400">
-                                {[material.type, material.dimensions, unitLabel(material.unit)]
-                                    .filter(Boolean)
-                                    .join(' · ')}
-                            </p>
-                            {material.stocks[0]?.is_active === false ? (
-                                <span className="mt-1 block sm:hidden">
-                                    <Badge tone="danger">Nonaktif di cabang</Badge>
-                                </span>
-                            ) : null}
-                            <div className="text-light-muted mt-1 flex flex-wrap items-center gap-1 text-xs dark:text-gray-400 sm:hidden">
-                                <span className="text-light-muted text-xs dark:text-gray-400">
-                                    Min
-                                </span>
-                                <MinimumStockInline
-                                    materialId={material.id}
-                                    label="cabang ini"
-                                    value={material.min_stock ?? '0'}
-                                    unit={material.unit}
-                                />
+                    cell: (material) => {
+                        const note = costNote(material.cost, material.price);
+
+                        return (
+                            <div>
+                                <span className="block font-medium">{material.name}</span>
+                                {material.is_active === false ? (
+                                    <Badge tone="danger" className="mt-1">
+                                        Nonaktif
+                                    </Badge>
+                                ) : null}
+                                {material.category && !material.category.is_active ? (
+                                    <Badge tone="warning" className="mt-1">
+                                        Kategori nonaktif
+                                    </Badge>
+                                ) : null}
+                                <p className="text-light-muted text-xs dark:text-gray-400">
+                                    {[material.type, material.dimensions, unitLabel(material.unit)]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                </p>
+                                {note ? (
+                                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300 sm:hidden">
+                                        {note}
+                                    </p>
+                                ) : null}
+                                {material.stocks[0]?.is_active === false ? (
+                                    <span className="mt-1 block sm:hidden">
+                                        <Badge tone="danger">Nonaktif di cabang</Badge>
+                                    </span>
+                                ) : null}
+                                <div className="text-light-muted mt-1 flex flex-wrap items-center gap-1 text-xs dark:text-gray-400 sm:hidden">
+                                    <span className="text-light-muted text-xs dark:text-gray-400">
+                                        Min
+                                    </span>
+                                    <MinimumStockInline
+                                        materialId={material.id}
+                                        label="cabang ini"
+                                        value={material.min_stock ?? '0'}
+                                        unit={material.unit}
+                                    />
+                                </div>
+                                {material.is_low_stock === true ? (
+                                    <span className="mt-1 block sm:hidden">
+                                        <Badge tone="warning">Menipis</Badge>
+                                    </span>
+                                ) : null}
                             </div>
-                            {material.is_low_stock === true ? (
-                                <span className="mt-1 block sm:hidden">
-                                    <Badge tone="warning">Menipis</Badge>
-                                </span>
-                            ) : null}
-                        </div>
-                    ),
+                        );
+                    },
                 },
                 { header: 'Kategori', className: 'hidden sm:table-cell', cell: (material) => material.category?.name ?? '-' },
                 {
@@ -313,7 +322,7 @@ export function ManagerMaterialsPage() {
                 {
                     header: 'Biaya',
                     sortKey: 'cost',
-                    className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell',
+                    className: 'hidden text-right tabular-nums lg:table-cell',
                     cell: (material) => {
                         const note = costNote(material.cost, material.price);
 

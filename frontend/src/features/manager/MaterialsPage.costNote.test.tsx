@@ -35,6 +35,7 @@ vi.mock('@tanstack/react-query', async () => {
         ...actual,
         useQueryClient: () => ({ invalidateQueries: vi.fn() }),
         useQuery: () => ({ data: undefined, isPending: false, isError: false }),
+        useMutation: () => ({ isPending: false, mutate: vi.fn() }),
     };
 });
 
@@ -73,7 +74,7 @@ const material = (overrides: Partial<Material> = {}): Material => ({
     name: 'Kain Katun',
     type: 'roll',
     dimensions: null,
-    unit: 'meter',
+    unit: 'roll',
     cost: '150000',
     price: '100000',
     is_active: true,
@@ -96,6 +97,25 @@ describe('ManagerMaterialsPage cost note and price column', () => {
         expect(renderToStaticMarkup(renderHint({ cost: '150000', price: '100000' }))).toContain(NOTE);
         expect(renderToStaticMarkup(renderHint({ cost: '100000', price: '100000' }))).toBe('');
         expect(renderToStaticMarkup(renderHint({ cost: '0.00', price: '0.00' }))).toBe('');
+    });
+
+    it('shows the note in the mobile Bahan cell only when cost exceeds price', () => {
+        renderToStaticMarkup(<ManagerMaterialsPage />);
+
+        const bahan = captured.columns.find((column) => column.header === 'Bahan');
+        expect(bahan?.cell).toBeTypeOf('function');
+
+        const excess = renderToStaticMarkup(bahan!.cell(material()));
+        expect(excess).toContain(NOTE);
+        expect(excess).toContain(
+            'mt-1 text-xs text-amber-700 dark:text-amber-300 sm:hidden'
+        );
+
+        for (const price of ['150000', '200000']) {
+            expect(
+                renderToStaticMarkup(bahan!.cell(material({ price })))
+            ).not.toContain(NOTE);
+        }
     });
 
     it('shows the note in the Biaya column only when cost exceeds price', () => {

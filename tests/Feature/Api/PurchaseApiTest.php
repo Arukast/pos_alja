@@ -499,8 +499,8 @@ class PurchaseApiTest extends TestCase
     {
         $payload = $this->payload([
             'items' => [
-                ['material_id' => $this->materialA->id, 'quantity' => 1, 'unit_cost' => 1000],
-                ['material_id' => $this->materialA->id, 'quantity' => 2, 'unit_cost' => 1500],
+                ['material_id' => $this->materialA->id, 'quantity' => 1, 'unit_cost' => 1500],
+                ['material_id' => $this->materialA->id, 'quantity' => 2, 'unit_cost' => 1000],
             ],
         ]);
 
@@ -510,7 +510,7 @@ class PurchaseApiTest extends TestCase
 
         $this->assertDatabaseHas('materials', [
             'id' => $this->materialA->id,
-            'cost' => 1500,
+            'cost' => 1000,
         ]);
         $this->assertDatabaseCount('purchase_items', 2);
         $this->assertDatabaseHas('material_branch_stock', [
