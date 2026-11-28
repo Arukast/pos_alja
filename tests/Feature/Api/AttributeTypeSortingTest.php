@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Api;
 
 use App\Models\AttributeType;
+use App\Models\Branch;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -89,26 +90,77 @@ class AttributeTypeSortingTest extends TestCase
         );
     }
 
+    public function test_empty_sort_keeps_default_order(): void
+    {
+        $response = $this->actingAs($this->owner)
+            ->getJson('/api/v1/attribute-types?sort=')
+            ->assertOk();
+
+        $this->assertSame(
+            ['Alpha', 'Beta', 'Zebra'],
+            collect($response->json('data'))->pluck('name')->all()
+        );
+    }
+
+    public function test_attribute_types_ignore_direction_without_sort(): void
+    {
+        $response = $this->actingAs($this->owner)
+            ->getJson('/api/v1/attribute-types?direction=desc')
+            ->assertOk();
+
+        $this->assertSame(
+            ['Alpha', 'Beta', 'Zebra'],
+            collect($response->json('data'))->pluck('name')->all()
+        );
+    }
+
+    public function test_guest_cannot_list_sorted_attribute_types(): void
+    {
+        $this->getJson('/api/v1/attribute-types?sort=sort_order&direction=asc')
+            ->assertUnauthorized();
+    }
+
+    public function test_cashier_and_designer_cannot_list_sorted_attribute_types(): void
+    {
+        $branch = Branch::create(['name' => 'Sorting Branch']);
+
+        foreach (['cashier', 'designer'] as $role) {
+            $user = User::factory()->create([
+                'role' => $role,
+                'branch_id' => $branch->id,
+            ]);
+
+            $this->actingAs($user)
+                ->getJson('/api/v1/attribute-types?sort=sort_order&direction=asc')
+                ->assertForbidden();
+        }
+    }
+
     public function test_attribute_types_reject_unknown_sort_column(): void
     {
-        $this->actingAs($this->owner)
+        $response = $this->actingAs($this->owner)
             ->getJson('/api/v1/attribute-types?sort=not_a_column')
             ->assertStatus(422)
             ->assertJsonValidationErrors('sort');
+
+        $this->assertSame('Invalid sort column.', $response->json('errors.sort.0'));
     }
 
     public function test_attribute_types_reject_array_valued_sort(): void
     {
         $this->actingAs($this->owner)
             ->getJson('/api/v1/attribute-types?sort[]=name')
-            ->assertStatus(422);
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
     }
 
     public function test_attribute_types_reject_invalid_direction(): void
     {
-        $this->actingAs($this->owner)
+        $response = $this->actingAs($this->owner)
             ->getJson('/api/v1/attribute-types?sort=sort_order&direction=sideways')
             ->assertStatus(422)
             ->assertJsonValidationErrors('direction');
+
+        $this->assertSame('Invalid sort direction.', $response->json('errors.direction.0'));
     }
 }
