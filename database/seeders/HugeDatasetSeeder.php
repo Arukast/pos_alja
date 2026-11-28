@@ -298,7 +298,7 @@ class HugeDatasetSeeder extends Seeder
         $fileNames = ['banner_promo.pdf', 'brosur_flyer.pdf', 'sticker_label.tiff', 'kartu_nama_final.cdr', 'spanduk_warung.jpg', 'baliho_perumahan.png', 'id_card_karyawan.pdf'];
 
         // We will seed in a transaction block for speed
-        DB::transaction(function () use ($branches, $designersByBranch, $cashiersByBranch, $operatorsByBranch, $printOptionsByBranch, $customers, $startDate, $fileNames, &$totalInvoices, $productModels, $attributesByBranch) {
+        DB::transaction(function () use ($branches, $designersByBranch, $cashiersByBranch, $operatorsByBranch, $printOptionsByBranch, $customers, $startDate, $fileNames, &$totalInvoices, $productModels) {
             for ($day = 0; $day < $this->days; $day++) {
                 $currentSimulatedDate = (clone $startDate)->addDays($day);
 
@@ -392,11 +392,21 @@ class HugeDatasetSeeder extends Seeder
                             $orderStatus = ($status === 2) ? 2 : rand(0, 2);
                             $operator = ($orderStatus > 0) ? $operatorsByBranch[$branch->id][array_rand($operatorsByBranch[$branch->id])] : null;
 
-                            $attributeIds = collect($attributesByBranch[$branch->id])->pluck('id')->all();
-                            $selectedAttributes = collect($attributeIds)->random(rand(1, 2))->values()->all();
+                            $selectedAttributes = [];
                             $attributeQuantities = [];
-                            foreach ($selectedAttributes as $attributeId) {
-                                $attributeQuantities[$attributeId] = rand(1, 5);
+
+                            if ($product->uses_attributes) {
+                                $compatibleByType = $product->compatibleAttributes()
+                                    ->where('branch_id', $branch->id)
+                                    ->get()
+                                    ->groupBy('type');
+
+                                // One option per type, matching the quote/invoice rule.
+                                foreach ($compatibleByType->random(min(rand(1, 2), $compatibleByType->count())) as $group) {
+                                    $attribute = $group->random();
+                                    $selectedAttributes[] = $attribute->id;
+                                    $attributeQuantities[$attribute->id] = rand(1, 5);
+                                }
                             }
 
                             $order = Order::create([

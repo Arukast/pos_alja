@@ -173,7 +173,7 @@ class SeedersTest extends TestCase
                 $this->assertTrue($product->materials()->exists());
             }
 
-            foreach (Product::query()->where('uses_attributes', true)->inRandomOrder()->limit(3)->get() as $product) {
+            foreach (Product::query()->where('uses_attributes', true)->inRandomOrder()->limit(7)->get() as $product) {
                 $linkedBranchIds = $product->compatibleAttributes()->pluck('branch_id')->unique()->all();
                 foreach ($branchIds as $branchId) {
                     $this->assertContains($branchId, $linkedBranchIds);
@@ -212,6 +212,18 @@ class SeedersTest extends TestCase
                 $this->assertContains($attributeId, $selectedOrder->selected_attributes);
                 $this->assertIsInt($count);
                 $this->assertGreaterThan(0, $count);
+            }
+
+            foreach (Order::query()->whereNotNull('selected_attributes')->inRandomOrder()->limit(5)->get() as $order) {
+                $allowedIds = $order->product
+                    ->compatibleAttributes()
+                    ->where('attributes.branch_id', $order->invoice->branch_id)
+                    ->pluck('attributes.id')
+                    ->all();
+
+                foreach ($order->selected_attributes as $attributeId) {
+                    $this->assertContains($attributeId, $allowedIds);
+                }
             }
 
             $dates = [];

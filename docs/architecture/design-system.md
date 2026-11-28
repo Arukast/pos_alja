@@ -199,7 +199,8 @@ These are backend gaps, not UI defects:
 - The cashier payment queue filters invoice status on the client, so the list can only show the page fallback
   `Halaman X dari Y`. A server-side open-status filter is needed before an honest total can be shown.
 - The seeded-date bug is fixed: report-filtered seeded columns now use `toDateString()`, so same-day seeded
-  rows appear in daily and monthly reports. `payments.created_at` stays a datetime.
+  rows appear in daily and monthly reports. `payments.created_at` stays a datetime. (SQLite verified;
+  PostgreSQL pending.)
 
 ## Rules and bans
 
