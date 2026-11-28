@@ -194,7 +194,7 @@ class InvoiceApiTest extends TestCase
             ->assertJsonCount(2, 'data');
 
         $this->actingAs($this->cashier)
-            ->getJson("/api/v1/invoices?branch_id={$this->branchTwo->id}")
+            ->getJson("/api/v1/invoices?branch_id={$this->branchTwo->id}&sort=created_at&direction=desc")
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $this->invoiceOne->id);
@@ -798,6 +798,116 @@ class InvoiceApiTest extends TestCase
             ->assertJsonPath('invoice.orders.0.material', null)
             ->assertJsonPath('invoice.orders.0.unit_price', '50000.00')
             ->assertJsonPath('invoice.orders.0.subtotal', '100000.00');
+    }
+
+    public function test_invoice_list_rejects_unknown_sort_column(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/invoices?sort=not_a_column')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+    }
+
+    public function test_invoice_list_rejects_invalid_direction(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/invoices?sort=invoice_number&direction=sideways')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('direction');
+    }
+
+    public function test_invoice_list_sorts_by_allowed_column_in_both_directions(): void
+    {
+        $this->invoice($this->branchOne, ['invoice_number' => 'INV-AAA-SORT']);
+        $this->invoice($this->branchOne, ['invoice_number' => 'INV-ZZZ-SORT']);
+
+        $uri = '/api/v1/invoices?search=SORT&branch_id='.$this->branchOne->id.'&sort=invoice_number';
+
+        $this->actingAs($this->owner)
+            ->getJson($uri)
+            ->assertOk()
+            ->assertJsonPath('data.0.invoice_number', 'INV-AAA-SORT');
+
+        $this->actingAs($this->owner)
+            ->getJson($uri.'&direction=desc')
+            ->assertOk()
+            ->assertJsonPath('data.0.invoice_number', 'INV-ZZZ-SORT');
+    }
+
+    public function test_invoice_list_restricts_money_sort_by_role(): void
+    {
+        $this->actingAs($this->production)
+            ->getJson('/api/v1/invoices?sort=grand_total')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+
+        foreach (['discount', 'dp_amount', 'accounts_receivable'] as $column) {
+            $this->actingAs($this->production)
+                ->getJson('/api/v1/invoices?sort='.$column)
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('sort');
+        }
+
+        foreach (['payment_date', 'dp_date'] as $column) {
+            $this->actingAs($this->owner)
+                ->getJson('/api/v1/invoices?sort='.$column)
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('sort');
+        }
+
+        foreach ([$this->cashier, $this->designer] as $user) {
+            foreach (['total_cost', 'total_profit'] as $column) {
+                $this->actingAs($user)
+                    ->getJson('/api/v1/invoices?sort='.$column)
+                    ->assertStatus(422)
+                    ->assertJsonValidationErrors('sort');
+            }
+        }
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/invoices?sort=grand_total')
+            ->assertOk();
+    }
+
+    public function test_invoice_list_is_paginated_at_twenty_per_page(): void
+    {
+        for ($index = 1; $index <= 20; $index++) {
+            $this->invoice($this->branchOne, ['invoice_number' => sprintf('INV-PAGE-%02d', $index)]);
+        }
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/invoices?search=INV-PAGE')
+            ->assertOk()
+            ->assertJsonPath('meta.per_page', 20)
+            ->assertJsonPath('meta.total', 20)
+            ->assertJsonCount(20, 'data');
+    }
+
+    public function test_invoices_with_the_same_created_date_keep_a_stable_order_across_pages(): void
+    {
+        $invoices = [];
+
+        for ($index = 1; $index <= 21; $index++) {
+            $invoices[] = $this->invoice($this->branchOne, [
+                'invoice_number' => sprintf('INV-STABLE-%02d', $index),
+                'created_date' => '2026-01-15',
+            ]);
+        }
+
+        $uri = '/api/v1/invoices?search=INV-STABLE&sort=created_date&direction=desc';
+
+        $pageOne = $this->actingAs($this->owner)->getJson($uri)
+            ->assertOk()->assertJsonCount(20, 'data');
+        $pageTwo = $this->actingAs($this->owner)->getJson($uri.'&page=2')
+            ->assertOk()->assertJsonCount(1, 'data');
+
+        $expected = collect($invoices)->pluck('id')->sortDesc()->values()->all();
+        $actual = [
+            ...collect($pageOne->json('data'))->pluck('id')->all(),
+            ...collect($pageTwo->json('data'))->pluck('id')->all(),
+        ];
+
+        $this->assertSame($expected, $actual);
     }
 
     /**

@@ -7,12 +7,13 @@ namespace App\Modules\Sales\Queries;
 use App\Models\Expense;
 use App\Models\User;
 use App\Support\BranchScope;
+use App\Support\Sorting;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 final class ExpenseList
 {
     /**
-     * @param  array{branch_id?: string|null, from?: string|null, to?: string|null}  $filters
+     * @param  array{branch_id?: string|null, from?: string|null, to?: string|null, sort?: string|null, direction?: string|null}  $filters
      */
     public function paginate(User $actor, array $filters): LengthAwarePaginator
     {
@@ -36,9 +37,19 @@ final class ExpenseList
             $query->whereDate('incurred_at', '<=', $filters['to']);
         }
 
-        return $query
-            ->orderByDesc('incurred_at')
-            ->paginate(15)
-            ->withQueryString();
+        $sort = Sorting::resolve(
+            $filters,
+            $actor->role,
+            ['incurred_at', 'amount', 'description', 'cashier_name', 'type', 'category', 'branch_id', 'created_at'],
+            ['amount' => ['designer', 'production']]
+        );
+
+        if ($sort === null) {
+            $query->orderByDesc('incurred_at');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->paginate(20)->withQueryString();
     }
 }

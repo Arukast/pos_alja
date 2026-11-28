@@ -57,6 +57,8 @@ final class InvoiceController extends Controller
                 ? (int) $validated['pickup_status']
                 : null,
             'search' => $search === '' ? null : $search,
+            'sort' => $request->query('sort'),
+            'direction' => $request->query('direction'),
         ]);
 
         if ($actor->role === 'production') {

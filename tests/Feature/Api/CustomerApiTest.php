@@ -501,4 +501,82 @@ final class CustomerApiTest extends TestCase
 
         $this->actingAs($production)->getJson('/api/v1/customers')->assertForbidden();
     }
+
+    /** Sorting rejects an unknown column with a 422 on the sort key. */
+    public function test_customer_list_rejects_unknown_sort_column(): void
+    {
+        $branch = Branch::create(['name' => 'Sort Guard Branch', 'code' => 'SGD']);
+        $designer = User::factory()->create(['role' => 'designer', 'branch_id' => $branch->id]);
+
+        $this->actingAs($designer)->getJson('/api/v1/customers?sort=not_a_column')
+            ->assertUnprocessable()->assertJsonValidationErrors(['sort']);
+    }
+
+    /** Sorting rejects an invalid direction with a 422 on the direction key. */
+    public function test_customer_list_rejects_invalid_direction(): void
+    {
+        $branch = Branch::create(['name' => 'Direction Guard Branch', 'code' => 'DGD']);
+        $designer = User::factory()->create(['role' => 'designer', 'branch_id' => $branch->id]);
+
+        $this->actingAs($designer)->getJson('/api/v1/customers?sort=name&direction=sideways')
+            ->assertUnprocessable()->assertJsonValidationErrors(['direction']);
+    }
+
+    /** The customer list sorts a visible persisted column in both directions. */
+    public function test_customer_list_sorts_by_allowed_column_in_both_directions(): void
+    {
+        $branch = Branch::create(['name' => 'Sort Branch', 'code' => 'SRT']);
+        $designer = User::factory()->create(['role' => 'designer', 'branch_id' => $branch->id]);
+
+        foreach (['Aaa Sortable Customer', 'Zzz Sortable Customer'] as $name) {
+            Customer::create([
+                'name' => $name,
+                'institution' => 'Sekolah',
+                'institutions' => ['Sekolah'],
+            ]);
+        }
+
+        $this->actingAs($designer)->getJson('/api/v1/customers?search=Sortable&sort=name')
+            ->assertOk()->assertJsonPath('data.0.name', 'Aaa Sortable Customer');
+
+        $this->actingAs($designer)->getJson('/api/v1/customers?search=Sortable&sort=name&direction=desc')
+            ->assertOk()->assertJsonPath('data.0.name', 'Zzz Sortable Customer');
+    }
+
+    /** Role guards still deny guests and production when a sort is supplied. */
+    public function test_customer_sort_does_not_bypass_role_guards(): void
+    {
+        $this->getJson('/api/v1/customers?sort=name')->assertUnauthorized();
+
+        $branch = Branch::create(['name' => 'Sort Role Branch', 'code' => 'SRB']);
+        $production = User::factory()->create(['role' => 'production', 'branch_id' => $branch->id]);
+
+        $this->actingAs($production)->getJson('/api/v1/customers?sort=name')->assertForbidden();
+    }
+
+    /** A sorted customer list keeps twenty rows on page one and does not repeat rows across pages. */
+    public function test_customer_sorted_pagination_keeps_twenty_rows_per_page(): void
+    {
+        $branch = Branch::create(['name' => 'Sort Page Branch', 'code' => 'SPG']);
+        $designer = User::factory()->create(['role' => 'designer', 'branch_id' => $branch->id]);
+
+        foreach (range(1, 21) as $number) {
+            Customer::create([
+                'name' => sprintf('Sortable %02d', $number),
+                'institution' => 'Sekolah',
+                'institutions' => ['Sekolah'],
+            ]);
+        }
+
+        $pageOne = $this->actingAs($designer)
+            ->getJson('/api/v1/customers?search=Sortable&sort=name&direction=desc')
+            ->assertOk()->assertJsonPath('meta.per_page', 20)->assertJsonCount(20, 'data');
+
+        $pageTwo = $this->actingAs($designer)
+            ->getJson('/api/v1/customers?search=Sortable&sort=name&direction=desc&page=2')
+            ->assertOk()->assertJsonCount(1, 'data');
+
+        $this->assertSame('Sortable 21', $pageOne->json('data.0.name'));
+        $this->assertSame('Sortable 01', $pageTwo->json('data.0.name'));
+    }
 }

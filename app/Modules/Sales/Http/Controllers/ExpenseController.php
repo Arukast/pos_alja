@@ -36,6 +36,8 @@ final class ExpenseController extends Controller
             'branch_id' => is_string($branchId) ? $branchId : null,
             'from' => is_string($from) ? $from : null,
             'to' => is_string($to) ? $to : null,
+            'sort' => $request->query('sort'),
+            'direction' => $request->query('direction'),
         ]));
     }
 

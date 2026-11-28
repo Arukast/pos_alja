@@ -46,8 +46,7 @@ final class ProductController extends Controller
             '0', 'false' => false,
             default => null,
         };
-        $includeDeleted = $actor instanceof User
-            && $actor->role === 'owner'
+        $includeDeleted = $actor->role === 'owner'
             && $request->boolean('include_deleted');
 
         return ProductResource::collection($queries->products($actor, [

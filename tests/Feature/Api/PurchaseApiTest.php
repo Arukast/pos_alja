@@ -10,8 +10,10 @@ use App\Models\MaterialBranchStock;
 use App\Models\ProductCategory;
 use App\Models\Purchase;
 use App\Models\User;
+use App\Modules\Inventory\Queries\PurchaseList;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class PurchaseApiTest extends TestCase
@@ -125,7 +127,7 @@ class PurchaseApiTest extends TestCase
         $this->seedPurchase($this->branchTwo, $this->owner, 'Branch Two Supplier');
 
         $response = $this->actingAs($this->manager)
-            ->getJson('/api/v1/purchases?branch_id='.$this->branchTwo->id)
+            ->getJson('/api/v1/purchases?branch_id='.$this->branchTwo->id.'&sort=supplier&direction=asc')
             ->assertOk();
 
         $suppliers = collect($response->json('data'))->pluck('supplier')->all();
@@ -551,6 +553,71 @@ class PurchaseApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.items.0.material.name', 'Material A')
             ->assertJsonPath('data.0.items.0.material.unit', 'lembar');
+    }
+
+    public function test_purchase_list_rejects_unknown_sort_column(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/purchases?sort=not_a_column')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+    }
+
+    public function test_purchase_list_rejects_invalid_direction(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/purchases?sort=purchased_at&direction=sideways')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('direction');
+    }
+
+    public function test_purchase_list_sorts_by_allowed_column_in_both_directions(): void
+    {
+        $this->seedPurchase($this->branchOne, $this->manager, 'Aaa Supplier');
+        $this->seedPurchase($this->branchOne, $this->manager, 'Zzz Supplier');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/purchases?sort=supplier')
+            ->assertOk()
+            ->assertJsonPath('data.0.supplier', 'Aaa Supplier');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/purchases?sort=supplier&direction=desc')
+            ->assertOk()
+            ->assertJsonPath('data.0.supplier', 'Zzz Supplier');
+    }
+
+    public function test_purchase_total_amount_sort_is_restricted_for_roles_that_cannot_see_it(): void
+    {
+        try {
+            app(PurchaseList::class)->paginate($this->cashier, null, ['sort' => 'total_amount']);
+            $this->fail('A cashier must not be able to sort by purchase total amount.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('sort', $exception->errors());
+        }
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/purchases?sort=total_amount')
+            ->assertOk();
+    }
+
+    public function test_purchase_list_is_paginated_at_twenty_per_page(): void
+    {
+        for ($index = 1; $index <= 21; $index++) {
+            $this->seedPurchase($this->branchOne, $this->manager, "Supplier {$index}");
+        }
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/purchases')
+            ->assertOk()
+            ->assertJsonPath('meta.per_page', 20)
+            ->assertJsonPath('meta.total', 21)
+            ->assertJsonCount(20, 'data');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/purchases?page=2')
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
     }
 
     /**

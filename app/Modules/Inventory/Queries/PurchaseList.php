@@ -7,12 +7,19 @@ namespace App\Modules\Inventory\Queries;
 use App\Models\Purchase;
 use App\Models\User;
 use App\Support\BranchScope;
+use App\Support\Sorting;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 final class PurchaseList
 {
-    public function paginate(User $actor, ?string $branchId = null): LengthAwarePaginator
-    {
+    /**
+     * @param  array{sort?: string|null, direction?: string|null}  $filters
+     */
+    public function paginate(
+        User $actor,
+        ?string $branchId = null,
+        array $filters = []
+    ): LengthAwarePaginator {
         $query = Purchase::query()->with(['branch', 'user', 'items.material']);
 
         if ($actor->role === 'owner') {
@@ -23,10 +30,19 @@ final class PurchaseList
             BranchScope::apply($query, $actor);
         }
 
-        return $query
-            ->orderByDesc('purchased_at')
-            ->orderByDesc('created_at')
-            ->paginate(15)
-            ->withQueryString();
+        $sort = Sorting::resolve(
+            $filters,
+            $actor->role,
+            ['purchased_at', 'supplier', 'total_amount', 'notes', 'created_at'],
+            ['total_amount' => ['cashier', 'designer', 'production']]
+        );
+
+        if ($sort === null) {
+            $query->orderByDesc('purchased_at')->orderByDesc('created_at');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->paginate(20)->withQueryString();
     }
 }
