@@ -115,7 +115,7 @@ class AttributeQuantityQuoteTest extends TestCase
         $this->assertSame(1.0, $result['quantity']);
     }
 
-    public function test_linked_material_cost_is_not_added(): void
+    public function test_linked_material_price_and_cost_scale_with_count(): void
     {
         $this->attribute->update(['material_id' => $this->linkedMaterial->id]);
 
@@ -124,13 +124,88 @@ class AttributeQuantityQuoteTest extends TestCase
         $this->actingAs($this->designer)
             ->postJson('/api/v1/quotes', $this->payload(['attribute_quantities' => $quantities]))
             ->assertOk()
-            // 1000 + 2000 + 2 x 1500; the linked film is not part of quote pricing.
+            // 1000 + 2000 + (1500 + 99000) x 2.
+            ->assertJsonPath('quote.unit_price', '204000.00')
+            ->assertJsonPath('quote.subtotal', '204000.00');
+
+        $result = $this->serviceCalculate(['attribute_quantities' => $quantities]);
+
+        // 500 + 1000 + (700 + 88000) x 2.
+        $this->assertSame('178900.00', $result['unit_cost']);
+        $this->assertSame('178900.00', $result['cost']);
+    }
+
+    public function test_zero_attribute_price_still_charges_linked_material(): void
+    {
+        $this->attribute->update([
+            'material_id' => $this->linkedMaterial->id,
+            'price' => 0,
+            'cost' => 0,
+        ]);
+
+        $quantities = [$this->attribute->id => 2];
+
+        $this->actingAs($this->designer)
+            ->postJson('/api/v1/quotes', $this->payload(['attribute_quantities' => $quantities]))
+            ->assertOk()
+            // 1000 + 2000 + (0 + 99000) x 2.
+            ->assertJsonPath('quote.unit_price', '201000.00')
+            ->assertJsonPath('quote.subtotal', '201000.00');
+
+        $result = $this->serviceCalculate(['attribute_quantities' => $quantities]);
+
+        // 500 + 1000 + (0 + 88000) x 2.
+        $this->assertSame('177500.00', $result['unit_cost']);
+        $this->assertSame('177500.00', $result['cost']);
+    }
+
+    public function test_linked_material_follows_quantity_and_area_multiplier(): void
+    {
+        $this->product->update(['selling_unit' => 'm2']);
+        $this->attribute->update(['material_id' => $this->linkedMaterial->id]);
+
+        $quantities = [$this->attribute->id => 2];
+
+        $this->actingAs($this->designer)
+            ->postJson('/api/v1/quotes', $this->payload([
+                'attribute_quantities' => $quantities,
+                'quantity' => 2,
+                'width' => 2,
+                'length' => 3,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('quote.unit_price', '204000.00')
+            ->assertJsonPath('quote.area', 6)
+            ->assertJsonPath('quote.quantity', 2)
+            // 204000 x 2 x (2 x 3).
+            ->assertJsonPath('quote.subtotal', '2448000.00');
+
+        $result = $this->serviceCalculate([
+            'attribute_quantities' => $quantities,
+            'quantity' => 2,
+            'width' => 2,
+            'length' => 3,
+        ]);
+
+        // 178900 x 2 x 6.
+        $this->assertSame('2146800.00', $result['cost']);
+    }
+
+    public function test_soft_deleted_linked_material_is_not_charged(): void
+    {
+        $this->attribute->update(['material_id' => $this->linkedMaterial->id]);
+        $this->linkedMaterial->delete();
+
+        $quantities = [$this->attribute->id => 2];
+
+        $this->actingAs($this->designer)
+            ->postJson('/api/v1/quotes', $this->payload(['attribute_quantities' => $quantities]))
+            ->assertOk()
             ->assertJsonPath('quote.unit_price', '6000.00')
             ->assertJsonPath('quote.subtotal', '6000.00');
 
         $result = $this->serviceCalculate(['attribute_quantities' => $quantities]);
 
-        // 500 + 1000 + 2 x 700; no 88000 linked material cost.
         $this->assertSame('2900.00', $result['unit_cost']);
         $this->assertSame('2900.00', $result['cost']);
     }
@@ -249,11 +324,11 @@ class AttributeQuantityQuoteTest extends TestCase
      */
     private function serviceCalculate(array $overrides = []): array
     {
-        return app(QuotePricingService::class)->calculate(array_merge($this->payload($overrides), [
+        return app(QuotePricingService::class)->calculate(array_merge([
             'width' => 0,
             'length' => 0,
             'customer_type' => 'Reguler',
             'branch_id' => $this->branch->id,
-        ]));
+        ], $this->payload($overrides)));
     }
 }
