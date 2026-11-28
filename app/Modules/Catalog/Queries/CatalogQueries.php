@@ -19,26 +19,51 @@ use Illuminate\Pagination\LengthAwarePaginator;
 final class CatalogQueries
 {
     /**
+     * @param  array{sort?: mixed, direction?: mixed}  $filters
      * @return Collection<int, ProductCategory>
      */
-    public function categories(): Collection
+    public function categories(array $filters = []): Collection
     {
-        return ProductCategory::query()->withCount('products')->orderBy('name')->get();
+        $sort = Sorting::resolve($filters, '', ['name', 'description', 'is_active'], []);
+
+        $query = ProductCategory::query()->withCount('products');
+
+        if ($sort === null) {
+            $query->orderBy('name');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->get();
     }
 
     /**
+     * @param  array{sort?: mixed, direction?: mixed}  $filters
      * @return Collection<int, AttributeType>
      */
-    public function attributeTypes(): Collection
+    public function attributeTypes(array $filters = []): Collection
     {
-        return AttributeType::query()->orderBy('sort_order')->orderBy('name')->get();
+        $sort = Sorting::resolve($filters, '', ['name', 'slug', 'sort_order', 'is_active'], []);
+
+        $query = AttributeType::query();
+
+        if ($sort === null) {
+            $query->orderBy('sort_order')->orderBy('name');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->get();
     }
 
     /**
+     * @param  array{sort?: mixed, direction?: mixed}  $filters
      * @return Collection<int, Attribute>
      */
-    public function attributes(User $actor, ?string $branchId): Collection
+    public function attributes(User $actor, ?string $branchId, array $filters = []): Collection
     {
+        $sort = Sorting::resolve($filters, $actor->role, ['name', 'price', 'cost', 'is_active'], []);
+
         $query = Attribute::query()->with(['branch', 'typeInfo']);
 
         if ($actor->role === 'owner') {
@@ -52,7 +77,13 @@ final class CatalogQueries
             });
         }
 
-        return $query->orderBy('name')->get();
+        if ($sort === null) {
+            $query->orderBy('name');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->get();
     }
 
     /**

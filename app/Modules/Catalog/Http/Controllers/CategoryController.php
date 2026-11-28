@@ -14,16 +14,20 @@ use App\Modules\Catalog\Http\Requests\UpdateCategoryRequest;
 use App\Modules\Catalog\Http\Resources\CategoryResource;
 use App\Modules\Catalog\Queries\CatalogQueries;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
 
 final class CategoryController extends Controller
 {
-    public function index(CatalogQueries $queries): AnonymousResourceCollection
+    public function index(Request $request, CatalogQueries $queries): AnonymousResourceCollection
     {
         Gate::authorize('viewCategories', ProductCategory::class);
 
-        return CategoryResource::collection($queries->categories());
+        return CategoryResource::collection($queries->categories([
+            'sort' => $request->query('sort'),
+            'direction' => $request->query('direction'),
+        ]));
     }
 
     public function store(StoreCategoryRequest $request, CreateCategory $action): JsonResponse

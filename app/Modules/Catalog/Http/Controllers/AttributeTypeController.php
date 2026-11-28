@@ -14,16 +14,20 @@ use App\Modules\Catalog\Http\Requests\UpdateAttributeTypeRequest;
 use App\Modules\Catalog\Http\Resources\AttributeTypeResource;
 use App\Modules\Catalog\Queries\CatalogQueries;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
 
 final class AttributeTypeController extends Controller
 {
-    public function index(CatalogQueries $queries): AnonymousResourceCollection
+    public function index(Request $request, CatalogQueries $queries): AnonymousResourceCollection
     {
         Gate::authorize('viewAny', AttributeType::class);
 
-        return AttributeTypeResource::collection($queries->attributeTypes());
+        return AttributeTypeResource::collection($queries->attributeTypes([
+            'sort' => $request->query('sort'),
+            'direction' => $request->query('direction'),
+        ]));
     }
 
     public function store(StoreAttributeTypeRequest $request, CreateAttributeType $action): JsonResponse
