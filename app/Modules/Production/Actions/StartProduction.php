@@ -9,6 +9,7 @@ use App\Models\OrderStatusLog;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\InventoryService;
+use App\Services\ProductionMaterialUsage;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -18,6 +19,7 @@ final class StartProduction
     public function __construct(
         private readonly InventoryService $inventory,
         private readonly AuditLogger $audit,
+        private readonly ProductionMaterialUsage $materialUsage,
     ) {}
 
     public function execute(Order $order, User $operator): Order
@@ -60,37 +62,34 @@ final class StartProduction
                 ]);
             }
 
+            $branchId = $operator->branch_id ?? $locked->invoice?->branch_id;
+            $usageLines = $branchId !== null
+                ? $this->materialUsage->usageLines($locked, $branchId)
+                : [];
+
             $locked->status = 1;
             $locked->operator_id = $operator->id;
             $locked->save();
 
             $materialUsage = [];
 
-            if ($locked->material_id !== null) {
-                $quantity = $unit === 'm2'
-                    ? $area * (float) $locked->quantity
-                    : (float) $locked->quantity;
+            foreach ($usageLines as $line) {
+                $usageLedger = $this->inventory->deductStockOnPrint(
+                    $line['material_id'],
+                    $line['quantity'],
+                    $branchId,
+                    $locked->id,
+                    $operator,
+                );
 
-                $branchId = $operator->branch_id ?? $locked->invoice?->branch_id;
-
-                if ($branchId !== null) {
-                    $usageLedger = $this->inventory->deductStockOnPrint(
-                        $locked->material_id,
-                        $quantity,
-                        $branchId,
-                        $locked->id,
-                        $operator,
-                    );
-
-                    $materialUsage[] = [
-                        'material_id' => $locked->material_id,
-                        'quantity' => round($quantity, 2),
-                        'stock_before' => (float) $usageLedger->initial_stock,
-                        'stock_after' => (float) $usageLedger->remaining_stock,
-                        'ledger_id' => $usageLedger->id,
-                        'direction' => 'usage',
-                    ];
-                }
+                $materialUsage[] = [
+                    'material_id' => $line['material_id'],
+                    'quantity' => round($line['quantity'], 2),
+                    'stock_before' => (float) $usageLedger->initial_stock,
+                    'stock_after' => (float) $usageLedger->remaining_stock,
+                    'ledger_id' => $usageLedger->id,
+                    'direction' => 'usage',
+                ];
             }
 
             OrderStatusLog::create([
