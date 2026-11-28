@@ -1,8 +1,11 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Database\Seeders;
 
 use App\Models\Attribute;
+use App\Models\AttributeType;
 use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Expense;
@@ -17,6 +20,7 @@ use App\Models\ProductQuantityDiscount;
 use App\Models\StockLedger;
 use App\Models\User;
 use App\Models\WastedMaterial;
+use App\Support\AttributeTypeBackfill;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -24,6 +28,8 @@ use Illuminate\Support\Str;
 
 class HugeDatasetSeeder extends Seeder
 {
+    public function __construct(public readonly int $days = 91) {}
+
     public function run(): void
     {
         // Prevent event dispatching during massive seed for performance
@@ -37,16 +43,19 @@ class HugeDatasetSeeder extends Seeder
                 'name' => 'Jakarta Main',
                 'address' => 'Jl. Sudirman No. 1, Jakarta',
                 'phone' => '021-111111',
+                'reseller_discount_percent' => '10.00',
             ]),
             Branch::create([
                 'name' => 'Bandung Branch',
                 'address' => 'Jl. Dago No. 10, Bandung',
                 'phone' => '022-222222',
+                'reseller_discount_percent' => '10.00',
             ]),
             Branch::create([
                 'name' => 'Surabaya Branch',
                 'address' => 'Jl. Tunjungan No. 5, Surabaya',
                 'phone' => '031-333333',
+                'reseller_discount_percent' => '10.00',
             ]),
         ];
 
@@ -143,17 +152,17 @@ class HugeDatasetSeeder extends Seeder
 
         // 3. Products
         $products = [
-            ['name' => 'Merchandise', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Merchandise']->id],
-            ['name' => 'Jasa Desain', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Jasa Desain']->id],
-            ['name' => 'Display', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Display']->id],
-            ['name' => 'Print Kertas', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Print Kertas']->id],
-            ['name' => 'Large Format', 'selling_unit' => 'm2', 'product_category_id' => $categoriesMap['Large Format']->id],
-            ['name' => 'ID Card', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['ID Card']->id],
-            ['name' => 'Stempel', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Stempel']->id],
-            ['name' => 'Kartu Nama', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Kartu Nama']->id],
-            ['name' => 'Produk Jadi', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Produk Jadi']->id],
-            ['name' => 'NOTA', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['NOTA']->id],
-            ['name' => 'DTF Large Format', 'selling_unit' => 'm2', 'product_category_id' => $categoriesMap['DTF Large Format']->id],
+            ['name' => 'Merchandise', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Merchandise']->id, 'price' => '25000.00', 'cost' => '15000.00', 'requires_material' => false, 'uses_attributes' => false],
+            ['name' => 'Jasa Desain', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Jasa Desain']->id, 'price' => '150000.00', 'cost' => '0.00', 'requires_material' => false, 'uses_attributes' => false],
+            ['name' => 'Display', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Display']->id, 'price' => '75000.00', 'cost' => '45000.00', 'requires_material' => false, 'uses_attributes' => true],
+            ['name' => 'Print Kertas', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Print Kertas']->id, 'price' => '3500.00', 'cost' => '1200.00', 'requires_material' => true, 'uses_attributes' => true],
+            ['name' => 'Large Format', 'selling_unit' => 'm2', 'product_category_id' => $categoriesMap['Large Format']->id, 'price' => '25000.00', 'cost' => '8000.00', 'requires_material' => true, 'uses_attributes' => true],
+            ['name' => 'ID Card', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['ID Card']->id, 'price' => '10000.00', 'cost' => '3500.00', 'requires_material' => false, 'uses_attributes' => true],
+            ['name' => 'Stempel', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Stempel']->id, 'price' => '25000.00', 'cost' => '8000.00', 'requires_material' => false, 'uses_attributes' => true],
+            ['name' => 'Kartu Nama', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Kartu Nama']->id, 'price' => '35000.00', 'cost' => '12000.00', 'requires_material' => false, 'uses_attributes' => true],
+            ['name' => 'Produk Jadi', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Produk Jadi']->id, 'price' => '50000.00', 'cost' => '30000.00', 'requires_material' => false, 'uses_attributes' => false],
+            ['name' => 'NOTA', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['NOTA']->id, 'price' => '5000.00', 'cost' => '1500.00', 'requires_material' => false, 'uses_attributes' => false],
+            ['name' => 'DTF Large Format', 'selling_unit' => 'm2', 'product_category_id' => $categoriesMap['DTF Large Format']->id, 'price' => '35000.00', 'cost' => '15000.00', 'requires_material' => true, 'uses_attributes' => true],
         ];
 
         $productModels = [];
@@ -163,10 +172,11 @@ class HugeDatasetSeeder extends Seeder
 
         // Create global materials first
         $globalMaterials = [
-            ['name' => 'Flexi China 280g', 'product_category_id' => $categoriesMap['Large Format']->id, 'type' => 'Outdoor', 'dimensions' => '3.2m', 'unit' => 'm2', 'cost' => 8000, 'price' => 15000],
-            ['name' => 'Flexi Korea 440g', 'product_category_id' => $categoriesMap['Large Format']->id, 'type' => 'Outdoor', 'dimensions' => '3.2m', 'unit' => 'm2', 'cost' => 15000, 'price' => 30000],
-            ['name' => 'Art Paper 260g A3+', 'product_category_id' => $categoriesMap['Print Kertas']->id, 'type' => 'Kertas', 'dimensions' => '32x48cm', 'unit' => 'lembar', 'cost' => 1200, 'price' => 3500],
-            ['name' => 'HVS 80g A4', 'product_category_id' => $categoriesMap['Print Kertas']->id, 'type' => 'Kertas', 'dimensions' => '21x29.7cm', 'unit' => 'lembar', 'cost' => 150, 'price' => 500],
+            ['name' => 'Flexi China 280g', 'product_category_id' => $categoriesMap['Large Format']->id, 'type' => 'Outdoor', 'dimensions' => '3.2m', 'unit' => 'm2', 'cost' => '8000.00', 'price' => '15000.00'],
+            ['name' => 'Flexi Korea 440g', 'product_category_id' => $categoriesMap['Large Format']->id, 'type' => 'Outdoor', 'dimensions' => '3.2m', 'unit' => 'm2', 'cost' => '15000.00', 'price' => '30000.00'],
+            ['name' => 'Art Paper 260g A3+', 'product_category_id' => $categoriesMap['Print Kertas']->id, 'type' => 'Kertas', 'dimensions' => '32x48cm', 'unit' => 'lembar', 'cost' => '1200.00', 'price' => '3500.00'],
+            ['name' => 'HVS 80g A4', 'product_category_id' => $categoriesMap['Print Kertas']->id, 'type' => 'Kertas', 'dimensions' => '21x29.7cm', 'unit' => 'lembar', 'cost' => '150.00', 'price' => '500.00'],
+            ['name' => 'DTF Film 60cm', 'product_category_id' => $categoriesMap['DTF Large Format']->id, 'type' => 'Film', 'dimensions' => '60cm', 'unit' => 'm2', 'cost' => '25000.00', 'price' => '45000.00'],
         ];
 
         $materialModels = [];
@@ -175,8 +185,11 @@ class HugeDatasetSeeder extends Seeder
         }
 
         // 4. Materials and Attributes per branch
+        AttributeTypeBackfill::run();
+
         $materialsByBranch = [];
         $printOptionsByBranch = [];
+        $attributesByBranch = [];
 
         foreach ($branches as $branch) {
             // Materials
@@ -185,6 +198,7 @@ class HugeDatasetSeeder extends Seeder
                 'Flexi Korea 440g' => ['current_stock' => 3000, 'min_stock' => 30],
                 'Art Paper 260g A3+' => ['current_stock' => 10000, 'min_stock' => 100],
                 'HVS 80g A4' => ['current_stock' => 50000, 'min_stock' => 500],
+                'DTF Film 60cm' => ['current_stock' => 2000, 'min_stock' => 20],
             ];
 
             $materialsByBranch[$branch->id] = [];
@@ -203,16 +217,42 @@ class HugeDatasetSeeder extends Seeder
 
             // Attributes
             $attributes = [
-                ['name' => 'Laminating Glossy', 'type' => 'finishing', 'branch_id' => $branch->id, 'price' => 3000, 'cost' => 1500],
-                ['name' => 'Laminating Doff', 'type' => 'finishing', 'branch_id' => $branch->id, 'price' => 0, 'cost' => 0],
-                ['name' => 'Mata Ayam (Eyelets)', 'type' => 'finishing', 'branch_id' => $branch->id, 'price' => 0, 'cost' => 0],
-                ['name' => 'Half Cut (Stiker)', 'type' => 'cut', 'branch_id' => $branch->id, 'price' => 0, 'cost' => 0],
-                ['name' => 'Die Cut (Stiker)', 'type' => 'cut', 'branch_id' => $branch->id, 'price' => 0, 'cost' => 0],
-                ['name' => 'X-Banner Stand', 'type' => 'display', 'branch_id' => $branch->id, 'price' => 0, 'cost' => 0],
+                ['name' => 'Laminating Glossy', 'type' => 'finishing', 'branch_id' => $branch->id, 'price' => '3000.00', 'cost' => '1500.00', 'material_id' => $materialModels['Flexi China 280g']->id, 'is_active' => true],
+                ['name' => 'Laminating Doff', 'type' => 'finishing', 'branch_id' => $branch->id, 'price' => '0.00', 'cost' => '0.00', 'is_active' => true],
+                ['name' => 'Mata Ayam (Eyelets)', 'type' => 'finishing', 'branch_id' => $branch->id, 'price' => '0.00', 'cost' => '0.00', 'is_active' => true],
+                ['name' => 'Half Cut (Stiker)', 'type' => 'cut', 'branch_id' => $branch->id, 'price' => '0.00', 'cost' => '0.00', 'is_active' => true],
+                ['name' => 'Die Cut (Stiker)', 'type' => 'cut', 'branch_id' => $branch->id, 'price' => '0.00', 'cost' => '0.00', 'is_active' => true],
+                ['name' => 'X-Banner Stand', 'type' => 'display', 'branch_id' => $branch->id, 'price' => '0.00', 'cost' => '0.00', 'is_active' => true],
             ];
 
             foreach ($attributes as $a) {
-                Attribute::create($a);
+                $attributesByBranch[$branch->id][] = Attribute::create($a);
+            }
+
+            $attributeTypeIds = AttributeType::query()
+                ->whereIn('slug', collect($attributes)->pluck('type')->unique()->values()->all())
+                ->pluck('id')
+                ->values()
+                ->all();
+            $attributeIds = collect($attributesByBranch[$branch->id])->pluck('id')->values()->all();
+
+            foreach ($productModels as $product) {
+                $matchingMaterialIds = collect($materialModels)
+                    ->where('product_category_id', $product->product_category_id)
+                    ->pluck('id')
+                    ->values()
+                    ->all();
+
+                if ($matchingMaterialIds !== []) {
+                    $product->materials()->sync($matchingMaterialIds);
+                }
+
+                if (! $product->uses_attributes) {
+                    continue;
+                }
+
+                $product->attributeTypes()->sync($attributeTypeIds);
+                $product->compatibleAttributes()->syncWithoutDetaching($attributeIds);
             }
 
             $printOptionsByBranch[$branch->id] = [
@@ -237,17 +277,21 @@ class HugeDatasetSeeder extends Seeder
         // 5. Customers
         $customers = [];
         for ($i = 1; $i <= 150; $i++) {
+            $isPartner = $i % 5 === 0;
+            $institution = $isPartner ? 'Bisnis/Perusahaan' : 'Masyarakat/Retail';
             $customers[] = Customer::create([
                 'name' => 'Customer '.($i % 2 === 0 ? 'Partner ' : 'Retail ').$i,
                 'phone' => '0812'.rand(10000000, 99999999),
                 'address' => 'Jl. Example No. '.$i.', City',
                 'email' => "customer{$i}@example.com",
-                'type' => $i % 5 === 0 ? 'Mitra' : 'Reguler',
+                'type' => $isPartner ? 'Mitra' : 'Reguler',
+                'institutions' => [$institution],
+                'institution' => $institution,
             ]);
         }
 
-        // 6. Generate Massive Historical Data (last 90 days)
-        $startDate = now()->subDays(90);
+        // 6. Generate Massive Historical Data (day cap defaults to 91 days)
+        $startDate = now()->subDays($this->days - 1);
         $totalInvoices = 0;
 
         // Pre-create some random files/names
@@ -255,7 +299,7 @@ class HugeDatasetSeeder extends Seeder
 
         // We will seed in a transaction block for speed
         DB::transaction(function () use ($branches, $designersByBranch, $cashiersByBranch, $operatorsByBranch, $printOptionsByBranch, $customers, $startDate, $fileNames, &$totalInvoices, $productModels) {
-            for ($day = 0; $day <= 90; $day++) {
+            for ($day = 0; $day < $this->days; $day++) {
                 $currentSimulatedDate = (clone $startDate)->addDays($day);
 
                 foreach ($branches as $branch) {
@@ -267,7 +311,7 @@ class HugeDatasetSeeder extends Seeder
                         $createdTime = (clone $currentSimulatedDate)->setHour(rand(8, 20))->setMinute(rand(0, 59));
 
                         $branchCode = ($branch->name === 'Jakarta Main') ? 'JKT' : (($branch->name === 'Bandung Branch') ? 'BDG' : 'SUB');
-                        $invoiceNumber = 'INV-'.$branchCode.'-'.$createdTime->format('Ymd').'-'.str_pad($inv, 4, '0', STR_PAD_LEFT);
+                        $invoiceNumber = 'INV-'.$branchCode.'-'.$createdTime->format('Ymd').'-'.str_pad((string) $inv, 4, '0', STR_PAD_LEFT);
 
                         $customer = $customers[array_rand($customers)];
                         $designer = $designersByBranch[$branch->id][array_rand($designersByBranch[$branch->id])];
@@ -286,13 +330,13 @@ class HugeDatasetSeeder extends Seeder
 
                         // Determine pickup status
                         $pickupStatus = ($status === 2 && rand(1, 10) <= 9) ? 1 : 0;
-                        $pickupDate = $pickupStatus ? (clone $createdTime)->addHours(rand(2, 48))->toIso8601String() : null;
+                        $pickupDate = $pickupStatus ? (clone $createdTime)->addHours(rand(2, 48))->toDateString() : null;
 
                         // Create invoice placeholder first
                         $invoice = Invoice::create([
                             'invoice_number' => $invoiceNumber,
                             'branch_id' => $branch->id,
-                            'created_date' => $createdTime->toIso8601String(),
+                            'created_date' => $createdTime->toDateString(),
                             'customer_id' => $customer->id,
                             'designer_id' => $designer->id,
                             'status' => $status,
@@ -302,9 +346,10 @@ class HugeDatasetSeeder extends Seeder
                             'grand_total' => 0,
                             'total_cost' => 0,
                             'total_profit' => 0,
-                            'deadline' => (clone $createdTime)->addDays(rand(1, 3))->toIso8601String(),
+                            'deadline' => (clone $createdTime)->addDays(rand(1, 3))->toDateString(),
                             'pickup_status' => $pickupStatus,
                             'pickup_date' => $pickupDate,
+                            'institution' => $customer->institution,
                         ]);
 
                         // Generate 1 to 3 orders for this invoice
@@ -321,6 +366,8 @@ class HugeDatasetSeeder extends Seeder
 
                             $qty = rand(1, 50);
                             $area = 0.0;
+                            $width = null;
+                            $length = null;
                             $unitPrice = (float) $material->price;
                             $unitCost = (float) $material->cost;
 
@@ -345,6 +392,23 @@ class HugeDatasetSeeder extends Seeder
                             $orderStatus = ($status === 2) ? 2 : rand(0, 2);
                             $operator = ($orderStatus > 0) ? $operatorsByBranch[$branch->id][array_rand($operatorsByBranch[$branch->id])] : null;
 
+                            $selectedAttributes = [];
+                            $attributeQuantities = [];
+
+                            if ($product->uses_attributes) {
+                                $compatibleByType = $product->compatibleAttributes()
+                                    ->where('branch_id', $branch->id)
+                                    ->get()
+                                    ->groupBy('type');
+
+                                // One option per type, matching the quote/invoice rule.
+                                foreach ($compatibleByType->random(min(rand(1, 2), $compatibleByType->count())) as $group) {
+                                    $attribute = $group->random();
+                                    $selectedAttributes[] = $attribute->id;
+                                    $attributeQuantities[$attribute->id] = rand(1, 5);
+                                }
+                            }
+
                             $order = Order::create([
                                 'invoice_id' => $invoice->id,
                                 'product_id' => $product->id,
@@ -356,12 +420,16 @@ class HugeDatasetSeeder extends Seeder
                                 'operator_id' => $operator?->id,
                                 'file_name' => $fileNames[array_rand($fileNames)],
                                 'area' => $area,
+                                'width' => $width,
+                                'length' => $length,
                                 'quantity' => $qty,
+                                'selected_attributes' => $selectedAttributes,
+                                'attribute_quantities' => $attributeQuantities,
                                 'unit_price' => $unitPrice,
                                 'subtotal' => $subtotal,
                                 'cost' => $cost,
                                 'profit' => $profit,
-                                'ordered_at' => $createdTime->toIso8601String(),
+                                'ordered_at' => $createdTime->toDateString(),
                                 'status' => $orderStatus,
                                 'pickup_status' => $pickupStatus,
                                 'pickup_date' => $pickupDate,
@@ -371,7 +439,7 @@ class HugeDatasetSeeder extends Seeder
                             if (rand(1, 100) <= 2) {
                                 WastedMaterial::create([
                                     'branch_id' => $branch->id,
-                                    'logged_at' => $createdTime->toIso8601String(),
+                                    'logged_at' => $createdTime->toDateString(),
                                     'material_id' => $material->id,
                                     'order_id' => $order->id,
                                     'designer_id' => $designer->id,
@@ -387,7 +455,7 @@ class HugeDatasetSeeder extends Seeder
                                 StockLedger::create([
                                     'branch_id' => $branch->id,
                                     'material_id' => $material->id,
-                                    'logged_at' => $createdTime->toIso8601String(),
+                                    'logged_at' => $createdTime->toDateString(),
                                     'initial_stock' => 1000,
                                     'added_stock' => rand(1, 10) * 100,
                                     'used_stock' => $qty,
@@ -440,8 +508,8 @@ class HugeDatasetSeeder extends Seeder
                             'total_profit' => $invoiceTotalProfit,
                             'dp_amount' => $dpAmount,
                             'accounts_receivable' => $ar,
-                            'dp_date' => $status === 1 ? $createdTime->toIso8601String() : null,
-                            'payment_date' => $status === 2 ? $createdTime->toIso8601String() : null,
+                            'dp_date' => $status === 1 ? $createdTime->toDateString() : null,
+                            'payment_date' => $status === 2 ? $createdTime->toDateString() : null,
                         ]);
                     }
 
@@ -450,7 +518,7 @@ class HugeDatasetSeeder extends Seeder
                     for ($exp = 1; $exp <= $expenseCount; $exp++) {
                         Expense::create([
                             'branch_id' => $branch->id,
-                            'incurred_at' => $currentSimulatedDate->setHour(rand(9, 17))->toIso8601String(),
+                            'incurred_at' => $currentSimulatedDate->setHour(rand(9, 17))->toDateString(),
                             'amount' => rand(10000, 150000),
                             'description' => ['Buying coffee', 'Office supplies', 'Staples', 'Cleaning supplies', 'Keyboard replacement'][rand(0, 4)],
                             'cashier_name' => $cashiersByBranch[$branch->id][array_rand($cashiersByBranch[$branch->id])]->name,
