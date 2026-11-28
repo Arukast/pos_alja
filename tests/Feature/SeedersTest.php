@@ -21,6 +21,7 @@ use App\Modules\Reporting\Queries\NetProfitQuery;
 use App\Support\Decimal;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\HugeDatasetSeeder;
+use Database\Seeders\MinimalUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -255,5 +256,27 @@ class SeedersTest extends TestCase
         }
 
         $this->assertSame($dispatcher, $connection->getEventDispatcher());
+    }
+
+    public function test_minimal_user_seeder_creates_one_user_per_valid_role_with_branch_scope(): void
+    {
+        $this->seed(MinimalUserSeeder::class);
+
+        $this->assertSame(5, User::query()->count());
+
+        $roles = User::query()->pluck('role')->all();
+        $expectedRoles = ['owner', 'manager', 'cashier', 'designer', 'production'];
+        sort($roles);
+        sort($expectedRoles);
+        $this->assertSame($expectedRoles, $roles);
+
+        $this->assertNull(User::query()->where('role', 'owner')->sole()->branch_id);
+
+        $branchId = Branch::sole()->id;
+        foreach (['manager', 'cashier', 'designer', 'production'] as $role) {
+            $user = User::query()->where('role', $role)->sole();
+            $this->assertNotNull($user->branch_id);
+            $this->assertSame($branchId, $user->branch_id);
+        }
     }
 }
