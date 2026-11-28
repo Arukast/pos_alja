@@ -27,6 +27,7 @@ final class AttributeResource extends JsonResource
                 ? $this->typeInfo->name
                 : $this->type,
             'price' => Decimal::money($this->price),
+            'material_id' => $this->material_id,
             'is_active' => (bool) $this->is_active,
             'branch_id' => $this->branch_id,
             'branch' => $this->branch ? [

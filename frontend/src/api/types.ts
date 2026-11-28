@@ -92,6 +92,7 @@ export interface Attribute {
     is_active: boolean;
     branch_id: string | null;
     branch: { id: string; name: string } | null;
+    material_id: string | null;
 }
 
 export interface Product {
@@ -219,6 +220,7 @@ export interface Order {
     length: string | null;
     quantity: string;
     selected_attributes: string[];
+    attribute_quantities?: Record<string, number>;
     unit_price?: string;
     subtotal?: string;
     cost?: string;

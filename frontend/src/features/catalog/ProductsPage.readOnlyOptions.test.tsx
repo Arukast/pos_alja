@@ -98,6 +98,7 @@ describe('read-only product modal compatibility options', () => {
             is_active: true,
             branch_id: null,
             branch: null,
+            material_id: null,
         };
         const product: Product = {
             id: 'p1',

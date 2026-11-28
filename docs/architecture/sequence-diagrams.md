@@ -723,6 +723,56 @@ sequenceDiagram
 
 No new permission or route is introduced: this is the existing start action with the C1 guard. The material and its unit come from the order snapshot (`orders.material_id`, eager-loaded as `order.material`), never from a pricing row. Fail, complete, and reopen use the existing paths; waste remains material-only, so a no-material order produces no waste row unless a material is supplied later.
 
+### 6.6 Attribute Material Consumption And Reversal
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor P as Production
+    participant SPA
+    participant API
+    participant Usage as ProductionMaterialUsage
+    participant Inventory
+    participant DB
+    participant R as Reverb
+
+    P->>SPA: Start a queued order saved with selected_attributes and attribute_quantities
+    SPA->>API: POST /api/v1/orders/{id}/start
+    API->>DB: BEGIN, lock order, require status 0
+    API->>Usage: usageLines(order, branch)
+    Usage->>DB: Load the order material by unit; load selected attributes withTrashed() and their linked materials
+    Usage->>Usage: One line per attribute at its count (default 1); aggregate with the order material per (branch, material); sort by material id
+    alt A linked material is soft-deleted, inactive, branch-inactive, or has no branch-stock row
+        Usage-->>API: 422 attributes "Bahan atribut pada pesanan ini tidak tersedia."
+        API-->>SPA: 422; status, stock, and ledgers unchanged
+    else Every linked material is available
+        Usage-->>API: Aggregated usage lines
+        API->>DB: Set status 1, operator, status log
+        loop Each aggregated line
+            API->>Inventory: deductStockOnPrint(material, quantity, branch, order, actor)
+            Inventory->>DB: Lock stock; usage ledger with the order reference
+        end
+        API->>DB: Audit ORDER_START with the aggregated material_usage entries, COMMIT
+        API-->>SPA: Order status 1
+        API->>R: OrderUpdated
+    end
+
+    P->>SPA: Mark the processing job failed with a note
+    SPA->>API: POST /api/v1/orders/{id}/fail {note}
+    API->>DB: BEGIN, lock order, require status 1 and note 3-255
+    API->>DB: Sum usage minus usage_reversal per material and branch, now including attribute lines
+    loop Each material with positive net usage
+        API->>Inventory: Apply usage_reversal for the net quantity
+        Inventory->>DB: Lock stock, add net usage, usage_reversal ledger with the order reference
+    end
+    API->>DB: Set status 3, keep the operator, status log with the note, COMMIT
+    API-->>SPA: Order status 3
+    API->>R: OrderUpdated
+    Note over P,API: Reopen (3 -> 0) clears the operator; the next start recomputes and deducts the same aggregated lines again.
+```
+
+The count map is set by the Designer (`Jumlah <name>` inputs for linked attributes) and persisted on the order, but no new production write permission is introduced. Attribute-linked quantities are consumed as-is rather than multiplied by `m2` area, and two attributes that share a material produce one ledger and one audit entry because the lines are aggregated before deduction.
+
 ## 7. Reporting And System
 
 ### 7.1 Dashboard And Periodic Reports

@@ -23,6 +23,7 @@ final class CreateAttribute
      *     branch_id?: string|null,
      *     price: int|float|string,
      *     cost: int|float|string,
+     *     material_id?: string|null,
      *     is_active?: bool
      * }  $data
      */
@@ -59,6 +60,7 @@ final class CreateAttribute
                 'branch_id' => $branchId,
                 'price' => $data['price'],
                 'cost' => $data['cost'],
+                'material_id' => $data['material_id'] ?? null,
                 'is_active' => (bool) ($data['is_active'] ?? true),
             ]));
         } catch (Throwable $exception) {
