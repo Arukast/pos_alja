@@ -15,9 +15,11 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
 
 class ProductCompositionApiTest extends TestCase
 {
+    use CreatesBranchesAndUsers;
     use RefreshDatabase;
 
     private Branch $branch;
@@ -421,13 +423,5 @@ class ProductCompositionApiTest extends TestCase
             ->assertJsonPath('product.attribute_type_ids.0', $this->type->id)
             ->assertJsonPath('product.attribute_ids.0', $this->attribute->id)
             ->assertJsonPath('product.compatible_attributes.0.type_name', 'Finishing');
-    }
-
-    private function user(string $role, ?Branch $branch): User
-    {
-        return User::factory()->create([
-            'role' => $role,
-            'branch_id' => $branch?->id,
-        ]);
     }
 }

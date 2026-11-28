@@ -11,11 +11,12 @@ use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
 
 class PaymentApiTest extends TestCase
 {
+    use CreatesBranchesAndUsers;
     use RefreshDatabase;
 
     private Branch $branchOne;
@@ -360,22 +361,6 @@ class PaymentApiTest extends TestCase
             ->assertForbidden();
 
         $this->assertDatabaseCount('activity_logs', 0);
-    }
-
-    private function branch(string $name): Branch
-    {
-        return Branch::create([
-            'name' => $name,
-            'code' => Str::upper(Str::random(6)),
-        ]);
-    }
-
-    private function user(string $role, ?Branch $branch): User
-    {
-        return User::factory()->create([
-            'role' => $role,
-            'branch_id' => $branch?->id,
-        ]);
     }
 
     private function invoice(Branch $branch, Customer $customer, string $number): Invoice

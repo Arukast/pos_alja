@@ -17,12 +17,14 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
 
 /**
  * Pengujian fitur API manajemen pemesanan, penawaran, visibilitas uang, dan pengambilan invoice (PB-02).
  */
 class InvoiceApiTest extends TestCase
 {
+    use CreatesBranchesAndUsers;
     use RefreshDatabase;
 
     private Branch $branchOne;
@@ -967,28 +969,6 @@ class InvoiceApiTest extends TestCase
             'finishing' => $finishing,
             'display' => $display,
         ];
-    }
-
-    /**
-     * Membuat entitas cabang uji.
-     */
-    private function branch(string $name): Branch
-    {
-        return Branch::create([
-            'name' => $name,
-            'code' => Str::upper(Str::random(6)),
-        ]);
-    }
-
-    /**
-     * Membuat entitas pengguna uji berdasarkan peran dan cabang.
-     */
-    private function user(string $role, ?Branch $branch): User
-    {
-        return User::factory()->create([
-            'role' => $role,
-            'branch_id' => $branch?->id,
-        ]);
     }
 
     /**

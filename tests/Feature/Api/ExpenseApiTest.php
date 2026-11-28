@@ -10,12 +10,13 @@ use App\Models\Expense;
 use App\Models\User;
 use App\Modules\Sales\Queries\ExpenseList;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
 
 class ExpenseApiTest extends TestCase
 {
+    use CreatesBranchesAndUsers;
     use RefreshDatabase;
 
     private Branch $branchOne;
@@ -274,22 +275,6 @@ class ExpenseApiTest extends TestCase
             ->getJson('/api/v1/expenses?branch_id='.$this->branchOne->id.'&page=2')
             ->assertOk()
             ->assertJsonCount(2, 'data');
-    }
-
-    private function branch(string $name): Branch
-    {
-        return Branch::create([
-            'name' => $name,
-            'code' => Str::upper(Str::random(6)),
-        ]);
-    }
-
-    private function user(string $role, ?Branch $branch): User
-    {
-        return User::factory()->create([
-            'role' => $role,
-            'branch_id' => $branch?->id,
-        ]);
     }
 
     private function expense(Branch $branch, string $description, int $amount, string $date): Expense
