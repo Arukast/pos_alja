@@ -30,6 +30,7 @@ class Order extends Model
         'length',
         'quantity',
         'selected_attributes',
+        'attribute_quantities',
         'unit_price',
         'subtotal',
         'cost',
@@ -43,6 +44,7 @@ class Order extends Model
 
     protected $casts = [
         'selected_attributes' => 'array',
+        'attribute_quantities' => 'array',
         'reseller_discount_percent' => 'decimal:2',
         'quantity_discount_percent' => 'decimal:2',
         'customer_type' => 'string',

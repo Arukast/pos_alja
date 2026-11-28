@@ -42,6 +42,7 @@ final class OrderResource extends JsonResource
             'length' => $this->length,
             'quantity' => $this->quantity,
             'selected_attributes' => $this->selected_attributes ?? [],
+            'attribute_quantities' => $this->attribute_quantities ?? [],
             'unit_price' => $this->when($showSell, fn (): string => Decimal::money($this->unit_price)),
             'subtotal' => $this->when($showSell, fn (): string => Decimal::money($this->subtotal)),
             'cost' => $this->when($showCost, fn (): string => Decimal::money($this->cost)),
