@@ -332,7 +332,7 @@ sequenceDiagram
         API->>API: Skip MaterialAvailability because material_id is null
         API->>PriceCalc: CalculateQuote enforces product/material/type/attribute capability and one attribute per type
         PriceCalc->>DB: Load product, material price/cost, active attributes, branch reseller percent, product tiers
-        PriceCalc-->>API: base = material + attribute prices; Reseller base discount; area factor; highest eligible tier
+        PriceCalc-->>API: base = material + attribute prices; Reseller base discount; charge multiplier (`max(area * quantity, 1)` for `m2`, minimum 1 m²; `quantity` otherwise); highest eligible tier
         API-->>SPA: Quote with unit_price, area, quantity, subtotal; no cost/profit, no pricing identity
     end
 
