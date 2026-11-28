@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Inventory\Actions;
 
+use App\Models\Material;
 use App\Models\Purchase;
 use App\Models\PurchaseItem;
 use App\Models\User;
@@ -77,6 +78,18 @@ final class RecordPurchase
             $totalAmount = Decimal::add($totalAmount, $subtotal);
         }
 
+        // Build in original line order so the last positive cost wins; zero never erases a positive cost.
+        /** @var array<string, string> $costByMaterial */
+        $costByMaterial = [];
+
+        foreach ($lines as $line) {
+            if ((float) $line['unit_cost'] <= 0) {
+                continue;
+            }
+
+            $costByMaterial[$line['material_id']] = $line['unit_cost'];
+        }
+
         $purchase = Purchase::create([
             'branch_id' => $branchId,
             'user_id' => $actor->id,
@@ -109,8 +122,10 @@ final class RecordPurchase
         );
 
         foreach ($movements as $movement) {
+            $materialId = $movement['material_id'];
+
             $this->inventory->applyMovement(
-                $movement['material_id'],
+                $materialId,
                 $branchId,
                 'purchase',
                 $movement['quantity'],
@@ -118,6 +133,12 @@ final class RecordPurchase
                 referenceId: $purchase->id,
                 actor: $actor,
             );
+
+            if (isset($costByMaterial[$materialId])) {
+                Material::query()->whereKey($materialId)->update([
+                    'cost' => $costByMaterial[$materialId],
+                ]);
+            }
         }
 
         $this->audit->record(

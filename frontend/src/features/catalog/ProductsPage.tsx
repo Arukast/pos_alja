@@ -8,6 +8,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Card, CardBody } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
+import { formatMoney } from '../../lib/money';
 import { unitLabel, unitOptions } from '../../lib/units';
 import { productCompositionLabels } from './productOptions';
 import { ProductTiersField, productPayload, type ProductTierValue } from './ProductTiersField';
@@ -36,14 +37,14 @@ export function ProductsPage({
 }) {
     const queryClient = useQueryClient();
     const { guard, dialog } = useDeactivationConfirm('produk');
-    const categories = useQuery({ queryKey: ['categories'], queryFn: api.categories });
+    const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
     const materials = useQuery({
         queryKey: ['materials', 'all-options'],
         queryFn: fetchAllMaterials,
     });
     const attributeTypes = useQuery({
         queryKey: ['attribute-types', 'product-options'],
-        queryFn: api.attributeTypes,
+        queryFn: () => api.attributeTypes(),
     });
     const attributes = useQuery({
         queryKey: ['attributes', 'product-options'],
@@ -105,14 +106,14 @@ export function ProductsPage({
         },
         {
             key: 'price',
-            label: 'Harga dasar (ditambahkan ke harga bahan & atribut)',
+            label: 'Harga dasar',
             type: 'number',
             defaultValue: '0.00',
             getValue: (product) => product.price ?? '0.00',
         },
         {
             key: 'cost',
-            label: 'Biaya dasar (ditambahkan ke biaya bahan & atribut)',
+            label: 'Biaya dasar',
             type: 'number',
             defaultValue: '0.00',
             getValue: (product) => product.cost ?? '0.00',
@@ -300,6 +301,16 @@ export function ProductsPage({
                     sortKey: 'selling_unit',
                     className: 'hidden md:table-cell',
                     cell: (product) => unitLabel(product.selling_unit),
+                },
+                {
+                    header: 'Harga',
+                    className: 'hidden text-right tabular-nums whitespace-nowrap md:table-cell',
+                    cell: (product) => formatMoney(product.price),
+                },
+                {
+                    header: 'Biaya',
+                    className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell',
+                    cell: (product) => formatMoney(product.cost ?? 0),
                 },
                 {
                     header: 'Bahan',

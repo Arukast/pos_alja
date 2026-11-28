@@ -78,6 +78,7 @@ describe('products page', () => {
         client.setQueryData(['manager', 'products', '', '', '', 'name', 'asc', 1], {
             data: [{
                 id: 'p1', name: 'Spanduk', selling_unit: 'pcs', is_active: true,
+                price: '125000.00', cost: '80000.00',
                 category: { id: 'c1', name: 'Banner', is_active: true },
                 materials: [], material_ids: [], requires_material: false, uses_attributes: false,
                 attribute_types: [], attribute_type_ids: [], compatible_attributes: [], attribute_ids: [],
@@ -95,6 +96,8 @@ describe('products page', () => {
 
         expect(html).toContain('>Lihat</button>');
         expect(html).toContain('aria-sort="ascending"');
+        expect(html).toContain('Rp 125.000');
+        expect(html).toContain('Rp 80.000');
         expect(html).toMatch(/<button[^>]*aria-label="Urutkan Nama"[^>]*>/);
         expect(html).toContain('Tier Jumlah');
         expect(html).not.toContain('>Tambah produk</button>');
