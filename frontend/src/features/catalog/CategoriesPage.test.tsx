@@ -41,6 +41,7 @@ let mutate: ReturnType<typeof vi.fn>;
 let confirmProps: CapturedConfirmProps;
 const buttonProps: Array<CapturedButtonProps> = [];
 const fieldProps: Record<string, CapturedFieldProps> = {};
+const stateWrites: Array<[number, unknown]> = [];
 
 vi.mock('react', async (importOriginal) => {
     const actual = await importOriginal<typeof import('react')>();
@@ -51,7 +52,13 @@ vi.mock('react', async (importOriginal) => {
             const index = stateCall++;
             const [value, setValue] = actual.useState(initial);
 
-            return [index in stateOverrides ? stateOverrides[index] : value, setValue];
+            return [
+                index in stateOverrides ? stateOverrides[index] : value,
+                (next: unknown) => {
+                    stateWrites.push([index, next]);
+                    setValue(next);
+                },
+            ];
         },
     };
 });
@@ -118,6 +125,7 @@ import { CategoriesPage } from './CategoriesPage';
 function renderPage(overrides: Record<number, unknown> = {}) {
     stateOverrides = overrides;
     stateCall = 0;
+    stateWrites.length = 0;
     buttonProps.length = 0;
     Object.keys(fieldProps).forEach((key) => delete fieldProps[key]);
     confirmProps = undefined as unknown as CapturedConfirmProps;
@@ -145,6 +153,8 @@ describe('CategoriesPage deactivation', () => {
 
         expect(mutate).not.toHaveBeenCalled();
         expect(api.admin.updateCategory).not.toHaveBeenCalled();
+        // Index 7 is useDeactivationConfirm's open flag; SSR props stay stale until a re-render.
+        expect(stateWrites).toContainEqual([7, true]);
         expect(confirmProps.description).toBe(description);
         expect(confirmProps.title).toBe('Nonaktifkan data?');
         expect(confirmProps.confirmLabel).toBe('Nonaktifkan');

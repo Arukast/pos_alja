@@ -345,6 +345,7 @@ export function CrudPage<T extends { id: string }>({
                                                                             <Button
                                                                                 size="sm"
                                                                                 variant="danger"
+                                                                                loading={destroy.isPending}
                                                                                 aria-label={label ? `Hapus ${label}` : undefined}
                                                                                 onClick={() => {
                                                                                     pendingDeleteId.current = row.id;
@@ -559,6 +560,7 @@ export function CrudPage<T extends { id: string }>({
                 title="Hapus data ini?"
                 description="Data yang dihapus tidak dapat dikembalikan."
                 confirmLabel="Hapus"
+                loading={destroy.isPending}
             />
 
             {activeNotice ? (

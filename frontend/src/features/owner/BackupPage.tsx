@@ -27,9 +27,11 @@ import {
     isBackupStale,
     manualBlocked,
     POLL_INTERVAL_MS,
+    retentionBounds,
     shouldPoll,
     validateRetention,
     workerOverdue,
+    type RetentionKey,
 } from '../../lib/backups';
 import { cn } from '../../lib/cn';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
@@ -60,16 +62,7 @@ interface SettingsForm {
     remote_yearly_years: string;
 }
 
-const retentionKeys = [
-    'local_daily_days',
-    'local_weekly_weeks',
-    'local_monthly_months',
-    'local_yearly_years',
-    'remote_daily_days',
-    'remote_weekly_weeks',
-    'remote_monthly_months',
-    'remote_yearly_years',
-] as const;
+const retentionKeys = Object.keys(retentionBounds) as RetentionKey[];
 
 function lowersRetention(form: SettingsForm, settings: BackupSettings): boolean {
     return retentionKeys.some((key) => Number(form[key]) < settings[key]);

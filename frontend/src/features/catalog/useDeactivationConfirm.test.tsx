@@ -18,6 +18,27 @@ const description = 'Data tetap tersimpan, tetapi tidak akan tersedia untuk pesa
 
 let confirmProps: CapturedConfirmProps;
 let probeProps: { onClick?: Guard; children: ReactNode };
+const stateWrites: unknown[] = [];
+
+// SSR captures props before the state update, so record setter writes to see the transition.
+vi.mock('react', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react')>();
+
+    return {
+        ...actual,
+        useState: (initial: unknown) => {
+            const [value, setValue] = actual.useState(initial);
+
+            return [
+                value,
+                (next: unknown) => {
+                    stateWrites.push(next);
+                    setValue(next);
+                },
+            ];
+        },
+    };
+});
 
 vi.mock('../../components/ui/ConfirmDialog', () => ({
     ConfirmDialog: (props: CapturedConfirmProps) => {
@@ -53,6 +74,7 @@ describe('useDeactivationConfirm', () => {
     beforeEach(() => {
         confirmProps = undefined as unknown as CapturedConfirmProps;
         probeProps = undefined as unknown as { onClick?: Guard; children: ReactNode };
+        stateWrites.length = 0;
         renderToStaticMarkup(<Harness />);
     });
 
@@ -62,6 +84,7 @@ describe('useDeactivationConfirm', () => {
         probeProps.onClick!(true, { is_active: false }, save);
 
         expect(save).not.toHaveBeenCalled();
+        expect(stateWrites).toContain(true);
         expect(confirmProps.description).toBe(description);
         expect(confirmProps.title).toBe('Nonaktifkan data?');
         expect(confirmProps.confirmLabel).toBe('Nonaktifkan');

@@ -14,6 +14,37 @@ vi.mock('../ui/Modal', () => ({
 }));
 
 let buttonProps: Array<Record<string, unknown>> = [];
+let stateCall = 0;
+let stateOverrides: Record<number, unknown> = {};
+const stateWrites: Array<[number, unknown]> = [];
+let captureStateWrites = false;
+
+// SSR cannot keep edited state between renders; capture setter writes so the edit form can be re-rendered.
+vi.mock('react', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react')>();
+
+    return {
+        ...actual,
+        useState: (initial: unknown) => {
+            const index = stateCall++;
+            const resolved = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+            const value = index in stateOverrides ? stateOverrides[index] : resolved;
+
+            return [
+                value,
+                (next: unknown) => {
+                    const updated = typeof next === 'function'
+                        ? (next as (current: unknown) => unknown)(value)
+                        : next;
+
+                    if (captureStateWrites) {
+                        stateWrites.push([index, updated]);
+                    }
+                },
+            ];
+        },
+    };
+});
 
 vi.mock('../ui/Button', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../ui/Button')>();
@@ -30,10 +61,16 @@ vi.mock('../ui/Button', async (importOriginal) => {
 
 import { CrudPage, valuesForFields, type CrudField } from './CrudPage';
 
-interface Row { id: string; name: string; flag: boolean; tags: string[] }
-const row: Row = { id: 'r1', name: 'Spanduk', flag: false, tags: ['m1'] };
+interface Row { id: string; name: string; flag: boolean; tags: string[]; is_active: boolean }
+const row: Row = { id: 'r1', name: 'Spanduk', flag: false, tags: ['m1'], is_active: true };
 
-function renderPage(fields: Array<CrudField<Row>>, extra: Record<string, unknown> = {}): string {
+function renderPage(
+    fields: Array<CrudField<Row>>,
+    extra: Record<string, unknown> = {},
+    overrides: Record<number, unknown> = {}
+): string {
+    stateOverrides = overrides;
+    stateCall = 0;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     client.setQueryData(['items', '', '', 1], {
         data: [row],
@@ -165,5 +202,57 @@ describe('CrudPage', () => {
         intercepted?.save();
 
         await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    });
+
+    it('test_guardSave_intercepts_the_edit_row_before_update', async () => {
+        const update = vi.fn().mockResolvedValue({});
+        let intercepted: { row: unknown; save: () => void } | undefined;
+        const fields: Array<CrudField<Row>> = [
+            { key: 'name', label: 'Nama' },
+            { key: 'is_active', label: 'Aktif', type: 'checkbox' },
+        ];
+        const extra = {
+            update,
+            guardSave: (_values: unknown, editRow: unknown, save: () => void) => {
+                intercepted = { row: editRow, save };
+            },
+        };
+        buttonProps = [];
+        modalProps.length = 0;
+
+        renderPage(fields, extra);
+
+        const ubah = buttonProps.find((props) => props.children === 'Ubah');
+        expect(ubah).toBeDefined();
+
+        stateWrites.length = 0;
+        captureStateWrites = true;
+        (ubah?.onClick as () => void)?.();
+        captureStateWrites = false;
+        expect(stateWrites.length).toBeGreaterThan(0);
+
+        const overrides: Record<number, unknown> = {};
+        for (const [index, value] of stateWrites) {
+            overrides[index] = value;
+        }
+
+        buttonProps = [];
+        modalProps.length = 0;
+        renderPage(fields, extra, overrides);
+
+        const editModal = modalProps.findLast((props) => props.title === 'Ubah data');
+        renderToStaticMarkup(<div>{editModal?.footer}</div>);
+        const simpan = buttonProps.findLast((props) => props.children === 'Simpan');
+        expect(simpan).toBeDefined();
+
+        (simpan?.onClick as () => void)?.();
+
+        expect(intercepted?.row).toBe(row);
+        expect(intercepted?.row).toMatchObject({ id: 'r1', is_active: true });
+        expect(update).not.toHaveBeenCalled();
+
+        intercepted?.save();
+
+        await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
     });
 });
