@@ -789,6 +789,50 @@ class InvoiceApiTest extends TestCase
             ->assertJsonMissingPath('invoice.orders.0.pricing_id');
     }
 
+    public function test_order_line_snapshots_survive_later_branch_price_change(): void
+    {
+        $fixture = $this->catalogFixture($this->branchOne);
+        $product = $fixture['product'];
+        $product->update(['price' => 40000, 'cost' => 20000]);
+
+        $invoiceId = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', [
+                'customer_id' => $this->customer->id,
+                'items' => [[
+                    'product_id' => $product->id,
+                    'material_id' => $fixture['material']->id,
+                    'quantity' => 1,
+                    'width' => 2,
+                    'length' => 1,
+                    'is_manual_price' => false,
+                ]],
+            ])
+            ->assertCreated()
+            ->json('invoice.id');
+
+        $order = Order::query()->where('invoice_id', $invoiceId)->firstOrFail();
+        $captured = [
+            'unit_price' => $order->unit_price,
+            'subtotal' => $order->subtotal,
+            'cost' => $order->cost,
+        ];
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$product->id}", [
+                'name' => 'Repriced',
+                'product_category_id' => $product->product_category_id,
+                'selling_unit' => $product->selling_unit,
+                'price' => '99999',
+                'cost' => '88888',
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            ...$captured,
+        ]);
+    }
+
     public function test_order_resource_renders_legacy_order_with_null_identity(): void
     {
         $this->actingAs($this->owner)

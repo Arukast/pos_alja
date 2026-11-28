@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Inventory\Actions;
 
-use App\Models\Material;
+use App\Models\MaterialBranchStock;
 use App\Models\Purchase;
 use App\Models\PurchaseItem;
 use App\Models\User;
@@ -135,9 +135,10 @@ final class RecordPurchase
             );
 
             if (isset($costByMaterial[$materialId])) {
-                Material::query()->whereKey($materialId)->update([
-                    'cost' => $costByMaterial[$materialId],
-                ]);
+                MaterialBranchStock::updateOrCreate(
+                    ['material_id' => $materialId, 'branch_id' => $branchId],
+                    ['cost' => $costByMaterial[$materialId]]
+                );
             }
         }
 
