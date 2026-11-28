@@ -19,6 +19,16 @@ describe('Pagination', () => {
         expect(render({ total: undefined })).toContain('Halaman 2 dari 5');
     });
 
+    it('omits the summary when showSummary is false', () => {
+        const html = render({ showSummary: false });
+
+        expect(html).toContain('aria-label="Paginasi"');
+        expect(html).toContain('aria-label="Halaman berikutnya"');
+        expect(html).not.toContain('Menampilkan');
+        expect(html).not.toContain('Halaman 2 dari 5');
+        expect(render()).toContain('Menampilkan 11–20 dari 42');
+    });
+
     it('renders a gap with an accessible page-jump label for many pages', () => {
         const html = render({ page: 150, lastPage: 313, total: undefined });
 

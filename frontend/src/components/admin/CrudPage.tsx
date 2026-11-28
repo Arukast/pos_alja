@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import type { Paginated } from '../../api/types';
 import { PageBanner } from '../PageBanner';
@@ -17,7 +17,7 @@ import { Toast } from '../ui/Toast';
 import type { ResourceColumn } from '../ResourceTable';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { listCardTitle } from '../../lib/labels';
-import { invalidateListQueries, nextSort, type TableQueryParams, type TableSort } from '../../lib/sorting';
+import { invalidateListQueries, nextSort, queryKeySignature, type TableQueryParams, type TableSort } from '../../lib/sorting';
 
 export type FormValue = string | number | boolean | string[] | Array<Record<string, unknown>>;
 export type FormValues = Record<string, FormValue>;
@@ -123,6 +123,16 @@ export function CrudPage<T extends { id: string }>({
     const queryClient = useQueryClient();
     const [page, setPage] = useState(1);
     const [sort, setSort] = useState<TableSort | null>(initialSort);
+    const keySignature = queryKeySignature(queryKey);
+
+    // initialSort is a fixed default; only the query key drives resets.
+    useEffect(() => {
+        // eslint-disable-next-line react/set-state-in-effect
+        setPage(1);
+        setSort(initialSort ?? null);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [keySignature]);
+
     const [lastReset, setLastReset] = useState(pageResetKey);
     if (lastReset !== pageResetKey) {
         setLastReset(pageResetKey);

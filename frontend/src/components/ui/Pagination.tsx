@@ -9,12 +9,14 @@ export function Pagination({
     lastPage,
     total,
     perPage,
+    showSummary = true,
     onPageChange,
 }: {
     page: number;
     lastPage: number;
     total?: number;
     perPage?: number;
+    showSummary?: boolean;
     onPageChange: (page: number) => void;
 }) {
     const [jump, setJump] = useState<{ gap: number; value: string } | null>(null);
@@ -55,8 +57,8 @@ export function Pagination({
             aria-label="Paginasi"
             className="flex flex-wrap items-center justify-between gap-3 pt-3 text-xs text-light-muted dark:text-gray-400"
         >
-            <p>{summary}</p>
-            <div className="flex flex-wrap items-center justify-end gap-1">
+            {showSummary ? <p>{summary}</p> : null}
+            <div className={`flex flex-wrap items-center justify-end gap-1${showSummary ? '' : ' ml-auto'}`}>
                 <Button
                     variant="secondary"
                     size="sm"

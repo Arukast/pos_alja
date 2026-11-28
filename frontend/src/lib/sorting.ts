@@ -11,6 +11,10 @@ export function nextSort(current: TableSort | null, key: string): TableSort | nu
     return current.direction === 'asc' ? { sort: key, direction: 'desc' } : null;
 }
 
+export function queryKeySignature(queryKey: readonly unknown[]): string {
+    return JSON.stringify(queryKey);
+}
+
 export function ariaSort(current: TableSort | null, key: string): 'ascending' | 'descending' | 'none' {
     if (!current || current.sort !== key) {
         return 'none';

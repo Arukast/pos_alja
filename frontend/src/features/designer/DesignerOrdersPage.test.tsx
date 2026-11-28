@@ -48,6 +48,11 @@ const invoice: Invoice = {
 function renderOrdersPage(): string {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     queryClient.setQueryData(['invoice', 'detail', null], { invoice });
+    queryClient.setQueryData(['designer', 'invoices', '', '', '', '', 1], {
+        data: [invoice],
+        links: { first: null, last: null, prev: null, next: null },
+        meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
+    });
 
     return renderToStaticMarkup(
         <QueryClientProvider client={queryClient}>
@@ -61,6 +66,14 @@ function renderOrdersPage(): string {
 }
 
 describe('DesignerOrdersPage', () => {
+    it('renders a sortable invoice header using the wrapper query key', () => {
+        const html = renderOrdersPage();
+
+        expect(html).toMatch(/<th[^>]*aria-sort="none"[^>]*>/);
+        expect(html).toMatch(/<button[^>]*aria-label="Urutkan Invoice"[^>]*>/);
+        expect(html).toContain('<h2 class="font-semibold">Pesanan</h2>');
+    });
+
     it('lets a long item name wrap so the detail table fits a 390px viewport', () => {
         const html = renderOrdersPage();
 

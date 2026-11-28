@@ -1,9 +1,18 @@
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 
-import { ariaSort, invalidateListQueries, nextSort } from './sorting';
+import { ariaSort, invalidateListQueries, nextSort, queryKeySignature } from './sorting';
 
 describe('sorting', () => {
+    it('test_query_key_signature_is_stable_for_recreated_arrays', () => {
+        expect(queryKeySignature(['designer', 'invoices', '', '', 1])).toBe(
+            queryKeySignature(['designer', 'invoices', '', '', 1])
+        );
+        expect(queryKeySignature(['designer', 'invoices', 'cari', '', 1])).not.toBe(
+            queryKeySignature(['designer', 'invoices', '', '', 1])
+        );
+    });
+
     it('test_next_sort_starts_ascending_for_a_new_column', () => {
         expect(nextSort(null, 'name')).toEqual({ sort: 'name', direction: 'asc' });
     });

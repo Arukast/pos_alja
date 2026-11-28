@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 
 import type { Paginated } from '../api/types';
 import { listCardTitle } from '../lib/labels';
-import { nextSort, type TableQueryParams, type TableSort } from '../lib/sorting';
+import { nextSort, queryKeySignature, type TableQueryParams, type TableSort } from '../lib/sorting';
 import { PageBanner } from './PageBanner';
 import { Button } from './ui/Button';
 import { Card, CardBody, CardHeader } from './ui/Card';
@@ -28,6 +28,8 @@ export function ResourceTable<T extends { id: string }>({
     queryFn,
     columns,
     cardActions,
+    heading,
+    showSummary = true,
     emptyMessage = 'Belum ada data.',
     expandedRow,
     initialSort = null,
@@ -39,6 +41,8 @@ export function ResourceTable<T extends { id: string }>({
     queryFn: (params: TableQueryParams) => Promise<Paginated<T>>;
     columns: ResourceColumn<T>[];
     cardActions?: ReactNode;
+    heading?: string;
+    showSummary?: boolean;
     emptyMessage?: string;
     expandedRow?: (row: T) => ReactNode;
     initialSort?: TableSort | null;
@@ -46,6 +50,15 @@ export function ResourceTable<T extends { id: string }>({
     const [page, setPage] = useState(1);
     const [sort, setSort] = useState<TableSort | null>(initialSort ?? null);
     const [expanded, setExpanded] = useState<string | null>(null);
+    const keySignature = queryKeySignature(queryKey);
+
+    // Filter changes must reset pagination and sort; the wrapper owns both states.
+    useEffect(() => {
+        // eslint-disable-next-line react/set-state-in-effect
+        setPage(1);
+        setSort(null);
+    }, [keySignature]);
+
     const columnCount = columns.length + (expandedRow ? 1 : 0);
     const query = useQuery({
         queryKey: [...queryKey, sort?.sort ?? '', sort?.direction ?? '', page],
@@ -59,7 +72,7 @@ export function ResourceTable<T extends { id: string }>({
             <Card>
                 {cardActions ? (
                     <CardHeader>
-                        <h2 className="font-semibold">{listCardTitle(title)}</h2>
+                        <h2 className="font-semibold">{heading ?? listCardTitle(title)}</h2>
                         <div className="ml-auto flex flex-wrap items-center gap-2">{cardActions}</div>
                     </CardHeader>
                 ) : null}
@@ -161,6 +174,7 @@ export function ResourceTable<T extends { id: string }>({
                                 lastPage={query.data.meta.last_page}
                                 total={query.data.meta.total}
                                 perPage={query.data.meta.per_page}
+                                showSummary={showSummary}
                                 onPageChange={setPage}
                             />
                         </>

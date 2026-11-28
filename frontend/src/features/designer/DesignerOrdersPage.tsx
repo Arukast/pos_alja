@@ -3,14 +3,13 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 
 import { api } from '../../api/queries';
-import { PageBanner } from '../../components/PageBanner';
+import type { Invoice } from '../../api/types';
+import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge } from '../../components/StatusBadge';
 import { Button } from '../../components/ui/Button';
-import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
-import { Pagination } from '../../components/ui/Pagination';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
@@ -28,7 +27,6 @@ import { editEligibility } from './editEligibility';
  */
 export function DesignerOrdersPage() {
     const navigate = useNavigate();
-    const [page, setPage] = useState(1);
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('');
     const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null);
@@ -36,15 +34,87 @@ export function DesignerOrdersPage() {
     const trimmedSearch = search.trim();
     const parsedStatus = statusFilter === '' ? undefined : Number(statusFilter);
 
-    const query = useQuery({
-        queryKey: ['designer', 'invoices', page, trimmedSearch, statusFilter],
-        queryFn: () =>
-            api.invoices({
-                page,
-                search: trimmedSearch === '' ? undefined : trimmedSearch,
-                status: parsedStatus,
-            }),
-    });
+    const columns: Array<ResourceColumn<Invoice>> = [
+        {
+            header: 'Invoice',
+            sortKey: 'invoice_number',
+            cell: (invoice) => (
+                <button
+                    type="button"
+                    className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-left font-medium hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                    onClick={() => setSelectedInvoiceId(invoice.id)}
+                >
+                    {invoice.invoice_number}
+                </button>
+            ),
+        },
+        {
+            header: 'Pelanggan',
+            className: 'hidden sm:table-cell',
+            cell: (invoice) => invoice.customer?.name ?? '-',
+        },
+        {
+            header: 'Tenggat',
+            sortKey: 'deadline',
+            className: 'hidden md:table-cell',
+            cell: (invoice) => formatDate(invoice.deadline ?? '-'),
+        },
+        {
+            header: 'Status',
+            sortKey: 'status',
+            cell: (invoice) => <InvoiceStatusBadge status={invoice.status} />,
+        },
+        {
+            header: 'Ubah Item',
+            cell: (invoice) => {
+                const eligibility = editEligibility({ status: invoice.status, orders: invoice.orders });
+
+                return eligibility.editable ? (
+                    <Link
+                        className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                        to={`/designer/orders/${invoice.id}/edit`}
+                    >
+                        Edit
+                    </Link>
+                ) : (
+                    <span className="text-light-muted text-sm dark:text-gray-400">Terkunci{eligibility.reason ? ` — ${eligibility.reason}` : ''}</span>
+                );
+            },
+        },
+        {
+            header: 'Pengambilan',
+            sortKey: 'pickup_status',
+            className: 'hidden lg:table-cell',
+            cell: (invoice) => <PickupStatusBadge status={invoice.pickup_status} />,
+        },
+        {
+            header: 'Total',
+            sortKey: 'grand_total',
+            className: 'text-right whitespace-nowrap tabular-nums',
+            cell: (invoice) => formatMoney(invoice.grand_total),
+        },
+        {
+            header: 'Aksi',
+            className: 'bg-light-surface border-light-border dark:border-surface-300 dark:bg-surface-700 border-l lg:sticky lg:right-0',
+            cell: (invoice) => (
+                <div className="flex flex-wrap items-center gap-3">
+                    <button
+                        type="button"
+                        className="text-light-text dark:text-gray-200 focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                        onClick={() => setSelectedInvoiceId(invoice.id)}
+                    >
+                        Detail
+                    </button>
+                    <Link
+                        className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                        to={`/orders/${invoice.id}/receipt`}
+                    >
+                        Nota
+                    </Link>
+                </div>
+            ),
+        },
+    ];
 
     const detailQuery = useQuery({
         queryKey: ['invoice', 'detail', selectedInvoiceId],
@@ -58,177 +128,56 @@ export function DesignerOrdersPage() {
         queryFn: () => api.quoteOptions({ include_inactive_attributes: 1 }),
     });
 
-    /**
-     * Memperbarui kata kunci pencarian dan mengembalikan halaman paginasi ke awal.
-     */
-    const handleSearchChange = (value: string) => {
-        setSearch(value);
-        setPage(1);
-    };
+    const handleSearchChange = (value: string) => setSearch(value);
+    const handleStatusChange = (value: string) => setStatusFilter(value);
 
-    /**
-     * Memperbarui filter status pembayaran dan mengembalikan halaman paginasi ke awal.
-     */
-    const handleStatusChange = (value: string) => {
-        setStatusFilter(value);
-        setPage(1);
-    };
-
-    const invoices = query.data?.data ?? [];
     const detail = detailQuery.data?.invoice;
 
     return (
         <div className="space-y-6">
-            <PageBanner
+            <ResourceTable
                 eyebrow="Desainer"
                 title="Daftar Pesanan"
+                heading="Pesanan"
                 description="Invoice yang dibuat oleh cabang Anda."
-            />
-
-            <Card>
-                <CardHeader>
-                    <h2 className="font-semibold">Pesanan</h2>
-                    <Button size="sm" className="ml-auto" onClick={() => navigate('/designer/new-order')}>
-                        Pesanan Baru
-                    </Button>
-                </CardHeader>
-                <CardBody className="space-y-4">
-                    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
-                        <Input
-                            label="Cari invoice atau pelanggan"
-                            placeholder="Nomor invoice, nama, atau telepon..."
-                            value={search}
-                            onChange={(event) => handleSearchChange(event.target.value)}
-                        />
-                        <Select
-                            label="Status pembayaran"
-                            value={statusFilter}
-                            onChange={(event) => handleStatusChange(event.target.value)}
-                        >
-                            <option value="">Semua status</option>
-                            <option value="0">Belum Dibayar</option>
-                            <option value="1">DP</option>
-                            <option value="2">Lunas</option>
-                        </Select>
-                    </div>
-
-                    {query.isLoading ? (
-                        <div role="status" className="flex justify-center py-10">
-                            <Spinner className="text-brand-primary h-6 w-6" />
-                        </div>
-                    ) : query.isError ? (
-                        <EmptyState
-                            title="Daftar pesanan gagal dimuat"
-                            description="Periksa koneksi lalu coba lagi."
-                            action={
-                                <Button variant="secondary" onClick={() => query.refetch()}>
-                                    Coba lagi
-                                </Button>
-                            }
-                        />
-                    ) : (
-                        <>
-                            <Table ariaLabel="Daftar Pesanan">
-                                <TableHead>
-                                    <TableRow>
-                                        <TableHeaderCell>Invoice</TableHeaderCell>
-                                        <TableHeaderCell className="hidden sm:table-cell">
-                                            Pelanggan
-                                        </TableHeaderCell>
-                                        <TableHeaderCell className="hidden md:table-cell">
-                                            Tenggat
-                                        </TableHeaderCell>
-                                        <TableHeaderCell>Status</TableHeaderCell>
-                                        <TableHeaderCell>Ubah Item</TableHeaderCell>
-                                        <TableHeaderCell className="hidden lg:table-cell">
-                                            Pengambilan
-                                        </TableHeaderCell>
-                                        <TableHeaderCell className="text-right">Total</TableHeaderCell>
-                                        <TableHeaderCell className="bg-light-surface border-light-border dark:border-surface-300 dark:bg-surface-700 border-l lg:sticky lg:right-0">
-                                            Aksi
-                                        </TableHeaderCell>
-                                    </TableRow>
-                                </TableHead>
-                                <TableBody>
-                                    {invoices.length === 0 ? (
-                                        <TableEmpty colSpan={8}>Belum ada pesanan yang cocok.</TableEmpty>
-                                    ) : (
-                                        invoices.map((invoice) => {
-                                            const eligibility = editEligibility({ status: invoice.status, orders: invoice.orders });
-
-                                            return (
-                                                <TableRow key={invoice.id}>
-                                                    <TableCell>
-                                                        <button
-                                                            type="button"
-                                                            className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-left font-medium hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                                                            onClick={() => setSelectedInvoiceId(invoice.id)}
-                                                        >
-                                                            {invoice.invoice_number}
-                                                        </button>
-                                                    </TableCell>
-                                                    <TableCell className="hidden sm:table-cell">
-                                                        {invoice.customer?.name ?? '-'}
-                                                    </TableCell>
-                                                    <TableCell className="hidden md:table-cell">
-                                                        {formatDate(invoice.deadline ?? '-')}
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <InvoiceStatusBadge status={invoice.status} />
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        {eligibility.editable ? (
-                                                            <Link
-                                                                className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                                                                to={`/designer/orders/${invoice.id}/edit`}
-                                                            >
-                                                                Edit
-                                                            </Link>
-                                                        ) : (
-                                                            <span className="text-light-muted text-sm dark:text-gray-400">Terkunci{eligibility.reason ? ` — ${eligibility.reason}` : ''}</span>
-                                                        )}
-                                                    </TableCell>
-                                                    <TableCell className="hidden lg:table-cell">
-                                                        <PickupStatusBadge status={invoice.pickup_status} />
-                                                    </TableCell>
-                                                    <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                        {formatMoney(invoice.grand_total)}
-                                                    </TableCell>
-                                                    <TableCell className="bg-light-surface border-light-border dark:border-surface-300 dark:bg-surface-700 border-l lg:sticky lg:right-0">
-                                                        <div className="flex flex-wrap items-center gap-3">
-                                                            <button
-                                                                type="button"
-                                                                className="text-light-text dark:text-gray-200 focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                                                                onClick={() => setSelectedInvoiceId(invoice.id)}
-                                                            >
-                                                                Detail
-                                                            </button>
-                                                            <Link
-                                                                className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                                                                to={`/orders/${invoice.id}/receipt`}
-                                                            >
-                                                                Nota
-                                                            </Link>
-                                                        </div>
-                                                    </TableCell>
-                                                </TableRow>
-                                            );
-                                        })
-                                    )}
-                                </TableBody>
-                            </Table>
-                            <Pagination
-                                page={query.data?.meta.current_page ?? 1}
-                                lastPage={query.data?.meta.last_page ?? 1}
-                                total={query.data?.meta.total}
-                                perPage={query.data?.meta.per_page}
-                                onPageChange={setPage}
+                queryKey={['designer', 'invoices', trimmedSearch, statusFilter]}
+                queryFn={({ page, sort, direction }) =>
+                    api.invoices({
+                        page,
+                        sort,
+                        direction,
+                        search: trimmedSearch === '' ? undefined : trimmedSearch,
+                        status: parsedStatus,
+                    })
+                }
+                columns={columns}
+                cardActions={
+                    <>
+                        <div className="grid w-full gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
+                            <Input
+                                label="Cari invoice atau pelanggan"
+                                placeholder="Nomor invoice, nama, atau telepon..."
+                                value={search}
+                                onChange={(event) => handleSearchChange(event.target.value)}
                             />
-                        </>
-                    )}
-                </CardBody>
-            </Card>
-
+                            <Select
+                                label="Status pembayaran"
+                                value={statusFilter}
+                                onChange={(event) => handleStatusChange(event.target.value)}
+                            >
+                                <option value="">Semua status</option>
+                                <option value="0">Belum Dibayar</option>
+                                <option value="1">DP</option>
+                                <option value="2">Lunas</option>
+                            </Select>
+                        </div>
+                        <Button size="sm" onClick={() => navigate('/designer/new-order')}>
+                            Pesanan Baru
+                        </Button>
+                    </>
+                }
+                emptyMessage="Belum ada pesanan yang cocok."
+            />
             <Modal
                 open={selectedInvoiceId !== null}
                 onClose={() => setSelectedInvoiceId(null)}
