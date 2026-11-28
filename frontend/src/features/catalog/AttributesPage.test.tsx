@@ -8,7 +8,12 @@ vi.mock('../../auth/useAuth', () => ({
 
 import { api } from '../../api/queries';
 import { attributePayload } from './attributePayload';
-import { AttributesPage } from './AttributesPage';
+import {
+    attributeColumns,
+    attributeTypeColumns,
+    AttributesPage,
+    fetchAttributeTypes,
+} from './AttributesPage';
 
 function renderAttributes(prefix: 'owner' | 'manager'): string {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -76,6 +81,41 @@ describe('AttributesPage material link', () => {
 });
 
 describe('AttributesPage sorting', () => {
+    it('pins column sort keys to the backend allow-lists', () => {
+        expect(attributeColumns([]).map((column) => column.sortKey ?? null)).toEqual([
+            'name',
+            null,
+            null,
+            null,
+            'price',
+            'cost',
+            'is_active',
+        ]);
+        expect(attributeTypeColumns.map((column) => column.sortKey ?? null)).toEqual([
+            'name',
+            'slug',
+            'sort_order',
+            'is_active',
+        ]);
+    });
+
+    it('forwards page, sort and direction from the attribute types queryFn', async () => {
+        const attributeTypesSpy = vi.spyOn(api, 'attributeTypes').mockResolvedValue({ data: [] });
+
+        try {
+            await fetchAttributeTypes({ page: 2, sort: 'slug', direction: 'desc' });
+
+            expect(attributeTypesSpy).toHaveBeenCalledTimes(1);
+            expect(attributeTypesSpy.mock.calls[0][0]).toEqual({
+                page: 2,
+                sort: 'slug',
+                direction: 'desc',
+            });
+        } finally {
+            attributeTypesSpy.mockRestore();
+        }
+    });
+
     it('offers sort buttons only on approved attribute columns for owner and manager', () => {
         for (const prefix of ['owner', 'manager'] as const) {
             const { html } = renderSortedAttributes(prefix);

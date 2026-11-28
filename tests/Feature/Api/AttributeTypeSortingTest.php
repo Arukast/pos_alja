@@ -136,6 +136,19 @@ class AttributeTypeSortingTest extends TestCase
         }
     }
 
+    public function test_every_allow_listed_sort_column_is_accepted_in_both_directions(): void
+    {
+        foreach (['name', 'slug', 'sort_order', 'is_active'] as $column) {
+            foreach (['asc', 'desc'] as $direction) {
+                $response = $this->actingAs($this->owner)
+                    ->getJson("/api/v1/attribute-types?sort={$column}&direction={$direction}")
+                    ->assertOk();
+
+                $this->assertIsArray($response->json('data'));
+            }
+        }
+    }
+
     public function test_attribute_types_reject_unknown_sort_column(): void
     {
         $response = $this->actingAs($this->owner)

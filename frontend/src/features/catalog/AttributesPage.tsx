@@ -5,6 +5,7 @@ import { api } from '../../api/queries';
 import type { Attribute, AttributeType, Material } from '../../api/types';
 import { CrudPage, type CrudField } from '../../components/admin/CrudPage';
 import { PageBanner } from '../../components/PageBanner';
+import type { ResourceColumn } from '../../components/ResourceTable';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { formatMoney } from '../../lib/money';
@@ -22,6 +23,80 @@ async function fetchAllMaterials(): Promise<Material[]> {
     }
 
     return rows;
+}
+
+export function attributeColumns(materials: Material[]): Array<ResourceColumn<Attribute>> {
+    return [
+        {
+            header: 'Nama',
+            sortKey: 'name',
+            cell: (attribute) => <span className="font-medium">{attribute.name}</span>,
+        },
+        { header: 'Tipe', className: 'hidden sm:table-cell', cell: (attribute) => attribute.type_name },
+        {
+            header: 'Cabang',
+            className: 'hidden sm:table-cell',
+            cell: (attribute) => attribute.branch?.name ?? 'Global',
+        },
+        {
+            header: 'Bahan',
+            className: 'hidden sm:table-cell',
+            cell: (attribute) =>
+                materials.find((material) => material.id === attribute.material_id)?.name
+                ?? 'Tanpa bahan',
+        },
+        {
+            header: 'Harga',
+            sortKey: 'price',
+            className: 'text-right tabular-nums whitespace-nowrap',
+            cell: (attribute) => formatMoney(attribute.price),
+        },
+        {
+            header: 'Biaya',
+            sortKey: 'cost',
+            className: 'hidden text-right tabular-nums whitespace-nowrap md:table-cell',
+            cell: (attribute) => formatMoney(attribute.cost ?? 0),
+        },
+        {
+            header: 'Status',
+            sortKey: 'is_active',
+            cell: (attribute) => (
+                <Badge tone={attribute.is_active ? 'success' : 'neutral'}>
+                    {attribute.is_active ? 'Aktif' : 'Nonaktif'}
+                </Badge>
+            ),
+        },
+    ];
+}
+
+export const attributeTypeColumns: Array<ResourceColumn<AttributeType>> = [
+    {
+        header: 'Nama',
+        sortKey: 'name',
+        cell: (type) => <span className="font-medium">{type.name}</span>,
+    },
+    { header: 'Slug', sortKey: 'slug', className: 'hidden sm:table-cell', cell: (type) => type.slug },
+    {
+        header: 'Urutan',
+        sortKey: 'sort_order',
+        className: 'text-right tabular-nums whitespace-nowrap',
+        cell: (type) => type.sort_order,
+    },
+    {
+        header: 'Status',
+        sortKey: 'is_active',
+        cell: (type) => (
+            <Badge tone={type.is_active ? 'success' : 'neutral'}>
+                {type.is_active ? 'Aktif' : 'Nonaktif'}
+            </Badge>
+        ),
+    },
+];
+
+export function fetchAttributeTypes({ page, sort, direction }: TableQueryParams) {
+    return api
+        .attributeTypes({ page, sort, direction })
+        .then((response) => collectionAsPage(response.data));
 }
 
 export function AttributesPage({
@@ -186,47 +261,7 @@ export function AttributesPage({
                     queryFn={({ page, sort, direction }: TableQueryParams) =>
                         api.attributes({ page, sort, direction }).then((response) => collectionAsPage(response.data))
                     }
-                    columns={[
-                        {
-                            header: 'Nama',
-                            sortKey: 'name',
-                            cell: (attribute) => <span className="font-medium">{attribute.name}</span>,
-                        },
-                        { header: 'Tipe', className: 'hidden sm:table-cell', cell: (attribute) => attribute.type_name },
-                        {
-                            header: 'Cabang',
-                            className: 'hidden sm:table-cell',
-                            cell: (attribute) => attribute.branch?.name ?? 'Global',
-                        },
-                        {
-                            header: 'Bahan',
-                            className: 'hidden sm:table-cell',
-                            cell: (attribute) =>
-                                materials.data?.find((material) => material.id === attribute.material_id)?.name
-                                ?? 'Tanpa bahan',
-                        },
-                        {
-                            header: 'Harga',
-                            sortKey: 'price',
-                            className: 'text-right tabular-nums whitespace-nowrap',
-                            cell: (attribute) => formatMoney(attribute.price),
-                        },
-                        {
-                            header: 'Biaya',
-                            sortKey: 'cost',
-                            className: 'hidden text-right tabular-nums whitespace-nowrap md:table-cell',
-                            cell: (attribute) => formatMoney(attribute.cost ?? 0),
-                        },
-                        {
-                            header: 'Status',
-                            sortKey: 'is_active',
-                            cell: (attribute) => (
-                                <Badge tone={attribute.is_active ? 'success' : 'neutral'}>
-                                    {attribute.is_active ? 'Aktif' : 'Nonaktif'}
-                                </Badge>
-                            ),
-                        },
-                    ]}
+                    columns={attributeColumns(materials.data ?? [])}
                     fields={attributeFields}
                     rowLabel={(attribute) => attribute.name}
                     create={async (values) => {
@@ -253,34 +288,8 @@ export function AttributesPage({
                     toolbar={tabs}
                     title="Daftar tipe atribut"
                     queryKey={['attribute-types']}
-                    queryFn={({ page, sort, direction }: TableQueryParams) =>
-                        api
-                            .attributeTypes({ page, sort, direction })
-                            .then((response) => collectionAsPage(response.data))
-                    }
-                    columns={[
-                        {
-                            header: 'Nama',
-                            sortKey: 'name',
-                            cell: (type) => <span className="font-medium">{type.name}</span>,
-                        },
-                        { header: 'Slug', sortKey: 'slug', className: 'hidden sm:table-cell', cell: (type) => type.slug },
-                        {
-                            header: 'Urutan',
-                            sortKey: 'sort_order',
-                            className: 'text-right tabular-nums whitespace-nowrap',
-                            cell: (type) => type.sort_order,
-                        },
-                        {
-                            header: 'Status',
-                            sortKey: 'is_active',
-                            cell: (type) => (
-                                <Badge tone={type.is_active ? 'success' : 'neutral'}>
-                                    {type.is_active ? 'Aktif' : 'Nonaktif'}
-                                </Badge>
-                            ),
-                        },
-                    ]}
+                    queryFn={fetchAttributeTypes}
+                    columns={attributeTypeColumns}
                     fields={isManager ? [] : typeFields}
                     rowLabel={(type) => type.name}
                     create={

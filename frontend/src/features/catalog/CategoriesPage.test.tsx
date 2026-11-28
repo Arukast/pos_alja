@@ -7,7 +7,7 @@ vi.mock('../../auth/useAuth', () => ({
 }));
 
 import { nextSort } from '../../lib/sorting';
-import { CategoriesPage } from './CategoriesPage';
+import { CategoriesPage, categoryColumns } from './CategoriesPage';
 
 function renderCategories(prefix: 'owner' | 'manager' = 'owner'): string {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -23,6 +23,22 @@ function renderCategories(prefix: 'owner' | 'manager' = 'owner'): string {
 }
 
 describe('CategoriesPage sorting', () => {
+    it('test_column_sort_keys_are_exactly_name_description_and_is_active', () => {
+        expect(categoryColumns(false).map((column) => column.sortKey ?? null)).toEqual([
+            'name',
+            'description',
+            null,
+            'is_active',
+            null,
+        ]);
+        expect(categoryColumns(true).map((column) => column.sortKey ?? null)).toEqual([
+            'name',
+            'description',
+            null,
+            'is_active',
+        ]);
+    });
+
     it('test_next_sort_for_nama_starts_ascending_then_descending', () => {
         const firstClick = nextSort(null, 'name');
         expect(firstClick).toEqual({ sort: 'name', direction: 'asc' });

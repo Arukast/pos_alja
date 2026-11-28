@@ -114,6 +114,19 @@ class CategorySortingTest extends TestCase
         }
     }
 
+    public function test_every_allow_listed_sort_column_is_accepted_in_both_directions(): void
+    {
+        foreach (['name', 'description', 'is_active'] as $column) {
+            foreach (['asc', 'desc'] as $direction) {
+                $response = $this->actingAs($this->owner)
+                    ->getJson("/api/v1/categories?sort={$column}&direction={$direction}")
+                    ->assertOk();
+
+                $this->assertIsArray($response->json('data'));
+            }
+        }
+    }
+
     public function test_categories_reject_unknown_sort_column(): void
     {
         $response = $this->actingAs($this->owner)
