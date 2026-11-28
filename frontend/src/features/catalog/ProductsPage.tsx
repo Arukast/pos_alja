@@ -35,14 +35,14 @@ export function ProductsPage({
     readOnly?: boolean;
 }) {
     const queryClient = useQueryClient();
-    const categories = useQuery({ queryKey: ['categories'], queryFn: api.categories });
+    const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
     const materials = useQuery({
         queryKey: ['materials', 'all-options'],
         queryFn: fetchAllMaterials,
     });
     const attributeTypes = useQuery({
         queryKey: ['attribute-types', 'product-options'],
-        queryFn: api.attributeTypes,
+        queryFn: () => api.attributeTypes(),
     });
     const attributes = useQuery({
         queryKey: ['attributes', 'product-options'],

@@ -13,6 +13,7 @@ import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { Spinner } from '../../components/ui/Spinner';
 import {
+    SortableHeader,
     Table,
     TableBody,
     TableCell,
@@ -23,6 +24,31 @@ import {
 } from '../../components/ui/Table';
 import { Toast } from '../../components/ui/Toast';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
+import { nextSort, type TableSort } from '../../lib/sorting';
+
+export interface CategoryColumn {
+    label: string;
+    sortKey?: string;
+    className?: string;
+}
+
+export function categoryColumns(readOnly: boolean): CategoryColumn[] {
+    return [
+        { label: 'Nama', sortKey: 'name' },
+        { label: 'Deskripsi', sortKey: 'description', className: 'hidden sm:table-cell' },
+        { label: 'Produk', className: 'hidden text-right tabular-nums sm:table-cell' },
+        { label: 'Status', sortKey: 'is_active' },
+        ...(readOnly
+            ? []
+            : [
+                  {
+                      label: 'Aksi',
+                      className:
+                          'bg-light-surface border-light-border sticky right-0 border-l shadow-[-8px_0_12px_-10px_rgb(0_0_0/0.35)] dark:border-surface-300 dark:bg-surface-700',
+                  },
+              ]),
+    ];
+}
 
 export function CategoriesPage({
     eyebrow,
@@ -44,11 +70,12 @@ export function CategoriesPage({
         message: string;
         tone: 'success' | 'error';
     } | null>(null);
+    const [sort, setSort] = useState<TableSort | null>(null);
 
     const queryKey = [queryKeyPrefix, 'categories'] as const;
     const query = useQuery({
-        queryKey,
-        queryFn: api.categories,
+        queryKey: [...queryKey, sort?.sort ?? '', sort?.direction ?? '', 1],
+        queryFn: () => api.categories({ sort: sort?.sort, direction: sort?.direction }),
     });
 
     const invalidate = () => {
@@ -142,18 +169,21 @@ export function CategoriesPage({
                         <Table ariaLabel="Kategori Produk">
                             <TableHead>
                                 <TableRow>
-                                    <TableHeaderCell>Nama</TableHeaderCell>
-                                    <TableHeaderCell className="hidden sm:table-cell">
-                                        Deskripsi
-                                    </TableHeaderCell>
-                                    <TableHeaderCell className="hidden text-right tabular-nums sm:table-cell">
-                                        Produk
-                                    </TableHeaderCell>
-                                    <TableHeaderCell>Status</TableHeaderCell>
-                                    {readOnly ? null : (
-                                        <TableHeaderCell className="bg-light-surface border-light-border sticky right-0 border-l shadow-[-8px_0_12px_-10px_rgb(0_0_0/0.35)] dark:border-surface-300 dark:bg-surface-700">
-                                            Aksi
-                                        </TableHeaderCell>
+                                    {categoryColumns(readOnly).map((column) =>
+                                        column.sortKey ? (
+                                            <SortableHeader
+                                                key={column.label}
+                                                label={column.label}
+                                                sortKey={column.sortKey}
+                                                current={sort}
+                                                onSort={(key) => setSort((current) => nextSort(current, key))}
+                                                className={column.className}
+                                            />
+                                        ) : (
+                                            <TableHeaderCell key={column.label} className={column.className}>
+                                                {column.label}
+                                            </TableHeaderCell>
+                                        )
                                     )}
                                 </TableRow>
                             </TableHead>

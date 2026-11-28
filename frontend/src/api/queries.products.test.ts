@@ -35,6 +35,34 @@ describe('api.products and admin product mutations', () => {
         );
     });
 
+    it('serializes sort parameters for category and attribute type lists', async () => {
+        await api.categories({ sort: 'name', direction: 'desc', page: 2 });
+        expect(mockedApiFetch).toHaveBeenCalledWith(
+            '/categories?sort=name&direction=desc&page=2'
+        );
+
+        await api.categories();
+        expect(mockedApiFetch).toHaveBeenCalledWith('/categories');
+
+        await api.attributeTypes({ sort: 'name', direction: 'desc', page: 2 });
+        expect(mockedApiFetch).toHaveBeenCalledWith(
+            '/attribute-types?sort=name&direction=desc&page=2'
+        );
+
+        await api.attributeTypes({ sort: 'name', direction: 'asc' });
+        expect(mockedApiFetch).toHaveBeenCalledWith(
+            '/attribute-types?sort=name&direction=asc'
+        );
+
+        await api.attributeTypes();
+        expect(mockedApiFetch).toHaveBeenCalledWith('/attribute-types');
+
+        const urls = mockedApiFetch.mock.calls.map(([url]) => url);
+        expect(
+            urls.some((url) => url.includes('[object Object]') || url.includes('%5Bobject'))
+        ).toBe(false);
+    });
+
     it('calls create, update, delete, and restore product endpoints with expected payloads', async () => {
         const createBody = {
             name: 'Banner Vinyl',

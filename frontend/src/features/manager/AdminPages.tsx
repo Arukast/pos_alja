@@ -154,7 +154,7 @@ export function ManagerUsersPage() {
 }
 
 export function ManagerMaterialsPage() {
-    const categories = useQuery({ queryKey: ['categories'], queryFn: api.categories });
+    const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
     const [lowStock, setLowStock] = useState(false);
     const materialCount = useQuery({
         queryKey: ['manager', 'materials', 'count'],
