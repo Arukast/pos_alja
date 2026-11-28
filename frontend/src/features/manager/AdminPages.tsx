@@ -24,6 +24,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { Spinner } from '../../components/ui/Spinner';
 import { StatCard } from '../../components/ui/StatCard';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
+import { costNote } from '../../lib/costNote';
 import { ledgerTypeLabel, roleLabel } from '../../lib/labels';
 import { formatDate } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
@@ -185,6 +186,18 @@ export function ManagerMaterialsPage() {
             type: 'number',
             labelFor: (values) => `Harga per ${unitLabelFor(values)}`,
         },
+        {
+            key: 'base_cost_hint',
+            label: '',
+            type: 'custom',
+            render: (values) => {
+                const note = costNote(Number(values.cost), Number(values.price));
+
+                return note ? (
+                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{note}</p>
+                ) : null;
+            },
+        },
         { key: 'initial_stock', label: 'Stok awal', type: 'number', hideOnEdit: true },
         { key: 'min_stock', label: 'Stok minimum', type: 'number', hideOnEdit: true },
     ];
@@ -301,7 +314,26 @@ export function ManagerMaterialsPage() {
                     header: 'Biaya',
                     sortKey: 'cost',
                     className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell',
-                    cell: (material) => formatMoney(material.cost),
+                    cell: (material) => {
+                        const note = costNote(material.cost, material.price);
+
+                        return (
+                            <div>
+                                {formatMoney(material.cost)}
+                                {note ? (
+                                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                                        {note}
+                                    </p>
+                                ) : null}
+                            </div>
+                        );
+                    },
+                },
+                {
+                    header: 'Harga',
+                    sortKey: 'price',
+                    className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell',
+                    cell: (material) => formatMoney(material.price),
                 },
                 {
                     header: 'Status',
