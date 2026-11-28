@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { api } from '../../api/queries';
 import type { Quote } from '../../api/queries';
-import { CUSTOMER_INSTITUTIONS, type Customer } from '../../api/types';
+import { CUSTOMER_INSTITUTIONS, type Attribute, type Customer } from '../../api/types';
 import { PageBanner } from '../../components/PageBanner';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -18,40 +18,16 @@ import { Toast, type ToastTone } from '../../components/ui/Toast';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { defaultInstitution, institutionOptions } from '../../lib/institutions';
 import { formatMoney, quantityDiscountLabel } from '../../lib/money';
+import {
+    emptyItem,
+    invoiceItemRequestBody,
+    normalizeAttributeCount,
+    quoteRequestBody,
+    type CartLine,
+    type DraftItemState,
+} from './attributeQuantities';
 import { selectableAttributes, selectedAttributeId, setSelectedAttribute, typesForSelection } from './attributeOptions';
 import { materialForProduct } from './materialOptions';
-
-/**
- * Representasi satu baris item pesanan yang sudah dihitung penawarannya di keranjang.
- */
-interface CartLine {
-    quote: Quote;
-    product_id: string;
-    material_id: string;
-    product_name: string;
-    material_name: string;
-    attribute_labels: string[];
-    selected_attributes: string[];
-    file_name: string;
-    notes: string;
-    width: number;
-    length: number;
-    quantity: number;
-}
-
-/**
- * State formulir draf item sebelum ditambahkan ke keranjang.
- */
-interface DraftItemState {
-    product_id: string;
-    material_id: string;
-    selected_attributes: string[];
-    quantity: number;
-    width: number;
-    length: number;
-    file_name: string;
-    notes: string;
-}
 
 /**
  * State notifikasi toast beserta tingkat nadanya.
@@ -61,16 +37,33 @@ interface NoticeState {
     tone: ToastTone;
 }
 
-const emptyItem: DraftItemState = {
-    product_id: '',
-    material_id: '',
-    selected_attributes: [],
-    quantity: 1,
-    width: 1,
-    length: 1,
-    file_name: '',
-    notes: '',
-};
+/**
+ * Hanya atribut yang terhubung ke bahan yang dihitung jumlah pemakaiannya.
+ */
+export function AttributeQuantityInput({
+    attribute,
+    count,
+    onChange,
+}: {
+    attribute: Attribute;
+    count: number;
+    onChange: (count: number) => void;
+}) {
+    if (attribute.material_id === null) {
+        return null;
+    }
+
+    return (
+        <Input
+            label={`Jumlah ${attribute.name}`}
+            type="number"
+            min="1"
+            max="1000"
+            value={count}
+            onChange={(event) => onChange(normalizeAttributeCount(event.target.value))}
+        />
+    );
+}
 
 /**
  * Halaman pembuatan pesanan baru untuk peran desainer (FR8 / PB-02).
@@ -164,17 +157,13 @@ export function DesignerNewOrderPage() {
                 throw new Error('Panjang harus lebih besar dari nol untuk produk ini.');
             }
 
-            const selectedAttributes = item.selected_attributes;
-
-            return api.quote({
-                product_id: item.product_id,
-                material_id: requiresMaterial ? item.material_id : null,
-                selected_attributes: selectedAttributes,
-                quantity: item.quantity,
-                width: needsWidth ? item.width : undefined,
-                length: needsLength ? item.length : undefined,
-                customer_type: customer?.type ?? 'Reguler',
-            });
+            return api.quote(
+                quoteRequestBody(
+                    item,
+                    { requiresMaterial, needsWidth, needsLength },
+                    customer?.type ?? 'Reguler'
+                )
+            );
         },
         onSuccess: (response) => {
             setItemError(null);
@@ -204,17 +193,7 @@ export function DesignerNewOrderPage() {
                 discount: 0,
                 deadline: deadline || null,
                 source,
-                items: cart.map((line) => ({
-                    product_id: line.product_id,
-                    material_id: line.material_id || null,
-                    file_name: line.file_name.trim() || null,
-                    notes: line.notes.trim() || null,
-                    quantity: line.quantity,
-                    width: line.width > 0 ? line.width : undefined,
-                    length: line.length > 0 ? line.length : undefined,
-                    selected_attributes: line.selected_attributes,
-                    is_manual_price: false,
-                })),
+                items: cart.map(invoiceItemRequestBody),
             });
         },
         onSuccess: (response) => {
@@ -273,6 +252,7 @@ export function DesignerNewOrderPage() {
                 material_name: materialName,
                 attribute_labels: attributeLabels,
                 selected_attributes: selectedAttributes,
+                attribute_quantities: item.attribute_quantities,
                 file_name: item.file_name,
                 notes: item.notes,
                 width: needsWidth ? item.width : 0,
@@ -474,6 +454,7 @@ export function DesignerNewOrderPage() {
                                                     product_id: nextProductId,
                                                     material_id: materialForProduct(nextProduct, item.material_id) ?? '',
                                                     selected_attributes: [],
+                                                    attribute_quantities: {},
                                                 });
                                             }}
                                         >
@@ -500,39 +481,64 @@ export function DesignerNewOrderPage() {
                                                 ))}
                                             </Select>
                                         ) : null}
-                                        {usesAttributes ? attributeTypes.map((type) => (
-                                            <Select
-                                                key={type.slug}
-                                                label={type.name}
-                                                value={selectedAttributeId(
-                                                    options?.attributes ?? [],
-                                                    item.selected_attributes,
-                                                    type.slug
-                                                )}
-                                                onChange={(event) =>
-                                                    updateDraftItem({
-                                                        selected_attributes: setSelectedAttribute(
+                                        {usesAttributes ? attributeTypes.map((type) => {
+                                            const selectedId = selectedAttributeId(
+                                                options?.attributes ?? [],
+                                                item.selected_attributes,
+                                                type.slug
+                                            );
+                                            const selectedAttribute = (options?.attributes ?? []).find(
+                                                (attribute) => attribute.id === selectedId
+                                            );
+
+                                            return (
+                                                <Fragment key={type.slug}>
+                                                    <Select
+                                                        label={type.name}
+                                                        value={selectedId}
+                                                        onChange={(event) => {
+                                                            const nextQuantities = { ...item.attribute_quantities };
+                                                            delete nextQuantities[selectedId];
+                                                            updateDraftItem({
+                                                                selected_attributes: setSelectedAttribute(
+                                                                    options?.attributes ?? [],
+                                                                    item.selected_attributes,
+                                                                    type.slug,
+                                                                    event.target.value
+                                                                ),
+                                                                attribute_quantities: nextQuantities,
+                                                            });
+                                                        }}
+                                                    >
+                                                        <option value="">Tanpa {type.name}</option>
+                                                        {selectableAttributes(
                                                             options?.attributes ?? [],
-                                                            item.selected_attributes,
                                                             type.slug,
-                                                            event.target.value
-                                                        ),
-                                                    })
-                                                }
-                                            >
-                                                <option value="">Tanpa {type.name}</option>
-                                                {selectableAttributes(
-                                                    options?.attributes ?? [],
-                                                    type.slug,
-                                                    [],
-                                                    allowedAttributeIds
-                                                ).map((attribute) => (
-                                                    <option key={attribute.id} value={attribute.id}>
-                                                        {attribute.name}
-                                                    </option>
-                                                ))}
-                                            </Select>
-                                        )) : null}
+                                                            [],
+                                                            allowedAttributeIds
+                                                        ).map((attribute) => (
+                                                            <option key={attribute.id} value={attribute.id}>
+                                                                {attribute.name}
+                                                            </option>
+                                                        ))}
+                                                    </Select>
+                                                    {selectedAttribute ? (
+                                                        <AttributeQuantityInput
+                                                            attribute={selectedAttribute}
+                                                            count={item.attribute_quantities[selectedAttribute.id] ?? 1}
+                                                            onChange={(count) =>
+                                                                updateDraftItem({
+                                                                    attribute_quantities: {
+                                                                        ...item.attribute_quantities,
+                                                                        [selectedAttribute.id]: count,
+                                                                    },
+                                                                })
+                                                            }
+                                                        />
+                                                    ) : null}
+                                                </Fragment>
+                                            );
+                                        }) : null}
                                         <Input
                                             label="Jml"
                                             type="number"
