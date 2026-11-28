@@ -492,13 +492,14 @@ sequenceDiagram
     API->>Policy: Authorize owner/manager, branch scope
     API->>DB: Look up purchase by resolved branch + idempotency_key
     alt Key already exists
-        API-->>SPA: 200 stored purchase, no write
+        API-->>SPA: 200 stored purchase, no write (no cost write)
     else New key
         API->>DB: BEGIN
         API->>DB: Create purchase and purchase items
         loop Each item
             API->>DB: Lock branch stock, increment current_stock
             API->>DB: Insert stock ledger type purchase
+            API->>DB: Update materials.cost from positive unit_cost (last positive wins)
         end
         API->>DB: Insert audit log, COMMIT
         API-->>SPA: Purchase 201
