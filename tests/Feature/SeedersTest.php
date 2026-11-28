@@ -1,0 +1,123 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Models\Attribute;
+use App\Models\AttributeType;
+use App\Models\Branch;
+use App\Models\Customer;
+use App\Models\Invoice;
+use App\Models\Material;
+use App\Models\Order;
+use App\Models\Product;
+use App\Models\ProductCategory;
+use App\Modules\Reporting\Queries\NetProfitQuery;
+use App\Support\Decimal;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+class SeedersTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_database_seeder_original_path_produces_current_catalog_and_dated_transactions(): void
+    {
+        $today = now()->toDateString();
+
+        $this->app->make(DatabaseSeeder::class)->seedOriginal();
+
+        $this->assertSame(11, ProductCategory::query()->count());
+        $this->assertSame(11, Product::query()->count());
+        $this->assertSame(4, Material::query()->count());
+        $this->assertSame(6, Attribute::query()->count());
+        $this->assertTrue(Product::query()->where('selling_unit', 'm2')->exists());
+
+        foreach (Product::query()->get() as $product) {
+            $this->assertSame(1, preg_match('/^\d+\.\d{2}$/', Decimal::money($product->price)));
+            $this->assertSame(1, preg_match('/^\d+\.\d{2}$/', Decimal::money($product->cost)));
+            $this->assertIsBool($product->requires_material);
+            $this->assertIsBool($product->uses_attributes);
+        }
+
+        $this->assertGreaterThan(0, DB::table('material_product')->count());
+        $this->assertGreaterThan(0, DB::table('attribute_type_product')->count());
+        $this->assertGreaterThan(0, DB::table('attribute_product')->count());
+        $this->assertTrue(Attribute::query()->whereNotNull('material_id')->exists());
+
+        $typeSlugs = AttributeType::query()->pluck('slug')->all();
+        foreach (Attribute::query()->pluck('type')->all() as $type) {
+            $this->assertContains($type, $typeSlugs);
+        }
+
+        foreach (DB::table('attribute_product')->get() as $link) {
+            $product = Product::query()->findOrFail($link->product_id);
+            $attribute = Attribute::query()->findOrFail($link->attribute_id);
+
+            $this->assertContains($attribute->type, $product->attributeTypes()->pluck('slug')->all());
+        }
+
+        foreach (Customer::query()->get() as $customer) {
+            $this->assertIsArray($customer->institutions);
+            $this->assertNotEmpty($customer->institutions);
+            $this->assertSame($customer->institutions[0], $customer->institution);
+            $this->assertContains($customer->institution, Customer::INSTITUTIONS);
+        }
+
+        foreach (Invoice::query()->get() as $invoice) {
+            $this->assertContains($invoice->institution, Customer::INSTITUTIONS);
+        }
+
+        foreach (Branch::query()->get() as $branch) {
+            $this->assertSame('10.00', Decimal::money($branch->reseller_discount_percent));
+        }
+
+        $selectedOrder = Order::query()
+            ->whereNotNull('width')
+            ->whereNotNull('length')
+            ->first();
+        $this->assertNotNull($selectedOrder);
+        $this->assertIsArray($selectedOrder->selected_attributes);
+        $this->assertNotEmpty($selectedOrder->selected_attributes);
+        $this->assertIsArray($selectedOrder->attribute_quantities);
+        $this->assertNotEmpty($selectedOrder->attribute_quantities);
+
+        foreach ($selectedOrder->selected_attributes as $attributeId) {
+            $this->assertIsString($attributeId);
+            $this->assertTrue(Attribute::query()->whereKey($attributeId)->exists());
+        }
+
+        foreach ($selectedOrder->attribute_quantities as $attributeId => $count) {
+            $this->assertIsString($attributeId);
+            $this->assertContains($attributeId, $selectedOrder->selected_attributes);
+            $this->assertIsInt($count);
+            $this->assertGreaterThan(0, $count);
+        }
+
+        $completedInvoice = Invoice::query()->where('status', 2)->sole();
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', (string) $completedInvoice->payment_date);
+        $this->assertSame($today, $completedInvoice->payment_date);
+
+        $downPaymentInvoices = Invoice::query()->where('status', 1)->get();
+        $this->assertNotEmpty($downPaymentInvoices);
+        foreach ($downPaymentInvoices as $invoice) {
+            $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', (string) $invoice->dp_date);
+            $this->assertSame($today, $invoice->dp_date);
+        }
+
+        foreach ([$completedInvoice->created_date, $completedInvoice->deadline, $completedInvoice->pickup_date, $selectedOrder->ordered_at] as $date) {
+            $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', (string) $date);
+        }
+
+        $rawPaymentCreatedAt = DB::table('payments')->value('created_at');
+        $this->assertNotNull($rawPaymentCreatedAt);
+        $this->assertDoesNotMatchRegularExpression('/^\d{4}-\d{2}-\d{2}$/', (string) $rawPaymentCreatedAt);
+
+        $branchMain = Branch::query()->where('name', 'Main Branch (Jakarta)')->sole();
+        $report = (new NetProfitQuery)->get($branchMain->id, $today, $today);
+        $this->assertTrue($report['invoices']->pluck('id')->contains($completedInvoice->id));
+    }
+}

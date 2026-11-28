@@ -1,8 +1,11 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Database\Seeders;
 
 use App\Models\Attribute;
+use App\Models\AttributeType;
 use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Invoice;
@@ -14,6 +17,7 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductQuantityDiscount;
 use App\Models\User;
+use App\Support\AttributeTypeBackfill;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Str;
 
@@ -46,17 +50,21 @@ class DatabaseSeeder extends Seeder
 
     public function seedOriginal(): void
     {
+        $referenceDay = now();
+
         // 1. Branches
         $branchMain = Branch::create([
             'name' => 'Main Branch (Jakarta)',
             'address' => 'Jl. Sudirman No. 1, Jakarta',
             'phone' => '021-123456',
+            'reseller_discount_percent' => '10.00',
         ]);
 
         $branchSub = Branch::create([
             'name' => 'Sub Branch (Bandung)',
             'address' => 'Jl. Dago No. 10, Bandung',
             'phone' => '022-654321',
+            'reseller_discount_percent' => '10.00',
         ]);
 
         // 2. Users (Staff)
@@ -96,17 +104,17 @@ class DatabaseSeeder extends Seeder
 
         // 3. Products
         $products = [
-            ['name' => 'Merchandise', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Merchandise']->id],
-            ['name' => 'Jasa Desain', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Jasa Desain']->id],
-            ['name' => 'Display', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Display']->id],
-            ['name' => 'Print Kertas', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Print Kertas']->id],
-            ['name' => 'Large Format', 'selling_unit' => 'm2', 'product_category_id' => $categoriesMap['Large Format']->id],
-            ['name' => 'ID Card', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['ID Card']->id],
-            ['name' => 'Stempel', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Stempel']->id],
-            ['name' => 'Kartu Nama', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Kartu Nama']->id],
-            ['name' => 'Produk Jadi', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Produk Jadi']->id],
-            ['name' => 'NOTA', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['NOTA']->id],
-            ['name' => 'DTF Large Format', 'selling_unit' => 'm2', 'product_category_id' => $categoriesMap['DTF Large Format']->id],
+            ['name' => 'Merchandise', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Merchandise']->id, 'price' => '25000.00', 'cost' => '15000.00', 'requires_material' => false, 'uses_attributes' => false],
+            ['name' => 'Jasa Desain', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Jasa Desain']->id, 'price' => '150000.00', 'cost' => '0.00', 'requires_material' => false, 'uses_attributes' => false],
+            ['name' => 'Display', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Display']->id, 'price' => '75000.00', 'cost' => '45000.00', 'requires_material' => false, 'uses_attributes' => true],
+            ['name' => 'Print Kertas', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Print Kertas']->id, 'price' => '3500.00', 'cost' => '1200.00', 'requires_material' => true, 'uses_attributes' => true],
+            ['name' => 'Large Format', 'selling_unit' => 'm2', 'product_category_id' => $categoriesMap['Large Format']->id, 'price' => '25000.00', 'cost' => '8000.00', 'requires_material' => true, 'uses_attributes' => true],
+            ['name' => 'ID Card', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['ID Card']->id, 'price' => '10000.00', 'cost' => '3500.00', 'requires_material' => false, 'uses_attributes' => true],
+            ['name' => 'Stempel', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Stempel']->id, 'price' => '25000.00', 'cost' => '8000.00', 'requires_material' => false, 'uses_attributes' => true],
+            ['name' => 'Kartu Nama', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Kartu Nama']->id, 'price' => '35000.00', 'cost' => '12000.00', 'requires_material' => false, 'uses_attributes' => true],
+            ['name' => 'Produk Jadi', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['Produk Jadi']->id, 'price' => '50000.00', 'cost' => '30000.00', 'requires_material' => false, 'uses_attributes' => false],
+            ['name' => 'NOTA', 'selling_unit' => 'pcs', 'product_category_id' => $categoriesMap['NOTA']->id, 'price' => '5000.00', 'cost' => '1500.00', 'requires_material' => false, 'uses_attributes' => false],
+            ['name' => 'DTF Large Format', 'selling_unit' => 'm2', 'product_category_id' => $categoriesMap['DTF Large Format']->id, 'price' => '35000.00', 'cost' => '15000.00', 'requires_material' => true, 'uses_attributes' => true],
         ];
 
         $productModels = [];
@@ -116,10 +124,10 @@ class DatabaseSeeder extends Seeder
 
         // 4. Materials
         $materials = [
-            ['name' => 'Flexi China 280g', 'product_category_id' => $categoriesMap['Large Format']->id, 'type' => 'Outdoor', 'dimensions' => '3.2m', 'unit' => 'm2', 'cost' => 8000, 'price' => 15000],
-            ['name' => 'Flexi Korea 440g', 'product_category_id' => $categoriesMap['Large Format']->id, 'type' => 'Outdoor', 'dimensions' => '3.2m', 'unit' => 'm2', 'cost' => 15000, 'price' => 30000],
-            ['name' => 'Art Paper 260g A3+', 'product_category_id' => $categoriesMap['Print Kertas']->id, 'type' => 'Kertas', 'dimensions' => '32x48cm', 'unit' => 'lembar', 'cost' => 1200, 'price' => 3500],
-            ['name' => 'HVS 80g A4', 'product_category_id' => $categoriesMap['Print Kertas']->id, 'type' => 'Kertas', 'dimensions' => '21x29.7cm', 'unit' => 'lembar', 'cost' => 150, 'price' => 500],
+            ['name' => 'Flexi China 280g', 'product_category_id' => $categoriesMap['Large Format']->id, 'type' => 'Outdoor', 'dimensions' => '3.2m', 'unit' => 'm2', 'cost' => '8000.00', 'price' => '15000.00'],
+            ['name' => 'Flexi Korea 440g', 'product_category_id' => $categoriesMap['Large Format']->id, 'type' => 'Outdoor', 'dimensions' => '3.2m', 'unit' => 'm2', 'cost' => '15000.00', 'price' => '30000.00'],
+            ['name' => 'Art Paper 260g A3+', 'product_category_id' => $categoriesMap['Print Kertas']->id, 'type' => 'Kertas', 'dimensions' => '32x48cm', 'unit' => 'lembar', 'cost' => '1200.00', 'price' => '3500.00'],
+            ['name' => 'HVS 80g A4', 'product_category_id' => $categoriesMap['Print Kertas']->id, 'type' => 'Kertas', 'dimensions' => '21x29.7cm', 'unit' => 'lembar', 'cost' => '150.00', 'price' => '500.00'],
         ];
 
         $stocksMap = [
@@ -156,17 +164,36 @@ class DatabaseSeeder extends Seeder
         }
 
         // 5. Attributes (Finishing, Cuts, Displays)
+        AttributeTypeBackfill::run();
+
         $attributes = [
-            ['name' => 'Laminating Glossy', 'type' => 'finishing', 'branch_id' => $branchMain->id, 'price' => 3000, 'cost' => 1500],
-            ['name' => 'Laminating Doff', 'type' => 'finishing', 'branch_id' => $branchMain->id, 'price' => 0, 'cost' => 0],
-            ['name' => 'Mata Ayam (Eyelets)', 'type' => 'finishing', 'branch_id' => $branchMain->id, 'price' => 0, 'cost' => 0],
-            ['name' => 'Half Cut (Stiker)', 'type' => 'cut', 'branch_id' => $branchMain->id, 'price' => 0, 'cost' => 0],
-            ['name' => 'Die Cut (Stiker)', 'type' => 'cut', 'branch_id' => $branchMain->id, 'price' => 0, 'cost' => 0],
-            ['name' => 'X-Banner Stand', 'type' => 'display', 'branch_id' => $branchMain->id, 'price' => 0, 'cost' => 0],
+            ['name' => 'Laminating Glossy', 'type' => 'finishing', 'branch_id' => $branchMain->id, 'price' => '3000.00', 'cost' => '1500.00', 'material_id' => $materialModels['Flexi China 280g']->id, 'is_active' => true],
+            ['name' => 'Laminating Doff', 'type' => 'finishing', 'branch_id' => $branchMain->id, 'price' => '0.00', 'cost' => '0.00', 'is_active' => true],
+            ['name' => 'Mata Ayam (Eyelets)', 'type' => 'finishing', 'branch_id' => $branchMain->id, 'price' => '0.00', 'cost' => '0.00', 'is_active' => true],
+            ['name' => 'Half Cut (Stiker)', 'type' => 'cut', 'branch_id' => $branchMain->id, 'price' => '0.00', 'cost' => '0.00', 'is_active' => true],
+            ['name' => 'Die Cut (Stiker)', 'type' => 'cut', 'branch_id' => $branchMain->id, 'price' => '0.00', 'cost' => '0.00', 'is_active' => true],
+            ['name' => 'X-Banner Stand', 'type' => 'display', 'branch_id' => $branchMain->id, 'price' => '0.00', 'cost' => '0.00', 'is_active' => true],
         ];
 
+        $attributeModels = [];
         foreach ($attributes as $a) {
-            Attribute::create($a);
+            $attributeModels[$a['name']] = Attribute::create($a);
+        }
+
+        $attributeIds = collect($attributeModels)->pluck('id')->values()->all();
+        $attributeTypeIds = AttributeType::query()
+            ->whereIn('slug', collect($attributeModels)->pluck('type')->unique()->values()->all())
+            ->pluck('id')
+            ->values()
+            ->all();
+
+        foreach ($productModels as $productModel) {
+            if (! $productModel->uses_attributes) {
+                continue;
+            }
+
+            $productModel->attributeTypes()->sync($attributeTypeIds);
+            $productModel->compatibleAttributes()->sync($attributeIds);
         }
 
         // 6. Customers
@@ -176,6 +203,8 @@ class DatabaseSeeder extends Seeder
             'address' => 'Jl. Merdeka No. 5, Jakarta',
             'email' => 'budi@example.com',
             'type' => 'Reguler',
+            'institutions' => ['Masyarakat/Retail'],
+            'institution' => 'Masyarakat/Retail',
         ]);
 
         $customerMitra = Customer::create([
@@ -184,6 +213,8 @@ class DatabaseSeeder extends Seeder
             'address' => 'Jl. Gatot Subroto No. 50, Bandung',
             'email' => 'partner@example.com',
             'type' => 'Mitra',
+            'institutions' => ['Bisnis/Perusahaan'],
+            'institution' => 'Bisnis/Perusahaan',
         ]);
 
         // 7. Product quantity tiers
@@ -205,9 +236,10 @@ class DatabaseSeeder extends Seeder
 
         // Sample Completed Invoice
         $invoice1 = Invoice::create([
-            'invoice_number' => 'INV-MN-'.date('Ymd').'-0001',
+            'invoice_number' => 'INV-MN-'.$referenceDay->format('Ymd').'-0001',
             'branch_id' => $branchMain->id,
-            'created_date' => now()->toIso8601String(),
+            'created_date' => $referenceDay->toDateString(),
+            'payment_date' => $referenceDay->toDateString(),
             'customer_id' => $customerReguler->id,
             'designer_id' => $designerUser->id,
             'status' => 2, // Lunas
@@ -217,9 +249,10 @@ class DatabaseSeeder extends Seeder
             'grand_total' => 100000,
             'total_cost' => 50000,
             'total_profit' => 50000,
-            'deadline' => now()->addDay()->toIso8601String(),
+            'deadline' => $referenceDay->copy()->addDay()->toDateString(),
             'pickup_status' => 1,
-            'pickup_date' => now()->toIso8601String(),
+            'pickup_date' => $referenceDay->toDateString(),
+            'institution' => $customerReguler->institution,
         ]);
 
         Order::create([
@@ -232,13 +265,37 @@ class DatabaseSeeder extends Seeder
             'discount_amount' => 0,
             'file_name' => 'spanduk_toko.pdf',
             'area' => 5.0, // 5 sqm
+            'width' => 2.5,
+            'length' => 2.0,
+            'selected_attributes' => [$attributeModels['Laminating Glossy']->id],
+            'attribute_quantities' => [$attributeModels['Laminating Glossy']->id => 2],
             'quantity' => 1,
             'unit_price' => 20000,
             'subtotal' => 100000,
             'cost' => 50000,
             'profit' => 50000,
-            'ordered_at' => now()->toIso8601String(),
+            'ordered_at' => $referenceDay->toDateString(),
             'status' => 2, // Telah Beres
+        ]);
+
+        // Sample Down Payment Invoice
+        Invoice::create([
+            'invoice_number' => 'INV-MN-'.$referenceDay->format('Ymd').'-0002',
+            'branch_id' => $branchMain->id,
+            'created_date' => $referenceDay->toDateString(),
+            'customer_id' => $customerMitra->id,
+            'designer_id' => $designerUser->id,
+            'status' => 1, // Down Payment
+            'discount' => 0,
+            'dp_amount' => 25000,
+            'accounts_receivable' => 75000,
+            'grand_total' => 100000,
+            'total_cost' => 50000,
+            'total_profit' => 50000,
+            'dp_date' => $referenceDay->toDateString(),
+            'deadline' => $referenceDay->copy()->addDay()->toDateString(),
+            'pickup_status' => 0,
+            'institution' => $customerMitra->institution,
         ]);
 
         Payment::create([
