@@ -13,6 +13,7 @@ import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { Spinner } from '../../components/ui/Spinner';
 import {
+    SortableHeader,
     Table,
     TableBody,
     TableCell,
@@ -23,6 +24,7 @@ import {
 } from '../../components/ui/Table';
 import { Toast } from '../../components/ui/Toast';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
+import { nextSort, type TableSort } from '../../lib/sorting';
 
 export function CategoriesPage({
     eyebrow,
@@ -44,11 +46,12 @@ export function CategoriesPage({
         message: string;
         tone: 'success' | 'error';
     } | null>(null);
+    const [sort, setSort] = useState<TableSort | null>(null);
 
     const queryKey = [queryKeyPrefix, 'categories'] as const;
     const query = useQuery({
-        queryKey,
-        queryFn: () => api.categories(),
+        queryKey: [...queryKey, sort?.sort ?? '', sort?.direction ?? '', 1],
+        queryFn: () => api.categories({ sort: sort?.sort, direction: sort?.direction }),
     });
 
     const invalidate = () => {
@@ -142,14 +145,28 @@ export function CategoriesPage({
                         <Table ariaLabel="Kategori Produk">
                             <TableHead>
                                 <TableRow>
-                                    <TableHeaderCell>Nama</TableHeaderCell>
-                                    <TableHeaderCell className="hidden sm:table-cell">
-                                        Deskripsi
-                                    </TableHeaderCell>
+                                    <SortableHeader
+                                        label="Nama"
+                                        sortKey="name"
+                                        current={sort}
+                                        onSort={(key) => setSort((current) => nextSort(current, key))}
+                                    />
+                                    <SortableHeader
+                                        label="Deskripsi"
+                                        sortKey="description"
+                                        current={sort}
+                                        onSort={(key) => setSort((current) => nextSort(current, key))}
+                                        className="hidden sm:table-cell"
+                                    />
                                     <TableHeaderCell className="hidden text-right tabular-nums sm:table-cell">
                                         Produk
                                     </TableHeaderCell>
-                                    <TableHeaderCell>Status</TableHeaderCell>
+                                    <SortableHeader
+                                        label="Status"
+                                        sortKey="is_active"
+                                        current={sort}
+                                        onSort={(key) => setSort((current) => nextSort(current, key))}
+                                    />
                                     {readOnly ? null : (
                                         <TableHeaderCell className="bg-light-surface border-light-border sticky right-0 border-l shadow-[-8px_0_12px_-10px_rgb(0_0_0/0.35)] dark:border-surface-300 dark:bg-surface-700">
                                             Aksi
