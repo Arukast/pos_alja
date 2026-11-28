@@ -43,7 +43,7 @@ class UserApiTest extends TestCase
             ->assertJsonFragment(['id' => $otherOwner->id]);
     }
 
-    public function test_manager_sees_only_branch_staff(): void
+    public function test_manager_sees_only_branch_staff_even_when_sorting(): void
     {
         $manager = $this->user('manager', $this->branchOne);
         $cashier = $this->user('cashier', $this->branchOne);
@@ -53,7 +53,9 @@ class UserApiTest extends TestCase
         $otherManager = $this->user('manager', $this->branchOne);
         $owner = $this->user('owner', null);
 
-        $response = $this->actingAs($manager)->getJson('/api/v1/users')->assertOk();
+        $response = $this->actingAs($manager)
+            ->getJson('/api/v1/users?sort=created_at&direction=desc')
+            ->assertOk();
 
         $ids = collect($response->json('data'))->pluck('id')->all();
 
@@ -146,20 +148,59 @@ class UserApiTest extends TestCase
             ->assertJsonFragment(['id' => $deactivated->id]);
     }
 
-    public function test_users_are_paginated_at_fifteen_per_page(): void
+    public function test_users_are_paginated_at_twenty_per_page(): void
     {
         $owner = $this->user('owner', null);
 
-        for ($index = 1; $index <= 16; $index++) {
+        for ($index = 1; $index <= 21; $index++) {
             $this->user('cashier', $this->branchOne, ['name' => "Cashier {$index}"]);
         }
 
         $this->actingAs($owner)
             ->getJson('/api/v1/users')
             ->assertOk()
-            ->assertJsonPath('meta.per_page', 15)
-            ->assertJsonPath('meta.total', 17)
-            ->assertJsonCount(15, 'data');
+            ->assertJsonPath('meta.per_page', 20)
+            ->assertJsonPath('meta.total', 22)
+            ->assertJsonCount(20, 'data');
+    }
+
+    public function test_list_rejects_unknown_sort_column(): void
+    {
+        $owner = $this->user('owner', null);
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/users?sort=not_a_column')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+    }
+
+    public function test_list_rejects_invalid_direction(): void
+    {
+        $owner = $this->user('owner', null);
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/users?sort=name&direction=sideways')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('direction');
+    }
+
+    public function test_list_sorts_by_allowed_column_in_both_directions(): void
+    {
+        $owner = $this->user('owner', null);
+        $this->user('cashier', $this->branchOne, ['name' => 'Aaa Sortable Cashier']);
+        $this->user('cashier', $this->branchOne, ['name' => 'Zzz Sortable Cashier']);
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/users?search=Sortable&sort=name')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.name', 'Aaa Sortable Cashier');
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/users?search=Sortable&sort=name&direction=desc')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.name', 'Zzz Sortable Cashier');
     }
 
     public function test_owner_can_create_update_and_delete_users(): void

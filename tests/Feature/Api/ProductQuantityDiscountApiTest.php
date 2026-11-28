@@ -7,6 +7,7 @@ namespace Tests\Feature\Api;
 use App\Models\Branch;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductQuantityDiscount;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -219,6 +220,64 @@ final class ProductQuantityDiscountApiTest extends TestCase
         $this->actingAs($this->branchlessManager)
             ->getJson('/api/v1/product-quantity-discounts')
             ->assertForbidden();
+    }
+
+    public function test_tiers_are_paginated_at_twenty_per_page(): void
+    {
+        for ($index = 1; $index <= 21; $index++) {
+            ProductQuantityDiscount::create([
+                'product_id' => $this->product->id,
+                'min_qty' => $index,
+                'discount_percent' => 10,
+            ]);
+        }
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/product-quantity-discounts')
+            ->assertOk()
+            ->assertJsonPath('meta.per_page', 20)
+            ->assertJsonPath('meta.total', 21)
+            ->assertJsonCount(20, 'data');
+    }
+
+    public function test_list_rejects_unknown_sort_column(): void
+    {
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/product-quantity-discounts?sort=not_a_column')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+    }
+
+    public function test_list_rejects_invalid_direction(): void
+    {
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/product-quantity-discounts?sort=min_qty&direction=sideways')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('direction');
+    }
+
+    public function test_list_sorts_by_allowed_column_in_both_directions(): void
+    {
+        ProductQuantityDiscount::create([
+            'product_id' => $this->product->id,
+            'min_qty' => 3,
+            'discount_percent' => 10,
+        ]);
+        ProductQuantityDiscount::create([
+            'product_id' => $this->product->id,
+            'min_qty' => 9,
+            'discount_percent' => 20,
+        ]);
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/product-quantity-discounts?sort=min_qty')
+            ->assertOk()
+            ->assertJsonPath('data.0.min_qty', 3);
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/product-quantity-discounts?sort=min_qty&direction=desc')
+            ->assertOk()
+            ->assertJsonPath('data.0.min_qty', 9);
     }
 
     private function user(string $role, ?Branch $branch): User

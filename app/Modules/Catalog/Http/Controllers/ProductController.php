@@ -30,9 +30,14 @@ final class ProductController extends Controller
         $validated = $request->validate([
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
-        $perPage = (int) ($validated['per_page'] ?? 10);
+        $perPage = (int) ($validated['per_page'] ?? 20);
 
         $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
         $search = trim($request->string('search')->toString());
         $categoryId = $request->query('category_id');
         $rawIsActive = $request->query('is_active');
@@ -45,12 +50,14 @@ final class ProductController extends Controller
             && $actor->role === 'owner'
             && $request->boolean('include_deleted');
 
-        return ProductResource::collection($queries->products([
+        return ProductResource::collection($queries->products($actor, [
             'search' => $search === '' ? null : $search,
             'category_id' => is_string($categoryId) && trim($categoryId) !== '' ? trim($categoryId) : null,
             'is_active' => $isActive,
             'include_deleted' => $includeDeleted,
             'per_page' => $perPage,
+            'sort' => $request->query('sort'),
+            'direction' => $request->query('direction'),
         ]));
     }
 

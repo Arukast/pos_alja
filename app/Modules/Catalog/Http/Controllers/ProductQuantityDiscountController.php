@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Modules\Catalog\Http\Requests\StoreProductQuantityDiscountRequest;
 use App\Modules\Catalog\Http\Requests\UpdateProductQuantityDiscountRequest;
 use App\Modules\Catalog\Http\Resources\ProductQuantityDiscountResource;
+use App\Support\Sorting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -28,14 +29,22 @@ final class ProductQuantityDiscountController extends Controller
 
         Gate::authorize('viewProductQuantityDiscounts', ProductQuantityDiscount::class);
 
-        $tiers = ProductQuantityDiscount::query()
-            ->with('product')
-            ->orderBy('product_id')
-            ->orderBy('min_qty')
-            ->paginate(20)
-            ->withQueryString();
+        $sort = Sorting::resolve(
+            $request->only(['sort', 'direction']),
+            $actor->role,
+            ['product_id', 'min_qty', 'discount_percent', 'created_at'],
+            ['discount_percent' => ['cashier', 'designer', 'production']]
+        );
 
-        return ProductQuantityDiscountResource::collection($tiers);
+        $query = ProductQuantityDiscount::query()->with('product');
+
+        if ($sort === null) {
+            $query->orderBy('product_id')->orderBy('min_qty');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return ProductQuantityDiscountResource::collection($query->paginate(20)->withQueryString());
     }
 
     public function store(StoreProductQuantityDiscountRequest $request): JsonResponse

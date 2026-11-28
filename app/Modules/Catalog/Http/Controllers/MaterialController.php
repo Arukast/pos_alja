@@ -53,6 +53,8 @@ final class MaterialController extends Controller
             'search' => $search === '' ? null : $search,
             'include_deleted' => $request->boolean('include_deleted'),
             'low_stock' => $request->boolean('low_stock'),
+            'sort' => $request->query('sort'),
+            'direction' => $request->query('direction'),
         ]);
 
         if ($actor->role === 'production') {
