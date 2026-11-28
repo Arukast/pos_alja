@@ -85,7 +85,7 @@ export function SortableHeader({
 
     return (
         <TableHeaderCell className={className} aria-sort={direction}>
-            <Button type="button" variant="ghost" size="sm" aria-label={`Urutkan ${label}`} onClick={() => onSort(sortKey)}>
+            <Button type="button" variant="ghost" size="sm" className="uppercase" aria-label={`Urutkan ${label}`} onClick={() => onSort(sortKey)}>
                 {label}
                 <Icon className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>

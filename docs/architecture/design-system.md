@@ -100,7 +100,11 @@ width 1600px.
   below `lg:` (`max-lg:sticky`).
 - Pagination: Indonesian copy. `Menampilkan X–Y dari Z` when a total is known, `Menampilkan X dari Z` when
   the window is a single row, and `Halaman X dari Y` for lists whose total cannot be stated honestly
-  (client-side filtered lists that only know the current page). Buttons are `Sebelumnya` and `Berikutnya`.
+  (client-side filtered lists that only know the current page). Navigation uses icon arrows labelled
+  `Halaman sebelumnya` and `Halaman berikutnya` around numbered page buttons, with the current page
+  highlighted and `aria-current="page"`. When the page range has a gap, a clickable ellipsis labelled
+  `Lompat ke halaman` opens a `Nomor halaman` number input and a `Pergi` submit button; the entered page is
+  clamped to `1..last_page`. There are no `Sebelumnya` or `Berikutnya` text buttons.
 - Buttons: primary `#D01A7E` with white 14px/600 text, 12px radius, 40px height (`sm` is 32px), soft magenta
   glow; secondary white with a `#6B7280` border; danger red; ghost transparent.
 - Forms: 10px/600 uppercase label, 40px control, 12px radius, 1px `#6B7280` border, white surface, 2px
