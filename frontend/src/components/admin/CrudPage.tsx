@@ -12,11 +12,12 @@ import { Modal } from '../ui/Modal';
 import { Pagination } from '../ui/Pagination';
 import { Select } from '../ui/Select';
 import { Spinner } from '../ui/Spinner';
-import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../ui/Table';
+import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../ui/Table';
 import { Toast } from '../ui/Toast';
 import type { ResourceColumn } from '../ResourceTable';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { listCardTitle } from '../../lib/labels';
+import { invalidateListQueries, nextSort, type TableQueryParams, type TableSort } from '../../lib/sorting';
 
 export type FormValue = string | number | boolean | string[] | Array<Record<string, unknown>>;
 export type FormValues = Record<string, FormValue>;
@@ -87,6 +88,7 @@ export function CrudPage<T extends { id: string }>({
     onNoticeChange,
     readOnly = false,
     viewTitle,
+    initialSort = null,
 }: {
     eyebrow: string;
     title: string;
@@ -94,7 +96,7 @@ export function CrudPage<T extends { id: string }>({
     cardNote?: string;
     description?: string;
     queryKey: readonly unknown[];
-    queryFn: (page: number) => Promise<Paginated<T>>;
+    queryFn: (params: TableQueryParams) => Promise<Paginated<T>>;
     columns: Array<ResourceColumn<T>>;
     fields: Array<CrudField<T>>;
     create?: (values: FormValues) => Promise<unknown>;
@@ -116,9 +118,11 @@ export function CrudPage<T extends { id: string }>({
     onNoticeChange?: (notice: { message: string; tone: 'success' | 'error' } | null) => void;
     readOnly?: boolean;
     viewTitle?: string;
+    initialSort?: TableSort | null;
 }) {
     const queryClient = useQueryClient();
     const [page, setPage] = useState(1);
+    const [sort, setSort] = useState<TableSort | null>(initialSort);
     const [lastReset, setLastReset] = useState(pageResetKey);
     if (lastReset !== pageResetKey) {
         setLastReset(pageResetKey);
@@ -136,16 +140,13 @@ export function CrudPage<T extends { id: string }>({
     const updateNotice = onNoticeChange ?? setInternalNotice;
 
     const query = useQuery({
-        queryKey: [...queryKey, page],
-        queryFn: () => queryFn(page),
+        queryKey: [...queryKey, sort?.sort ?? '', sort?.direction ?? '', page],
+        queryFn: () => queryFn({ page, sort: sort?.sort, direction: sort?.direction }),
     });
 
     const valuesFor = (row: T | null): FormValues => valuesForFields(row, fields);
 
-    const invalidate = () => {
-        void queryClient.invalidateQueries({ queryKey });
-        void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-    };
+    const invalidate = () => invalidateListQueries(queryClient, queryKey);
 
     const save = useMutation({
         mutationFn: async () => {
@@ -260,7 +261,16 @@ export function CrudPage<T extends { id: string }>({
                             <Table ariaLabel={title}>
                                 <TableHead>
                                     <TableRow>
-                                        {columns.map((column) => (
+                                        {columns.map((column) => column.sortKey ? (
+                                            <SortableHeader
+                                                key={column.header}
+                                                label={column.header}
+                                                sortKey={column.sortKey}
+                                                current={sort}
+                                                onSort={(key) => setSort((current) => nextSort(current, key))}
+                                                className={column.className}
+                                            />
+                                        ) : (
                                             <TableHeaderCell key={column.header} className={column.className}>
                                                 {column.header}
                                             </TableHeaderCell>

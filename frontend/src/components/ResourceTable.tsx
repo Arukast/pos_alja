@@ -4,18 +4,20 @@ import { Fragment, useState, type ReactNode } from 'react';
 
 import type { Paginated } from '../api/types';
 import { listCardTitle } from '../lib/labels';
+import { nextSort, type TableQueryParams, type TableSort } from '../lib/sorting';
 import { PageBanner } from './PageBanner';
 import { Button } from './ui/Button';
 import { Card, CardBody, CardHeader } from './ui/Card';
 import { EmptyState } from './ui/EmptyState';
 import { Pagination } from './ui/Pagination';
 import { Spinner } from './ui/Spinner';
-import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from './ui/Table';
+import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from './ui/Table';
 
 export interface ResourceColumn<T> {
     header: string;
     cell: (row: T) => ReactNode;
     className?: string;
+    sortKey?: string;
 }
 
 export function ResourceTable<T extends { id: string }>({
@@ -28,23 +30,26 @@ export function ResourceTable<T extends { id: string }>({
     cardActions,
     emptyMessage = 'Belum ada data.',
     expandedRow,
+    initialSort = null,
 }: {
     title: string;
     description?: string;
     eyebrow?: string;
     queryKey: readonly unknown[];
-    queryFn: (page: number) => Promise<Paginated<T>>;
+    queryFn: (params: TableQueryParams) => Promise<Paginated<T>>;
     columns: ResourceColumn<T>[];
     cardActions?: ReactNode;
     emptyMessage?: string;
     expandedRow?: (row: T) => ReactNode;
+    initialSort?: TableSort | null;
 }) {
     const [page, setPage] = useState(1);
+    const [sort, setSort] = useState<TableSort | null>(initialSort ?? null);
     const [expanded, setExpanded] = useState<string | null>(null);
     const columnCount = columns.length + (expandedRow ? 1 : 0);
     const query = useQuery({
-        queryKey: [...queryKey, page],
-        queryFn: () => queryFn(page),
+        queryKey: [...queryKey, sort?.sort ?? '', sort?.direction ?? '', page],
+        queryFn: () => queryFn({ page, sort: sort?.sort, direction: sort?.direction }),
     });
 
     return (
@@ -78,7 +83,16 @@ export function ResourceTable<T extends { id: string }>({
                             <Table ariaLabel={title}>
                                 <TableHead>
                                     <TableRow>
-                                        {columns.map((column) => (
+                                        {columns.map((column) => column.sortKey ? (
+                                            <SortableHeader
+                                                key={column.header}
+                                                label={column.header}
+                                                sortKey={column.sortKey}
+                                                current={sort}
+                                                onSort={(key) => setSort((current) => nextSort(current, key))}
+                                                className={column.className}
+                                            />
+                                        ) : (
                                             <TableHeaderCell key={column.header} className={column.className}>
                                                 {column.header}
                                             </TableHeaderCell>
