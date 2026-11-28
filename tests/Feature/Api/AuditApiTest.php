@@ -79,6 +79,55 @@ class AuditApiTest extends TestCase
             ->getJson('/api/v1/audit-logs?sort=action&direction=asc')
             ->assertOk()
             ->assertJsonPath('data.0.action', 'CREATE');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?sort=action&direction=desc')
+            ->assertOk()
+            ->assertJsonPath('data.0.action', 'UPDATE');
+    }
+
+    public function test_audit_log_list_bare_sort_defaults_to_ascending(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?sort=action')
+            ->assertOk()
+            ->assertJsonPath('data.0.action', 'CREATE');
+    }
+
+    public function test_audit_log_list_rejects_invalid_sort_params(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?sort=not_a_column')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?sort=action&direction=sideways')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('direction');
+    }
+
+    public function test_audit_log_list_defaults_to_twenty_rows(): void
+    {
+        foreach (range(1, 19) as $offset) {
+            ActivityLog::create([
+                'branch_id' => $this->manager->branch_id,
+                'user_id' => $this->manager->id,
+                'username' => 'manager',
+                'role' => 'manager',
+                'action' => 'CREATE',
+                'description' => 'Extra log '.$offset,
+                'model_type' => 'App\\Models\\Invoice',
+                'model_id' => (string) Str::uuid(),
+                'payload' => [],
+            ]);
+        }
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs')
+            ->assertOk()
+            ->assertJsonCount(20, 'data')
+            ->assertJsonPath('meta.total', 21);
     }
 
     public function test_owner_can_view_audit_detail(): void
@@ -94,6 +143,10 @@ class AuditApiTest extends TestCase
     {
         $this->actingAs($this->manager)
             ->getJson('/api/v1/audit-logs')
+            ->assertForbidden();
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/audit-logs?sort=action&direction=desc')
             ->assertForbidden();
 
         $this->actingAs($this->manager)

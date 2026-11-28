@@ -6,6 +6,7 @@ namespace App\Modules\Production\Queries;
 
 use App\Models\Order;
 use App\Models\User;
+use App\Support\Sorting;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Str;
@@ -13,7 +14,7 @@ use Illuminate\Support\Str;
 final class ProductionQueue
 {
     /**
-     * @param  array{branch_id?: string|null, status?: int|null, search?: string|null}  $filters
+     * @param  array{branch_id?: string|null, status?: int|null, search?: string|null, sort?: string|null, direction?: string|null}  $filters
      */
     public function paginate(User $actor, array $filters): LengthAwarePaginator
     {
@@ -59,10 +60,18 @@ final class ProductionQueue
             );
         }
 
-        return $query
-            ->orderBy('created_at')
-            ->orderBy('id')
-            ->paginate(15)
-            ->withQueryString();
+        $sort = Sorting::resolve(
+            $filters,
+            $actor->role,
+            ['file_name', 'notes', 'area', 'quantity', 'ordered_at', 'status', 'pickup_status', 'created_at']
+        );
+
+        if ($sort === null) {
+            $query->orderBy('created_at')->orderBy('id');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->paginate(20)->withQueryString();
     }
 }

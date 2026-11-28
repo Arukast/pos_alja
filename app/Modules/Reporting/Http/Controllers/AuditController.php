@@ -6,6 +6,7 @@ namespace App\Modules\Reporting\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
+use App\Models\User;
 use App\Modules\Audit\Queries\AuditLogList;
 use App\Modules\Reporting\Http\Resources\ActivityLogResource;
 use Illuminate\Http\JsonResponse;
@@ -19,13 +20,19 @@ final class AuditController extends Controller
     {
         Gate::authorize('viewAny', ActivityLog::class);
 
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
         $search = trim($request->string('search')->toString());
 
         return ActivityLogResource::collection($logs->paginate([
             'search' => $search === '' ? null : $search,
             'sort' => $request->query('sort'),
             'direction' => $request->query('direction'),
-        ]));
+        ], $actor->role));
     }
 
     public function show(ActivityLog $activityLog): JsonResponse

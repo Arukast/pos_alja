@@ -45,6 +45,8 @@ final class ProductionController extends Controller
             'branch_id' => is_string($branchId) ? $branchId : null,
             'status' => isset($validated['status']) ? (int) $validated['status'] : null,
             'search' => $validated['search'] ?? null,
+            'sort' => $request->query('sort'),
+            'direction' => $request->query('direction'),
         ]));
     }
 

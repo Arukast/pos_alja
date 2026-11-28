@@ -13,6 +13,7 @@ use App\Modules\Audit\Http\Resources\BackupResource;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupDispatcher;
 use App\Services\BackupService;
+use App\Support\Sorting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -29,18 +30,34 @@ final class BackupController extends Controller
     {
         Gate::authorize('viewAny', Backup::class);
 
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
         $validated = $request->validate([
             'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],
         ]);
 
-        $perPage = (int) ($validated['per_page'] ?? 10);
+        $perPage = (int) ($validated['per_page'] ?? 20);
+
+        $sort = Sorting::resolve(
+            $request->only(['sort', 'direction']),
+            $actor->role,
+            ['created_at', 'trigger', 'status', 'destination']
+        );
+
+        $query = Backup::query()->with('user');
+
+        if ($sort === null) {
+            $query->orderByDesc('created_at');
+        } else {
+            Sorting::apply($query, $sort);
+        }
 
         return BackupResource::collection(
-            Backup::query()
-                ->with('user')
-                ->orderByDesc('created_at')
-                ->paginate($perPage)
-                ->withQueryString(),
+            $query->paginate($perPage)->withQueryString(),
         );
     }
 
