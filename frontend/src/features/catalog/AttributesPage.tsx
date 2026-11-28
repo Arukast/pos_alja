@@ -12,6 +12,7 @@ import { formatMoney } from '../../lib/money';
 import { collectionAsPage } from '../../lib/pagination';
 import type { TableQueryParams } from '../../lib/sorting';
 import { attributePayload } from './attributePayload';
+import { useDeactivationConfirm } from './useDeactivationConfirm';
 
 async function fetchAllMaterials(): Promise<Material[]> {
     const first = await api.materials({ page: 1 });
@@ -109,6 +110,7 @@ export function AttributesPage({
     const isManager = queryKeyPrefix === 'manager';
     const queryClient = useQueryClient();
     const [tab, setTab] = useState<'attributes' | 'types'>('attributes');
+    const { guard, dialog } = useDeactivationConfirm(tab === 'types' ? 'jenis atribut' : 'atribut');
 
     const branches = useQuery({
         queryKey: ['branches', 'options'],
@@ -278,6 +280,7 @@ export function AttributesPage({
                         return result;
                     }}
                     canEditRow={isManager ? (attribute) => attribute.branch_id !== null : undefined}
+                    guardSave={(values, row, save) => guard(row?.is_active === true, values, save)}
                     createLabel="Tambah atribut"
                     paginated={false}
                 />
@@ -320,10 +323,13 @@ export function AttributesPage({
                                   return result;
                               }
                     }
+                    guardSave={(values, row, save) => guard(row?.is_active === true, values, save)}
                     createLabel="Tambah tipe atribut"
                     paginated={false}
                 />
             )}
+
+            {dialog}
         </div>
     );
 }

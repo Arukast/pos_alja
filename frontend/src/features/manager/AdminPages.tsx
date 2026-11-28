@@ -139,7 +139,8 @@ export function ManagerUsersPage() {
                         <ActiveToggleButton
                             active={user.is_active}
                             pending={toggleStatus.isPending && toggleStatus.variables === user.id}
-                            confirmMessage={`Nonaktifkan ${user.name}? Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali.`}
+                            confirmTitle={`Nonaktifkan ${user.name}?`}
+                            confirmDescription="Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali."
                             ariaLabel={`${user.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${user.name}`}
                             onClick={() => toggleStatus.mutate(user.id)}
                         />
