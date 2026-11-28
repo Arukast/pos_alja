@@ -397,10 +397,13 @@ class ReportApiTest extends TestCase
             'cost' => 90,
         ]);
 
-        $report = $this->actingAs($this->owner)
+        $response = $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/base-cost?branch_id='.$this->branchOne->id.'&start_date='.now()->toDateString().'&end_date='.now()->toDateString())
             ->assertOk()
-            ->json();
+            ->assertJsonPath('wasted_materials.0.material.cost', '90.00')
+            ->assertJsonPath('wasted_materials.0.wasted_cost', '180.00');
+
+        $report = $response->json();
 
         // Waste quantity is 2 in setUp; the global material cost of 10000 must not be used.
         $this->assertSame(2 * 90.0, (float) $report['total_hpp'] - (float) $report['invoice_cost_total']);
