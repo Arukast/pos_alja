@@ -11,6 +11,11 @@ final class UpdateAttributeRequest extends FormRequest
 {
     public function authorize(): bool
     {
+        if ($this->has('material_id')
+            && ! in_array($this->user()?->role, ['owner', 'manager'], true)) {
+            return false;
+        }
+
         $attribute = $this->route('attribute');
 
         return $attribute instanceof Attribute
@@ -27,6 +32,7 @@ final class UpdateAttributeRequest extends FormRequest
             'type' => ['required', 'string', 'max:100', 'exists:attribute_types,slug'],
             'price' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
             'cost' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
+            'material_id' => ['nullable', 'uuid', 'exists:materials,id'],
             'is_active' => ['sometimes', 'boolean'],
         ];
     }

@@ -51,6 +51,7 @@ describe('quantity discount contract', () => {
             length: '3',
             quantity: '10',
             selected_attributes: [],
+            attribute_quantities: {},
             ordered_at: '2026-11-27',
             status: 0,
             pickup_status: 0,

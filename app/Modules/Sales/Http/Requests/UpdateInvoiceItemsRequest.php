@@ -8,6 +8,7 @@ use App\Models\Invoice;
 use App\Models\Product;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 
 /** Validates the complete replacement item list for a pre-production invoice. */
 final class UpdateInvoiceItemsRequest extends FormRequest
@@ -19,6 +20,28 @@ final class UpdateInvoiceItemsRequest extends FormRequest
 
         return $invoice instanceof Invoice
             && $this->user()?->can('update', $invoice) === true;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $items = $this->input('items');
+
+        if (! is_array($items)) {
+            return;
+        }
+
+        foreach ($items as $index => $item) {
+            if (! is_array($item) || ! is_array($item['attribute_quantities'] ?? null)) {
+                continue;
+            }
+
+            $items[$index]['attribute_quantities'] = array_change_key_case(
+                $item['attribute_quantities'],
+                CASE_LOWER
+            );
+        }
+
+        $this->merge(['items' => $items]);
     }
 
     /** @return array<string, mixed> */
@@ -37,11 +60,53 @@ final class UpdateInvoiceItemsRequest extends FormRequest
             'items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:100000'],
             'items.*.selected_attributes' => ['nullable', 'array'],
             'items.*.selected_attributes.*' => ['uuid', 'distinct', 'exists:attributes,id'],
+            'items.*.attribute_quantities' => ['nullable', 'array'],
+            'items.*.attribute_quantities.*' => ['integer:strict', 'min:1', 'max:1000'],
         ];
     }
 
     public function withValidator(Validator $validator): void
     {
+        $validator->after(function (Validator $validator): void {
+            $items = $this->input('items', []);
+
+            if (! is_array($items)) {
+                return;
+            }
+
+            foreach ($items as $index => $item) {
+                if (! is_array($item) || ! is_array($item['attribute_quantities'] ?? null)) {
+                    continue;
+                }
+
+                $selected = $item['selected_attributes'] ?? [];
+                $selectedIds = is_array($selected)
+                    ? array_map(
+                        static fn (mixed $id): string => is_string($id) ? strtolower($id) : '',
+                        $selected
+                    )
+                    : [];
+
+                foreach (array_keys($item['attribute_quantities']) as $key) {
+                    if (! is_string($key) || Str::isUuid($key) !== true) {
+                        $validator->errors()->add(
+                            "items.{$index}.attribute_quantities",
+                            'Kunci jumlah atribut tidak valid.'
+                        );
+
+                        continue;
+                    }
+
+                    if (! in_array($key, $selectedIds, true)) {
+                        $validator->errors()->add(
+                            "items.{$index}.attribute_quantities",
+                            'Jumlah hanya dapat ditentukan untuk atribut yang dipilih.'
+                        );
+                    }
+                }
+            }
+        });
+
         $validator->after(function (Validator $validator): void {
             $items = $this->input('items', []);
 

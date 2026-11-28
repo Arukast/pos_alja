@@ -17,9 +17,11 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string $type
  * @property string|float $price
  * @property string|float $cost
+ * @property string|null $material_id
  * @property bool $is_active
  * @property-read Branch|null $branch
  * @property-read AttributeType|null $typeInfo
+ * @property-read Material|null $material
  */
 class Attribute extends Model
 {
@@ -31,6 +33,7 @@ class Attribute extends Model
         'type', // attribute_types.slug
         'price',
         'cost',
+        'material_id',
         'is_active',
     ];
 
@@ -57,5 +60,13 @@ class Attribute extends Model
     public function typeInfo(): BelongsTo
     {
         return $this->belongsTo(AttributeType::class, 'type', 'slug');
+    }
+
+    /**
+     * @return BelongsTo<Material, $this>
+     */
+    public function material(): BelongsTo
+    {
+        return $this->belongsTo(Material::class);
     }
 }

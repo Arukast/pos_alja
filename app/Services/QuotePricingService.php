@@ -9,6 +9,7 @@ use App\Models\Branch;
 use App\Models\Material;
 use App\Models\Product;
 use App\Models\ProductQuantityDiscount;
+use App\Support\AttributeQuantities;
 use App\Support\Decimal;
 use Illuminate\Database\Eloquent\Builder;
 use InvalidArgumentException;
@@ -18,18 +19,20 @@ final class QuotePricingService
     /**
      * Calculate the authoritative quote for a product configuration.
      *
-     * base_price = product.price + materials.price + Σ selected active attributes.price
+     * base_price = product.price + materials.price + Σ selected active attributes.(price + linked material.price if any) * count (default 1)
      * reseller%  = customer_type === 'Reseller' ? Branch::find(branch_id)?->getResellerDiscountPercent() ?? 0 : 0
      * base_after_reseller = base_price * (1 - reseller%/100)
-     * area_factor = product.selling_unit === 'm2' ? width * length : 1
-     * gross_subtotal = base_price * quantity * area_factor
-     * undiscounted_after_reseller = base_after_reseller * quantity * area_factor
+     * area = product.selling_unit === 'm2' ? width * length : 0        // reported geometric area; never raised by the floor
+     * charge_multiplier = product.selling_unit === 'm2' ? max(area * quantity, 1) : quantity
+     * gross_subtotal = base_price * charge_multiplier
+     * undiscounted_after_reseller = base_after_reseller * charge_multiplier
      * tier% = highest ProductQuantityDiscount where product_id = … and min_qty <= quantity, else 0
      * subtotal = undiscounted_after_reseller * (1 - tier%/100)
-     * unit_cost = product.cost + materials.cost + Σ selected active attributes.cost
-     * cost = unit_cost * quantity * area_factor                        // no discount applied to cost
+     * unit_cost = product.cost + materials.cost + Σ selected active attributes.(cost + linked material.cost if any) * count (default 1)
+     * cost = unit_cost * charge_multiplier                              // no discount applied to cost
      * profit = subtotal - cost
      * discount_amount = gross_subtotal - subtotal                      // reseller + tier combined
+     * attribute add-ons are part of base_price and inherit charge_multiplier; raw area * quantity stays for stock/audit
      *
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
@@ -78,6 +81,7 @@ final class QuotePricingService
                 $selectedIds
             ))))
             : [];
+        $quantities = AttributeQuantities::normalize($params['attribute_quantities'] ?? [], $selectedIds);
 
         // Internal allowance lets an unchanged order line keep attributes that have since been deactivated.
         $allowance = $params['inactive_attribute_allowance'] ?? [];
@@ -91,6 +95,7 @@ final class QuotePricingService
         $attributes = $selectedIds === []
             ? collect()
             : Attribute::query()
+                ->with('material')
                 ->whereIn('id', $selectedIds)
                 ->where(static function (Builder $query) use ($allowance): void {
                     $query->where('is_active', true)->orWhereIn('id', $allowance);
@@ -128,15 +133,19 @@ final class QuotePricingService
         $attributeCostSum = 0.0;
 
         foreach ($attributes as $attribute) {
-            $attributePriceSum += (float) $attribute->price;
-            $attributeCostSum += (float) $attribute->cost;
+            $count = AttributeQuantities::countFor($attribute->id, $quantities);
+            $linkedMaterial = $attribute->material;
+            $linkedPrice = $linkedMaterial === null ? 0.0 : (float) $linkedMaterial->price;
+            $linkedCost = $linkedMaterial === null ? 0.0 : (float) $linkedMaterial->cost;
+            $attributePriceSum += ((float) $attribute->price + $linkedPrice) * $count;
+            $attributeCostSum += ((float) $attribute->cost + $linkedCost) * $count;
         }
 
         $basePrice = (float) $product->price + $materialPrice + $attributePriceSum;
         $baseAfterReseller = $basePrice * (1.0 - ($resellerPercent / 100.0));
         $unitCost = (float) $product->cost + $materialCost + $attributeCostSum;
         $area = 0.0;
-        $areaFactor = 1.0;
+        $chargeMultiplier = $quantity;
 
         if ($product->selling_unit === 'm2') {
             if ($width <= 0 || $length <= 0) {
@@ -144,13 +153,13 @@ final class QuotePricingService
             }
 
             $area = $width * $length;
-            $areaFactor = $area;
+            $chargeMultiplier = max($area * $quantity, 1.0);
         }
 
-        $grossSubtotal = $basePrice * $quantity * $areaFactor;
-        $undiscountedAfterReseller = $baseAfterReseller * $quantity * $areaFactor;
+        $grossSubtotal = $basePrice * $chargeMultiplier;
+        $undiscountedAfterReseller = $baseAfterReseller * $chargeMultiplier;
         $subtotal = $undiscountedAfterReseller * (1.0 - ($tierPercent / 100.0));
-        $cost = $unitCost * $quantity * $areaFactor;
+        $cost = $unitCost * $chargeMultiplier;
         $profit = $subtotal - $cost;
         $discountAmount = $grossSubtotal - $subtotal;
 

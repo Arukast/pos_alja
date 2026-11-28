@@ -11,6 +11,11 @@ final class StoreAttributeRequest extends FormRequest
 {
     public function authorize(): bool
     {
+        if ($this->has('material_id')
+            && ! in_array($this->user()?->role, ['owner', 'manager'], true)) {
+            return false;
+        }
+
         return $this->user()?->can('createAttribute', Attribute::class) === true;
     }
 
@@ -25,6 +30,7 @@ final class StoreAttributeRequest extends FormRequest
             'branch_id' => ['nullable', 'uuid', 'exists:branches,id'],
             'price' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
             'cost' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
+            'material_id' => ['nullable', 'uuid', 'exists:materials,id'],
             'is_active' => ['sometimes', 'boolean'],
         ];
     }

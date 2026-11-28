@@ -21,6 +21,7 @@ final class UpdateAttribute
      *     type: string,
      *     price: int|float|string,
      *     cost: int|float|string,
+     *     material_id?: string|null,
      *     is_active?: bool
      * }  $data
      */
@@ -43,6 +44,9 @@ final class UpdateAttribute
                     'type' => $data['type'],
                     'price' => $data['price'],
                     'cost' => $data['cost'],
+                    'material_id' => array_key_exists('material_id', $data)
+                        ? $data['material_id']
+                        : $attribute->material_id,
                     'is_active' => array_key_exists('is_active', $data)
                         ? (bool) $data['is_active']
                         : (bool) $attribute->is_active,

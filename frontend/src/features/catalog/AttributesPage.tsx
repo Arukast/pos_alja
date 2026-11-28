@@ -2,13 +2,26 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { api } from '../../api/queries';
-import type { Attribute, AttributeType } from '../../api/types';
+import type { Attribute, AttributeType, Material } from '../../api/types';
 import { CrudPage, type CrudField } from '../../components/admin/CrudPage';
 import { PageBanner } from '../../components/PageBanner';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { formatMoney } from '../../lib/money';
 import { collectionAsPage } from '../../lib/pagination';
+import { attributePayload } from './attributePayload';
+
+async function fetchAllMaterials(): Promise<Material[]> {
+    const first = await api.materials({ page: 1 });
+    const rows = [...first.data];
+
+    for (let nextPage = 2; nextPage <= first.meta.last_page; nextPage++) {
+        const pageResponse = await api.materials({ page: nextPage });
+        rows.push(...pageResponse.data);
+    }
+
+    return rows;
+}
 
 export function AttributesPage({
     eyebrow,
@@ -30,6 +43,11 @@ export function AttributesPage({
     const attributeTypes = useQuery({
         queryKey: ['attribute-types'],
         queryFn: () => api.attributeTypes(),
+    });
+
+    const materials = useQuery({
+        queryKey: ['materials', 'all-options'],
+        queryFn: fetchAllMaterials,
     });
 
     const typeOptions = (currentType?: string) =>
@@ -68,6 +86,17 @@ export function AttributesPage({
             emptyOptionLabel: 'Pilih tipe',
         },
         ...(isManager ? [] : [branchField]),
+        {
+            key: 'material_id',
+            label: 'Bahan',
+            type: 'select',
+            options: (materials.data ?? []).map((material) => ({
+                value: material.id,
+                label: material.name,
+            })),
+            emptyOptionLabel: 'Tanpa bahan',
+            getValue: (attribute) => attribute.material_id ?? '',
+        },
         {
             key: 'price',
             label: 'Harga',
@@ -166,6 +195,13 @@ export function AttributesPage({
                             cell: (attribute) => attribute.branch?.name ?? 'Global',
                         },
                         {
+                            header: 'Bahan',
+                            className: 'hidden sm:table-cell',
+                            cell: (attribute) =>
+                                materials.data?.find((material) => material.id === attribute.material_id)?.name
+                                ?? 'Tanpa bahan',
+                        },
+                        {
                             header: 'Harga',
                             className: 'text-right tabular-nums whitespace-nowrap',
                             cell: (attribute) => formatMoney(attribute.price),
@@ -188,23 +224,14 @@ export function AttributesPage({
                     rowLabel={(attribute) => attribute.name}
                     create={async (values) => {
                         const result = await api.admin.createAttribute({
-                            ...values,
-                            price: Number(values.price || 0),
-                            cost: Number(values.cost || 0),
-                            is_active: Boolean(values.is_active),
+                            ...attributePayload(values),
                             ...(isManager ? {} : { branch_id: values.branch_id || null }),
                         });
                         await invalidateAttributeData();
                         return result;
                     }}
                     update={async (id, values) => {
-                        const result = await api.admin.updateAttribute(id, {
-                            name: values.name,
-                            type: values.type,
-                            price: Number(values.price || 0),
-                            cost: Number(values.cost || 0),
-                            is_active: Boolean(values.is_active),
-                        });
+                        const result = await api.admin.updateAttribute(id, attributePayload(values));
                         await invalidateAttributeData();
                         return result;
                     }}
