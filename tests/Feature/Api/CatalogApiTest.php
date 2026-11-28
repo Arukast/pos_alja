@@ -230,6 +230,47 @@ class CatalogApiTest extends TestCase
             ->assertJsonPath('data.0.id', $this->ledgerOne->id);
     }
 
+    public function test_product_index_is_branch_scoped_for_staff_and_filterable_by_owner(): void
+    {
+        $foreign = Product::forceCreate([
+            'branch_id' => $this->branchTwo->id,
+            'name' => 'Foreign Branch Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->category->id,
+        ]);
+
+        $managerProducts = $this->actingAs($this->manager)
+            ->getJson('/api/v1/products')
+            ->assertOk()
+            ->json('data');
+
+        $this->assertCount(2, $managerProducts);
+        $this->assertNotContains($foreign->id, collect($managerProducts)->pluck('id')->all());
+        $this->assertSame($this->branchOne->id, $managerProducts[0]['branch_id']);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/products')
+            ->assertOk()
+            ->assertJsonCount(3, 'data');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/products?branch_id='.$this->branchTwo->id)
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $foreign->id)
+            ->assertJsonPath('data.0.branch_name', $this->branchTwo->name);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/products?branch_id=all')
+            ->assertOk()
+            ->assertJsonCount(3, 'data');
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/products?branch_id='.$this->branchTwo->id)
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+    }
+
     public function test_cashier_and_designer_can_read_products_but_not_management_catalogs(): void
     {
         foreach ([$this->cashier, $this->designer] as $user) {
@@ -243,7 +284,12 @@ class CatalogApiTest extends TestCase
 
     public function test_production_can_read_materials_without_money_fields(): void
     {
-        $this->actingAs($this->production)->getJson('/api/v1/products')->assertForbidden();
+        $this->actingAs($this->production)
+            ->getJson('/api/v1/products')
+            ->assertOk()
+            ->assertJsonMissingPath('data.0.price')
+            ->assertJsonMissingPath('data.0.cost')
+            ->assertJsonMissingPath('data.0.tiers');
 
         $response = $this->actingAs($this->production)
             ->getJson('/api/v1/materials')

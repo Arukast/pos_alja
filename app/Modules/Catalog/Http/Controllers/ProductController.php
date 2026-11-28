@@ -50,6 +50,7 @@ final class ProductController extends Controller
             && $request->boolean('include_deleted');
 
         return ProductResource::collection($queries->products($actor, [
+            'branch_id' => $actor->role === 'owner' ? $request->query('branch_id') : null,
             'search' => $search === '' ? null : $search,
             'category_id' => is_string($categoryId) && trim($categoryId) !== '' ? trim($categoryId) : null,
             'is_active' => $isActive,
@@ -95,7 +96,7 @@ final class ProductController extends Controller
 
     public function destroy(Request $request, Product $product, DeleteProduct $action): Response
     {
-        Gate::authorize('manageProducts', Product::class);
+        Gate::authorize('deleteProduct', Product::class);
 
         $actor = $request->user();
 
@@ -110,7 +111,7 @@ final class ProductController extends Controller
 
     public function restore(Request $request, string $product, RestoreProduct $action): JsonResponse
     {
-        Gate::authorize('manageProducts', Product::class);
+        Gate::authorize('restoreProduct', Product::class);
 
         $actor = $request->user();
 

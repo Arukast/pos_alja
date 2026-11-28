@@ -15,7 +15,7 @@ final class UpdateProductRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->can('manageProducts', Product::class) === true;
+        return $this->user()?->can('manageProducts', $this->route('product') ?? Product::class) === true;
     }
 
     /**
@@ -25,6 +25,7 @@ final class UpdateProductRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
+            'branch_id' => ['sometimes', 'uuid', 'exists:branches,id'],
             'product_category_id' => ['required', 'uuid', 'exists:product_categories,id'],
             'selling_unit' => ['sometimes', 'required', 'string', Rule::in(MaterialUnit::VALUES)],
             'price' => ['sometimes', 'numeric', 'min:0'],

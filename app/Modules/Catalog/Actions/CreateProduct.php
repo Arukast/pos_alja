@@ -9,6 +9,7 @@ use App\Models\ProductQuantityDiscount;
 use App\Models\User;
 use App\Modules\Catalog\Support\ProductComposition;
 use App\Services\AuditLogger;
+use App\Support\BranchScope;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -22,16 +23,26 @@ final class CreateProduct
     ) {}
 
     /**
-     * @param  array{name: string, product_category_id: string, selling_unit: string, price?: string, cost?: string, is_active?: bool, requires_material?: bool, uses_attributes?: bool, material_ids?: array<int, string>, attribute_type_ids?: array<int, string>, attribute_ids?: array<int, string>, tiers?: array<int, array{id?: string, min_qty: int, discount_percent: string}>}  $data
+     * @param  array{name: string, branch_id?: string, product_category_id: string, selling_unit: string, price?: string, cost?: string, is_active?: bool, requires_material?: bool, uses_attributes?: bool, material_ids?: array<int, string>, attribute_type_ids?: array<int, string>, attribute_ids?: array<int, string>, tiers?: array<int, array{id?: string, min_qty: int, discount_percent: string}>}  $data
      */
     public function execute(array $data, User $actor): Product
     {
+        if ($actor->role === 'manager'
+            && ($data['branch_id'] ?? null) !== null
+            && (string) $data['branch_id'] !== (string) $actor->branch_id
+        ) {
+            abort(403);
+        }
+
+        $branchId = BranchScope::writeBranchId($actor, $data['branch_id'] ?? null);
+
         $this->composition->validate($data);
 
         try {
-            $product = DB::transaction(function () use ($data, $actor): Product {
+            $product = DB::transaction(function () use ($data, $actor, $branchId): Product {
                 $product = Product::create([
                     'name' => $data['name'],
+                    'branch_id' => $branchId,
                     'product_category_id' => $data['product_category_id'],
                     'selling_unit' => $data['selling_unit'],
                     'price' => $data['price'] ?? '0.00',

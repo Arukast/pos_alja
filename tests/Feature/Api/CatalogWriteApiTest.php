@@ -23,7 +23,6 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -57,11 +56,6 @@ class CatalogWriteApiTest extends TestCase
 
         $this->branchOne = $this->branch('Branch One');
         $this->branchTwo = $this->branch('Branch Two');
-
-        // Test-only shim: CreateProduct does not set branch_id until Task 2.
-        Product::creating(function (Product $product): void {
-            $product->branch_id ??= $this->branchOne->id;
-        });
 
         $this->owner = $this->user('owner', null);
         $this->manager = $this->user('manager', $this->branchOne);
@@ -1145,6 +1139,7 @@ class CatalogWriteApiTest extends TestCase
         $created = $this->actingAs($this->owner)
             ->postJson('/api/v1/products', [
                 'name' => 'Banner Baru',
+                'branch_id' => $this->branchOne->id,
                 'product_category_id' => $this->category->id,
                 'selling_unit' => 'm2',
                 'material_ids' => [$this->material->id],
@@ -1228,19 +1223,52 @@ class CatalogWriteApiTest extends TestCase
         ]);
     }
 
-    public function test_unauthorized_roles_and_branchless_manager_cannot_manage_products(): void
+    public function test_manager_can_write_own_branch_products_but_not_another_branch(): void
     {
-        $designer = $this->user('designer', $this->branchOne);
-        $production = $this->user('production', $this->branchOne);
-        $branchlessManager = $this->user('manager', null);
+        $own = $this->actingAs($this->manager)->postJson('/api/v1/products', [
+            'name' => 'Manager Product', 'product_category_id' => $this->category->id,
+            'selling_unit' => 'pcs', 'price' => '12500', 'cost' => '5000',
+        ])->assertCreated()->assertJsonPath('product.branch_id', $this->branchOne->id);
 
-        $payload = [
-            'name' => 'Blocked Product',
-            'product_category_id' => $this->category->id,
-            'selling_unit' => 'pcs',
-        ];
+        $this->actingAs($this->manager)->postJson('/api/v1/products', [
+            'name' => 'Spoofed', 'product_category_id' => $this->category->id,
+            'selling_unit' => 'pcs', 'branch_id' => $this->branchTwo->id,
+        ])->assertForbidden();
 
-        foreach ([$this->manager, $this->cashier, $designer, $production, $branchlessManager] as $actor) {
+        $this->actingAs($this->manager)->putJson("/api/v1/products/{$own->json('product.id')}", [
+            'name' => 'Spoofed Update', 'product_category_id' => $this->category->id,
+            'branch_id' => $this->branchTwo->id,
+        ])->assertForbidden();
+
+        $this->actingAs($this->manager)->deleteJson("/api/v1/products/{$own->json('product.id')}")->assertForbidden();
+        $this->actingAs($this->manager)->postJson("/api/v1/products/{$own->json('product.id')}/restore")->assertForbidden();
+        $this->assertDatabaseMissing('products', ['name' => 'Spoofed']);
+        $this->assertDatabaseHas('products', ['id' => $own->json('product.id'), 'name' => 'Manager Product']);
+    }
+
+    public function test_branchless_manager_denied_and_production_has_no_money_keys(): void
+    {
+        $payload = ['name' => 'Blocked', 'product_category_id' => $this->category->id, 'selling_unit' => 'pcs'];
+        $this->actingAs($this->user('manager', null))->postJson('/api/v1/products', $payload)->assertForbidden();
+        $this->actingAs($this->user('designer', $this->branchOne))->postJson('/api/v1/products', $payload)->assertForbidden();
+        $this->actingAs($this->user('production', $this->branchOne))->postJson('/api/v1/products', $payload)->assertForbidden();
+
+        $json = $this->actingAs($this->user('production', $this->branchOne))
+            ->getJson('/api/v1/products')->assertOk()->json();
+        foreach (['price', 'cost', 'tiers'] as $key) {
+            $this->assertArrayNotHasKey($key, $json['data'][0]);
+        }
+    }
+
+    public function test_non_manager_staff_cannot_write_or_delete_products(): void
+    {
+        $payload = ['name' => 'Blocked', 'product_category_id' => $this->category->id, 'selling_unit' => 'pcs'];
+
+        foreach ([
+            $this->cashier,
+            $this->user('designer', $this->branchOne),
+            $this->user('production', $this->branchOne),
+        ] as $actor) {
             $this->actingAs($actor)->postJson('/api/v1/products', $payload)->assertForbidden();
             $this->actingAs($actor)->putJson("/api/v1/products/{$this->product->id}", $payload)->assertForbidden();
             $this->actingAs($actor)->deleteJson("/api/v1/products/{$this->product->id}")->assertForbidden();
@@ -1320,6 +1348,7 @@ class CatalogWriteApiTest extends TestCase
     {
         $response = $this->actingAs($this->owner)->postJson('/api/v1/products', [
             'name' => 'Banner Vinyl',
+            'branch_id' => $this->branchOne->id,
             'product_category_id' => $this->category->id,
             'selling_unit' => 'm2',
         ])->assertCreated();
@@ -1501,6 +1530,7 @@ class CatalogWriteApiTest extends TestCase
         $this->actingAs($this->owner)
             ->postJson('/api/v1/products', [
                 'name' => 'Retired Banner',
+                'branch_id' => $this->branchOne->id,
                 'product_category_id' => $inactiveCategory->id,
                 'selling_unit' => 'pcs',
             ])
@@ -1627,6 +1657,7 @@ class CatalogWriteApiTest extends TestCase
     {
         $response = $this->actingAs($this->owner)->postJson('/api/v1/products', [
             'name' => 'Banner Tanpa Tier',
+            'branch_id' => $this->branchOne->id,
             'product_category_id' => $this->category->id,
             'selling_unit' => 'pcs',
         ])->assertCreated();
@@ -1640,6 +1671,7 @@ class CatalogWriteApiTest extends TestCase
     {
         $response = $this->actingAs($this->owner)->postJson('/api/v1/products', [
             'name' => 'Banner Bertingkat',
+            'branch_id' => $this->branchOne->id,
             'product_category_id' => $this->category->id,
             'selling_unit' => 'pcs',
             'tiers' => [
@@ -1781,6 +1813,7 @@ class CatalogWriteApiTest extends TestCase
     {
         $created = $this->actingAs($this->owner)->postJson('/api/v1/products', [
             'name' => 'Banner Audit',
+            'branch_id' => $this->branchOne->id,
             'product_category_id' => $this->category->id,
             'selling_unit' => 'pcs',
             'tiers' => [['min_qty' => 25, 'discount_percent' => '11.00']],
@@ -1835,6 +1868,7 @@ class CatalogWriteApiTest extends TestCase
         $created = $this->actingAs($this->owner)
             ->postJson('/api/v1/products', [
                 'name' => 'Priced Banner',
+                'branch_id' => $this->branchOne->id,
                 'product_category_id' => $this->category->id,
                 'selling_unit' => 'm2',
                 'price' => '150000.00',
@@ -1894,6 +1928,7 @@ class CatalogWriteApiTest extends TestCase
         $created = $this->actingAs($this->owner)
             ->postJson('/api/v1/products', [
                 'name' => 'Partial Update',
+                'branch_id' => $this->branchOne->id,
                 'product_category_id' => $this->category->id,
                 'selling_unit' => 'm2',
                 'price' => '150000.00',
@@ -2034,13 +2069,6 @@ class CatalogWriteApiTest extends TestCase
                 ->where('branch_id', $this->branchTwo->id)->value('id'),
             Order::query()->findOrFail($order->id)->product_id
         );
-    }
-
-    protected function tearDown(): void
-    {
-        Event::forget('eloquent.creating: '.Product::class);
-
-        parent::tearDown();
     }
 
     private function branch(string $name): Branch

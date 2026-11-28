@@ -32,6 +32,8 @@ final class ProductResource extends JsonResource
 
         $data = [
             'id' => $this->id,
+            'branch_id' => $this->branch_id,
+            'branch_name' => $this->branch?->name,
             'name' => $this->name,
             'selling_unit' => $this->selling_unit,
             'is_active' => (bool) $this->is_active,
