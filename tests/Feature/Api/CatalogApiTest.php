@@ -21,9 +21,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
 
 class CatalogApiTest extends TestCase
 {
+    use CreatesBranchesAndUsers;
     use RefreshDatabase;
 
     private Branch $branchOne;
@@ -739,14 +741,6 @@ class CatalogApiTest extends TestCase
         $this->assertDatabaseHas('attribute_types', ['slug' => 'finishing']);
     }
 
-    private function branch(string $name): Branch
-    {
-        return Branch::create([
-            'name' => $name,
-            'code' => Str::upper(Str::random(6)),
-        ]);
-    }
-
     public function test_product_resource_exposes_tiers_only_to_owner_manager_designer(): void
     {
         $product = Product::query()->create([
@@ -775,13 +769,5 @@ class CatalogApiTest extends TestCase
 
             $this->assertArrayNotHasKey('tiers', $data);
         }
-    }
-
-    private function user(string $role, ?Branch $branch): User
-    {
-        return User::factory()->create([
-            'role' => $role,
-            'branch_id' => $branch?->id,
-        ]);
     }
 }

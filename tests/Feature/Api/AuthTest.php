@@ -173,12 +173,18 @@ class AuthTest extends TestCase
 
     public function test_non_owner_without_branch_can_log_in(): void
     {
-        $this->user('cashier', ['username' => 'cashier-null', 'branch_id' => null]);
+        $user = $this->user('cashier', ['username' => 'cashier-null', 'branch_id' => null]);
 
         $this->postJson('/api/v1/auth/login', [
             'username' => 'cashier-null',
             'password' => 'password',
-        ])->assertOk();
+        ])->assertOk()
+            ->assertJsonPath('user.id', $user->id)
+            ->assertJsonPath('user.username', 'cashier-null')
+            ->assertJsonPath('user.role', 'cashier');
+
+        $this->assertAuthenticatedAs($user);
+        $this->assertDatabaseHas('users', ['id' => $user->id, 'branch_id' => null]);
     }
 
     public function test_login_is_throttled_after_five_attempts(): void

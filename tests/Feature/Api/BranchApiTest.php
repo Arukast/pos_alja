@@ -6,13 +6,14 @@ namespace Tests\Feature\Api;
 
 use App\Models\ActivityLog;
 use App\Models\Branch;
-use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
 
 class BranchApiTest extends TestCase
 {
+    use CreatesBranchesAndUsers;
     use RefreshDatabase;
 
     public function test_owner_can_list_and_view_branches(): void
@@ -311,14 +312,6 @@ class BranchApiTest extends TestCase
         return Branch::create([
             'name' => $name,
             'code' => $code ?? Str::upper(Str::random(6)),
-        ]);
-    }
-
-    private function user(string $role, ?Branch $branch): User
-    {
-        return User::factory()->create([
-            'role' => $role,
-            'branch_id' => $branch?->id,
         ]);
     }
 }
