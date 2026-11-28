@@ -22,6 +22,7 @@ use App\Support\Decimal;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\HugeDatasetSeeder;
 use Database\Seeders\MinimalUserSeeder;
+use Database\Seeders\PrintShopCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -290,5 +291,79 @@ class SeedersTest extends TestCase
             $this->assertNotNull($user->branch_id);
             $this->assertSame($branchId, $user->branch_id);
         }
+    }
+
+    public function test_print_shop_catalog_data_is_realistic_and_pricing_safe(): void
+    {
+        $units = ['m2', 'pcs', 'lembar', 'roll', 'kg', 'liter', 'batang'];
+
+        $this->assertCount(11, PrintShopCatalog::categories());
+        $this->assertSame('surface_area', PrintShopCatalog::categories()['Large Format']['calculation_archetype']);
+
+        $products = PrintShopCatalog::products();
+        $this->assertGreaterThanOrEqual(30, count($products));
+        foreach ($products as $product) {
+            $this->assertContains($product['selling_unit'], $units);
+            $this->assertArrayHasKey($product['category'], PrintShopCatalog::categories());
+            $this->assertGreaterThan((float) $product['cost'], (float) $product['price']);
+            $this->assertSame(1, preg_match('/^\d+\.\d{2}$/', Decimal::money($product['price'])));
+            if ($product['requires_material']) {
+                $this->assertNotEmpty($product['materials']);
+            } else {
+                $this->assertSame([], $product['materials']);
+            }
+        }
+
+        $materials = PrintShopCatalog::materials();
+        $this->assertGreaterThanOrEqual(13, count($materials));
+        foreach ($materials as $material) {
+            $this->assertContains($material['unit'], $units);
+            $this->assertNotSame('', $material['dimensions']);
+            $this->assertGreaterThan((float) $material['cost'], (float) $material['price']);
+        }
+        $materialNames = array_column($materials, 'name');
+
+        $attributes = PrintShopCatalog::attributes();
+        $this->assertGreaterThanOrEqual(12, count($attributes));
+        foreach ($attributes as $attribute) {
+            $this->assertContains($attribute['type'], ['finishing', 'cut', 'display']);
+            if ($attribute['type'] === 'finishing') {
+                $this->assertGreaterThan(0.0, (float) $attribute['price']);
+            }
+            if ($attribute['material'] !== null) {
+                $this->assertContains($attribute['material'], $materialNames);
+            }
+        }
+
+        $tiers = PrintShopCatalog::quantityDiscounts();
+        foreach ([
+            ['product' => 'Kartu Nama 4x6 Full Colour', 'min_qty' => 100, 'discount_percent' => 5],
+            ['product' => 'Kartu Nama 4x6 Full Colour', 'min_qty' => 500, 'discount_percent' => 10],
+            ['product' => 'Kartu Nama 4x6 Full Colour', 'min_qty' => 1000, 'discount_percent' => 15],
+            ['product' => 'Brosur A5 Full Colour', 'min_qty' => 100, 'discount_percent' => 5],
+            ['product' => 'Brosur A5 Full Colour', 'min_qty' => 500, 'discount_percent' => 10],
+        ] as $tier) {
+            $this->assertContains($tier, $tiers);
+        }
+
+        foreach (PrintShopCatalog::customers() as $customer) {
+            $this->assertStringNotContainsString('Example', $customer['name'].' '.$customer['address']);
+            $this->assertStringStartsNotWith('Customer ', $customer['name']);
+            $this->assertContains($customer['institution'], Customer::INSTITUTIONS);
+            $this->assertSame($customer['institutions'][0], $customer['institution']);
+        }
+        $this->assertTrue(collect(PrintShopCatalog::customers())->pluck('name')->contains('PT Nusantara Jaya'));
+        $this->assertTrue(collect(PrintShopCatalog::customers())->pluck('name')->contains('Sekolah Cendekia'));
+
+        $this->assertArrayHasKey('JKT', PrintShopCatalog::branches());
+        $this->assertSame('Main Branch (Jakarta)', PrintShopCatalog::branches()['JKT']['name']);
+        $this->assertStringContainsString('Kp. Sawah Menes', PrintShopCatalog::branches()['JKT']['address']);
+        $this->assertSame('087871577167', PrintShopCatalog::branches()['JKT']['phone']);
+
+        foreach (PrintShopCatalog::users() as $user) {
+            $this->assertStringEndsWith('@alja.com', $user['email']);
+            $this->assertContains($user['role'], ['owner', 'manager', 'cashier', 'designer', 'production']);
+        }
+        $this->assertNotEmpty(PrintShopCatalog::staffNames());
     }
 }
