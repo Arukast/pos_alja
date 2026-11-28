@@ -56,6 +56,7 @@ final class QuoteController extends Controller
                 'product_id' => $data['product_id'],
                 'material_id' => $materialId,
                 'selected_attributes' => $data['selected_attributes'] ?? [],
+                'attribute_quantities' => $data['attribute_quantities'] ?? [],
                 'quantity' => $data['quantity'],
                 'width' => $data['width'] ?? 0,
                 'length' => $data['length'] ?? 0,

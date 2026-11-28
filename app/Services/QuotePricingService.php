@@ -9,6 +9,7 @@ use App\Models\Branch;
 use App\Models\Material;
 use App\Models\Product;
 use App\Models\ProductQuantityDiscount;
+use App\Support\AttributeQuantities;
 use App\Support\Decimal;
 use Illuminate\Database\Eloquent\Builder;
 use InvalidArgumentException;
@@ -18,7 +19,7 @@ final class QuotePricingService
     /**
      * Calculate the authoritative quote for a product configuration.
      *
-     * base_price = product.price + materials.price + Σ selected active attributes.price
+     * base_price = product.price + materials.price + Σ selected active attributes.price * count (default 1)
      * reseller%  = customer_type === 'Reseller' ? Branch::find(branch_id)?->getResellerDiscountPercent() ?? 0 : 0
      * base_after_reseller = base_price * (1 - reseller%/100)
      * area_factor = product.selling_unit === 'm2' ? width * length : 1
@@ -26,7 +27,7 @@ final class QuotePricingService
      * undiscounted_after_reseller = base_after_reseller * quantity * area_factor
      * tier% = highest ProductQuantityDiscount where product_id = … and min_qty <= quantity, else 0
      * subtotal = undiscounted_after_reseller * (1 - tier%/100)
-     * unit_cost = product.cost + materials.cost + Σ selected active attributes.cost
+     * unit_cost = product.cost + materials.cost + Σ selected active attributes.cost * count (default 1)
      * cost = unit_cost * quantity * area_factor                        // no discount applied to cost
      * profit = subtotal - cost
      * discount_amount = gross_subtotal - subtotal                      // reseller + tier combined
@@ -78,6 +79,7 @@ final class QuotePricingService
                 $selectedIds
             ))))
             : [];
+        $quantities = AttributeQuantities::normalize($params['attribute_quantities'] ?? [], $selectedIds);
 
         // Internal allowance lets an unchanged order line keep attributes that have since been deactivated.
         $allowance = $params['inactive_attribute_allowance'] ?? [];
@@ -128,8 +130,9 @@ final class QuotePricingService
         $attributeCostSum = 0.0;
 
         foreach ($attributes as $attribute) {
-            $attributePriceSum += (float) $attribute->price;
-            $attributeCostSum += (float) $attribute->cost;
+            $count = AttributeQuantities::countFor($attribute->id, $quantities);
+            $attributePriceSum += (float) $attribute->price * $count;
+            $attributeCostSum += (float) $attribute->cost * $count;
         }
 
         $basePrice = (float) $product->price + $materialPrice + $attributePriceSum;

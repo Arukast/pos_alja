@@ -8,6 +8,7 @@ use App\Models\Invoice;
 use App\Models\Product;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 
 final class QuoteRequest extends FormRequest
 {
@@ -28,6 +29,14 @@ final class QuoteRequest extends FormRequest
                 ),
             ]);
         }
+
+        $quantities = $this->input('attribute_quantities');
+
+        if (is_array($quantities)) {
+            $this->merge([
+                'attribute_quantities' => array_change_key_case($quantities, CASE_LOWER),
+            ]);
+        }
     }
 
     /**
@@ -40,6 +49,8 @@ final class QuoteRequest extends FormRequest
             'material_id' => ['nullable', 'uuid', 'exists:materials,id'],
             'selected_attributes' => ['nullable', 'array'],
             'selected_attributes.*' => ['uuid', 'exists:attributes,id'],
+            'attribute_quantities' => ['nullable', 'array'],
+            'attribute_quantities.*' => ['integer', 'min:1', 'max:1000'],
             'quantity' => ['required', 'numeric', 'gt:0', 'max:100000'],
             'width' => ['nullable', 'numeric', 'gt:0', 'max:999'],
             'length' => ['nullable', 'numeric', 'gt:0', 'max:999'],
@@ -49,6 +60,37 @@ final class QuoteRequest extends FormRequest
 
     public function withValidator(Validator $validator): void
     {
+        $validator->after(function (Validator $validator): void {
+            $quantities = $this->input('attribute_quantities');
+
+            if (! is_array($quantities)) {
+                return;
+            }
+
+            $selected = $this->input('selected_attributes');
+            $selectedIds = is_array($selected)
+                ? array_map(
+                    static fn (mixed $id): string => is_string($id) ? strtolower($id) : '',
+                    $selected
+                )
+                : [];
+
+            foreach (array_keys($quantities) as $key) {
+                if (! is_string($key) || Str::isUuid($key) !== true) {
+                    $validator->errors()->add('attribute_quantities', 'Kunci jumlah atribut tidak valid.');
+
+                    continue;
+                }
+
+                if (! in_array($key, $selectedIds, true)) {
+                    $validator->errors()->add(
+                        'attribute_quantities',
+                        'Jumlah hanya dapat ditentukan untuk atribut yang dipilih.'
+                    );
+                }
+            }
+        });
+
         $validator->after(function (Validator $validator): void {
             $productId = $this->input('product_id');
 
