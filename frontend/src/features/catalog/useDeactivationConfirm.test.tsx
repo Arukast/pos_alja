@@ -60,7 +60,7 @@ import { Button } from '../../components/ui/Button';
 import { useDeactivationConfirm } from './useDeactivationConfirm';
 
 function Harness() {
-    const { guard, dialog } = useDeactivationConfirm();
+    const { guard, dialog } = useDeactivationConfirm('kategori');
 
     return (
         <>
@@ -86,7 +86,7 @@ describe('useDeactivationConfirm', () => {
         expect(save).not.toHaveBeenCalled();
         expect(stateWrites).toContain(true);
         expect(confirmProps.description).toBe(description);
-        expect(confirmProps.title).toBe('Nonaktifkan data?');
+        expect(confirmProps.title).toBe('Nonaktifkan kategori?');
         expect(confirmProps.confirmLabel).toBe('Nonaktifkan');
 
         confirmProps.onConfirm();

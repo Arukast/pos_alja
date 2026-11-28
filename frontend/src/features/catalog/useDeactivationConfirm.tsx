@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 
-export function useDeactivationConfirm(): {
+export function useDeactivationConfirm(entityName: string): {
     guard: (wasActive: boolean, values: { is_active?: boolean }, save: () => void) => void;
     dialog: ReactNode;
 } {
@@ -33,7 +33,7 @@ export function useDeactivationConfirm(): {
                 setOpen(false);
                 save?.();
             }}
-            title="Nonaktifkan data?"
+            title={`Nonaktifkan ${entityName}?`}
             description="Data tetap tersimpan, tetapi tidak akan tersedia untuk pesanan baru sampai diaktifkan kembali."
             confirmLabel="Nonaktifkan"
         />

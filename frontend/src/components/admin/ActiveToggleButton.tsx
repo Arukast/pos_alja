@@ -6,13 +6,15 @@ import { Button } from '../ui/Button';
 export function ActiveToggleButton({
     active,
     pending,
-    confirmMessage,
+    confirmTitle,
+    confirmDescription,
     ariaLabel,
     onClick,
 }: {
     active: boolean;
     pending: boolean;
-    confirmMessage: string;
+    confirmTitle: string;
+    confirmDescription: string;
     ariaLabel: string;
     onClick: () => void;
 }) {
@@ -42,8 +44,8 @@ export function ActiveToggleButton({
                     setConfirmOpen(false);
                     onClick();
                 }}
-                title="Nonaktifkan?"
-                description={confirmMessage}
+                title={confirmTitle}
+                description={confirmDescription}
                 confirmLabel="Nonaktifkan"
                 loading={pending}
             />

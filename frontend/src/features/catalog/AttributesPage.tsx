@@ -33,8 +33,8 @@ export function AttributesPage({
 }) {
     const isManager = queryKeyPrefix === 'manager';
     const queryClient = useQueryClient();
-    const { guard, dialog } = useDeactivationConfirm();
     const [tab, setTab] = useState<'attributes' | 'types'>('attributes');
+    const { guard, dialog } = useDeactivationConfirm(tab === 'types' ? 'jenis atribut' : 'atribut');
 
     const branches = useQuery({
         queryKey: ['branches', 'options'],

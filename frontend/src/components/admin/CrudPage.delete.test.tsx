@@ -118,8 +118,8 @@ describe('CrudPage delete confirmation', () => {
         deleteButtonProps().onClick?.();
 
         expect(remove).not.toHaveBeenCalled();
+        expect(confirmProps.title).toBe('Hapus item?');
         expect(confirmProps.description).toBe('Data yang dihapus tidak dapat dikembalikan.');
-        expect(confirmProps.title).toBe('Hapus data ini?');
     });
 
     it('test_confirm_calls_remove_with_row_id', () => {

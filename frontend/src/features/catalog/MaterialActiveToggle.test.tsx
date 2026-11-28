@@ -36,10 +36,12 @@ let mutate: ReturnType<typeof vi.fn>;
 let isPending: boolean;
 let invalidateQueries: ReturnType<typeof vi.fn>;
 
+const globalTitle = 'Nonaktifkan Vinyl secara global?';
 const globalDescription =
-    'Nonaktifkan Vinyl secara global? Bahan tidak akan tersedia untuk pesanan baru di semua cabang sampai diaktifkan kembali.';
+    'Bahan tidak akan tersedia untuk pesanan baru di semua cabang sampai diaktifkan kembali.';
+const branchTitle = 'Nonaktifkan bahan di cabang Cabang A?';
 const branchDescription =
-    'Nonaktifkan bahan di cabang Cabang A? Bahan tidak akan tersedia untuk pesanan baru di cabang ini sampai diaktifkan kembali.';
+    'Bahan tidak akan tersedia untuk pesanan baru di cabang ini sampai diaktifkan kembali.';
 
 vi.mock('@tanstack/react-query', () => ({
     useQueryClient: () => ({ invalidateQueries }),
@@ -115,8 +117,8 @@ describe('MaterialActiveToggle', () => {
         buttonProps.onClick?.();
 
         expect(mutate).not.toHaveBeenCalled();
+        expect(confirmProps.title).toBe(globalTitle);
         expect(confirmProps.description).toBe(globalDescription);
-        expect(confirmProps.title).toBe('Nonaktifkan bahan?');
         expect(confirmProps.confirmLabel).toBe('Nonaktifkan');
 
         confirmProps.onConfirm();
@@ -135,6 +137,7 @@ describe('MaterialActiveToggle', () => {
         confirmProps.onConfirm();
 
         expect(mutate).toHaveBeenCalledTimes(1);
+        expect(confirmProps.title).toBe(branchTitle);
         expect(confirmProps.description).toBe(branchDescription);
 
         await mutationConfig.mutationFn();

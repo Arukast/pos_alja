@@ -23,11 +23,12 @@ type CapturedConfirmProps = {
     children?: ReactNode;
 };
 
+const ownerTitle = 'Nonaktifkan Budi?';
+const ownerConsequence =
+    'Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali.';
+
 let buttonProps: CapturedButtonProps;
 let confirmProps: CapturedConfirmProps;
-
-const ownerUserMessage =
-    'Nonaktifkan Budi? Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali.';
 
 vi.mock('../ui/Button', () => ({
     Button: (props: CapturedButtonProps) => {
@@ -54,7 +55,8 @@ import { ActiveToggleButton } from './ActiveToggleButton';
 type RenderOptions = {
     active: boolean;
     pending?: boolean;
-    confirmMessage?: string;
+    confirmTitle?: string;
+    confirmDescription?: string;
     ariaLabel?: string;
 };
 
@@ -65,7 +67,8 @@ function renderToggle(options: RenderOptions) {
         <ActiveToggleButton
             active={options.active}
             pending={options.pending ?? false}
-            confirmMessage={options.confirmMessage ?? ownerUserMessage}
+            confirmTitle={options.confirmTitle ?? ownerTitle}
+            confirmDescription={options.confirmDescription ?? ownerConsequence}
             ariaLabel={options.ariaLabel ?? 'Ubah status pengguna'}
             onClick={onClick}
         />
@@ -89,19 +92,19 @@ describe('ActiveToggleButton', () => {
         expect(confirmProps.open).toBe(false);
     });
 
-    it('test_deactivation_waits_for_confirmation', () => {
-        const onClick = renderToggle({ active: true, confirmMessage: ownerUserMessage });
+    it('test_deactivation_waits_for_confirmation_and_names_the_target', () => {
+        const onClick = renderToggle({ active: true });
 
         buttonProps.onClick?.();
 
         expect(onClick).not.toHaveBeenCalled();
-        expect(confirmProps.description).toBe(ownerUserMessage);
-        expect(confirmProps.title).toBe('Nonaktifkan?');
+        expect(confirmProps.title).toBe(ownerTitle);
+        expect(confirmProps.description).toBe(ownerConsequence);
         expect(confirmProps.confirmLabel).toBe('Nonaktifkan');
     });
 
     it('test_confirm_calls_onclick', () => {
-        const onClick = renderToggle({ active: true, confirmMessage: ownerUserMessage });
+        const onClick = renderToggle({ active: true });
 
         buttonProps.onClick?.();
         confirmProps.onConfirm();
@@ -110,7 +113,7 @@ describe('ActiveToggleButton', () => {
     });
 
     it('test_cancel_does_not_call_onclick', () => {
-        const onClick = renderToggle({ active: true, confirmMessage: ownerUserMessage });
+        const onClick = renderToggle({ active: true });
 
         buttonProps.onClick?.();
         confirmProps.onClose();

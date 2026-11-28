@@ -35,7 +35,7 @@ export function ProductsPage({
     readOnly?: boolean;
 }) {
     const queryClient = useQueryClient();
-    const { guard, dialog } = useDeactivationConfirm();
+    const { guard, dialog } = useDeactivationConfirm('produk');
     const categories = useQuery({ queryKey: ['categories'], queryFn: api.categories });
     const materials = useQuery({
         queryKey: ['materials', 'all-options'],

@@ -135,7 +135,7 @@ describe('AttributesPage material link', () => {
 
         expect(api.admin.updateAttribute).not.toHaveBeenCalled();
 
-        const dialog = confirmProps.find((props) => props.title === 'Nonaktifkan data?');
+        const dialog = confirmProps.find((props) => props.title === 'Nonaktifkan atribut?');
         expect(dialog?.description).toBe(description);
         expect(dialog?.confirmLabel).toBe('Nonaktifkan');
 

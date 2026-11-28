@@ -68,6 +68,24 @@ function lowersRetention(form: SettingsForm, settings: BackupSettings): boolean 
     return retentionKeys.some((key) => Number(form[key]) < settings[key]);
 }
 
+const retentionLabels: Record<RetentionKey, string> = {
+    local_daily_days: 'Lokal harian (hari)',
+    local_weekly_weeks: 'Lokal mingguan (minggu)',
+    local_monthly_months: 'Lokal bulanan (bulan)',
+    local_yearly_years: 'Lokal tahunan (tahun)',
+    remote_daily_days: 'R2 harian (hari)',
+    remote_weekly_weeks: 'R2 mingguan (minggu)',
+    remote_monthly_months: 'R2 bulanan (bulan)',
+    remote_yearly_years: 'R2 tahunan (tahun)',
+};
+
+function retentionChanges(form: SettingsForm, settings: BackupSettings): string {
+    return retentionKeys
+        .filter((key) => Number(form[key]) < settings[key])
+        .map((key) => `${retentionLabels[key]}: ${settings[key]} → ${form[key]}`)
+        .join('; ');
+}
+
 function formFromSettings(settings: BackupSettings): SettingsForm {
     return {
         local_enabled: settings.local_enabled,
@@ -361,8 +379,8 @@ function SettingsCard({
                     saveNow?.();
                 }}
                 title="Turunkan retensi backup?"
-                description="Arsip backup lama akan dihapus permanen dan tidak dapat dikembalikan."
-                confirmLabel="Simpan perubahan"
+                description={`Retensi turun: ${retentionChanges(form, settings)}. Arsip backup lama akan dihapus permanen dan tidak dapat dikembalikan.`}
+                confirmLabel="Hapus arsip lama"
                 loading={save.isPending}
             />
         </Card>

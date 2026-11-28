@@ -144,6 +144,7 @@ export function CrudPage<T extends { id: string }>({
     const [open, setOpen] = useState(false);
     const [deleteOpen, setDeleteOpen] = useState(false);
     const pendingDeleteId = useRef<string | null>(null);
+    const pendingDeleteLabel = useRef<string | null>(null);
     const [editing, setEditing] = useState<T | null>(null);
     const [values, setValues] = useState<FormValues>({});
     const [errors, setErrors] = useState<Record<string, string>>({});
@@ -349,6 +350,7 @@ export function CrudPage<T extends { id: string }>({
                                                                                 aria-label={label ? `Hapus ${label}` : undefined}
                                                                                 onClick={() => {
                                                                                     pendingDeleteId.current = row.id;
+                                                                                    pendingDeleteLabel.current = label ?? null;
                                                                                     setDeleteOpen(true);
                                                                                 }}
                                                                             >
@@ -549,15 +551,17 @@ export function CrudPage<T extends { id: string }>({
                 open={deleteOpen}
                 onClose={() => {
                     pendingDeleteId.current = null;
+                    pendingDeleteLabel.current = null;
                     setDeleteOpen(false);
                 }}
                 onConfirm={() => {
                     const id = pendingDeleteId.current;
                     pendingDeleteId.current = null;
+                    pendingDeleteLabel.current = null;
                     setDeleteOpen(false);
                     if (id) destroy.mutate(id);
                 }}
-                title="Hapus data ini?"
+                title={`Hapus ${pendingDeleteLabel.current ?? title.replace(/^(Manajemen|Daftar) /, '')}?`}
                 description="Data yang dihapus tidak dapat dikembalikan."
                 confirmLabel="Hapus"
                 loading={destroy.isPending}

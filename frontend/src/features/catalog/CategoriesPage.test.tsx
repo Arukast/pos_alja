@@ -156,7 +156,7 @@ describe('CategoriesPage deactivation', () => {
         // Index 7 is useDeactivationConfirm's open flag; SSR props stay stale until a re-render.
         expect(stateWrites).toContainEqual([7, true]);
         expect(confirmProps.description).toBe(description);
-        expect(confirmProps.title).toBe('Nonaktifkan data?');
+        expect(confirmProps.title).toBe('Nonaktifkan kategori?');
         expect(confirmProps.confirmLabel).toBe('Nonaktifkan');
 
         confirmProps.onConfirm();

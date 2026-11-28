@@ -45,7 +45,7 @@ export function CategoriesPage({
         message: string;
         tone: 'success' | 'error';
     } | null>(null);
-    const { guard, dialog } = useDeactivationConfirm();
+    const { guard, dialog } = useDeactivationConfirm('kategori');
 
     const queryKey = [queryKeyPrefix, 'categories'] as const;
     const query = useQuery({

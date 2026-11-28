@@ -149,7 +149,7 @@ describe('products page', () => {
 
         expect(api.admin.updateProduct).not.toHaveBeenCalled();
 
-        const dialog = confirmProps.find((props) => props.title === 'Nonaktifkan data?');
+        const dialog = confirmProps.find((props) => props.title === 'Nonaktifkan produk?');
         expect(dialog?.description).toBe(description);
         expect(dialog?.confirmLabel).toBe('Nonaktifkan');
 

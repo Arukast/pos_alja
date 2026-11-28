@@ -39,6 +39,7 @@ type MutationConfig = {
 };
 
 const description = 'Arsip backup lama akan dihapus permanen dan tidak dapat dikembalikan.';
+const destructiveLabel = 'Hapus arsip lama';
 const retentionKeys = [
     'local_daily_days',
     'local_weekly_weeks',
@@ -274,8 +275,9 @@ describe('BackupPage retention confirmation', () => {
         expect(mutate).not.toHaveBeenCalled();
         expect(api.updateBackupSettings).not.toHaveBeenCalled();
         expect(confirmProps.title).toBe('Turunkan retensi backup?');
-        expect(confirmProps.description).toBe(description);
-        expect(confirmProps.confirmLabel).toBe('Simpan perubahan');
+        expect(confirmProps.description).toContain('Lokal harian (hari): 30 → 29');
+        expect(confirmProps.description).toContain(description);
+        expect(confirmProps.confirmLabel).toBe(destructiveLabel);
 
         renderPage();
         confirmProps.onConfirm();
@@ -308,7 +310,9 @@ describe('BackupPage retention confirmation', () => {
         save.onClick?.();
 
         expect(mutate).not.toHaveBeenCalled();
-        expect(confirmProps.description).toBe(description);
+        expect(confirmProps.description).toContain(description);
+        expect(confirmProps.description).toMatch(/\d+ → \d+/);
+        expect(confirmProps.confirmLabel).toBe(destructiveLabel);
     });
 
     it('test_increased_retention_saves_immediately', () => {

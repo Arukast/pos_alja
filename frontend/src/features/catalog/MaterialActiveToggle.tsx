@@ -29,10 +29,14 @@ export function MaterialActiveToggle({
     const action = isActive ? 'Nonaktifkan' : 'Aktifkan';
     const label = scope === 'global' ? 'global' : (branchName ?? 'cabang');
     const text = scope === 'global' ? `${action} global` : action;
+    const confirmTitle =
+        scope === 'global'
+            ? `Nonaktifkan ${materialName ?? 'bahan'} secara global?`
+            : `Nonaktifkan ${materialName ?? 'bahan'} di cabang ${branchName ?? 'ini'}?`;
     const confirmDescription =
         scope === 'global'
-            ? `Nonaktifkan ${materialName ?? 'bahan'} secara global? Bahan tidak akan tersedia untuk pesanan baru di semua cabang sampai diaktifkan kembali.`
-            : `Nonaktifkan ${materialName ?? 'bahan'} di cabang ${branchName ?? 'ini'}? Bahan tidak akan tersedia untuk pesanan baru di cabang ini sampai diaktifkan kembali.`;
+            ? 'Bahan tidak akan tersedia untuk pesanan baru di semua cabang sampai diaktifkan kembali.'
+            : 'Bahan tidak akan tersedia untuk pesanan baru di cabang ini sampai diaktifkan kembali.';
 
     const toggle = useMutation({
         mutationFn: () =>
@@ -83,7 +87,7 @@ export function MaterialActiveToggle({
                     setConfirmOpen(false);
                     toggle.mutate();
                 }}
-                title="Nonaktifkan bahan?"
+                title={confirmTitle}
                 description={confirmDescription}
                 confirmLabel="Nonaktifkan"
                 loading={toggle.isPending}
