@@ -55,6 +55,9 @@ final class BackupApiTest extends TestCase
         $this->postJson('/api/v1/backups')->assertUnauthorized();
 
         $this->actingAs($this->manager)->getJson('/api/v1/backups')->assertForbidden();
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/backups?sort=created_at&direction=desc')
+            ->assertForbidden();
         $this->actingAs($this->manager)->postJson('/api/v1/backups')->assertForbidden();
 
         $this->assertDatabaseCount('backups', 0);
@@ -63,33 +66,80 @@ final class BackupApiTest extends TestCase
 
     public function test_owner_lists_backups_with_default_and_max_pagination(): void
     {
-        $backups = collect(range(1, 12))->map(function (int $offset): Backup {
+        $backups = collect(range(1, 21))->map(function (int $offset): Backup {
             return Backup::query()->forceCreate([
                 'trigger' => 'scheduled',
                 'destination' => 'local',
                 'status' => 'success',
-                'created_at' => now()->subMinutes(13 - $offset),
-                'updated_at' => now()->subMinutes(13 - $offset),
+                'created_at' => now()->subMinutes(22 - $offset),
+                'updated_at' => now()->subMinutes(22 - $offset),
             ]);
         });
 
         $default = $this->actingAs($this->owner)
             ->getJson('/api/v1/backups')
             ->assertOk()
-            ->assertJsonCount(10, 'data')
-            ->assertJsonPath('meta.total', 12);
+            ->assertJsonCount(20, 'data')
+            ->assertJsonPath('meta.total', 21);
 
-        $this->assertSame($backups[11]->id, $default->json('data.0.id'));
-        $this->assertSame($backups[2]->id, $default->json('data.9.id'));
+        $this->assertSame($backups[20]->id, $default->json('data.0.id'));
+        $this->assertSame($backups[1]->id, $default->json('data.19.id'));
 
         $this->actingAs($this->owner)
             ->getJson('/api/v1/backups?per_page=50')
             ->assertOk()
-            ->assertJsonCount(12, 'data');
+            ->assertJsonCount(21, 'data');
 
         $this->actingAs($this->owner)
             ->getJson('/api/v1/backups?per_page=51')
             ->assertStatus(422);
+    }
+
+    public function test_backup_list_rejects_unknown_sort_column(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/backups?sort=not_a_column')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+    }
+
+    public function test_backup_list_rejects_invalid_direction(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/backups?sort=trigger&direction=sideways')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('direction');
+    }
+
+    public function test_owner_sorts_backups_by_allowed_column_in_both_directions(): void
+    {
+        Backup::query()->forceCreate([
+            'trigger' => 'scheduled',
+            'destination' => 'local',
+            'status' => 'success',
+            'created_at' => now()->subMinutes(3),
+            'updated_at' => now()->subMinutes(3),
+        ]);
+        Backup::query()->forceCreate([
+            'trigger' => 'manual',
+            'destination' => 'both',
+            'status' => 'success',
+            'created_at' => now()->subMinute(),
+            'updated_at' => now()->subMinute(),
+        ]);
+
+        $ascending = $this->actingAs($this->owner)
+            ->getJson('/api/v1/backups?sort=trigger&direction=asc')
+            ->assertOk()
+            ->json('data.0.trigger');
+
+        $descending = $this->actingAs($this->owner)
+            ->getJson('/api/v1/backups?sort=trigger&direction=desc')
+            ->assertOk()
+            ->json('data.0.trigger');
+
+        $this->assertSame('manual', $ascending);
+        $this->assertSame('scheduled', $descending);
     }
 
     public function test_manual_backup_returns_202_and_dispatches_job_when_remote_is_configured(): void

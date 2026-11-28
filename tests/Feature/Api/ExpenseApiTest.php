@@ -8,8 +8,10 @@ use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\Expense;
 use App\Models\User;
+use App\Modules\Sales\Queries\ExpenseList;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class ExpenseApiTest extends TestCase
@@ -47,7 +49,7 @@ class ExpenseApiTest extends TestCase
     public function test_cashier_sees_only_own_branch_expenses(): void
     {
         $response = $this->actingAs($this->cashier)
-            ->getJson('/api/v1/expenses')
+            ->getJson('/api/v1/expenses?sort=incurred_at&direction=desc')
             ->assertOk();
 
         $descriptions = collect($response->json('data'))->pluck('description')->all();
@@ -210,6 +212,68 @@ class ExpenseApiTest extends TestCase
             ])
             ->assertStatus(422)
             ->assertJsonValidationErrors('amount');
+    }
+
+    public function test_expense_list_rejects_unknown_sort_column(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?sort=not_a_column')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+    }
+
+    public function test_expense_list_rejects_invalid_direction(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?sort=description&direction=sideways')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('direction');
+    }
+
+    public function test_expense_list_sorts_by_allowed_column_in_both_directions(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?sort=description')
+            ->assertOk()
+            ->assertJsonPath('data.0.description', 'Ink');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?sort=description&direction=desc')
+            ->assertOk()
+            ->assertJsonPath('data.0.description', 'Paper');
+    }
+
+    public function test_expense_amount_sort_is_restricted_for_roles_that_cannot_see_it(): void
+    {
+        try {
+            app(ExpenseList::class)->paginate($this->production, ['sort' => 'amount']);
+            $this->fail('A production user must not be able to sort by expense amount.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('sort', $exception->errors());
+        }
+
+        $this->actingAs($this->cashier)
+            ->getJson('/api/v1/expenses?sort=amount')
+            ->assertOk();
+    }
+
+    public function test_expense_list_is_paginated_at_twenty_per_page(): void
+    {
+        for ($index = 1; $index <= 21; $index++) {
+            $this->expense($this->branchOne, sprintf('Expense %02d', $index), 10000, now()->toDateString());
+        }
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?branch_id='.$this->branchOne->id)
+            ->assertOk()
+            ->assertJsonPath('meta.per_page', 20)
+            ->assertJsonPath('meta.total', 22)
+            ->assertJsonCount(20, 'data');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?branch_id='.$this->branchOne->id.'&page=2')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
     }
 
     private function branch(string $name): Branch

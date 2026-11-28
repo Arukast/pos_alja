@@ -1,6 +1,9 @@
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import type { ReactNode, ThHTMLAttributes } from 'react';
 
 import { cn } from '../../lib/cn';
+import { ariaSort, type TableSort } from '../../lib/sorting';
+import { Button } from './Button';
 
 export function Table({
     className,
@@ -61,6 +64,32 @@ export function TableHeaderCell({
         <th scope="col" className={cn('px-2 py-2 sm:px-3', className)} {...props}>
             {children}
         </th>
+    );
+}
+
+export function SortableHeader({
+    label,
+    sortKey,
+    current,
+    onSort,
+    className,
+}: {
+    label: string;
+    sortKey: string;
+    current: TableSort | null;
+    onSort: (key: string) => void;
+    className?: string;
+}) {
+    const direction = ariaSort(current, sortKey);
+    const Icon = direction === 'ascending' ? ArrowUp : direction === 'descending' ? ArrowDown : ArrowUpDown;
+
+    return (
+        <TableHeaderCell className={className} aria-sort={direction}>
+            <Button type="button" variant="ghost" size="sm" className="uppercase" aria-label={`Urutkan ${label}`} onClick={() => onSort(sortKey)}>
+                {label}
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+        </TableHeaderCell>
     );
 }
 

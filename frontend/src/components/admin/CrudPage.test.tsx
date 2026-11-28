@@ -14,7 +14,7 @@ const row: Row = { id: 'r1', name: 'Spanduk', flag: false, tags: ['m1'] };
 
 function renderPage(fields: Array<CrudField<Row>>, extra: Record<string, unknown> = {}): string {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(['items', 1], {
+    client.setQueryData(['items', '', '', 1], {
         data: [row],
         links: { first: null, last: null, prev: null, next: null },
         meta: { current_page: 1, last_page: 1, per_page: 15, total: 1 },
@@ -26,7 +26,7 @@ function renderPage(fields: Array<CrudField<Row>>, extra: Record<string, unknown
                 eyebrow="Admin"
                 title="Daftar item"
                 queryKey={['items']}
-                queryFn={() => Promise.resolve({ data: [row], links: { first: null, last: null, prev: null, next: null }, meta: { current_page: 1, last_page: 1, per_page: 15, total: 1 } })}
+                queryFn={({ page }) => Promise.resolve({ data: [row], links: { first: null, last: null, prev: null, next: null }, meta: { current_page: page, last_page: 1, per_page: 15, total: 1 } })}
                 columns={[{ header: 'Nama', cell: (item: Row) => item.name }]}
                 fields={fields}
                 hideBanner
@@ -84,5 +84,38 @@ describe('CrudPage', () => {
         const modalMarkup = html.slice(html.indexOf('Lihat data'));
         expect(modalMarkup.match(/<input[^>]*disabled/g)).toHaveLength(2);
         expect(modalMarkup).toMatch(/<select[^>]*disabled/);
+    });
+
+    it('test_sortable_header_marks_the_active_column_ascending', () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        client.setQueryData(['items', 'name', 'asc', 1], {
+            data: [row],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 15, total: 1 },
+        });
+
+        const html = renderToStaticMarkup(
+            <QueryClientProvider client={client}>
+                <CrudPage
+                    eyebrow="Admin"
+                    title="Daftar item"
+                    queryKey={['items']}
+                    queryFn={({ page }) => Promise.resolve({ data: [row], links: { first: null, last: null, prev: null, next: null }, meta: { current_page: page, last_page: 1, per_page: 15, total: 1 } })}
+                    columns={[
+                        { header: 'Nama', sortKey: 'name', cell: (item: Row) => item.name },
+                        { header: 'Flag', cell: (item: Row) => String(item.flag) },
+                    ]}
+                    fields={[{ key: 'name', label: 'Nama' }]}
+                    initialSort={{ sort: 'name', direction: 'asc' }}
+                    hideBanner
+                />
+            </QueryClientProvider>
+        );
+
+        expect(html).toContain('aria-sort="ascending"');
+        expect(html).toMatch(/<button[^>]*aria-label="Urutkan Nama"[^>]*>/);
+        expect(html).toContain('>Flag</th>');
+        expect(html).not.toContain('Urutkan Flag');
+        expect(html.match(/aria-sort=/g)).toHaveLength(1);
     });
 });

@@ -210,14 +210,17 @@ export function ProductsPage({
             title="Manajemen Produk"
             description="Daftar produk, kategori, satuan jual, dan status aktif."
             queryKey={[queryKeyPrefix, 'products', search, categoryId, status]}
-            queryFn={(page) =>
+            queryFn={({ page, sort, direction }) =>
                 api.products({
                     page,
                     search,
                     category_id: categoryId,
                     is_active: status,
+                    sort,
+                    direction,
                 })
             }
+            initialSort={{ sort: 'name', direction: 'asc' }}
             summary={
                 <Card>
                     <CardBody>
@@ -263,6 +266,7 @@ export function ProductsPage({
             columns={[
                 {
                     header: 'Nama',
+                    sortKey: 'name',
                     cell: (product) => (
                         <div>
                             <span className="block font-medium">{product.name}</span>
@@ -291,6 +295,7 @@ export function ProductsPage({
                 },
                 {
                     header: 'Satuan Jual',
+                    sortKey: 'selling_unit',
                     className: 'hidden md:table-cell',
                     cell: (product) => unitLabel(product.selling_unit),
                 },
@@ -311,6 +316,7 @@ export function ProductsPage({
                 },
                 {
                     header: 'Status',
+                    sortKey: 'is_active',
                     cell: (product) => (
                         <Badge tone={product.is_active ? 'success' : 'neutral'}>
                             {product.is_active ? 'Aktif' : 'Nonaktif'}

@@ -128,7 +128,7 @@ class ProductionApiTest extends TestCase
     public function test_queue_is_branch_scoped_and_has_no_money(): void
     {
         $profileResponse = $this->actingAs($this->production)
-            ->getJson('/api/v1/production/queue')
+            ->getJson('/api/v1/production/queue?sort=created_at&direction=desc')
             ->assertOk()
             ->assertJsonMissingPath('data.0.unit_price')
             ->assertJsonMissingPath('data.0.subtotal')
@@ -375,7 +375,7 @@ class ProductionApiTest extends TestCase
     public function test_waste_list_is_branch_scoped_and_production_only(): void
     {
         $response = $this->actingAs($this->production)
-            ->getJson('/api/v1/waste')
+            ->getJson('/api/v1/waste?sort=created_at&direction=desc')
             ->assertOk()
             ->assertJsonMissingPath('data.0.cost')
             ->assertJsonMissingPath('data.0.machine');
@@ -490,6 +490,130 @@ class ProductionApiTest extends TestCase
             $this->designer->id,
             collect($response->json('designers'))->pluck('id')->all()
         );
+    }
+
+    public function test_queue_keeps_created_at_then_id_default_order_without_sort(): void
+    {
+        $customer = Customer::create(['name' => 'Default Order Customer', 'type' => 'Reguler']);
+        $invoice = $this->invoice($this->branchOne, $customer, 'INV-B1-DEFAULT');
+
+        $older = $this->order($invoice, 0);
+        $older->forceFill(['created_at' => now()->subDay()])->save();
+
+        $sameTime = now()->subHour();
+        $first = $this->order($invoice, 0);
+        $second = $this->order($invoice, 1);
+
+        foreach ([$first, $second] as $order) {
+            $order->forceFill(['created_at' => $sameTime])->save();
+        }
+
+        $ids = collect($this->actingAs($this->production)
+            ->getJson('/api/v1/production/queue')
+            ->assertOk()
+            ->json('data'))->pluck('id')->all();
+
+        $newIds = [$older->id, $first->id, $second->id];
+
+        $actual = collect($ids)
+            ->filter(fn (string $id): bool => in_array($id, $newIds, true))
+            ->values()
+            ->all();
+
+        $expected = collect([$first->id, $second->id])
+            ->sort()
+            ->values()
+            ->prepend($older->id)
+            ->all();
+
+        $this->assertSame($expected, $actual);
+    }
+
+    public function test_queue_rejects_unknown_sort_column(): void
+    {
+        $this->actingAs($this->production)
+            ->getJson('/api/v1/production/queue?sort=not_a_column')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+    }
+
+    public function test_queue_rejects_invalid_direction(): void
+    {
+        $this->actingAs($this->production)
+            ->getJson('/api/v1/production/queue?sort=file_name&direction=sideways')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('direction');
+    }
+
+    public function test_queue_sorts_by_allowed_column_in_both_directions(): void
+    {
+        $ascending = $this->actingAs($this->production)
+            ->getJson('/api/v1/production/queue?sort=file_name&direction=asc')
+            ->assertOk()
+            ->json('data.0.file_name');
+
+        $descending = $this->actingAs($this->production)
+            ->getJson('/api/v1/production/queue?sort=file_name&direction=desc')
+            ->assertOk()
+            ->json('data.0.file_name');
+
+        $this->assertSame('job-0.pdf', $ascending);
+        $this->assertSame('job-3.pdf', $descending);
+    }
+
+    public function test_production_cannot_sort_queue_by_a_money_field(): void
+    {
+        foreach (['unit_price', 'subtotal', 'cost', 'profit'] as $column) {
+            $this->actingAs($this->production)
+                ->getJson('/api/v1/production/queue?sort='.$column)
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('sort');
+        }
+    }
+
+    public function test_waste_list_validates_sort_params_and_rejects_money_fields(): void
+    {
+        $this->actingAs($this->production)
+            ->getJson('/api/v1/waste?sort=not_a_column')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+
+        $this->actingAs($this->production)
+            ->getJson('/api/v1/waste?sort=quantity&direction=sideways')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('direction');
+
+        foreach (['cost', 'price'] as $column) {
+            $this->actingAs($this->production)
+                ->getJson('/api/v1/waste?sort='.$column)
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('sort');
+        }
+    }
+
+    public function test_waste_list_sorts_by_allowed_column_in_both_directions(): void
+    {
+        WastedMaterial::create([
+            'branch_id' => $this->branchOne->id,
+            'logged_at' => now(),
+            'material_id' => $this->materialOne->id,
+            'designer_id' => $this->designer->id,
+            'operator_id' => $this->production->id,
+            'quantity' => 9,
+        ]);
+
+        $ascending = $this->actingAs($this->production)
+            ->getJson('/api/v1/waste?sort=quantity&direction=asc')
+            ->assertOk()
+            ->json('data.0.quantity');
+
+        $descending = $this->actingAs($this->production)
+            ->getJson('/api/v1/waste?sort=quantity&direction=desc')
+            ->assertOk()
+            ->json('data.0.quantity');
+
+        $this->assertEquals(2, $ascending);
+        $this->assertEquals(9, $descending);
     }
 
     private function assertMoneyFree(mixed $payload): void

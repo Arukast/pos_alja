@@ -222,7 +222,7 @@ class CatalogApiTest extends TestCase
         $this->assertContains($this->tierTwo->id, collect($tiers)->pluck('id')->all());
 
         $this->actingAs($this->manager)
-            ->getJson('/api/v1/stock-ledgers?branch_id='.$this->branchTwo->id)
+            ->getJson('/api/v1/stock-ledgers?branch_id='.$this->branchTwo->id.'&sort=created_at&direction=desc')
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $this->ledgerOne->id);
@@ -257,7 +257,7 @@ class CatalogApiTest extends TestCase
     public function test_manager_material_list_is_scoped_to_own_branch(): void
     {
         $response = $this->actingAs($this->manager)
-            ->getJson('/api/v1/materials?branch_id='.$this->branchTwo->id)
+            ->getJson('/api/v1/materials?branch_id='.$this->branchTwo->id.'&sort=created_at&direction=desc')
             ->assertOk();
 
         $this->assertEquals(10, (float) $response->json('data.0.current_stock'));
@@ -298,7 +298,7 @@ class CatalogApiTest extends TestCase
         $this->assertContains($this->ledgerTwo->id, $ids);
     }
 
-    public function test_products_are_paginated_at_ten_per_page(): void
+    public function test_products_are_paginated_at_twenty_per_page(): void
     {
         for ($index = 1; $index <= 23; $index++) {
             Product::create([
@@ -311,32 +311,129 @@ class CatalogApiTest extends TestCase
         $pageOne = $this->actingAs($this->owner)
             ->getJson('/api/v1/products?page=1')
             ->assertOk()
-            ->assertJsonCount(10, 'data')
-            ->assertJsonPath('meta.per_page', 10)
+            ->assertJsonCount(20, 'data')
+            ->assertJsonPath('meta.per_page', 20)
             ->assertJsonPath('meta.current_page', 1)
-            ->assertJsonPath('meta.last_page', 3)
+            ->assertJsonPath('meta.last_page', 2)
             ->assertJsonPath('meta.total', 25);
 
         $pageTwo = $this->actingAs($this->owner)
             ->getJson('/api/v1/products?page=2')
             ->assertOk()
-            ->assertJsonCount(10, 'data')
-            ->assertJsonPath('meta.current_page', 2);
-
-        $pageThree = $this->actingAs($this->owner)
-            ->getJson('/api/v1/products?page=3')
-            ->assertOk()
             ->assertJsonCount(5, 'data')
-            ->assertJsonPath('meta.current_page', 3);
+            ->assertJsonPath('meta.current_page', 2);
 
         $pageOneIds = collect($pageOne->json('data'))->pluck('id')->all();
         $pageTwoIds = collect($pageTwo->json('data'))->pluck('id')->all();
-        $pageThreeIds = collect($pageThree->json('data'))->pluck('id')->all();
 
         $this->assertEmpty(array_intersect($pageOneIds, $pageTwoIds));
-        $this->assertEmpty(array_intersect($pageOneIds, $pageThreeIds));
-        $this->assertEmpty(array_intersect($pageTwoIds, $pageThreeIds));
-        $this->assertCount(25, array_unique([...$pageOneIds, ...$pageTwoIds, ...$pageThreeIds]));
+        $this->assertCount(25, array_unique([...$pageOneIds, ...$pageTwoIds]));
+    }
+
+    public function test_list_rejects_unknown_sort_column(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/products?sort=not_a_column')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+    }
+
+    public function test_list_rejects_invalid_direction(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/products?sort=name&direction=sideways')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('direction');
+    }
+
+    public function test_list_sorts_by_allowed_column_in_both_directions(): void
+    {
+        Product::create([
+            'name' => 'Aaa Sortable Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->category->id,
+        ]);
+        Product::create([
+            'name' => 'Zzz Sortable Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->category->id,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/products?search=Sortable&sort=name')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.name', 'Aaa Sortable Product');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/products?search=Sortable&sort=name&direction=desc')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.name', 'Zzz Sortable Product');
+    }
+
+    public function test_non_owner_cannot_sort_by_a_restricted_money_field(): void
+    {
+        foreach ([$this->designer, $this->cashier] as $user) {
+            $this->actingAs($user)
+                ->getJson('/api/v1/products?sort=cost')
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('sort');
+        }
+    }
+
+    public function test_production_cannot_sort_by_a_restricted_money_field(): void
+    {
+        $this->actingAs($this->production)
+            ->getJson('/api/v1/materials?sort=cost')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+    }
+
+    public function test_materials_sort_by_allowed_column_in_both_directions(): void
+    {
+        Material::create([
+            'name' => 'Aaa Sortable Material',
+            'product_category_id' => $this->category->id,
+            'unit' => 'pcs',
+            'cost' => 1000,
+            'price' => 2000,
+        ]);
+        Material::create([
+            'name' => 'Zzz Sortable Material',
+            'product_category_id' => $this->category->id,
+            'unit' => 'pcs',
+            'cost' => 1000,
+            'price' => 2000,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/materials?search=Sortable&sort=name')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.name', 'Aaa Sortable Material');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/materials?search=Sortable&sort=name&direction=desc')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.name', 'Zzz Sortable Material');
+    }
+
+    public function test_stock_ledgers_sort_by_allowed_column_in_both_directions(): void
+    {
+        $this->ledgerOne->update(['logged_at' => now()->subDay()]);
+        $this->ledgerTwo->update(['logged_at' => now()]);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/stock-ledgers?branch_id=all&sort=logged_at')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $this->ledgerOne->id);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/stock-ledgers?branch_id=all&sort=logged_at&direction=desc')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $this->ledgerTwo->id);
     }
 
     public function test_products_accept_a_per_page_bounded_to_one_hundred(): void

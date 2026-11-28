@@ -24,10 +24,20 @@ final class CustomerController extends Controller
     {
         Gate::authorize('viewAny', Customer::class);
 
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
         $search = trim($request->string('search')->toString());
 
         return CustomerResource::collection(
-            $customers->paginate($search === '' ? null : $search)
+            $customers->paginate(
+                $search === '' ? null : $search,
+                $actor->role,
+                $request->only(['sort', 'direction'])
+            )
         );
     }
 

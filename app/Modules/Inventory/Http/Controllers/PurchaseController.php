@@ -35,7 +35,11 @@ final class PurchaseController extends Controller
         ]);
 
         return PurchaseResource::collection(
-            $purchases->paginate($actor, is_string($branchId) ? $branchId : null)
+            $purchases->paginate(
+                $actor,
+                is_string($branchId) ? $branchId : null,
+                $request->only(['sort', 'direction'])
+            )
         );
     }
 

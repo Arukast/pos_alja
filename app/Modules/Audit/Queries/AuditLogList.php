@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Audit\Queries;
 
 use App\Models\ActivityLog;
+use App\Support\Sorting;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 
@@ -13,15 +14,15 @@ final class AuditLogList
     /**
      * @param  array{search?: string|null, sort?: string|null, direction?: string|null}  $filters
      */
-    public function paginate(array $filters): LengthAwarePaginator
+    public function paginate(array $filters, string $role): LengthAwarePaginator
     {
-        $allowedSorts = ['created_at', 'username', 'role', 'action'];
-        $sort = in_array($filters['sort'] ?? null, $allowedSorts, true)
-            ? $filters['sort']
-            : 'created_at';
-        $direction = ($filters['direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
+        $sort = Sorting::resolve(
+            $filters,
+            $role,
+            ['created_at', 'username', 'role', 'action']
+        );
 
-        return ActivityLog::query()
+        $query = ActivityLog::query()
             ->with(['branch', 'user'])
             ->when($filters['search'] ?? null, function (Builder $query, string $search): void {
                 $query->where(function (Builder $query) use ($search): void {
@@ -30,9 +31,14 @@ final class AuditLogList
                         ->orWhere('action', 'like', "%{$search}%")
                         ->orWhere('description', 'like', "%{$search}%");
                 });
-            })
-            ->orderBy($sort, $direction)
-            ->paginate(10)
-            ->withQueryString();
+            });
+
+        if ($sort === null) {
+            $query->orderByDesc('created_at');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->paginate(20)->withQueryString();
     }
 }

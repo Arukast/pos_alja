@@ -28,7 +28,7 @@ final class WasteController extends Controller
 
         Gate::authorize('viewAny', WastedMaterial::class);
 
-        return WasteResource::collection($waste->paginate($actor));
+        return WasteResource::collection($waste->paginate($actor, $request->only(['sort', 'direction'])));
     }
 
     public function options(Request $request, WasteList $waste): JsonResponse

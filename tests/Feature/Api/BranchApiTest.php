@@ -82,20 +82,57 @@ class BranchApiTest extends TestCase
             ->assertJsonPath('data.0.id', $branch->id);
     }
 
-    public function test_branches_are_paginated_at_fifteen_per_page(): void
+    public function test_branches_are_paginated_at_twenty_per_page(): void
     {
         $owner = $this->user('owner', null);
 
-        for ($index = 1; $index <= 16; $index++) {
+        for ($index = 1; $index <= 21; $index++) {
             $this->branch("Branch {$index}");
         }
 
         $this->actingAs($owner)
             ->getJson('/api/v1/branches')
             ->assertOk()
-            ->assertJsonPath('meta.per_page', 15)
-            ->assertJsonPath('meta.total', 16)
-            ->assertJsonCount(15, 'data');
+            ->assertJsonPath('meta.per_page', 20)
+            ->assertJsonPath('meta.total', 21)
+            ->assertJsonCount(20, 'data');
+    }
+
+    public function test_list_rejects_unknown_sort_column(): void
+    {
+        $owner = $this->user('owner', null);
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/branches?sort=not_a_column')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+    }
+
+    public function test_list_rejects_invalid_direction(): void
+    {
+        $owner = $this->user('owner', null);
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/branches?sort=name&direction=sideways')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('direction');
+    }
+
+    public function test_list_sorts_by_allowed_column_in_both_directions(): void
+    {
+        $owner = $this->user('owner', null);
+        $this->branch('Aaa Sort Branch');
+        $this->branch('Zzz Sort Branch');
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/branches?sort=name')
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'Aaa Sort Branch');
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/branches?sort=name&direction=desc')
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'Zzz Sort Branch');
     }
 
     public function test_owner_can_create_update_toggle_and_delete_a_branch(): void

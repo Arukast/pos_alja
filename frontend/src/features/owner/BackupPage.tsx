@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { api } from '../../api/queries';
 import type { Backup, BackupSettings } from '../../api/types';
-import { PageBanner } from '../../components/PageBanner';
+import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
@@ -12,9 +12,7 @@ import { Checkbox } from '../../components/ui/Checkbox';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
-import { Pagination } from '../../components/ui/Pagination';
 import { Spinner } from '../../components/ui/Spinner';
-import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
 import { Toast, type ToastTone } from '../../components/ui/Toast';
 import {
     backupDestinationLabel,
@@ -370,13 +368,13 @@ function StatusCell({ backup }: { backup: Backup }) {
 
 export function BackupPage() {
     const queryClient = useQueryClient();
-    const [page, setPage] = useState(1);
     const [notice, setNotice] = useState<{ message: string; tone: ToastTone } | null>(null);
     const [unpinTarget, setUnpinTarget] = useState<Backup | null>(null);
 
+    // Shares ResourceTable's default sort/page cache entry so polling also refreshes the list.
     const backups = useQuery({
-        queryKey: ['backups', page],
-        queryFn: () => api.backups({ page }),
+        queryKey: ['backups', '', '', 1],
+        queryFn: () => api.backups({ page: 1 }),
         refetchInterval: (query) =>
             shouldPoll(query.state.data?.data ?? []) ? POLL_INTERVAL_MS : false,
     });
@@ -438,14 +436,72 @@ export function BackupPage() {
         setUnpinTarget(null);
     };
 
+    const columns: Array<ResourceColumn<Backup>> = [
+        {
+            header: 'Waktu',
+            sortKey: 'created_at',
+            className: 'whitespace-nowrap',
+            cell: (backup) => formatBackupTime(backup.created_at),
+        },
+        { header: 'Jenis', sortKey: 'trigger', cell: (backup) => backupTriggerLabel(backup.trigger) },
+        {
+            header: 'Tujuan',
+            sortKey: 'destination',
+            cell: (backup) => backupDestinationLabel(backup.destination),
+        },
+        { header: 'Status', sortKey: 'status', cell: (backup) => <StatusCell backup={backup} /> },
+        {
+            header: 'Ukuran',
+            className: 'whitespace-nowrap',
+            cell: (backup) => formatBytes(backup.size_bytes),
+        },
+        {
+            header: 'Aksi',
+            cell: (backup) => (
+                <div className="flex flex-wrap items-center gap-2">
+                    {backup.local_available || backup.remote_available ? (
+                        <a
+                            href={api.backupDownloadUrl(backup.id)}
+                            aria-label={`Unduh backup ${backupDisplayName(backup.filename, backup.created_at)}`}
+                            className={downloadLinkClass}
+                        >
+                            Unduh
+                        </a>
+                    ) : (
+                        <span className="text-light-muted text-xs whitespace-nowrap dark:text-gray-400">
+                            Tidak tersedia
+                        </span>
+                    )}
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={pinActionLabel(backup)}
+                        aria-pressed={backup.is_pinned}
+                        title={pinActionLabel(backup)}
+                        loading={pin.isPending && pin.variables?.id === backup.id}
+                        onClick={() => {
+                            if (backup.is_pinned) {
+                                setUnpinTarget(backup);
+
+                                return;
+                            }
+
+                            pin.mutate({ id: backup.id, pinned: true });
+                        }}
+                    >
+                        {backup.is_pinned ? (
+                            <PinOff className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                            <Pin className="h-4 w-4" aria-hidden="true" />
+                        )}
+                    </Button>
+                </div>
+            ),
+        },
+    ];
+
     return (
         <div className="space-y-6">
-            <PageBanner
-                eyebrow="Administrasi"
-                title="Backup Data"
-                description="Jalankan backup manual, atur jadwal dan retensi, unduh arsip database."
-            />
-
             {settings.isLoading ? (
                 <Card>
                     <div role="status" className="flex items-center justify-center px-5 py-12">
@@ -478,156 +534,41 @@ export function BackupPage() {
                 />
             ) : null}
 
-            <Card>
-                <CardHeader>
-                    <div>
-                        <h2 className="text-light-text text-sm font-semibold dark:text-gray-100">
-                            Riwayat Backup
-                        </h2>
-                        <p className="text-light-muted mt-0.5 max-w-xl text-xs dark:text-gray-400">
-                            Backup yang disematkan tidak dihapus oleh retensi. Melepas sematan
-                            membuat backup ini dapat dihapus pada backup berikutnya.
-                        </p>
-                    </div>
-                    {activeRows.length > 0 ? (
-                        <p className="text-light-muted text-xs dark:text-gray-400">
-                            Memantau {activeRows.length} backup aktif.
-                        </p>
-                    ) : null}
-                </CardHeader>
-                <CardBody>
-                    {overdue ? (
-                        <p
-                            role="status"
-                            className="mb-4 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
-                        >
-                            Belum ada hasil. Periksa worker.
-                        </p>
-                    ) : null}
-
-                    {backups.isLoading ? (
-                        <div role="status" className="flex justify-center py-10">
-                            <Spinner className="text-brand-primary h-6 w-6" />
+            <ResourceTable
+                eyebrow="Administrasi"
+                title="Backup Data"
+                description="Jalankan backup manual, atur jadwal dan retensi, unduh arsip database."
+                queryKey={['backups']}
+                queryFn={({ page, sort, direction }) => api.backups({ page, sort, direction })}
+                columns={columns}
+                cardActions={
+                    <>
+                        <div className="min-w-0">
+                            <p className="text-light-text text-sm font-semibold dark:text-gray-100">
+                                Riwayat Backup
+                            </p>
+                            <p className="text-light-muted mt-0.5 max-w-xl text-xs dark:text-gray-400">
+                                Backup yang disematkan tidak dihapus oleh retensi. Melepas sematan
+                                membuat backup ini dapat dihapus pada backup berikutnya.
+                            </p>
                         </div>
-                    ) : backups.isError ? (
-                        <EmptyState
-                            title="Riwayat backup gagal dimuat"
-                            description="Periksa koneksi lalu coba lagi."
-                            action={
-                                <Button variant="secondary" onClick={() => backups.refetch()}>
-                                    Coba lagi
-                                </Button>
-                            }
-                        />
-                    ) : backups.data ? (
-                        <>
-                            <Table ariaLabel="Riwayat backup">
-                                <TableHead>
-                                    <TableRow>
-                                        <TableHeaderCell className="whitespace-nowrap">
-                                            Waktu
-                                        </TableHeaderCell>
-                                        <TableHeaderCell>Jenis</TableHeaderCell>
-                                        <TableHeaderCell>Tujuan</TableHeaderCell>
-                                        <TableHeaderCell>Status</TableHeaderCell>
-                                        <TableHeaderCell>Ukuran</TableHeaderCell>
-                                        <TableHeaderCell>Aksi</TableHeaderCell>
-                                    </TableRow>
-                                </TableHead>
-                                <TableBody>
-                                    {rows.length === 0 ? (
-                                        <TableEmpty colSpan={6}>
-                                            Belum ada backup. Jalankan backup pertama.
-                                        </TableEmpty>
-                                    ) : (
-                                        rows.map((backup) => (
-                                            <TableRow key={backup.id}>
-                                                <TableCell className="whitespace-nowrap">
-                                                    {formatBackupTime(backup.created_at)}
-                                                </TableCell>
-                                                <TableCell>
-                                                    {backupTriggerLabel(backup.trigger)}
-                                                </TableCell>
-                                                <TableCell>
-                                                    {backupDestinationLabel(backup.destination)}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <StatusCell backup={backup} />
-                                                </TableCell>
-                                                <TableCell className="whitespace-nowrap">
-                                                    {formatBytes(backup.size_bytes)}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex flex-wrap items-center gap-2">
-                                                        {backup.local_available ||
-                                                        backup.remote_available ? (
-                                                            <a
-                                                                href={api.backupDownloadUrl(
-                                                                    backup.id
-                                                                )}
-                                                                aria-label={`Unduh backup ${backupDisplayName(backup.filename, backup.created_at)}`}
-                                                                className={downloadLinkClass}
-                                                            >
-                                                                Unduh
-                                                            </a>
-                                                        ) : (
-                                                            <span className="text-light-muted text-xs whitespace-nowrap dark:text-gray-400">
-                                                                Tidak tersedia
-                                                            </span>
-                                                        )}
-                                                        <Button
-                                                            size="sm"
-                                                            variant="secondary"
-                                                            aria-label={pinActionLabel(backup)}
-                                                            aria-pressed={backup.is_pinned}
-                                                            title={pinActionLabel(backup)}
-                                                            loading={
-                                                                pin.isPending &&
-                                                                pin.variables?.id === backup.id
-                                                            }
-                                                            onClick={() => {
-                                                                if (backup.is_pinned) {
-                                                                    setUnpinTarget(backup);
-
-                                                                    return;
-                                                                }
-
-                                                                pin.mutate({
-                                                                    id: backup.id,
-                                                                    pinned: true,
-                                                                });
-                                                            }}
-                                                        >
-                                                            {backup.is_pinned ? (
-                                                                <PinOff
-                                                                    className="h-4 w-4"
-                                                                    aria-hidden="true"
-                                                                />
-                                                            ) : (
-                                                                <Pin
-                                                                    className="h-4 w-4"
-                                                                    aria-hidden="true"
-                                                                />
-                                                            )}
-                                                        </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-                            <Pagination
-                                page={backups.data.meta.current_page}
-                                lastPage={backups.data.meta.last_page}
-                                total={backups.data.meta.total}
-                                perPage={backups.data.meta.per_page}
-                                onPageChange={setPage}
-                            />
-                        </>
-                    ) : null}
-                </CardBody>
-            </Card>
+                        {activeRows.length > 0 ? (
+                            <p className="text-light-muted text-xs dark:text-gray-400">
+                                Memantau {activeRows.length} backup aktif.
+                            </p>
+                        ) : null}
+                        {overdue ? (
+                            <p
+                                role="status"
+                                className="w-full rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
+                            >
+                                Belum ada hasil. Periksa worker.
+                            </p>
+                        ) : null}
+                    </>
+                }
+                emptyMessage="Belum ada backup. Jalankan backup pertama."
+            />
 
             <Modal
                 open={unpinTarget !== null}

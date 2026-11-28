@@ -51,12 +51,12 @@ export function CustomerManagementPage() {
             title="Manajemen Pelanggan"
             description="Daftar pelanggan dan institusinya."
             queryKey={['customers']}
-            queryFn={(page) => api.customers({ page })}
+            queryFn={({ page, sort, direction }) => api.customers({ page, sort, direction })}
             columns={[
-                { header: 'Nama', cell: (customer) => customer.name },
-                { header: 'Institusi', cell: (customer) => customer.institutions.join(', ') },
-                { header: 'Tipe', cell: (customer) => customer.type ?? '-' },
-                { header: 'Telepon', cell: (customer) => customer.phone ?? '-' },
+                { header: 'Nama', sortKey: 'name', cell: (customer) => customer.name },
+                { header: 'Institusi', sortKey: 'institution', cell: (customer) => customer.institutions.join(', ') },
+                { header: 'Tipe', sortKey: 'type', cell: (customer) => customer.type ?? '-' },
+                { header: 'Telepon', sortKey: 'phone', cell: (customer) => customer.phone ?? '-' },
             ]}
             fields={fields}
             create={editable ? (values) => api.createCustomer(values) : undefined}

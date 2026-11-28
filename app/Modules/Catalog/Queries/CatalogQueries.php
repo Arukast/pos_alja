@@ -11,6 +11,7 @@ use App\Models\ProductCategory;
 use App\Models\StockLedger;
 use App\Models\User;
 use App\Support\BranchScope;
+use App\Support\Sorting;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -55,10 +56,17 @@ final class CatalogQueries
     }
 
     /**
-     * @param  array{search?: string|null, category_id?: string|null, is_active?: bool|null, include_deleted?: bool, per_page?: int}  $filters
+     * @param  array{search?: string|null, category_id?: string|null, is_active?: bool|null, include_deleted?: bool, per_page?: int, sort?: string|null, direction?: string|null}  $filters
      */
-    public function products(array $filters): LengthAwarePaginator
+    public function products(User $actor, array $filters): LengthAwarePaginator
     {
+        $sort = Sorting::resolve(
+            $filters,
+            $actor->role,
+            ['name', 'selling_unit', 'is_active', 'price', 'cost', 'created_at'],
+            ['price' => ['production'], 'cost' => ['cashier', 'designer', 'production']]
+        );
+
         $query = Product::query()->with([
             'category',
             'materials',
@@ -77,37 +85,45 @@ final class CatalogQueries
             $query->where('is_active', $isActive);
         }
 
-        return $query
-            ->when(
-                $filters['category_id'] ?? null,
-                fn (Builder $query, string $categoryId) => $query->where(
-                    'product_category_id',
-                    $categoryId
-                )
+        $query->when(
+            $filters['category_id'] ?? null,
+            fn (Builder $query, string $categoryId) => $query->where(
+                'product_category_id',
+                $categoryId
             )
-            ->when(
-                $filters['search'] ?? null,
-                fn (Builder $query, string $search) => $query->where(
-                    function (Builder $nested) use ($search): void {
-                        $nested->whereLike('name', "%{$search}%", false)
-                            ->orWhereHas(
-                                'category',
-                                fn (Builder $categoryQuery) => $categoryQuery->whereLike('name', "%{$search}%", false)
-                            );
-                    }
-                )
+        )->when(
+            $filters['search'] ?? null,
+            fn (Builder $query, string $search) => $query->where(
+                function (Builder $nested) use ($search): void {
+                    $nested->whereLike('name', "%{$search}%", false)
+                        ->orWhereHas(
+                            'category',
+                            fn (Builder $categoryQuery) => $categoryQuery->whereLike('name', "%{$search}%", false)
+                        );
+                }
             )
-            ->orderBy('name')
-            ->orderBy('id')
-            ->paginate($filters['per_page'] ?? 10)
-            ->withQueryString();
+        );
+
+        if ($sort === null) {
+            $query->orderBy('name')->orderBy('id');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->paginate($filters['per_page'] ?? 20)->withQueryString();
     }
 
     /**
-     * @param  array{branch_id?: string|null}  $filters
+     * @param  array{branch_id?: string|null, sort?: string|null, direction?: string|null}  $filters
      */
     public function stockLedgers(User $actor, array $filters): LengthAwarePaginator
     {
+        $sort = Sorting::resolve(
+            $filters,
+            $actor->role,
+            ['logged_at', 'type', 'reason', 'branch_id', 'notes', 'reference_type', 'created_at']
+        );
+
         $query = StockLedger::query()->with(['material', 'branch', 'user']);
 
         if ($actor->role === 'owner') {
@@ -120,6 +136,12 @@ final class CatalogQueries
             BranchScope::apply($query, $actor);
         }
 
-        return $query->orderByDesc('logged_at')->paginate(15)->withQueryString();
+        if ($sort === null) {
+            $query->orderByDesc('logged_at');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->paginate(20)->withQueryString();
     }
 }

@@ -29,6 +29,8 @@ final class StockLedgerController extends Controller
 
         return StockLedgerResource::collection($queries->stockLedgers($actor, [
             'branch_id' => is_string($branchId) ? $branchId : null,
+            'sort' => $request->query('sort'),
+            'direction' => $request->query('direction'),
         ]));
     }
 }
