@@ -9,6 +9,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { formatMoney } from '../../lib/money';
 import { collectionAsPage } from '../../lib/pagination';
+import type { TableQueryParams } from '../../lib/sorting';
 import { attributePayload } from './attributePayload';
 
 async function fetchAllMaterials(): Promise<Material[]> {
@@ -182,10 +183,13 @@ export function AttributesPage({
                     toolbar={tabs}
                     title="Daftar atribut"
                     queryKey={[queryKeyPrefix, 'attributes']}
-                    queryFn={() => api.attributes().then((response) => collectionAsPage(response.data))}
+                    queryFn={({ page, sort, direction }: TableQueryParams) =>
+                        api.attributes({ page, sort, direction }).then((response) => collectionAsPage(response.data))
+                    }
                     columns={[
                         {
                             header: 'Nama',
+                            sortKey: 'name',
                             cell: (attribute) => <span className="font-medium">{attribute.name}</span>,
                         },
                         { header: 'Tipe', className: 'hidden sm:table-cell', cell: (attribute) => attribute.type_name },
@@ -203,16 +207,19 @@ export function AttributesPage({
                         },
                         {
                             header: 'Harga',
+                            sortKey: 'price',
                             className: 'text-right tabular-nums whitespace-nowrap',
                             cell: (attribute) => formatMoney(attribute.price),
                         },
                         {
                             header: 'Biaya',
+                            sortKey: 'cost',
                             className: 'hidden text-right tabular-nums whitespace-nowrap md:table-cell',
                             cell: (attribute) => formatMoney(attribute.cost ?? 0),
                         },
                         {
                             header: 'Status',
+                            sortKey: 'is_active',
                             cell: (attribute) => (
                                 <Badge tone={attribute.is_active ? 'success' : 'neutral'}>
                                     {attribute.is_active ? 'Aktif' : 'Nonaktif'}
@@ -246,20 +253,27 @@ export function AttributesPage({
                     toolbar={tabs}
                     title="Daftar tipe atribut"
                     queryKey={['attribute-types']}
-                    queryFn={() => api.attributeTypes().then((response) => collectionAsPage(response.data))}
+                    queryFn={({ page, sort, direction }: TableQueryParams) =>
+                        api
+                            .attributeTypes({ page, sort, direction })
+                            .then((response) => collectionAsPage(response.data))
+                    }
                     columns={[
                         {
                             header: 'Nama',
+                            sortKey: 'name',
                             cell: (type) => <span className="font-medium">{type.name}</span>,
                         },
-                        { header: 'Slug', className: 'hidden sm:table-cell', cell: (type) => type.slug },
+                        { header: 'Slug', sortKey: 'slug', className: 'hidden sm:table-cell', cell: (type) => type.slug },
                         {
                             header: 'Urutan',
+                            sortKey: 'sort_order',
                             className: 'text-right tabular-nums whitespace-nowrap',
                             cell: (type) => type.sort_order,
                         },
                         {
                             header: 'Status',
+                            sortKey: 'is_active',
                             cell: (type) => (
                                 <Badge tone={type.is_active ? 'success' : 'neutral'}>
                                     {type.is_active ? 'Aktif' : 'Nonaktif'}
