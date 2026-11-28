@@ -68,7 +68,8 @@ class ProductionWriteApiTest extends TestCase
             'calculation_archetype' => 'surface_area',
         ]);
 
-        $this->product = Product::create([
+        $this->product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Vinyl Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $category->id,
@@ -804,7 +805,8 @@ class ProductionWriteApiTest extends TestCase
      */
     private function noMaterialOrder(bool $requiresMaterial): array
     {
-        $product = Product::create([
+        $product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Layanan Digital',
             'selling_unit' => 'm2',
             'product_category_id' => $this->product->product_category_id,

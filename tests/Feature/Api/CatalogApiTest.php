@@ -75,13 +75,15 @@ class CatalogApiTest extends TestCase
             'allowed_attribute_types' => ['finishing'],
         ]);
 
-        $vinylBanner = Product::create([
+        $vinylBanner = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Vinyl Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $this->category->id,
         ]);
 
-        $flyer = Product::create([
+        $flyer = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Flyer',
             'selling_unit' => 'pcs',
             'product_category_id' => $this->category->id,
@@ -301,7 +303,8 @@ class CatalogApiTest extends TestCase
     public function test_products_are_paginated_at_twenty_per_page(): void
     {
         for ($index = 1; $index <= 23; $index++) {
-            Product::create([
+            Product::forceCreate([
+                'branch_id' => $this->branchOne->id,
                 'name' => sprintf('Produk %02d', $index),
                 'selling_unit' => 'pcs',
                 'product_category_id' => $this->category->id,
@@ -348,12 +351,14 @@ class CatalogApiTest extends TestCase
 
     public function test_list_sorts_by_allowed_column_in_both_directions(): void
     {
-        Product::create([
+        Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Aaa Sortable Product',
             'selling_unit' => 'pcs',
             'product_category_id' => $this->category->id,
         ]);
-        Product::create([
+        Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Zzz Sortable Product',
             'selling_unit' => 'pcs',
             'product_category_id' => $this->category->id,
@@ -439,7 +444,8 @@ class CatalogApiTest extends TestCase
     public function test_products_accept_a_per_page_bounded_to_one_hundred(): void
     {
         for ($index = 1; $index <= 12; $index++) {
-            Product::create([
+            Product::forceCreate([
+                'branch_id' => $this->branchOne->id,
                 'name' => sprintf('Produk Opsi %02d', $index),
                 'selling_unit' => 'pcs',
                 'product_category_id' => $this->category->id,
@@ -467,7 +473,8 @@ class CatalogApiTest extends TestCase
             'allowed_attribute_types' => ['finishing'],
         ]);
 
-        $inactiveProduct = Product::create([
+        $inactiveProduct = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Goodie Bag',
             'selling_unit' => 'pcs',
             'product_category_id' => $secondCategory->id,
@@ -529,7 +536,8 @@ class CatalogApiTest extends TestCase
 
     public function test_include_deleted_products_is_restricted_to_owner(): void
     {
-        $deleted = Product::create([
+        $deleted = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Deleted Banner',
             'selling_unit' => 'pcs',
             'product_category_id' => $this->category->id,
@@ -749,7 +757,8 @@ class CatalogApiTest extends TestCase
 
     public function test_product_resource_exposes_tiers_only_to_owner_manager_designer(): void
     {
-        $product = Product::query()->create([
+        $product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Gate Banner',
             'selling_unit' => 'pcs',
             'product_category_id' => $this->category->id,

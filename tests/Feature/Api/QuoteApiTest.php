@@ -55,7 +55,8 @@ class QuoteApiTest extends TestCase
             'allowed_attribute_types' => ['finishing'],
         ]);
 
-        $this->product = Product::create([
+        $this->product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Vinyl Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $category->id,
@@ -128,7 +129,8 @@ class QuoteApiTest extends TestCase
 
     public function test_quote_options_excludes_inactive_products(): void
     {
-        $inactive = Product::create([
+        $inactive = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Inactive Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $this->product->product_category_id,
@@ -173,7 +175,8 @@ class QuoteApiTest extends TestCase
             'is_active' => false,
         ]);
 
-        $inactiveProduct = Product::create([
+        $inactiveProduct = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Retired Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $inactiveCategory->id,
@@ -213,7 +216,8 @@ class QuoteApiTest extends TestCase
 
     public function test_quote_options_keep_products_without_a_category(): void
     {
-        $loose = Product::create([
+        $loose = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Loose',
             'selling_unit' => 'pcs',
             'product_category_id' => null,
@@ -390,7 +394,8 @@ class QuoteApiTest extends TestCase
 
     public function test_product_and_material_resources_report_category_active_state(): void
     {
-        $loose = Product::create([
+        $loose = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Loose',
             'selling_unit' => 'pcs',
             'product_category_id' => null,
@@ -459,7 +464,8 @@ class QuoteApiTest extends TestCase
 
     public function test_quote_uses_product_base_price_when_there_is_no_material_or_attribute(): void
     {
-        $product = Product::create([
+        $product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Service Fee',
             'selling_unit' => 'pcs',
             'product_category_id' => $this->product->product_category_id,
@@ -486,7 +492,8 @@ class QuoteApiTest extends TestCase
     {
         $this->branchOne->update(['reseller_discount_percent' => 10]);
 
-        $product = Product::create([
+        $product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Priced Banner',
             'selling_unit' => 'pcs',
             'product_category_id' => $this->product->product_category_id,

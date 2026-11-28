@@ -23,6 +23,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -56,6 +57,11 @@ class CatalogWriteApiTest extends TestCase
 
         $this->branchOne = $this->branch('Branch One');
         $this->branchTwo = $this->branch('Branch Two');
+
+        // Test-only shim: CreateProduct does not set branch_id until Task 2.
+        Product::creating(function (Product $product): void {
+            $product->branch_id ??= $this->branchOne->id;
+        });
 
         $this->owner = $this->user('owner', null);
         $this->manager = $this->user('manager', $this->branchOne);
@@ -1711,7 +1717,8 @@ class CatalogWriteApiTest extends TestCase
         $own = ProductQuantityDiscount::query()->create([
             'product_id' => $this->product->id, 'min_qty' => 10, 'discount_percent' => 5,
         ]);
-        $otherProduct = Product::query()->create([
+        $otherProduct = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Produk Lain', 'product_category_id' => $this->category->id, 'selling_unit' => 'pcs',
         ]);
         $foreign = ProductQuantityDiscount::query()->create([
@@ -1999,6 +2006,13 @@ class CatalogWriteApiTest extends TestCase
                 ->where('branch_id', $this->branchTwo->id)->value('id'),
             Order::query()->findOrFail($order->id)->product_id
         );
+    }
+
+    protected function tearDown(): void
+    {
+        Event::forget('eloquent.creating: '.Product::class);
+
+        parent::tearDown();
     }
 
     private function branch(string $name): Branch

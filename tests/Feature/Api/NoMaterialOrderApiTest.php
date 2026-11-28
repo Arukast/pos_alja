@@ -51,7 +51,8 @@ class NoMaterialOrderApiTest extends TestCase
             'name' => 'No Material Category',
         ]);
 
-        $this->materialProduct = Product::create([
+        $this->materialProduct = Product::forceCreate([
+            'branch_id' => $this->branch->id,
             'name' => 'Banner',
             'selling_unit' => 'pcs',
             'product_category_id' => $category->id,
@@ -59,7 +60,8 @@ class NoMaterialOrderApiTest extends TestCase
             'uses_attributes' => false,
         ]);
 
-        $this->noMaterialProduct = Product::create([
+        $this->noMaterialProduct = Product::forceCreate([
+            'branch_id' => $this->branch->id,
             'name' => 'Jasa Desain',
             'selling_unit' => 'pcs',
             'product_category_id' => $category->id,

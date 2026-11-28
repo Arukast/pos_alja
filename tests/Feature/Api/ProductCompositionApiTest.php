@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -55,6 +56,11 @@ class ProductCompositionApiTest extends TestCase
             'code' => Str::upper(Str::random(6)),
         ]);
 
+        // Test-only shim: CreateProduct does not set branch_id until Task 2.
+        Product::creating(function (Product $product): void {
+            $product->branch_id ??= $this->branch->id;
+        });
+
         $this->owner = $this->user('owner', null);
         $this->designer = $this->user('designer', $this->branch);
         $this->manager = $this->user('manager', $this->branch);
@@ -78,7 +84,8 @@ class ProductCompositionApiTest extends TestCase
             'name' => 'Large Format',
         ]);
 
-        $this->product = Product::create([
+        $this->product = Product::forceCreate([
+            'branch_id' => $this->branch->id,
             'name' => 'Vinyl Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $this->category->id,
@@ -97,7 +104,8 @@ class ProductCompositionApiTest extends TestCase
 
     public function test_product_composition_schema_and_defaults(): void
     {
-        $product = Product::create([
+        $product = Product::forceCreate([
+            'branch_id' => $this->branch->id,
             'name' => 'Banner Tanpa Bahan',
             'selling_unit' => 'pcs',
             'product_category_id' => $this->category->id,
@@ -421,6 +429,13 @@ class ProductCompositionApiTest extends TestCase
             ->assertJsonPath('product.attribute_type_ids.0', $this->type->id)
             ->assertJsonPath('product.attribute_ids.0', $this->attribute->id)
             ->assertJsonPath('product.compatible_attributes.0.type_name', 'Finishing');
+    }
+
+    protected function tearDown(): void
+    {
+        Event::forget('eloquent.creating: '.Product::class);
+
+        parent::tearDown();
     }
 
     private function user(string $role, ?Branch $branch): User

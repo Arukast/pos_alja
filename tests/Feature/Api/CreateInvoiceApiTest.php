@@ -65,7 +65,8 @@ class CreateInvoiceApiTest extends TestCase
             'allowed_attribute_types' => ['finishing'],
         ]);
 
-        $this->product = Product::create([
+        $this->product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Vinyl Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $category->id,
@@ -1249,7 +1250,8 @@ class CreateInvoiceApiTest extends TestCase
         $this->branchOne->update(['settings' => ['reseller_discount_percent' => 10]]);
         $this->customer->update(['type' => 'Reseller']);
 
-        $product = Product::create([
+        $product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Digital Banner',
             'selling_unit' => 'pcs',
             'product_category_id' => $this->material->product_category_id,

@@ -62,7 +62,8 @@ class ProductionAttributeConsumptionTest extends TestCase
             'name' => 'Consumption Category',
         ]);
 
-        $product = Product::create([
+        $product = Product::forceCreate([
+            'branch_id' => $this->branch->id,
             'name' => 'Consumption Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $category->id,

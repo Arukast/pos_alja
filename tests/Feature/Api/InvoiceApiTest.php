@@ -923,7 +923,8 @@ class InvoiceApiTest extends TestCase
             'allowed_attribute_types' => ['finishing', 'display'],
         ]);
 
-        $product = Product::create([
+        $product = Product::forceCreate([
+            'branch_id' => $branch->id,
             'name' => 'Spanduk Flexy',
             'selling_unit' => 'm2',
             'product_category_id' => $category->id,
