@@ -34,14 +34,13 @@ final class ProductionMaterialUsage
             $this->add($lines, (string) $order->material_id, $quantity);
         }
 
-        $selectedIds = $order->selected_attributes ?? [];
+        $selectedIds = array_values(array_unique(array_filter(array_map(
+            static fn (mixed $id): ?string => is_string($id) && $id !== '' ? strtolower($id) : null,
+            $order->selected_attributes ?? []
+        ))));
         $quantities = $order->attribute_quantities ?? [];
 
         foreach ($selectedIds as $attributeId) {
-            if (! is_string($attributeId) || $attributeId === '') {
-                continue;
-            }
-
             $attribute = Attribute::withTrashed()->find($attributeId);
 
             if (! $attribute instanceof Attribute || $attribute->material_id === null) {

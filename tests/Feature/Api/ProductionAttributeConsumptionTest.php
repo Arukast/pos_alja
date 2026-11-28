@@ -178,6 +178,60 @@ class ProductionAttributeConsumptionTest extends TestCase
         $this->assertSame($ledger->id, $log->payload['material_usage'][0]['ledger_id']);
     }
 
+    public function test_duplicate_selected_attribute_id_deducts_count_once(): void
+    {
+        $order = $this->order([
+            'selected_attributes' => [$this->attribute->id, $this->attribute->id],
+            'attribute_quantities' => [$this->attribute->id => 3],
+        ]);
+
+        $this->start($order)->assertOk();
+
+        // Main 6 of 10; the repeated attribute contributes its count of 3 once, not twice.
+        $this->assertSame(4.0, $this->stock($this->mainMaterial));
+        $this->assertSame(17.0, $this->stock($this->attributeMaterial));
+        $this->assertSame(1, $this->ledgerCount($this->attributeMaterial, $order, 'usage'));
+        $this->assertEquals(3, StockLedger::query()
+            ->where('material_id', $this->attributeMaterial->id)
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage')
+            ->value('used_stock'));
+    }
+
+    public function test_mid_loop_deduction_failure_rolls_back_earlier_lines(): void
+    {
+        // Usage lines deduct in material_id order; put the later material near the
+        // lower stock bound so its deduction fails after the earlier line succeeded.
+        $laterMaterial = strcmp($this->mainMaterial->id, $this->attributeMaterial->id) < 0
+            ? $this->attributeMaterial
+            : $this->mainMaterial;
+        $bound = -99999999.00;
+
+        $laterMaterial->stocks()
+            ->where('branch_id', $this->branch->id)
+            ->update(['current_stock' => $bound]);
+
+        $this->start($this->order)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('quantity');
+
+        $this->assertSame(
+            $laterMaterial === $this->mainMaterial ? $bound : 10.0,
+            $this->stock($this->mainMaterial)
+        );
+        $this->assertSame(
+            $laterMaterial === $this->attributeMaterial ? $bound : 20.0,
+            $this->stock($this->attributeMaterial)
+        );
+        $this->assertDatabaseCount('stock_ledgers', 0);
+        $this->assertDatabaseHas('orders', [
+            'id' => $this->order->id,
+            'status' => 0,
+            'operator_id' => null,
+        ]);
+        $this->assertDatabaseCount('activity_logs', 0);
+    }
+
     public function test_failure_reverses_every_material_once(): void
     {
         $this->start($this->order)->assertOk();
