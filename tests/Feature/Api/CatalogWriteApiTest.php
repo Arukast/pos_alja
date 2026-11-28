@@ -1260,6 +1260,28 @@ class CatalogWriteApiTest extends TestCase
         }
     }
 
+    public function test_product_write_responses_include_branch_name(): void
+    {
+        $id = $this->actingAs($this->manager)
+            ->postJson('/api/v1/products', [
+                'name' => 'Manager Branch Product',
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('product.branch_name', $this->branchOne->name)
+            ->json('product.id');
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$id}", [
+                'name' => 'Owner Updated Product',
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+            ])
+            ->assertOk()
+            ->assertJsonPath('product.branch_name', $this->branchOne->name);
+    }
+
     public function test_non_manager_staff_cannot_write_or_delete_products(): void
     {
         $payload = ['name' => 'Blocked', 'product_category_id' => $this->category->id, 'selling_unit' => 'pcs'];

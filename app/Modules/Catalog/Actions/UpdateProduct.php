@@ -93,7 +93,7 @@ final class UpdateProduct
 
         SafeBroadcast::orderUpdated($actor->branch_id, $actor);
 
-        return $updated->load(['category', 'materials', 'attributeTypes', 'compatibleAttributes.typeInfo', 'quantityDiscounts']);
+        return $updated->load(['branch', 'category', 'materials', 'attributeTypes', 'compatibleAttributes.typeInfo', 'quantityDiscounts']);
     }
 
     /**
