@@ -310,7 +310,7 @@ export function BranchesPage() {
 }
 
 export function OwnerMaterialsPage() {
-    const categories = useQuery({ queryKey: ['categories'], queryFn: api.categories });
+    const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
     const [lowStock, setLowStock] = useState(false);
     const categoryOptions = (categories.data?.data ?? []).map((category) => ({
         value: category.id,

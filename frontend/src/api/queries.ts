@@ -97,12 +97,14 @@ export const api = {
     users: (params: QueryParams = {}) =>
         apiFetch<Paginated<UserRecord>>(`/users${queryString(params)}`),
 
-    categories: () => apiFetch<{ data: Category[] }>('/categories'),
+    categories: (params: QueryParams = {}) =>
+        apiFetch<{ data: Category[] }>(`/categories${queryString(params)}`),
 
     attributes: (params: QueryParams = {}) =>
         apiFetch<{ data: Attribute[] }>(`/attributes${queryString(params)}`),
 
-    attributeTypes: () => apiFetch<{ data: AttributeType[] }>('/attribute-types'),
+    attributeTypes: (params: QueryParams = {}) =>
+        apiFetch<{ data: AttributeType[] }>(`/attribute-types${queryString(params)}`),
 
     products: (params: QueryParams = {}) =>
         apiFetch<Paginated<Product>>(`/products${queryString(params)}`),

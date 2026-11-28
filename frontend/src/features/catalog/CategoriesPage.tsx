@@ -48,7 +48,7 @@ export function CategoriesPage({
     const queryKey = [queryKeyPrefix, 'categories'] as const;
     const query = useQuery({
         queryKey,
-        queryFn: api.categories,
+        queryFn: () => api.categories(),
     });
 
     const invalidate = () => {
