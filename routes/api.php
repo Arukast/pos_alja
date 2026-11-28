@@ -79,6 +79,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::patch('/materials/{material}/min-stock', [MaterialController::class, 'minStock']);
         Route::patch('/materials/{material}/active', [MaterialController::class, 'active']);
         Route::patch('/materials/{material}/branch-availability', [MaterialController::class, 'branchAvailability']);
+        Route::patch('/materials/{material}/branch-price', [MaterialController::class, 'branchPrice']);
 
         Route::get('/purchases', [PurchaseController::class, 'index']);
         Route::post('/purchases', [PurchaseController::class, 'store']);

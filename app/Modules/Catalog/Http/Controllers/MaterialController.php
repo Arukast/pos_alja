@@ -10,8 +10,10 @@ use App\Models\Material;
 use App\Models\User;
 use App\Modules\Catalog\Actions\SetMaterialActive;
 use App\Modules\Catalog\Actions\SetMaterialBranchAvailability;
+use App\Modules\Catalog\Actions\SetMaterialBranchPrice;
 use App\Modules\Catalog\Actions\SetMinimumStock;
 use App\Modules\Catalog\Http\Requests\AdjustStockRequest;
+use App\Modules\Catalog\Http\Requests\SetMaterialBranchPriceRequest;
 use App\Modules\Catalog\Http\Requests\SetMinimumStockRequest;
 use App\Modules\Catalog\Http\Requests\StoreMaterialRequest;
 use App\Modules\Catalog\Http\Requests\UpdateMaterialActiveRequest;
@@ -413,6 +415,26 @@ final class MaterialController extends Controller
         UpdateMaterialBranchAvailabilityRequest $request,
         Material $material,
         SetMaterialBranchAvailability $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $action->execute($material, $request->validated(), $actor);
+
+        return response()->json([
+            'material' => new MaterialResource(
+                $material->fresh(['category', 'branchStocks.branch'])
+            ),
+        ]);
+    }
+
+    public function branchPrice(
+        SetMaterialBranchPriceRequest $request,
+        Material $material,
+        SetMaterialBranchPrice $action
     ): JsonResponse {
         $actor = $request->user();
 

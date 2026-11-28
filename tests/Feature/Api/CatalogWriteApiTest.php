@@ -521,6 +521,97 @@ class CatalogWriteApiTest extends TestCase
         $this->assertCount(2, $ownerRow['stocks']);
     }
 
+    public function test_manager_branch_price_write_is_forced_or_rejected(): void
+    {
+        $payload = ['branch_id' => $this->branchOne->id, 'price' => '15000', 'cost' => '7000'];
+
+        $this->patchJson("/api/v1/materials/{$this->material->id}/branch-price", $payload)
+            ->assertUnauthorized();
+
+        $this->actingAs($this->manager)->patchJson("/api/v1/materials/{$this->material->id}/branch-price", $payload)
+            ->assertOk()->assertJsonPath('material.stocks.0.price', '15000.00');
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->material->id, 'branch_id' => $this->branchOne->id,
+            'price' => 15000, 'cost' => 7000,
+        ]);
+
+        $this->actingAs($this->manager)->patchJson("/api/v1/materials/{$this->material->id}/branch-price", [
+            'branch_id' => $this->branchTwo->id, 'price' => '1', 'cost' => '1',
+        ])->assertForbidden();
+
+        $this->actingAs($this->user('cashier', $this->branchOne))->patchJson(
+            "/api/v1/materials/{$this->material->id}/branch-price", $payload)->assertForbidden();
+        $this->actingAs($this->user('manager', null))->patchJson(
+            "/api/v1/materials/{$this->material->id}/branch-price", $payload)->assertForbidden();
+        $this->actingAs($this->owner)->patchJson("/api/v1/materials/{$this->material->id}/branch-price", [
+            'branch_id' => $this->branchTwo->id, 'price' => '1', 'cost' => '1',
+        ])->assertOk();
+        $this->actingAs($this->owner)->patchJson("/api/v1/materials/{$this->material->id}/branch-price", [
+            'branch_id' => $this->branchOne->id, 'price' => '-1', 'cost' => '0',
+        ])->assertStatus(422)->assertJsonValidationErrors('price');
+    }
+
+    public function test_branch_price_override_is_visible_without_touching_the_global_master(): void
+    {
+        $this->actingAs($this->manager)
+            ->patchJson("/api/v1/materials/{$this->material->id}/branch-price", [
+                'branch_id' => $this->branchOne->id, 'price' => '15000', 'cost' => '7000',
+            ])
+            ->assertOk()
+            ->assertJsonPath('material.price', '15000.00')
+            ->assertJsonPath('material.cost', '7000.00')
+            ->assertJsonPath('material.stocks.0.price', '15000.00')
+            ->assertJsonPath('material.stocks.0.cost', '7000.00');
+
+        $this->assertDatabaseHas('materials', [
+            'id' => $this->material->id, 'price' => 2000, 'cost' => 1000,
+        ]);
+
+        $log = ActivityLog::query()
+            ->where('action', 'UPDATE')
+            ->where('model_type', Material::class)
+            ->where('model_id', $this->material->id)
+            ->firstOrFail();
+
+        $this->assertSame($this->manager->id, $log->user_id);
+        $this->assertSame($this->branchOne->id, $log->branch_id);
+        $this->assertSame('Memperbarui harga bahan di cabang: Vinyl Roll', $log->description);
+        $this->assertSame('15000', $log->payload['price']);
+        $this->assertSame('7000', $log->payload['cost']);
+
+        $this->actingAs($this->manager)->getJson('/api/v1/materials')
+            ->assertOk()
+            ->assertJsonPath('data.0.price', '15000.00')
+            ->assertJsonPath('data.0.cost', '7000.00')
+            ->assertJsonPath('data.0.stocks.0.price', '15000.00');
+
+        $ownerAll = $this->actingAs($this->owner)->getJson('/api/v1/materials?branch_id=all&search=Vinyl')
+            ->assertOk()
+            ->assertJsonPath('data.0.price', '2000.00')
+            ->assertJsonPath('data.0.cost', '1000.00')
+            ->json('data.0.stocks');
+
+        $branchOneStock = collect($ownerAll)->firstWhere('branch_id', $this->branchOne->id);
+
+        $this->assertNotNull($branchOneStock);
+        $this->assertSame('15000.00', $branchOneStock['price']);
+        $this->assertSame('7000.00', $branchOneStock['cost']);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/materials?branch_id='.$this->branchOne->id)
+            ->assertOk()
+            ->assertJsonPath('data.0.price', '15000.00')
+            ->assertJsonPath('data.0.cost', '7000.00');
+
+        $this->actingAs($this->user('production', $this->branchOne))
+            ->getJson('/api/v1/materials')
+            ->assertOk()
+            ->assertJsonMissingPath('data.0.price')
+            ->assertJsonMissingPath('data.0.cost')
+            ->assertJsonMissingPath('data.0.stocks.0.price')
+            ->assertJsonMissingPath('data.0.stocks.0.cost');
+    }
+
     public function test_owner_creates_global_and_branch_attributes(): void
     {
         $global = $this->actingAs($this->owner)

@@ -56,6 +56,12 @@ final class MaterialPolicy
             || ($user->role === 'manager' && $user->branch_id !== null);
     }
 
+    public function updateBranchPrice(User $user): bool
+    {
+        return $user->role === 'owner'
+            || ($user->role === 'manager' && $user->branch_id !== null);
+    }
+
     public function delete(User $user, Material $material): bool
     {
         return $user->role === 'owner';
