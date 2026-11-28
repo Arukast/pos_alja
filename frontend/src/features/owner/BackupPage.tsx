@@ -9,6 +9,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
@@ -59,6 +60,21 @@ interface SettingsForm {
     remote_yearly_years: string;
 }
 
+const retentionKeys = [
+    'local_daily_days',
+    'local_weekly_weeks',
+    'local_monthly_months',
+    'local_yearly_years',
+    'remote_daily_days',
+    'remote_weekly_weeks',
+    'remote_monthly_months',
+    'remote_yearly_years',
+] as const;
+
+function lowersRetention(form: SettingsForm, settings: BackupSettings): boolean {
+    return retentionKeys.some((key) => Number(form[key]) < settings[key]);
+}
+
 function formFromSettings(settings: BackupSettings): SettingsForm {
     return {
         local_enabled: settings.local_enabled,
@@ -88,6 +104,7 @@ function SettingsCard({
     const queryClient = useQueryClient();
     const [form, setForm] = useState<SettingsForm>(() => formFromSettings(settings));
     const [errors, setErrors] = useState<Record<string, string>>({});
+    const [pendingSave, setPendingSave] = useState<(() => void) | null>(null);
 
     const update = <K extends keyof SettingsForm>(key: K, value: SettingsForm[K]): void => {
         setForm((current) => ({ ...current, [key]: value }));
@@ -140,6 +157,12 @@ function SettingsCard({
         setErrors(fieldErrors);
 
         if (Object.keys(fieldErrors).length > 0) {
+            return;
+        }
+
+        if (lowersRetention(form, settings)) {
+            setPendingSave(() => () => save.mutate());
+
             return;
         }
 
@@ -336,6 +359,19 @@ function SettingsCard({
                     </Button>
                 </div>
             </CardBody>
+            <ConfirmDialog
+                open={pendingSave !== null}
+                onClose={() => setPendingSave(null)}
+                onConfirm={() => {
+                    const saveNow = pendingSave;
+                    setPendingSave(null);
+                    saveNow?.();
+                }}
+                title="Turunkan retensi backup?"
+                description="Arsip backup lama akan dihapus permanen dan tidak dapat dikembalikan."
+                confirmLabel="Simpan perubahan"
+                loading={save.isPending}
+            />
         </Card>
     );
 }
