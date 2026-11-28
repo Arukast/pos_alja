@@ -75,6 +75,7 @@ final class QuoteOptionsController extends Controller
             'products' => ProductResource::collection(
                 Product::query()
                     ->where('is_active', true)
+                    ->where('branch_id', $branchId)
                     ->where(function (Builder $query): void {
                         $query->whereNull('product_category_id')
                             ->orWhereHas(

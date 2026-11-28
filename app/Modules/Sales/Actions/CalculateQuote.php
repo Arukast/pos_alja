@@ -41,8 +41,16 @@ final class CalculateQuote
         // Internal only: never populated from a request.
         $skipCapabilityChecks = ($params['skip_product_capability_checks'] ?? false) === true;
 
+        $branchId = is_string($params['branch_id'] ?? null) && $params['branch_id'] !== ''
+            ? $params['branch_id']
+            : null;
+
         $product = Product::query()
             ->with(['materials:id', 'attributeTypes:id,slug', 'compatibleAttributes:id'])
+            ->when(
+                $branchId !== null && $branchId !== 'all',
+                fn (Builder $query) => $query->where('branch_id', $branchId)
+            )
             ->find($params['product_id'] ?? null);
 
         if (! $product instanceof Product || ! $product->is_active) {
@@ -90,10 +98,6 @@ final class CalculateQuote
         }
 
         if ($selectedIds !== []) {
-            $branchId = is_string($params['branch_id'] ?? null) && $params['branch_id'] !== ''
-                ? $params['branch_id']
-                : null;
-
             $attributes = Attribute::query()
                 ->whereIn('id', $selectedIds)
                 ->with('typeInfo')

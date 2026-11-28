@@ -6,11 +6,11 @@ namespace App\Services;
 
 use App\Models\Attribute;
 use App\Models\Branch;
-use App\Models\Material;
 use App\Models\Product;
 use App\Models\ProductQuantityDiscount;
 use App\Support\AttributeQuantities;
 use App\Support\Decimal;
+use App\Support\MaterialPricing;
 use Illuminate\Database\Eloquent\Builder;
 use InvalidArgumentException;
 
@@ -19,7 +19,7 @@ final class QuotePricingService
     /**
      * Calculate the authoritative quote for a product configuration.
      *
-     * base_price = product.price + materials.price + Σ selected active attributes.(price + linked material.price if any) * count (default 1)
+     * base_price = product.price + material money (branch-resolved) + Σ selected active attributes.(price + linked material money (branch-resolved) if any) * count (default 1)
      * reseller%  = customer_type === 'Reseller' ? Branch::find(branch_id)?->getResellerDiscountPercent() ?? 0 : 0
      * base_after_reseller = base_price * (1 - reseller%/100)
      * area = product.selling_unit === 'm2' ? width * length : 0        // reported geometric area; never raised by the floor
@@ -28,7 +28,7 @@ final class QuotePricingService
      * undiscounted_after_reseller = base_after_reseller * charge_multiplier
      * tier% = highest ProductQuantityDiscount where product_id = … and min_qty <= quantity, else 0
      * subtotal = undiscounted_after_reseller * (1 - tier%/100)
-     * unit_cost = product.cost + materials.cost + Σ selected active attributes.(cost + linked material.cost if any) * count (default 1)
+     * unit_cost = product.cost + material money (branch-resolved) + Σ selected active attributes.(cost + linked material money (branch-resolved) if any) * count (default 1)
      * cost = unit_cost * charge_multiplier                              // no discount applied to cost
      * profit = subtotal - cost
      * discount_amount = gross_subtotal - subtotal                      // reseller + tier combined
@@ -59,7 +59,12 @@ final class QuotePricingService
             throw new InvalidArgumentException('Jumlah harus lebih besar dari nol.');
         }
 
-        $product = Product::query()->find($productId);
+        $product = Product::query()
+            ->when(
+                $branchId !== null && $branchId !== 'all',
+                fn (Builder $query) => $query->where('branch_id', $branchId)
+            )
+            ->find($productId);
 
         if (! $product instanceof Product || ! $product->is_active) {
             throw new InvalidArgumentException('Produk tidak aktif atau tidak ditemukan.');
@@ -69,9 +74,9 @@ final class QuotePricingService
         $materialCost = 0.0;
 
         if ($materialId !== null) {
-            $material = Material::findOrFail($materialId);
-            $materialPrice = (float) $material->price;
-            $materialCost = (float) $material->cost;
+            $money = MaterialPricing::effective($materialId, $branchId);
+            $materialPrice = $money['price'];
+            $materialCost = $money['cost'];
         }
 
         $selectedIds = $params['selected_attributes'] ?? [];
@@ -135,10 +140,11 @@ final class QuotePricingService
         foreach ($attributes as $attribute) {
             $count = AttributeQuantities::countFor($attribute->id, $quantities);
             $linkedMaterial = $attribute->material;
-            $linkedPrice = $linkedMaterial === null ? 0.0 : (float) $linkedMaterial->price;
-            $linkedCost = $linkedMaterial === null ? 0.0 : (float) $linkedMaterial->cost;
-            $attributePriceSum += ((float) $attribute->price + $linkedPrice) * $count;
-            $attributeCostSum += ((float) $attribute->cost + $linkedCost) * $count;
+            $linkedMoney = $linkedMaterial === null
+                ? ['price' => 0.0, 'cost' => 0.0]
+                : MaterialPricing::effective($linkedMaterial->id, $branchId);
+            $attributePriceSum += ((float) $attribute->price + $linkedMoney['price']) * $count;
+            $attributeCostSum += ((float) $attribute->cost + $linkedMoney['cost']) * $count;
         }
 
         $basePrice = (float) $product->price + $materialPrice + $attributePriceSum;

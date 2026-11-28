@@ -1015,6 +1015,108 @@ class QuoteApiTest extends TestCase
             ->assertJsonPath('quote.unit_price', '25000.00');
     }
 
+    public function test_quote_uses_branch_override_money_with_global_fallback(): void
+    {
+        $designerOne = $this->user('designer', $this->branchOne);
+        $designerTwo = $this->user('designer', $this->branchTwo);
+
+        $this->material->update(['price' => 100, 'cost' => 60]);
+
+        MaterialBranchStock::query()
+            ->where('material_id', $this->material->id)
+            ->where('branch_id', $this->branchOne->id)
+            ->update(['price' => 150, 'cost' => 90]);
+
+        $branchOneProduct = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Override Banner',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->product->product_category_id,
+        ]);
+        $branchOneProduct->materials()->sync([$this->material->id]);
+
+        $branchTwoProduct = Product::forceCreate([
+            'branch_id' => $this->branchTwo->id,
+            'name' => 'Fallback Banner',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->product->product_category_id,
+        ]);
+        $branchTwoProduct->materials()->sync([$this->material->id]);
+
+        MaterialBranchStock::create([
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchTwo->id,
+            'current_stock' => 10,
+            'min_stock' => 1,
+        ]);
+
+        $result = $this->actingAs($designerOne)->postJson('/api/v1/quotes', [
+            'product_id' => $branchOneProduct->id,
+            'material_id' => $this->material->id,
+            'quantity' => 1,
+        ])->assertOk()->json();
+
+        $this->assertSame('150.00', $result['quote']['unit_price']);
+
+        $this->actingAs($designerTwo)->postJson('/api/v1/quotes', [
+            'product_id' => $branchTwoProduct->id,
+            'material_id' => $this->material->id,
+            'quantity' => 1,
+        ])->assertOk()->assertJsonPath('quote.unit_price', '100.00');
+
+        $this->actingAs($designerOne)->postJson('/api/v1/quotes', [
+            'product_id' => $branchTwoProduct->id,
+            'material_id' => $this->material->id,
+            'quantity' => 1,
+        ])->assertStatus(422)->assertJsonValidationErrors('quote');
+    }
+
+    public function test_quote_uses_branch_override_for_attribute_linked_material(): void
+    {
+        $linkedMaterial = Material::create([
+            'name' => 'Linked Foil',
+            'product_category_id' => $this->product->product_category_id,
+            'type' => 'roll',
+            'price' => 100,
+            'cost' => 60,
+        ]);
+
+        MaterialBranchStock::create([
+            'material_id' => $linkedMaterial->id,
+            'branch_id' => $this->branchOne->id,
+            'current_stock' => 5,
+            'min_stock' => 1,
+            'price' => 25,
+            'cost' => 15,
+        ]);
+
+        MaterialBranchStock::query()
+            ->where('material_id', $this->material->id)
+            ->where('branch_id', $this->branchOne->id)
+            ->update(['price' => 150, 'cost' => 90]);
+
+        $finishing = Attribute::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Foil Finish',
+            'type' => 'finishing',
+            'price' => 0,
+            'cost' => 0,
+            'material_id' => $linkedMaterial->id,
+        ]);
+
+        $this->actingAs($this->designer)
+            ->postJson('/api/v1/quotes', [
+                'product_id' => $this->product->id,
+                'material_id' => $this->material->id,
+                'selected_attributes' => [$finishing->id],
+                'quantity' => 1,
+                'width' => 1,
+                'length' => 1,
+            ])
+            ->assertOk()
+            ->assertJsonPath('quote.unit_price', '175.00');
+    }
+
     private function branch(string $name): Branch
     {
         return Branch::create([
