@@ -410,14 +410,21 @@ class PurchaseApiTest extends TestCase
 
     public function test_purchase_rejects_a_stock_ceiling_overflow(): void
     {
+        [$first, $last] = strcmp($this->materialA->id, $this->materialB->id) < 0
+            ? [$this->materialA, $this->materialB]
+            : [$this->materialB, $this->materialA];
+
+        $firstCost = $first->cost;
+
         MaterialBranchStock::query()
-            ->where('material_id', $this->materialA->id)
+            ->where('material_id', $last->id)
             ->where('branch_id', $this->branchOne->id)
             ->update(['current_stock' => 99999999.99]);
 
         $payload = $this->payload([
             'items' => [
-                ['material_id' => $this->materialA->id, 'quantity' => 0.01, 'unit_cost' => 1000],
+                ['material_id' => $first->id, 'quantity' => 1, 'unit_cost' => 2500],
+                ['material_id' => $last->id, 'quantity' => 0.01, 'unit_cost' => 3000],
             ],
         ]);
 
@@ -430,13 +437,14 @@ class PurchaseApiTest extends TestCase
         $this->assertDatabaseCount('purchase_items', 0);
         $this->assertDatabaseCount('stock_ledgers', 0);
         $this->assertDatabaseHas('material_branch_stock', [
-            'material_id' => $this->materialA->id,
+            'material_id' => $last->id,
             'branch_id' => $this->branchOne->id,
             'current_stock' => 99999999.99,
         ]);
+        // The earlier-sorted cost write executes before the later overflow, so rollback must undo it.
         $this->assertDatabaseHas('materials', [
-            'id' => $this->materialA->id,
-            'cost' => 1000,
+            'id' => $first->id,
+            'cost' => $firstCost,
         ]);
     }
 
