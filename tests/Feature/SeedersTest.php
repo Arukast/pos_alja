@@ -32,7 +32,7 @@ class SeedersTest extends TestCase
 
         $this->assertSame(11, ProductCategory::query()->count());
         $this->assertSame(11, Product::query()->count());
-        $this->assertSame(4, Material::query()->count());
+        $this->assertSame(5, Material::query()->count());
         $this->assertSame(6, Attribute::query()->count());
         $this->assertTrue(Product::query()->where('selling_unit', 'm2')->exists());
 
@@ -41,12 +41,25 @@ class SeedersTest extends TestCase
             $this->assertSame(1, preg_match('/^\d+\.\d{2}$/', Decimal::money($product->cost)));
             $this->assertIsBool($product->requires_material);
             $this->assertIsBool($product->uses_attributes);
+            $this->assertGreaterThan(0.0, (float) $product->price);
+            $this->assertNotSame(Decimal::money($product->price), Decimal::money($product->cost));
         }
+
+        $largeFormat = Product::query()->where('name', 'Large Format')->sole();
+        $this->assertSame('25000.00', Decimal::money($largeFormat->price));
+        $this->assertSame('8000.00', Decimal::money($largeFormat->cost));
+        $this->assertFalse(Product::query()->where('name', 'Jasa Desain')->sole()->requires_material);
+        $this->assertTrue(Product::query()->where('name', 'DTF Large Format')->sole()->requires_material);
+        $this->assertFalse(Product::query()->where('name', 'NOTA')->sole()->uses_attributes);
 
         $this->assertGreaterThan(0, DB::table('material_product')->count());
         $this->assertGreaterThan(0, DB::table('attribute_type_product')->count());
         $this->assertGreaterThan(0, DB::table('attribute_product')->count());
         $this->assertTrue(Attribute::query()->whereNotNull('material_id')->exists());
+
+        foreach (Product::query()->where('requires_material', true)->get() as $product) {
+            $this->assertTrue($product->materials()->exists());
+        }
 
         $typeSlugs = AttributeType::query()->pluck('slug')->all();
         foreach (Attribute::query()->pluck('type')->all() as $type) {

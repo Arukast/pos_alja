@@ -128,6 +128,7 @@ class DatabaseSeeder extends Seeder
             ['name' => 'Flexi Korea 440g', 'product_category_id' => $categoriesMap['Large Format']->id, 'type' => 'Outdoor', 'dimensions' => '3.2m', 'unit' => 'm2', 'cost' => '15000.00', 'price' => '30000.00'],
             ['name' => 'Art Paper 260g A3+', 'product_category_id' => $categoriesMap['Print Kertas']->id, 'type' => 'Kertas', 'dimensions' => '32x48cm', 'unit' => 'lembar', 'cost' => '1200.00', 'price' => '3500.00'],
             ['name' => 'HVS 80g A4', 'product_category_id' => $categoriesMap['Print Kertas']->id, 'type' => 'Kertas', 'dimensions' => '21x29.7cm', 'unit' => 'lembar', 'cost' => '150.00', 'price' => '500.00'],
+            ['name' => 'DTF Film 60cm', 'product_category_id' => $categoriesMap['DTF Large Format']->id, 'type' => 'Film', 'dimensions' => '60cm', 'unit' => 'm2', 'cost' => '25000.00', 'price' => '45000.00'],
         ];
 
         $stocksMap = [
@@ -135,6 +136,7 @@ class DatabaseSeeder extends Seeder
             'Flexi Korea 440g' => ['current' => 300, 'min' => 30],
             'Art Paper 260g A3+' => ['current' => 1000, 'min' => 100],
             'HVS 80g A4' => ['current' => 5000, 'min' => 500],
+            'DTF Film 60cm' => ['current' => 200, 'min' => 20],
         ];
 
         $materialModels = [];
