@@ -82,6 +82,7 @@ return new class extends Migration
                             'is_active' => $product->is_active,
                             'requires_material' => $product->requires_material,
                             'uses_attributes' => $product->uses_attributes,
+                            'deleted_at' => $product->deleted_at,
                             'created_at' => $product->created_at ?? now(),
                             'updated_at' => $product->updated_at ?? now(),
                         ]);

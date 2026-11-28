@@ -1955,6 +1955,22 @@ class CatalogWriteApiTest extends TestCase
             'updated_at' => now(),
         ]);
 
+        $deletedProductId = (string) Str::uuid();
+        DB::table('products')->insert([
+            'id' => $deletedProductId,
+            'product_category_id' => $this->category->id,
+            'name' => 'Deleted Backfill Product',
+            'selling_unit' => 'pcs',
+            'price' => 0,
+            'cost' => 0,
+            'is_active' => true,
+            'requires_material' => true,
+            'uses_attributes' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+            'deleted_at' => now()->subDay(),
+        ]);
+
         DB::table('material_product')->insert([
             'product_id' => $productId,
             'material_id' => $this->material->id,
@@ -1999,6 +2015,18 @@ class CatalogWriteApiTest extends TestCase
             $this->assertSame(5000.0, (float) $copy->cost);
             $this->assertSame(1, $copy->materials()->count());
             $this->assertSame(1, $copy->quantityDiscounts()->count());
+        }
+
+        $deletedCopies = Product::withTrashed()
+            ->where('name', 'Deleted Backfill Product')->get();
+
+        $this->assertSame(2, $deletedCopies->count());
+        $this->assertSame(0, Product::query()->where('name', 'Deleted Backfill Product')->count());
+        $this->assertDatabaseMissing('products', ['id' => $deletedProductId]);
+
+        foreach ($deletedCopies as $copy) {
+            $this->assertNotNull($copy->branch_id);
+            $this->assertNotNull($copy->deleted_at);
         }
 
         $this->assertSame(
