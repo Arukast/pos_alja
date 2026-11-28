@@ -414,9 +414,9 @@ class ProductionAttributeConsumptionTest extends TestCase
                 ]],
             ])
             ->assertCreated()
-            // (product 0 + main 2000 + 4 x 1500) x quantity 2 x area 6.
-            ->assertJsonPath('invoice.orders.0.unit_price', '8000.00')
-            ->assertJsonPath('invoice.orders.0.subtotal', '96000.00');
+            // (product 0 + main 2000 + 4 x (1500 + 2000 linked)) x quantity 2 x area 6.
+            ->assertJsonPath('invoice.orders.0.unit_price', '16000.00')
+            ->assertJsonPath('invoice.orders.0.subtotal', '192000.00');
 
         $order = Order::query()->findOrFail($created->json('invoice.orders.0.id'));
 
