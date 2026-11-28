@@ -1242,6 +1242,23 @@ class CatalogWriteApiTest extends TestCase
 
         $this->actingAs($this->manager)->deleteJson("/api/v1/products/{$own->json('product.id')}")->assertForbidden();
         $this->actingAs($this->manager)->postJson("/api/v1/products/{$own->json('product.id')}/restore")->assertForbidden();
+
+        $foreign = Product::forceCreate([
+            'branch_id' => $this->branchTwo->id,
+            'name' => 'Foreign Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->category->id,
+        ]);
+
+        // No branch_id in the payload: the 403 must come from the policy's record check.
+        $this->actingAs($this->manager)->putJson("/api/v1/products/{$foreign->id}", [
+            'name' => 'Foreign Spoofed Update',
+            'product_category_id' => $this->category->id,
+            'selling_unit' => 'pcs',
+        ])->assertForbidden();
+
+        $this->assertDatabaseMissing('products', ['name' => 'Foreign Spoofed Update']);
+        $this->assertDatabaseHas('products', ['id' => $foreign->id, 'name' => 'Foreign Product']);
         $this->assertDatabaseMissing('products', ['name' => 'Spoofed']);
         $this->assertDatabaseHas('products', ['id' => $own->json('product.id'), 'name' => 'Manager Product']);
     }
