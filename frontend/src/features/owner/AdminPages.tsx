@@ -20,6 +20,7 @@ import { Checkbox } from '../../components/ui/Checkbox';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { useBranches } from '../../hooks/useBranches';
+import { costNote } from '../../lib/costNote';
 import { errorMessage } from '../../lib/errors';
 import { roleLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
@@ -339,6 +340,18 @@ export function OwnerMaterialsPage() {
             type: 'number',
             labelFor: (values) => `Harga per ${unitLabelFor(values)}`,
         },
+        {
+            key: 'base_cost_hint',
+            label: '',
+            type: 'custom',
+            render: (values) => {
+                const note = costNote(Number(values.cost), Number(values.price));
+
+                return note ? (
+                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{note}</p>
+                ) : null;
+            },
+        },
         { key: 'initial_stock', label: 'Stok awal', type: 'number', hideOnEdit: true },
         { key: 'min_stock', label: 'Stok minimum', type: 'number', hideOnEdit: true },
     ];
@@ -417,40 +430,67 @@ export function OwnerMaterialsPage() {
                 </Card>
             }
             columns={[
-                { header: 'Bahan', sortKey: 'name', cell: (material) => (
-                    <div>
-                        <span
-                            className="block font-medium break-words"
-                            title={material.name}
-                        >
-                            {material.name}
-                        </span>
-                        <Badge
-                            tone={material.is_active ? 'success' : 'danger'}
-                            className="mt-1"
-                        >
-                            {material.is_active ? 'Aktif' : 'Nonaktif'}
-                        </Badge>
-                        {material.category && !material.category.is_active ? (
-                            <Badge tone="warning" className="mt-1">
-                                Kategori nonaktif
+                { header: 'Bahan', sortKey: 'name', cell: (material) => {
+                    const note = costNote(material.cost, material.price);
+
+                    return (
+                        <div>
+                            <span
+                                className="block font-medium break-words"
+                                title={material.name}
+                            >
+                                {material.name}
+                            </span>
+                            <Badge
+                                tone={material.is_active ? 'success' : 'danger'}
+                                className="mt-1"
+                            >
+                                {material.is_active ? 'Aktif' : 'Nonaktif'}
                             </Badge>
-                        ) : null}
-                        <p className="text-light-muted text-xs dark:text-gray-400">
-                            {[material.type, material.dimensions, unitLabel(material.unit)]
-                                .filter(Boolean)
-                                .join(' · ')}
-                        </p>
-                        <div className="mt-2 sm:hidden">{renderStocks(material)}</div>
-                    </div>
-                ) },
+                            {material.category && !material.category.is_active ? (
+                                <Badge tone="warning" className="mt-1">
+                                    Kategori nonaktif
+                                </Badge>
+                            ) : null}
+                            <p className="text-light-muted text-xs dark:text-gray-400">
+                                {[material.type, material.dimensions, unitLabel(material.unit)]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                            </p>
+                            {note ? (
+                                <p className="mt-1 text-xs text-amber-700 dark:text-amber-300 lg:hidden">
+                                    {note}
+                                </p>
+                            ) : null}
+                            <div className="mt-2 sm:hidden">{renderStocks(material)}</div>
+                        </div>
+                    );
+                } },
                 { header: 'Kategori', className: 'hidden sm:table-cell', cell: (material) => material.category?.name ?? '-' },
                 {
                     header: 'Stok per cabang',
                     className: 'hidden sm:table-cell',
                     cell: (material) => renderStocks(material),
                 },
-                { header: 'Biaya', sortKey: 'cost', className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell', cell: (material) => formatMoney(material.cost) },
+                {
+                    header: 'Biaya',
+                    sortKey: 'cost',
+                    className: 'hidden text-right tabular-nums lg:table-cell',
+                    cell: (material) => {
+                        const note = costNote(material.cost, material.price);
+
+                        return (
+                            <div>
+                                {formatMoney(material.cost)}
+                                {note ? (
+                                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                                        {note}
+                                    </p>
+                                ) : null}
+                            </div>
+                        );
+                    },
+                },
                 { header: 'Harga', sortKey: 'price', className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell', cell: (material) => formatMoney(material.price) },
             ]}
             fields={fields}

@@ -175,14 +175,14 @@ export function AttributesPage({
         },
         {
             key: 'price',
-            label: 'Harga',
+            label: 'Harga Dasar',
             type: 'number',
             defaultValue: 0,
             getValue: (attribute) => attribute.price,
         },
         {
             key: 'cost',
-            label: 'Biaya',
+            label: 'Biaya Dasar',
             type: 'number',
             defaultValue: 0,
             getValue: (attribute) => attribute.cost ?? 0,
