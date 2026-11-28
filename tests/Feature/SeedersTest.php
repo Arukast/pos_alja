@@ -172,6 +172,13 @@ class SeedersTest extends TestCase
                 $this->assertTrue($product->materials()->exists());
             }
 
+            foreach (Product::query()->where('uses_attributes', true)->inRandomOrder()->limit(3)->get() as $product) {
+                $linkedBranchIds = $product->compatibleAttributes()->pluck('branch_id')->unique()->all();
+                foreach ($branchIds as $branchId) {
+                    $this->assertContains($branchId, $linkedBranchIds);
+                }
+            }
+
             foreach (Branch::query()->inRandomOrder()->limit(3)->get() as $branch) {
                 $this->assertSame('10.00', Decimal::money($branch->reseller_discount_percent));
             }

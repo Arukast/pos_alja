@@ -252,7 +252,7 @@ class HugeDatasetSeeder extends Seeder
                 }
 
                 $product->attributeTypes()->sync($attributeTypeIds);
-                $product->compatibleAttributes()->sync($attributeIds);
+                $product->compatibleAttributes()->syncWithoutDetaching($attributeIds);
             }
 
             $printOptionsByBranch[$branch->id] = [
