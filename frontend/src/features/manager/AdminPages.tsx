@@ -79,10 +79,11 @@ export function ManagerUsersPage() {
                 title="Manajemen Pengguna"
                 description="Akun staf cabang dan penugasan peran."
                 queryKey={['manager', 'users']}
-                queryFn={(page) => api.users({ page })}
+                queryFn={({ page, sort, direction }) => api.users({ page, sort, direction })}
                 columns={[
                     {
                         header: 'Nama',
+                        sortKey: 'name',
                         cell: (user) => (
                             <div>
                                 <span className="block font-medium break-words">{user.name}</span>
@@ -100,6 +101,7 @@ export function ManagerUsersPage() {
                     },
                     {
                         header: 'Nama Pengguna',
+                        sortKey: 'username',
                         className: 'hidden md:table-cell',
                         cell: (user) => (
                             <span className="block max-w-[12rem] truncate" title={user.username}>
@@ -109,11 +111,13 @@ export function ManagerUsersPage() {
                     },
                     {
                         header: 'Peran',
+                        sortKey: 'role',
                         className: 'hidden md:table-cell',
                         cell: (user) => <RoleBadge role={user.role} />,
                     },
                     {
                         header: 'Status',
+                        sortKey: 'is_active',
                         cell: (user) => (
                             <Badge tone={user.is_active ? 'success' : 'neutral'}>
                                 {user.is_active ? 'Aktif' : 'Nonaktif'}
@@ -194,7 +198,9 @@ export function ManagerMaterialsPage() {
             description="Tingkat stok cabang, penambahan stok, dan aktivasi."
             pageResetKey={lowStock}
             queryKey={['manager', 'materials', lowStock]}
-            queryFn={(page) => api.materials({ page, low_stock: lowStock ? 1 : undefined })}
+            queryFn={({ page, sort, direction }) =>
+                api.materials({ page, low_stock: lowStock ? 1 : undefined, sort, direction })
+            }
             summary={
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <StatCard
@@ -230,6 +236,7 @@ export function ManagerMaterialsPage() {
             columns={[
                 {
                     header: 'Bahan',
+                    sortKey: 'name',
                     cell: (material) => (
                         <div>
                             <span className="block font-medium">{material.name}</span>
@@ -292,6 +299,7 @@ export function ManagerMaterialsPage() {
                 },
                 {
                     header: 'Biaya',
+                    sortKey: 'cost',
                     className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell',
                     cell: (material) => formatMoney(material.cost),
                 },
@@ -398,9 +406,9 @@ export function ManagerLedgersPage() {
             title="Buku Stok"
             description="Riwayat pergerakan stok dan pengeluaran cabang terbaru."
             queryKey={['manager', 'ledgers']}
-            queryFn={(page) => api.stockLedgers({ page })}
+            queryFn={({ page, sort, direction }) => api.stockLedgers({ page, sort, direction })}
             columns={[
-                { header: 'Tanggal', className: 'hidden whitespace-nowrap sm:table-cell', cell: (ledger) => formatDate(ledger.logged_at) },
+                { header: 'Tanggal', sortKey: 'logged_at', className: 'hidden whitespace-nowrap sm:table-cell', cell: (ledger) => formatDate(ledger.logged_at) },
                 {
                     header: 'Bahan',
                     cell: (ledger) => (
@@ -417,9 +425,10 @@ export function ManagerLedgersPage() {
                         </div>
                     ),
                 },
-                { header: 'Tipe', cell: (ledger) => ledgerTypeLabel(ledger.type) },
+                { header: 'Tipe', sortKey: 'type', cell: (ledger) => ledgerTypeLabel(ledger.type) },
                 {
                     header: 'Alasan',
+                    sortKey: 'reason',
                     className: 'hidden md:table-cell',
                     cell: (ledger) => (
                         <span className="block max-w-[9rem] truncate" title={ledger.reason ?? undefined}>

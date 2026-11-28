@@ -89,7 +89,9 @@ export function OwnerUsersPage() {
                 title="Manajemen Pengguna"
                 description="Akun staf, peran, dan penugasan cabang untuk semua cabang."
                 queryKey={['owner', 'users', search, role]}
-                queryFn={(page) => api.users({ page, search, role })}
+                queryFn={({ page, sort, direction }) =>
+                    api.users({ page, search, role, sort, direction })
+                }
                 summary={
                     <Card>
                         <CardBody>
@@ -124,6 +126,7 @@ export function OwnerUsersPage() {
                 columns={[
                     {
                         header: 'Nama',
+                        sortKey: 'name',
                         cell: (user) => (
                             <div>
                                 <span className="block font-medium break-words">{user.name}</span>
@@ -141,6 +144,7 @@ export function OwnerUsersPage() {
                     },
                     {
                         header: 'Nama Pengguna',
+                        sortKey: 'username',
                         className: 'hidden md:table-cell',
                         cell: (user) => (
                             <span className="block max-w-[12rem] truncate" title={user.username}>
@@ -150,11 +154,13 @@ export function OwnerUsersPage() {
                     },
                     {
                         header: 'Peran',
+                        sortKey: 'role',
                         className: 'hidden md:table-cell',
                         cell: (user) => <RoleBadge role={user.role} />,
                     },
                     {
                         header: 'Status',
+                        sortKey: 'is_active',
                         cell: (user) => (
                             <Badge tone={user.is_active ? 'success' : 'neutral'}>
                                 {user.is_active ? 'Aktif' : 'Nonaktif'}
@@ -163,6 +169,7 @@ export function OwnerUsersPage() {
                     },
                     {
                         header: 'Cabang',
+                        sortKey: 'branch_id',
                         className: 'hidden md:table-cell',
                         cell: (user) => (
                             <span
@@ -238,23 +245,26 @@ export function BranchesPage() {
                 title="Manajemen Cabang"
                 description="Data cabang, detail kontak, diskon reseller, dan status aktif."
                 queryKey={['owner', 'branches']}
-                queryFn={(page) => api.branches({ page })}
+                queryFn={({ page, sort, direction }) => api.branches({ page, sort, direction })}
                 columns={[
                     {
                         header: 'Nama',
+                        sortKey: 'name',
                         cell: (branch) => (
                             <span className="block font-medium break-words">{branch.name}</span>
                         ),
                     },
-                    { header: 'Kode', className: 'hidden md:table-cell', cell: (branch) => branch.code ?? '-' },
-                    { header: 'Telepon', className: 'hidden md:table-cell', cell: (branch) => branch.phone ?? '-' },
+                    { header: 'Kode', sortKey: 'code', className: 'hidden md:table-cell', cell: (branch) => branch.code ?? '-' },
+                    { header: 'Telepon', sortKey: 'phone', className: 'hidden md:table-cell', cell: (branch) => branch.phone ?? '-' },
                     {
                         header: 'Diskon Reseller',
+                        sortKey: 'reseller_discount_percent',
                         className: 'hidden text-right tabular-nums whitespace-nowrap md:table-cell',
                         cell: (branch) => `${Number(branch.reseller_discount_percent)}%`,
                     },
                     {
                         header: 'Status',
+                        sortKey: 'is_active',
                         cell: (branch) => (
                             <Badge tone={branch.is_active ? 'success' : 'neutral'}>
                                 {branch.is_active ? 'Aktif' : 'Nonaktif'}
@@ -386,11 +396,13 @@ export function OwnerMaterialsPage() {
             description="Bahan global, stok per cabang, dan harga."
             pageResetKey={lowStock}
             queryKey={['owner', 'materials', lowStock]}
-            queryFn={(page) =>
+            queryFn={({ page, sort, direction }) =>
                 api.materials({
                     page,
                     branch_id: 'all',
                     low_stock: lowStock ? 1 : undefined,
+                    sort,
+                    direction,
                 })
             }
             toolbar={
@@ -405,7 +417,7 @@ export function OwnerMaterialsPage() {
                 </Card>
             }
             columns={[
-                { header: 'Bahan', cell: (material) => (
+                { header: 'Bahan', sortKey: 'name', cell: (material) => (
                     <div>
                         <span
                             className="block font-medium break-words"
@@ -438,8 +450,8 @@ export function OwnerMaterialsPage() {
                     className: 'hidden sm:table-cell',
                     cell: (material) => renderStocks(material),
                 },
-                { header: 'Biaya', className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell', cell: (material) => formatMoney(material.cost) },
-                { header: 'Harga', className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell', cell: (material) => formatMoney(material.price) },
+                { header: 'Biaya', sortKey: 'cost', className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell', cell: (material) => formatMoney(material.cost) },
+                { header: 'Harga', sortKey: 'price', className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell', cell: (material) => formatMoney(material.price) },
             ]}
             fields={fields}
             rowLabel={(material) => material.name}

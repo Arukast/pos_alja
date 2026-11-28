@@ -18,7 +18,7 @@ describe('products page', () => {
     it('test_manager_product_modal_is_read_only_and_shows_tiers', () => {
         const tiers = [{ id: 't1', min_qty: 100, discount_percent: '15.00' }];
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-        client.setQueryData(['manager', 'products', '', '', '', 1], {
+        client.setQueryData(['manager', 'products', '', '', '', 'name', 'asc', 1], {
             data: [{
                 id: 'p1', name: 'Spanduk', selling_unit: 'pcs', is_active: true,
                 category: { id: 'c1', name: 'Banner', is_active: true },
@@ -37,6 +37,8 @@ describe('products page', () => {
         );
 
         expect(html).toContain('>Lihat</button>');
+        expect(html).toContain('aria-sort="ascending"');
+        expect(html).toMatch(/<button[^>]*aria-label="Urutkan Nama"[^>]*>/);
         expect(html).toContain('Tier Jumlah');
         expect(html).not.toContain('>Tambah produk</button>');
         expect(html).not.toContain('>Tambah tier</button>');
