@@ -50,7 +50,7 @@ final class QuoteRequest extends FormRequest
             'selected_attributes' => ['nullable', 'array'],
             'selected_attributes.*' => ['uuid', 'exists:attributes,id'],
             'attribute_quantities' => ['nullable', 'array'],
-            'attribute_quantities.*' => ['integer', 'min:1', 'max:1000'],
+            'attribute_quantities.*' => ['integer:strict', 'min:1', 'max:1000'],
             'quantity' => ['required', 'numeric', 'gt:0', 'max:100000'],
             'width' => ['nullable', 'numeric', 'gt:0', 'max:999'],
             'length' => ['nullable', 'numeric', 'gt:0', 'max:999'],

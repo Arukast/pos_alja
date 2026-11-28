@@ -185,9 +185,19 @@ class AttributeQuantityQuoteTest extends TestCase
         $this->assertArrayNotHasKey('profit', $quote);
     }
 
+    public function test_numeric_string_count_returns_422(): void
+    {
+        $this->actingAs($this->designer)
+            ->postJson('/api/v1/quotes', $this->payload([
+                'attribute_quantities' => [$this->attribute->id => '3'],
+            ]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('attribute_quantities.'.$this->attribute->id);
+    }
+
     public function test_out_of_range_and_non_integer_counts_return_422(): void
     {
-        foreach ([0, 1001, -1, 1.5, 'abc'] as $invalid) {
+        foreach ([0, 1001, -1, 1.5, 'abc', ' 3', true] as $invalid) {
             $this->actingAs($this->designer)
                 ->postJson('/api/v1/quotes', $this->payload([
                     'attribute_quantities' => [$this->attribute->id => $invalid],
