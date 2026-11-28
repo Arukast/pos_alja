@@ -107,7 +107,7 @@ describe('OwnerMaterialsPage cost note', () => {
         const excess = renderToStaticMarkup(bahan!.cell(material()));
         expect(excess).toContain(NOTE);
         expect(excess).toContain(
-            'mt-1 text-xs text-amber-700 dark:text-amber-300 sm:hidden'
+            'mt-1 text-xs text-amber-700 dark:text-amber-300 lg:hidden'
         );
 
         for (const price of ['150000', '200000']) {

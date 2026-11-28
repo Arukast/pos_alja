@@ -458,7 +458,7 @@ export function OwnerMaterialsPage() {
                                     .join(' · ')}
                             </p>
                             {note ? (
-                                <p className="mt-1 text-xs text-amber-700 dark:text-amber-300 sm:hidden">
+                                <p className="mt-1 text-xs text-amber-700 dark:text-amber-300 lg:hidden">
                                     {note}
                                 </p>
                             ) : null}
