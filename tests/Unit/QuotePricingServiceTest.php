@@ -172,6 +172,65 @@ class QuotePricingServiceTest extends TestCase
         $this->assertSame('7800000.00', $result['discount_amount']);
     }
 
+    public function test_m2_order_below_one_square_meter_is_charged_one_square_meter(): void
+    {
+        $this->product->update(['selling_unit' => 'm2']);
+
+        $result = $this->quote(['width' => 0.5, 'length' => 0.5, 'quantity' => 1]);
+
+        $this->assertSame(0.25, $result['area']);
+        $this->assertSame('125000.00', $result['subtotal']);
+        $this->assertSame('72000.00', $result['cost']);
+        $this->assertSame('53000.00', $result['profit']);
+    }
+
+    public function test_m2_charge_stays_at_one_square_meter_when_raw_area_times_quantity_equals_the_floor(): void
+    {
+        $this->product->update(['selling_unit' => 'm2']);
+
+        $result = $this->quote(['width' => 0.5, 'length' => 0.5, 'quantity' => 4]);
+
+        $this->assertSame(0.25, $result['area']);
+        $this->assertSame('125000.00', $result['subtotal']);
+    }
+
+    public function test_m2_order_above_one_square_meter_keeps_the_geometric_charge(): void
+    {
+        $this->product->update(['selling_unit' => 'm2']);
+
+        $result = $this->quote(['width' => 2, 'length' => 3, 'quantity' => 2]);
+
+        $this->assertSame(6.0, $result['area']);
+        $this->assertSame('1500000.00', $result['subtotal']);
+        $this->assertSame('864000.00', $result['cost']);
+    }
+
+    public function test_pcs_order_is_unaffected_by_the_area_floor(): void
+    {
+        $result = $this->quote(['quantity' => 3]);
+
+        $this->assertSame(0.0, $result['area']);
+        $this->assertSame('375000.00', $result['subtotal']);
+        $this->assertSame('216000.00', $result['cost']);
+    }
+
+    public function test_reseller_chain_uses_the_charged_area_floor(): void
+    {
+        $this->product->update(['selling_unit' => 'm2']);
+
+        $result = $this->quote([
+            'customer_type' => 'Reseller',
+            'width' => 0.5,
+            'length' => 0.5,
+            'quantity' => 1,
+        ]);
+
+        $this->assertSame('112500.00', $result['unit_price']);
+        $this->assertSame('112500.00', $result['subtotal']);
+        $this->assertSame('12500.00', $result['discount_amount']);
+        $this->assertSame('72000.00', $result['cost']);
+    }
+
     public function test_result_has_no_legacy_identity_keys(): void
     {
         $result = $this->quote();
