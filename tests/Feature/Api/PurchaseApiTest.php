@@ -434,6 +434,10 @@ class PurchaseApiTest extends TestCase
             'branch_id' => $this->branchOne->id,
             'current_stock' => 99999999.99,
         ]);
+        $this->assertDatabaseHas('materials', [
+            'id' => $this->materialA->id,
+            'cost' => 1000,
+        ]);
     }
 
     public function test_duplicate_material_lines_are_allowed_and_each_line_increments_stock(): void
@@ -457,6 +461,122 @@ class PurchaseApiTest extends TestCase
             'branch_id' => $this->branchOne->id,
             'current_stock' => 8,
         ]);
+    }
+
+    public function test_purchase_updates_material_cost_from_each_line(): void
+    {
+        $payload = $this->payload([
+            'items' => [
+                ['material_id' => $this->materialA->id, 'quantity' => 1, 'unit_cost' => 1500],
+                ['material_id' => $this->materialB->id, 'quantity' => 1, 'unit_cost' => 2500],
+            ],
+        ]);
+
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $payload)
+            ->assertCreated()
+            ->assertJsonPath('purchase.total_amount', '4000.00');
+
+        $this->assertDatabaseHas('materials', [
+            'id' => $this->materialA->id,
+            'cost' => 1500,
+        ]);
+        $this->assertDatabaseHas('materials', [
+            'id' => $this->materialB->id,
+            'cost' => 2500,
+        ]);
+    }
+
+    public function test_duplicate_material_lines_use_last_positive_unit_cost(): void
+    {
+        $payload = $this->payload([
+            'items' => [
+                ['material_id' => $this->materialA->id, 'quantity' => 1, 'unit_cost' => 1000],
+                ['material_id' => $this->materialA->id, 'quantity' => 2, 'unit_cost' => 1500],
+            ],
+        ]);
+
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $payload)
+            ->assertCreated();
+
+        $this->assertDatabaseHas('materials', [
+            'id' => $this->materialA->id,
+            'cost' => 1500,
+        ]);
+        $this->assertDatabaseCount('purchase_items', 2);
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->materialA->id,
+            'branch_id' => $this->branchOne->id,
+            'current_stock' => 8,
+        ]);
+    }
+
+    public function test_zero_unit_cost_does_not_overwrite_existing_positive_cost(): void
+    {
+        $payload = $this->payload([
+            'items' => [
+                ['material_id' => $this->materialA->id, 'quantity' => 1, 'unit_cost' => 0],
+            ],
+        ]);
+
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $payload)
+            ->assertCreated();
+
+        $this->assertDatabaseHas('materials', [
+            'id' => $this->materialA->id,
+            'cost' => 1000,
+        ]);
+    }
+
+    public function test_zero_unit_cost_after_positive_line_does_not_zero_cost(): void
+    {
+        $payload = $this->payload([
+            'items' => [
+                ['material_id' => $this->materialA->id, 'quantity' => 1, 'unit_cost' => 1500],
+                ['material_id' => $this->materialA->id, 'quantity' => 1, 'unit_cost' => 0],
+            ],
+        ]);
+
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $payload)
+            ->assertCreated();
+
+        $this->assertDatabaseHas('materials', [
+            'id' => $this->materialA->id,
+            'cost' => 1500,
+        ]);
+    }
+
+    public function test_idempotency_replay_does_not_change_material_cost(): void
+    {
+        $key = $this->fixedKey();
+
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $this->payload([
+                'idempotency_key' => $key,
+                'items' => [
+                    ['material_id' => $this->materialB->id, 'quantity' => 1, 'unit_cost' => 5000],
+                ],
+            ]))
+            ->assertCreated();
+
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $this->payload([
+                'idempotency_key' => $key,
+                'items' => [
+                    ['material_id' => $this->materialB->id, 'quantity' => 1, 'unit_cost' => 9000],
+                ],
+            ]))
+            ->assertOk();
+
+        $this->assertDatabaseHas('materials', [
+            'id' => $this->materialB->id,
+            'cost' => 5000,
+        ]);
+        $this->assertDatabaseCount('purchases', 1);
+        $this->assertDatabaseCount('stock_ledgers', 1);
     }
 
     public function test_replaying_the_same_key_returns_the_stored_purchase_without_new_stock_or_ledger_rows(): void
