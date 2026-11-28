@@ -8,8 +8,11 @@ use App\Models\ActivityLog;
 use App\Models\Attribute;
 use App\Models\AttributeType;
 use App\Models\Branch;
+use App\Models\Customer;
+use App\Models\Invoice;
 use App\Models\Material;
 use App\Models\MaterialBranchStock;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductQuantityDiscount;
@@ -19,6 +22,7 @@ use App\Support\Decimal;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -63,10 +67,11 @@ class CatalogWriteApiTest extends TestCase
             'allowed_attribute_types' => ['finishing'],
         ]);
 
-        $this->product = Product::create([
+        $this->product = Product::forceCreate([
             'name' => 'Vinyl Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $this->category->id,
+            'branch_id' => $this->branchOne->id,
         ]);
 
         $this->material = Material::create([
@@ -1505,11 +1510,12 @@ class CatalogWriteApiTest extends TestCase
             'is_active' => false,
         ]);
 
-        $inactiveProduct = Product::create([
+        $inactiveProduct = Product::forceCreate([
             'name' => 'Retired Banner',
             'selling_unit' => 'pcs',
             'product_category_id' => $inactiveCategory->id,
             'is_active' => true,
+            'branch_id' => $this->branchOne->id,
         ]);
         $inactiveProduct->delete();
 
@@ -1916,6 +1922,83 @@ class CatalogWriteApiTest extends TestCase
             'price' => '175000.00',
             'cost' => '70000.00',
         ]);
+    }
+
+    public function test_branch_scoping_backfill_repoints_orders_and_copies_composition(): void
+    {
+        $path = database_path('migrations/2026_11_28_000001_add_branch_id_to_products.php');
+        $this->assertFileExists($path);
+        $migration = require $path;
+
+        // Recreate the pre-migration state: global products with no branch column.
+        $migration->down();
+
+        $productId = (string) Str::uuid();
+        DB::table('products')->insert([
+            'id' => $productId,
+            'product_category_id' => $this->category->id,
+            'name' => 'Backfill Product',
+            'selling_unit' => 'm2',
+            'price' => 12500,
+            'cost' => 5000,
+            'is_active' => true,
+            'requires_material' => true,
+            'uses_attributes' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('material_product')->insert([
+            'product_id' => $productId,
+            'material_id' => $this->material->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('product_quantity_discounts')->insert([
+            'id' => (string) Str::uuid(),
+            'product_id' => $productId,
+            'min_qty' => 10,
+            'discount_percent' => 5,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $customer = Customer::create(['name' => 'Backfill Customer']);
+
+        $invoice = Invoice::create([
+            'invoice_number' => 'INV-BACKFILL-'.Str::upper(Str::random(6)),
+            'branch_id' => $this->branchTwo->id,
+            'created_date' => now(),
+            'customer_id' => $customer->id,
+        ]);
+
+        $order = Order::create([
+            'invoice_id' => $invoice->id,
+            'product_id' => $productId,
+            'ordered_at' => now(),
+        ]);
+
+        $migration->up();
+
+        $copies = Product::query()->where('name', 'Backfill Product')->get();
+
+        $this->assertSame(2, $copies->count());
+        $this->assertDatabaseMissing('products', ['id' => $productId]);
+
+        foreach ($copies as $copy) {
+            $this->assertNotNull($copy->branch_id);
+            $this->assertSame(12500.0, (float) $copy->price);
+            $this->assertSame(5000.0, (float) $copy->cost);
+            $this->assertSame(1, $copy->materials()->count());
+            $this->assertSame(1, $copy->quantityDiscounts()->count());
+        }
+
+        $this->assertSame(
+            Product::query()->where('name', 'Backfill Product')
+                ->where('branch_id', $this->branchTwo->id)->value('id'),
+            Order::query()->findOrFail($order->id)->product_id
+        );
     }
 
     private function branch(string $name): Branch

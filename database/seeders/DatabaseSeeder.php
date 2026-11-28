@@ -59,6 +59,8 @@ class DatabaseSeeder extends Seeder
             'phone' => '022-654321',
         ]);
 
+        $branches = [$branchMain, $branchSub];
+
         // 2. Users (Staff)
         $roles = [
             ['name' => 'Owner Account', 'email' => 'owner@example.com', 'username' => 'owner', 'role' => 'owner', 'branch_id' => null],
@@ -110,8 +112,14 @@ class DatabaseSeeder extends Seeder
         ];
 
         $productModels = [];
-        foreach ($products as $p) {
-            $productModels[$p['name']] = Product::create($p);
+        foreach ($branches as $branch) {
+            foreach ($products as $p) {
+                $productModels[$branch->id][$p['name']] = Product::forceCreate(array_merge($p, [
+                    'branch_id' => $branch->id,
+                    'price' => $p['price'] ?? 0,
+                    'cost' => $p['cost'] ?? 0,
+                ]));
+            }
         }
 
         // 4. Materials
@@ -134,39 +142,45 @@ class DatabaseSeeder extends Seeder
             $mat = Material::create($m);
             $materialModels[$m['name']] = $mat;
 
-            MaterialBranchStock::create([
-                'id' => (string) Str::uuid(),
-                'material_id' => $mat->id,
-                'branch_id' => $branchMain->id,
-                'current_stock' => $stocksMap[$m['name']]['current'],
-                'min_stock' => $stocksMap[$m['name']]['min'],
-            ]);
+            foreach ($branches as $branch) {
+                MaterialBranchStock::create([
+                    'id' => (string) Str::uuid(),
+                    'material_id' => $mat->id,
+                    'branch_id' => $branch->id,
+                    'current_stock' => $stocksMap[$m['name']]['current'],
+                    'min_stock' => $stocksMap[$m['name']]['min'],
+                ]);
+            }
         }
 
-        foreach ($productModels as $productModel) {
-            $matchingMaterialIds = collect($materialModels)
-                ->where('product_category_id', $productModel->product_category_id)
-                ->pluck('id')
-                ->values()
-                ->all();
+        foreach ($branches as $branch) {
+            foreach ($productModels[$branch->id] as $productModel) {
+                $matchingMaterialIds = collect($materialModels)
+                    ->where('product_category_id', $productModel->product_category_id)
+                    ->pluck('id')
+                    ->values()
+                    ->all();
 
-            if ($matchingMaterialIds !== []) {
-                $productModel->materials()->sync($matchingMaterialIds);
+                if ($matchingMaterialIds !== []) {
+                    $productModel->materials()->sync($matchingMaterialIds);
+                }
             }
         }
 
         // 5. Attributes (Finishing, Cuts, Displays)
         $attributes = [
-            ['name' => 'Laminating Glossy', 'type' => 'finishing', 'branch_id' => $branchMain->id, 'price' => 3000, 'cost' => 1500],
-            ['name' => 'Laminating Doff', 'type' => 'finishing', 'branch_id' => $branchMain->id, 'price' => 0, 'cost' => 0],
-            ['name' => 'Mata Ayam (Eyelets)', 'type' => 'finishing', 'branch_id' => $branchMain->id, 'price' => 0, 'cost' => 0],
-            ['name' => 'Half Cut (Stiker)', 'type' => 'cut', 'branch_id' => $branchMain->id, 'price' => 0, 'cost' => 0],
-            ['name' => 'Die Cut (Stiker)', 'type' => 'cut', 'branch_id' => $branchMain->id, 'price' => 0, 'cost' => 0],
-            ['name' => 'X-Banner Stand', 'type' => 'display', 'branch_id' => $branchMain->id, 'price' => 0, 'cost' => 0],
+            ['name' => 'Laminating Glossy', 'type' => 'finishing', 'price' => 3000, 'cost' => 1500],
+            ['name' => 'Laminating Doff', 'type' => 'finishing', 'price' => 0, 'cost' => 0],
+            ['name' => 'Mata Ayam (Eyelets)', 'type' => 'finishing', 'price' => 0, 'cost' => 0],
+            ['name' => 'Half Cut (Stiker)', 'type' => 'cut', 'price' => 0, 'cost' => 0],
+            ['name' => 'Die Cut (Stiker)', 'type' => 'cut', 'price' => 0, 'cost' => 0],
+            ['name' => 'X-Banner Stand', 'type' => 'display', 'price' => 0, 'cost' => 0],
         ];
 
-        foreach ($attributes as $a) {
-            Attribute::create($a);
+        foreach ($branches as $branch) {
+            foreach ($attributes as $a) {
+                Attribute::create(array_merge($a, ['branch_id' => $branch->id]));
+            }
         }
 
         // 6. Customers
@@ -187,17 +201,19 @@ class DatabaseSeeder extends Seeder
         ]);
 
         // 7. Product quantity tiers
-        ProductQuantityDiscount::create([
-            'product_id' => $productModels['Large Format']->id,
-            'min_qty' => 100,
-            'discount_percent' => 10,
-        ]);
+        foreach ($branches as $branch) {
+            ProductQuantityDiscount::create([
+                'product_id' => $productModels[$branch->id]['Large Format']->id,
+                'min_qty' => 100,
+                'discount_percent' => 10,
+            ]);
 
-        ProductQuantityDiscount::create([
-            'product_id' => $productModels['Print Kertas']->id,
-            'min_qty' => 100,
-            'discount_percent' => 5,
-        ]);
+            ProductQuantityDiscount::create([
+                'product_id' => $productModels[$branch->id]['Print Kertas']->id,
+                'min_qty' => 100,
+                'discount_percent' => 5,
+            ]);
+        }
 
         // 8. Sample Transactions
         $designerUser = User::where('role', 'designer')->first();
@@ -224,7 +240,7 @@ class DatabaseSeeder extends Seeder
 
         Order::create([
             'invoice_id' => $invoice1->id,
-            'product_id' => $productModels['Large Format']->id,
+            'product_id' => $productModels[$branchMain->id]['Large Format']->id,
             'material_id' => $materialModels['Flexi China 280g']->id,
             'customer_type' => 'Reguler',
             'reseller_discount_percent' => 0,

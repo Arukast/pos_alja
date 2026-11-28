@@ -156,9 +156,15 @@ class HugeDatasetSeeder extends Seeder
             ['name' => 'DTF Large Format', 'selling_unit' => 'm2', 'product_category_id' => $categoriesMap['DTF Large Format']->id],
         ];
 
-        $productModels = [];
-        foreach ($products as $p) {
-            $productModels[$p['name']] = Product::create($p);
+        $productModelsByBranch = [];
+        foreach ($branches as $branch) {
+            foreach ($products as $p) {
+                $productModelsByBranch[$branch->id][$p['name']] = Product::forceCreate(array_merge($p, [
+                    'branch_id' => $branch->id,
+                    'price' => $p['price'] ?? 0,
+                    'cost' => $p['cost'] ?? 0,
+                ]));
+            }
         }
 
         // Create global materials first
@@ -217,21 +223,28 @@ class HugeDatasetSeeder extends Seeder
 
             $printOptionsByBranch[$branch->id] = [
                 [
-                    'product' => $productModels['Large Format'],
+                    'product' => $productModelsByBranch[$branch->id]['Large Format'],
                     'material' => $materialsByBranch[$branch->id]['Flexi China 280g'],
                 ],
                 [
-                    'product' => $productModels['Print Kertas'],
+                    'product' => $productModelsByBranch[$branch->id]['Print Kertas'],
                     'material' => $materialsByBranch[$branch->id]['Art Paper 260g A3+'],
                 ],
             ];
         }
 
-        foreach ([
-            ['product_id' => $productModels['Large Format']->id, 'min_qty' => 100, 'discount_percent' => 10],
-            ['product_id' => $productModels['Print Kertas']->id, 'min_qty' => 100, 'discount_percent' => 5],
-        ] as $tier) {
-            ProductQuantityDiscount::create($tier);
+        foreach ($branches as $branch) {
+            ProductQuantityDiscount::create([
+                'product_id' => $productModelsByBranch[$branch->id]['Large Format']->id,
+                'min_qty' => 100,
+                'discount_percent' => 10,
+            ]);
+
+            ProductQuantityDiscount::create([
+                'product_id' => $productModelsByBranch[$branch->id]['Print Kertas']->id,
+                'min_qty' => 100,
+                'discount_percent' => 5,
+            ]);
         }
 
         // 5. Customers
@@ -254,7 +267,7 @@ class HugeDatasetSeeder extends Seeder
         $fileNames = ['banner_promo.pdf', 'brosur_flyer.pdf', 'sticker_label.tiff', 'kartu_nama_final.cdr', 'spanduk_warung.jpg', 'baliho_perumahan.png', 'id_card_karyawan.pdf'];
 
         // We will seed in a transaction block for speed
-        DB::transaction(function () use ($branches, $designersByBranch, $cashiersByBranch, $operatorsByBranch, $printOptionsByBranch, $customers, $startDate, $fileNames, &$totalInvoices, $productModels) {
+        DB::transaction(function () use ($branches, $designersByBranch, $cashiersByBranch, $operatorsByBranch, $printOptionsByBranch, $customers, $startDate, $fileNames, &$totalInvoices, $productModelsByBranch) {
             for ($day = 0; $day <= 90; $day++) {
                 $currentSimulatedDate = (clone $startDate)->addDays($day);
 
@@ -325,7 +338,7 @@ class HugeDatasetSeeder extends Seeder
                             $unitCost = (float) $material->cost;
 
                             // Area calculation if large format
-                            if ($product->id === $productModels['Large Format']->id) {
+                            if ($product->id === $productModelsByBranch[$branch->id]['Large Format']->id) {
                                 $width = rand(1, 5);
                                 $length = rand(1, 10);
                                 $area = $width * $length;
