@@ -14,6 +14,7 @@ use App\Models\OrderStatusLog;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\MaterialAvailability;
+use App\Support\AttributeQuantities;
 use App\Support\Decimal;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
@@ -115,12 +116,21 @@ final class UpdateInvoiceItems
                     $retainedIds[] = $existingOrder->id;
                 }
 
+                $storedQuantities = $existingOrder instanceof Order
+                    ? ($existingOrder->attribute_quantities ?? [])
+                    : [];
+                $quantities = array_key_exists('attribute_quantities', $item)
+                    ? AttributeQuantities::normalize($item['attribute_quantities'], $selectedAttributes)
+                    : $storedQuantities;
+                $existingQuantities = AttributeQuantities::normalize($storedQuantities, $selectedAttributes);
+
                 // C2: only a whole unchanged line is grandfathered; no client flag widens this.
                 $unchanged = $existingOrder instanceof Order
                     && strtolower($existingOrder->product_id ?? '') === strtolower((string) $item['product_id'])
                     && strtolower($existingOrder->material_id ?? '') === strtolower((string) ($item['material_id'] ?? ''))
                     && $this->normalizeAttributeSet($existingOrder->selected_attributes)
-                        === $this->normalizeAttributeSet($selectedAttributes);
+                        === $this->normalizeAttributeSet($selectedAttributes)
+                    && $existingQuantities === $quantities;
 
                 if ($materialId !== null
                     && ! $this->availability->isAvailable($material, $branchId)
@@ -136,6 +146,7 @@ final class UpdateInvoiceItems
                         'product_id' => $item['product_id'],
                         'material_id' => $materialId,
                         'selected_attributes' => $selectedAttributes,
+                        'attribute_quantities' => $quantities,
                         'quantity' => $item['quantity'],
                         'width' => $item['width'] ?? null,
                         'length' => $item['length'] ?? null,
@@ -178,6 +189,7 @@ final class UpdateInvoiceItems
                     'width' => $item['width'] ?? null,
                     'length' => $item['length'] ?? null,
                     'selected_attributes' => $selectedAttributes,
+                    'attribute_quantities' => $quantities,
                     'quantity' => $quote['quantity'],
                     'unit_price' => $quote['unit_price'],
                     'subtotal' => $quote['subtotal'],
@@ -218,6 +230,7 @@ final class UpdateInvoiceItems
                     'width' => $order->width,
                     'length' => $order->length,
                     'selected_attributes' => $order->selected_attributes ?? [],
+                    'attribute_quantities' => $order->attribute_quantities ?? [],
                 ])->all(),
             ];
 
@@ -297,6 +310,7 @@ final class UpdateInvoiceItems
                             'width' => $order->width,
                             'length' => $order->length,
                             'selected_attributes' => $order->selected_attributes ?? [],
+                            'attribute_quantities' => $order->attribute_quantities ?? [],
                         ])->all(),
                     ],
                 ],
