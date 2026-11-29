@@ -171,6 +171,21 @@ final class CustomerApiTest extends TestCase
             ->assertJsonFragment(['id' => $customer->id, 'institution' => 'Universitas', 'address' => 'Jalan Contoh']);
     }
 
+    /** Name search stays case-insensitive on PostgreSQL, not just SQLite. */
+    public function test_customer_search_matches_name_case_insensitively(): void
+    {
+        $branch = Branch::create(['name' => 'Case Branch', 'code' => 'CASE']);
+        $designer = User::factory()->create(['role' => 'designer', 'branch_id' => $branch->id]);
+        $customer = Customer::create([
+            'name' => 'SAMA',
+            'institution' => 'Universitas',
+        ]);
+
+        $this->actingAs($designer)->getJson('/api/v1/customers?search=sama')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $customer->id, 'name' => 'SAMA']);
+    }
+
     /** Legacy singular payloads keep working and unknown labels 422 on the carrying field. */
     public function test_legacy_singular_institution_still_works_and_invalid_label_is_rejected(): void
     {

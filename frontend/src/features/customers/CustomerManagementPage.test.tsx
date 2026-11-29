@@ -54,6 +54,13 @@ const paginated = (rows: Customer[]): Paginated<Customer> => ({
     meta: { current_page: 1, last_page: 1, per_page: 10, total: rows.length },
 });
 
+/** Mirrors the endpoint: rows are keyed by the exact search term, so an unsearched term returns nothing. */
+function mockSearch(rowsByTerm: Record<string, Customer[]>) {
+    return vi.spyOn(api, 'customers').mockImplementation(async (params = {}) =>
+        paginated(rowsByTerm[String(params.search ?? '')] ?? [])
+    );
+}
+
 const values: FormValues = { name: 'Sama', phone: '08123' };
 
 function renderPage(role = 'owner'): void {
@@ -61,6 +68,10 @@ function renderPage(role = 'owner'): void {
     captured.create = null;
     captured.update = null;
     renderToStaticMarkup(<CustomerManagementPage />);
+}
+
+function mockCreate() {
+    return vi.spyOn(api, 'createCustomer').mockResolvedValue({ customer: customer() });
 }
 
 beforeEach(() => {
@@ -75,25 +86,22 @@ afterEach(() => {
 describe('CustomerManagementPage duplicate warning', () => {
     it('warns and blocks a suspected duplicate customer until confirmed', async () => {
         vi.mocked(window.confirm).mockReturnValue(false);
-        const customers = vi.spyOn(api, 'customers').mockResolvedValue(paginated([customer()]));
-        const createCustomer = vi
-            .spyOn(api, 'createCustomer')
-            .mockResolvedValue({ customer: customer() });
+        const customers = mockSearch({ Sama: [customer()], '08123': [customer()] });
+        const createCustomer = mockCreate();
 
         renderPage();
 
         await expect(captured.create!(values)).rejects.toThrow(DUPLICATE_MESSAGE);
         expect(customers).toHaveBeenCalledWith({ search: 'Sama' });
+        expect(customers).toHaveBeenCalledWith({ search: '08123' });
         expect(window.confirm).toHaveBeenCalledWith(DUPLICATE_MESSAGE);
         expect(createCustomer).not.toHaveBeenCalled();
     });
 
     it('saves a suspected duplicate after explicit confirmation', async () => {
         vi.mocked(window.confirm).mockReturnValue(true);
-        vi.spyOn(api, 'customers').mockResolvedValue(paginated([customer()]));
-        const createCustomer = vi
-            .spyOn(api, 'createCustomer')
-            .mockResolvedValue({ customer: customer() });
+        mockSearch({ Sama: [customer()], '08123': [customer()] });
+        const createCustomer = mockCreate();
 
         renderPage();
 
@@ -103,12 +111,8 @@ describe('CustomerManagementPage duplicate warning', () => {
     });
 
     it('saves a customer with no matching name or phone without prompting', async () => {
-        vi.spyOn(api, 'customers').mockResolvedValue(
-            paginated([customer({ name: 'Berbeda', phone: '09999' })])
-        );
-        const createCustomer = vi
-            .spyOn(api, 'createCustomer')
-            .mockResolvedValue({ customer: customer() });
+        mockSearch({});
+        const createCustomer = mockCreate();
 
         renderPage();
 
@@ -119,60 +123,67 @@ describe('CustomerManagementPage duplicate warning', () => {
 
     it('treats a case-insensitive name match as a suspected duplicate', async () => {
         vi.mocked(window.confirm).mockReturnValue(false);
-        vi.spyOn(api, 'customers').mockResolvedValue(
-            paginated([customer({ name: 'SAMA', phone: '09999' })])
-        );
-        const createCustomer = vi
-            .spyOn(api, 'createCustomer')
-            .mockResolvedValue({ customer: customer() });
+        const customers = mockSearch({ sama: [customer({ name: 'SAMA', phone: '09999' })] });
+        const createCustomer = mockCreate();
 
         renderPage();
 
         await expect(
             captured.create!({ name: 'sama', phone: '08123' })
         ).rejects.toThrow(DUPLICATE_MESSAGE);
+        expect(customers).toHaveBeenCalledWith({ search: 'sama' });
+        expect(customers).toHaveBeenCalledWith({ search: '08123' });
         expect(window.confirm).toHaveBeenCalledWith(DUPLICATE_MESSAGE);
         expect(createCustomer).not.toHaveBeenCalled();
     });
 
     it('treats an equal non-empty phone as a suspected duplicate', async () => {
         vi.mocked(window.confirm).mockReturnValue(false);
-        vi.spyOn(api, 'customers').mockResolvedValue(
-            paginated([customer({ name: 'Berbeda', phone: '08123' })])
-        );
-        const createCustomer = vi
-            .spyOn(api, 'createCustomer')
-            .mockResolvedValue({ customer: customer() });
+        const customers = mockSearch({
+            '08123': [customer({ name: 'Berbeda', phone: '08123' })],
+        });
+        const createCustomer = mockCreate();
 
         renderPage();
 
         await expect(
             captured.create!({ name: 'Baru', phone: '08123' })
         ).rejects.toThrow(DUPLICATE_MESSAGE);
+        expect(customers).toHaveBeenCalledWith({ search: 'Baru' });
+        expect(customers).toHaveBeenCalledWith({ search: '08123' });
         expect(window.confirm).toHaveBeenCalledWith(DUPLICATE_MESSAGE);
         expect(createCustomer).not.toHaveBeenCalled();
     });
 
+    it('asks once when both searches return the same customer', async () => {
+        vi.mocked(window.confirm).mockReturnValue(false);
+        mockSearch({ Sama: [customer()], '08123': [customer()] });
+        const createCustomer = mockCreate();
+
+        renderPage();
+
+        await expect(captured.create!(values)).rejects.toThrow(DUPLICATE_MESSAGE);
+        expect(window.confirm).toHaveBeenCalledTimes(1);
+        expect(createCustomer).not.toHaveBeenCalled();
+    });
+
     it('does not treat empty phone numbers as a duplicate', async () => {
-        vi.spyOn(api, 'customers').mockResolvedValue(
-            paginated([customer({ name: 'Berbeda', phone: '' })])
-        );
-        const createCustomer = vi
-            .spyOn(api, 'createCustomer')
-            .mockResolvedValue({ customer: customer() });
+        mockSearch({ Baru: [customer({ name: 'Baru Sekolah', phone: '' })] });
+        const createCustomer = mockCreate();
+        const customers = vi.mocked(api.customers);
 
         renderPage();
 
         await captured.create!({ name: 'Baru', phone: '' });
+        expect(customers).toHaveBeenCalledWith({ search: 'Baru' });
+        expect(customers).not.toHaveBeenCalledWith({ search: '' });
         expect(window.confirm).not.toHaveBeenCalled();
         expect(createCustomer).toHaveBeenCalledWith({ name: 'Baru', phone: '' });
     });
 
     it('saves when the duplicate lookup fails', async () => {
         vi.spyOn(api, 'customers').mockRejectedValue(new Error('jaringan'));
-        const createCustomer = vi
-            .spyOn(api, 'createCustomer')
-            .mockResolvedValue({ customer: customer() });
+        const createCustomer = mockCreate();
 
         renderPage();
 

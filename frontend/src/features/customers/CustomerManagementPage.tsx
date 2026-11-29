@@ -12,7 +12,18 @@ async function createCustomerWithDuplicateCheck(values: FormValues): Promise<unk
     let rows: Customer[] = [];
 
     try {
-        rows = (await api.customers({ search: name })).data;
+        const [byName, byPhone] = await Promise.all([
+            api.customers({ search: name }),
+            phone !== ''
+                ? api.customers({ search: phone })
+                : Promise.resolve({ data: [] as Customer[] }),
+        ]);
+
+        rows = Array.from(
+            new Map<string, Customer>(
+                [...byName.data, ...byPhone.data].map((row): [string, Customer] => [row.id, row])
+            ).values()
+        );
     } catch {
         // A failed advisory lookup must not block saving the customer.
     }
