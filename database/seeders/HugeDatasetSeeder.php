@@ -119,7 +119,6 @@ class HugeDatasetSeeder extends Seeder
             }
 
             $materialModels = [];
-            $baseStock = [];
             foreach (PrintShopCatalog::materials() as $material) {
                 $model = Material::firstOrCreate(
                     ['name' => $material['name']],
@@ -133,7 +132,6 @@ class HugeDatasetSeeder extends Seeder
                     ]
                 );
                 $materialModels[$material['name']] = $model;
-                $baseStock[$material['name']] = $material['current_stock'];
 
                 foreach ($branches as $branch) {
                     MaterialBranchStock::firstOrCreate(
@@ -222,7 +220,7 @@ class HugeDatasetSeeder extends Seeder
 
             DB::transaction(function () use (
                 $branches, $branchCodes, $staff, $catalogProducts, $productModels,
-                $materialModels, $baseStock, $attributeModels, $customers, $startDate, $pricing
+                $materialModels, $attributeModels, $customers, $startDate, $pricing
             ): void {
                 $statuses = [2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 0];
                 $quantities = [1, 2, 5, 10, 20, 50];
@@ -286,7 +284,6 @@ class HugeDatasetSeeder extends Seeder
                                 $this->recordMovement(
                                     branchId: $branch->id,
                                     material: $material,
-                                    initialStock: $baseStock[$material->name],
                                     type: 'purchase',
                                     reason: 'pembelian_bahan',
                                     referenceType: 'purchase',
@@ -451,7 +448,6 @@ class HugeDatasetSeeder extends Seeder
                                     $this->recordMovement(
                                         branchId: $branch->id,
                                         material: $material,
-                                        initialStock: $baseStock[$material->name],
                                         type: 'usage',
                                         reason: 'bahan_cetak',
                                         referenceType: 'order',
@@ -472,7 +468,6 @@ class HugeDatasetSeeder extends Seeder
                                     $this->recordMovement(
                                         branchId: $branch->id,
                                         material: $linkedMaterial,
-                                        initialStock: $baseStock[$linkedMaterial->name],
                                         type: 'usage',
                                         reason: 'bahan_atribut',
                                         referenceType: 'order_attribute',
@@ -503,7 +498,6 @@ class HugeDatasetSeeder extends Seeder
                                         $this->recordMovement(
                                             branchId: $branch->id,
                                             material: $material,
-                                            initialStock: $baseStock[$material->name],
                                             type: 'waste',
                                             reason: 'cetakan_gagal',
                                             referenceType: 'waste',
@@ -578,7 +572,6 @@ class HugeDatasetSeeder extends Seeder
     private function recordMovement(
         string $branchId,
         Material $material,
-        float $initialStock,
         string $type,
         string $reason,
         string $referenceType,
@@ -588,6 +581,13 @@ class HugeDatasetSeeder extends Seeder
         float $used,
         float $wasted
     ): void {
+        $stock = MaterialBranchStock::firstOrCreate(
+            ['material_id' => $material->id, 'branch_id' => $branchId],
+            ['current_stock' => '0.00', 'min_stock' => '0.00']
+        );
+        $initialStock = (float) $stock->current_stock;
+        $remainingStock = $initialStock + $added - $used - $wasted;
+
         $ledger = StockLedger::firstOrCreate(
             [
                 'branch_id' => $branchId,
@@ -603,16 +603,12 @@ class HugeDatasetSeeder extends Seeder
                 'added_stock' => Decimal::money($added),
                 'used_stock' => Decimal::money($used),
                 'wasted_stock' => Decimal::money($wasted),
-                'remaining_stock' => Decimal::money($initialStock + $added - $used - $wasted),
+                'remaining_stock' => Decimal::money($remainingStock),
                 'notes' => 'Stok historis percetakan',
             ]
         );
 
         if ($ledger->wasRecentlyCreated) {
-            $stock = MaterialBranchStock::firstOrCreate(
-                ['material_id' => $material->id, 'branch_id' => $branchId],
-                ['current_stock' => '0.00', 'min_stock' => '0.00']
-            );
             $stock->increment('current_stock', $added - $used - $wasted);
         }
     }

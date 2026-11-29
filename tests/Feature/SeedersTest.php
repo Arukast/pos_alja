@@ -514,6 +514,42 @@ class SeedersTest extends TestCase
         }
     }
 
+    public function test_huge_ledger_remaining_stock_tracks_running_balance(): void
+    {
+        (new HugeDatasetSeeder(days: 2))->run();
+        $baseStock = array_column(PrintShopCatalog::materials(), 'current_stock', 'name');
+        $checked = 0;
+
+        foreach (MaterialBranchStock::query()->get() as $stock) {
+            $materialName = Material::query()->findOrFail($stock->material_id)->name;
+            $running = (float) $baseStock[$materialName];
+
+            $ledgers = StockLedger::query()
+                ->where('branch_id', $stock->branch_id)
+                ->where('material_id', $stock->material_id)
+                ->orderBy('id')
+                ->get();
+            if ($ledgers->isEmpty()) {
+                continue;
+            }
+            $checked++;
+
+            foreach ($ledgers as $ledger) {
+                $this->assertEqualsWithDelta($running, (float) $ledger->initial_stock, 0.01);
+
+                $running += (float) $ledger->added_stock
+                    - (float) $ledger->used_stock
+                    - (float) $ledger->wasted_stock;
+
+                $this->assertEqualsWithDelta($running, (float) $ledger->remaining_stock, 0.01);
+            }
+
+            $this->assertEqualsWithDelta($running, (float) $stock->current_stock, 0.01);
+        }
+
+        $this->assertGreaterThan(0, $checked);
+    }
+
     public function test_huge_reseed_does_not_reuse_soft_deleted_natural_key(): void
     {
         (new HugeDatasetSeeder(days: 1))->run();
