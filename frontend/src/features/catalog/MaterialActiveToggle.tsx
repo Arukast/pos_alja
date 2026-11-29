@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { api } from '../../api/queries';
 import { Button } from '../../components/ui/Button';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { errorMessage } from '../../lib/errors';
 
 export interface MaterialActiveToggleProps {
@@ -24,9 +25,18 @@ export function MaterialActiveToggle({
 }: MaterialActiveToggleProps) {
     const queryClient = useQueryClient();
     const [error, setError] = useState<string | null>(null);
+    const [confirmOpen, setConfirmOpen] = useState(false);
     const action = isActive ? 'Nonaktifkan' : 'Aktifkan';
     const label = scope === 'global' ? 'global' : (branchName ?? 'cabang');
     const text = scope === 'global' ? `${action} global` : action;
+    const confirmTitle =
+        scope === 'global'
+            ? `Nonaktifkan ${materialName ?? 'bahan'} secara global?`
+            : `Nonaktifkan ${materialName ?? 'bahan'} di cabang ${branchName ?? 'ini'}?`;
+    const confirmDescription =
+        scope === 'global'
+            ? 'Bahan tidak akan tersedia untuk pesanan baru di semua cabang sampai diaktifkan kembali.'
+            : 'Bahan tidak akan tersedia untuk pesanan baru di cabang ini sampai diaktifkan kembali.';
 
     const toggle = useMutation({
         mutationFn: () =>
@@ -56,7 +66,11 @@ export function MaterialActiveToggle({
                 loading={toggle.isPending}
                 onClick={() => {
                     setError(null);
-                    toggle.mutate();
+                    if (isActive) {
+                        setConfirmOpen(true);
+                    } else {
+                        toggle.mutate();
+                    }
                 }}
             >
                 {text}
@@ -66,6 +80,18 @@ export function MaterialActiveToggle({
                     {error}
                 </p>
             ) : null}
+            <ConfirmDialog
+                open={confirmOpen}
+                onClose={() => setConfirmOpen(false)}
+                onConfirm={() => {
+                    setConfirmOpen(false);
+                    toggle.mutate();
+                }}
+                title={confirmTitle}
+                description={confirmDescription}
+                confirmLabel="Nonaktifkan"
+                loading={toggle.isPending}
+            />
         </div>
     );
 }

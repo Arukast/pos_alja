@@ -13,9 +13,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
 
 final class ProductQuantityDiscountApiTest extends TestCase
 {
+    use CreatesBranchesAndUsers;
     use RefreshDatabase;
 
     private User $owner;
@@ -279,13 +281,5 @@ final class ProductQuantityDiscountApiTest extends TestCase
             ->getJson('/api/v1/product-quantity-discounts?sort=min_qty&direction=desc')
             ->assertOk()
             ->assertJsonPath('data.0.min_qty', 9);
-    }
-
-    private function user(string $role, ?Branch $branch): User
-    {
-        return User::factory()->create([
-            'role' => $role,
-            'branch_id' => $branch?->id,
-        ]);
     }
 }

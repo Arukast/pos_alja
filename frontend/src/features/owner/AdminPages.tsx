@@ -402,7 +402,8 @@ export function OwnerUsersPage() {
                         <ActiveToggleButton
                             active={user.is_active}
                             pending={toggleStatus.isPending && toggleStatus.variables === user.id}
-                            confirmMessage={`Nonaktifkan ${user.name}? Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali.`}
+                            confirmTitle={`Nonaktifkan ${user.name}?`}
+                            confirmDescription="Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali."
                             ariaLabel={`${user.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${user.name}`}
                             onClick={() => toggleStatus.mutate(user.id)}
                         />
@@ -508,7 +509,8 @@ export function BranchesPage() {
                     <ActiveToggleButton
                         active={branch.is_active}
                         pending={toggleBranch.isPending && toggleBranch.variables === branch.id}
-                        confirmMessage={`Nonaktifkan cabang ${branch.name}? Semua staf cabang ini akan langsung kehilangan akses pada permintaan berikutnya sampai cabang diaktifkan kembali.`}
+                        confirmTitle={`Nonaktifkan cabang ${branch.name}?`}
+                        confirmDescription="Semua staf cabang ini akan langsung kehilangan akses pada permintaan berikutnya sampai cabang diaktifkan kembali."
                         ariaLabel={`${branch.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${branch.name}`}
                         onClick={() => toggleBranch.mutate(branch.id)}
                     />

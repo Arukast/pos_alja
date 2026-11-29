@@ -24,6 +24,7 @@ import {
 } from '../../components/ui/Table';
 import { Toast } from '../../components/ui/Toast';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
+import { useDeactivationConfirm } from './useDeactivationConfirm';
 import { nextSort, type TableSort } from '../../lib/sorting';
 
 export interface CategoryColumn {
@@ -70,6 +71,7 @@ export function CategoriesPage({
         message: string;
         tone: 'success' | 'error';
     } | null>(null);
+    const { guard, dialog } = useDeactivationConfirm('kategori');
     const [sort, setSort] = useState<TableSort | null>(null);
 
     const queryKey = [queryKeyPrefix, 'categories'] as const;
@@ -277,13 +279,22 @@ export function CategoriesPage({
                             >
                                 Batal
                             </Button>
-                            <Button loading={save.isPending} onClick={() => save.mutate()}>
+                            <Button
+                                loading={save.isPending}
+                                onClick={() =>
+                                    guard(editing?.is_active === true, { is_active: isActive }, () =>
+                                        save.mutate()
+                                    )
+                                }
+                            >
                                 Simpan
                             </Button>
                         </div>
                     </div>
                 </Modal>
             )}
+
+            {dialog}
 
             {notice ? (
                 <Toast

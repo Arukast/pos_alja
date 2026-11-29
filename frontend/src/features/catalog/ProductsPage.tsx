@@ -17,6 +17,7 @@ import { formatMoney } from '../../lib/money';
 import { unitLabel, unitOptions } from '../../lib/units';
 import { productCompositionLabels } from './productOptions';
 import { ProductTiersField, productPayload, type ProductTierValue } from './ProductTiersField';
+import { useDeactivationConfirm } from './useDeactivationConfirm';
 
 async function fetchAllMaterials(): Promise<Material[]> {
     const first = await api.materials({ page: 1 });
@@ -120,6 +121,7 @@ export function ProductsPage({
     const branches = useBranches(isOwner);
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(null);
     const [copyTarget, setCopyTarget] = useState<Product | null>(null);
+    const { guard, dialog } = useDeactivationConfirm('produk');
     const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
     const materials = useQuery({
         queryKey: ['materials', 'all-options'],
@@ -487,16 +489,20 @@ export function ProductsPage({
             }
             readOnly={readOnly}
             viewTitle="Lihat produk"
+            guardSave={(values, row, save) => guard(row?.is_active === true, values, save)}
             createLabel="Tambah produk"
             footer={
-                isOwner && copyTarget ? (
-                    <CopyProductModal
-                        product={copyTarget}
-                        queryKeyPrefix={queryKeyPrefix}
-                        onClose={() => setCopyTarget(null)}
-                        onNotice={setNotice}
-                    />
-                ) : null
+                <>
+                    {isOwner && copyTarget ? (
+                        <CopyProductModal
+                            product={copyTarget}
+                            queryKeyPrefix={queryKeyPrefix}
+                            onClose={() => setCopyTarget(null)}
+                            onNotice={setNotice}
+                        />
+                    ) : null}
+                    {dialog}
+                </>
             }
         />
     );

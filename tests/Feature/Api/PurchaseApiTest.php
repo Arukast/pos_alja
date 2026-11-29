@@ -15,9 +15,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
 
 class PurchaseApiTest extends TestCase
 {
+    use CreatesBranchesAndUsers;
     use RefreshDatabase;
 
     private Branch $branchOne;
@@ -825,22 +827,6 @@ class PurchaseApiTest extends TestCase
     private function fixedKey(): string
     {
         return '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
-    }
-
-    private function branch(string $name): Branch
-    {
-        return Branch::create([
-            'name' => $name,
-            'code' => Str::upper(Str::random(6)),
-        ]);
-    }
-
-    private function user(string $role, ?Branch $branch): User
-    {
-        return User::factory()->create([
-            'role' => $role,
-            'branch_id' => $branch?->id,
-        ]);
     }
 
     private function stock(Material $material, Branch $branch, float $current, float $minimum): MaterialBranchStock

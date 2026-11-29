@@ -13,9 +13,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
 
 class AttributeTypeApiTest extends TestCase
 {
+    use CreatesBranchesAndUsers;
     use RefreshDatabase;
 
     private Branch $branch;
@@ -400,13 +402,5 @@ class AttributeTypeApiTest extends TestCase
         $this->assertNotNull($row);
         $this->assertSame($slug, $row['type']);
         $this->assertSame(100, strlen((string) $attribute->fresh()?->type));
-    }
-
-    private function user(string $role, ?Branch $branch): User
-    {
-        return User::factory()->create([
-            'role' => $role,
-            'branch_id' => $branch?->id,
-        ]);
     }
 }

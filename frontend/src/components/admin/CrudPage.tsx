@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { Paginated } from '../../api/types';
 import { PageBanner } from '../PageBanner';
 import { Button } from '../ui/Button';
 import { Card, CardBody, CardHeader } from '../ui/Card';
 import { Checkbox } from '../ui/Checkbox';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { EmptyState } from '../ui/EmptyState';
 import { Input } from '../ui/Input';
 import { Modal } from '../ui/Modal';
@@ -89,6 +90,7 @@ export function CrudPage<T extends { id: string }>({
     readOnly = false,
     viewTitle,
     initialSort = null,
+    guardSave,
 }: {
     eyebrow: string;
     title: string;
@@ -119,6 +121,7 @@ export function CrudPage<T extends { id: string }>({
     readOnly?: boolean;
     viewTitle?: string;
     initialSort?: TableSort | null;
+    guardSave?: (values: FormValues, row: T | null, save: () => void) => void;
 }) {
     const queryClient = useQueryClient();
     const [page, setPage] = useState(1);
@@ -139,6 +142,9 @@ export function CrudPage<T extends { id: string }>({
         setPage(1);
     }
     const [open, setOpen] = useState(false);
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const pendingDeleteId = useRef<string | null>(null);
+    const pendingDeleteLabel = useRef<string | null>(null);
     const [editing, setEditing] = useState<T | null>(null);
     const [values, setValues] = useState<FormValues>({});
     const [errors, setErrors] = useState<Record<string, string>>({});
@@ -340,15 +346,12 @@ export function CrudPage<T extends { id: string }>({
                                                                             <Button
                                                                                 size="sm"
                                                                                 variant="danger"
+                                                                                loading={destroy.isPending}
                                                                                 aria-label={label ? `Hapus ${label}` : undefined}
                                                                                 onClick={() => {
-                                                                                    if (
-                                                                                        window.confirm(
-                                                                                            'Hapus data ini?'
-                                                                                        )
-                                                                                    ) {
-                                                                                        destroy.mutate(row.id);
-                                                                                    }
+                                                                                    pendingDeleteId.current = row.id;
+                                                                                    pendingDeleteLabel.current = label ?? null;
+                                                                                    setDeleteOpen(true);
                                                                                 }}
                                                                             >
                                                                                 Hapus
@@ -397,7 +400,14 @@ export function CrudPage<T extends { id: string }>({
                             <Button variant="secondary" disabled={save.isPending} onClick={closeModal}>
                                 Batal
                             </Button>
-                            <Button loading={save.isPending} onClick={() => save.mutate()}>
+                            <Button
+                                loading={save.isPending}
+                                onClick={() =>
+                                    guardSave
+                                        ? guardSave(values, editing, () => save.mutate())
+                                        : save.mutate()
+                                }
+                            >
                                 Simpan
                             </Button>
                         </>
@@ -536,6 +546,26 @@ export function CrudPage<T extends { id: string }>({
 
                 </div>
             </Modal>
+
+            <ConfirmDialog
+                open={deleteOpen}
+                onClose={() => {
+                    pendingDeleteId.current = null;
+                    pendingDeleteLabel.current = null;
+                    setDeleteOpen(false);
+                }}
+                onConfirm={() => {
+                    const id = pendingDeleteId.current;
+                    pendingDeleteId.current = null;
+                    pendingDeleteLabel.current = null;
+                    setDeleteOpen(false);
+                    if (id) destroy.mutate(id);
+                }}
+                title={`Hapus ${pendingDeleteLabel.current ?? title.replace(/^(Manajemen|Daftar) /, '')}?`}
+                description="Data yang dihapus tidak dapat dikembalikan."
+                confirmLabel="Hapus"
+                loading={destroy.isPending}
+            />
 
             {activeNotice ? (
                 <Toast

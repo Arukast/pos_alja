@@ -9,6 +9,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
@@ -26,9 +27,11 @@ import {
     isBackupStale,
     manualBlocked,
     POLL_INTERVAL_MS,
+    retentionBounds,
     shouldPoll,
     validateRetention,
     workerOverdue,
+    type RetentionKey,
 } from '../../lib/backups';
 import { cn } from '../../lib/cn';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
@@ -57,6 +60,30 @@ interface SettingsForm {
     remote_weekly_weeks: string;
     remote_monthly_months: string;
     remote_yearly_years: string;
+}
+
+const retentionKeys = Object.keys(retentionBounds) as RetentionKey[];
+
+function lowersRetention(form: SettingsForm, settings: BackupSettings): boolean {
+    return retentionKeys.some((key) => Number(form[key]) < settings[key]);
+}
+
+const retentionLabels: Record<RetentionKey, string> = {
+    local_daily_days: 'Lokal harian (hari)',
+    local_weekly_weeks: 'Lokal mingguan (minggu)',
+    local_monthly_months: 'Lokal bulanan (bulan)',
+    local_yearly_years: 'Lokal tahunan (tahun)',
+    remote_daily_days: 'R2 harian (hari)',
+    remote_weekly_weeks: 'R2 mingguan (minggu)',
+    remote_monthly_months: 'R2 bulanan (bulan)',
+    remote_yearly_years: 'R2 tahunan (tahun)',
+};
+
+function retentionChanges(form: SettingsForm, settings: BackupSettings): string {
+    return retentionKeys
+        .filter((key) => Number(form[key]) < settings[key])
+        .map((key) => `${retentionLabels[key]}: ${settings[key]} → ${form[key]}`)
+        .join('; ');
 }
 
 function formFromSettings(settings: BackupSettings): SettingsForm {
@@ -88,6 +115,7 @@ function SettingsCard({
     const queryClient = useQueryClient();
     const [form, setForm] = useState<SettingsForm>(() => formFromSettings(settings));
     const [errors, setErrors] = useState<Record<string, string>>({});
+    const [pendingSave, setPendingSave] = useState<(() => void) | null>(null);
 
     const update = <K extends keyof SettingsForm>(key: K, value: SettingsForm[K]): void => {
         setForm((current) => ({ ...current, [key]: value }));
@@ -140,6 +168,12 @@ function SettingsCard({
         setErrors(fieldErrors);
 
         if (Object.keys(fieldErrors).length > 0) {
+            return;
+        }
+
+        if (lowersRetention(form, settings)) {
+            setPendingSave(() => () => save.mutate());
+
             return;
         }
 
@@ -336,6 +370,19 @@ function SettingsCard({
                     </Button>
                 </div>
             </CardBody>
+            <ConfirmDialog
+                open={pendingSave !== null}
+                onClose={() => setPendingSave(null)}
+                onConfirm={() => {
+                    const saveNow = pendingSave;
+                    setPendingSave(null);
+                    saveNow?.();
+                }}
+                title="Turunkan retensi backup?"
+                description={`Retensi turun: ${retentionChanges(form, settings)}. Arsip backup lama akan dihapus permanen dan tidak dapat dikembalikan.`}
+                confirmLabel="Hapus arsip lama"
+                loading={save.isPending}
+            />
         </Card>
     );
 }

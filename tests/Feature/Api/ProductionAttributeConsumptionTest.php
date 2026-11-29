@@ -20,9 +20,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
 
 class ProductionAttributeConsumptionTest extends TestCase
 {
+    use CreatesBranchesAndUsers;
     use RefreshDatabase;
 
     private Branch $branch;
@@ -486,22 +488,6 @@ class ProductionAttributeConsumptionTest extends TestCase
             ->where('reference_id', $order->id)
             ->where('type', $type)
             ->count();
-    }
-
-    private function branch(string $name): Branch
-    {
-        return Branch::create([
-            'name' => $name,
-            'code' => Str::upper(Str::random(6)),
-        ]);
-    }
-
-    private function user(string $role, ?Branch $branch): User
-    {
-        return User::factory()->create([
-            'role' => $role,
-            'branch_id' => $branch?->id,
-        ]);
     }
 
     private function material(string $name, ProductCategory $category, string $unit): Material

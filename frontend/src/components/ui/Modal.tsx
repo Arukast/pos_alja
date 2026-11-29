@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 
 import { cn } from '../../lib/cn';
+import { trapDialogTab } from '../../lib/focusTrap';
 
 export type ModalSize = 'sm' | 'md' | 'lg' | 'xl';
 
@@ -11,6 +12,7 @@ const sizes: Record<ModalSize, string> = {
     lg: 'max-w-2xl',
     xl: 'max-w-4xl',
 };
+
 
 export function Modal({
     open,
@@ -34,6 +36,7 @@ export function Modal({
     const dialogRef = useRef<HTMLDialogElement>(null);
     const titleId = useId();
     const descriptionId = useId();
+    const hasBody = children !== null && children !== undefined && children !== false;
 
     useEffect(() => {
         const dialog = dialogRef.current;
@@ -114,6 +117,7 @@ export function Modal({
                     onClose();
                 }
             }}
+            onKeyDown={(event) => trapDialogTab(dialogRef.current, document.activeElement, event)}
             className={cn(
                 'm-auto max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] overflow-hidden rounded-2xl border border-light-border bg-light-surface p-0 text-light-text shadow-card backdrop:bg-brand-dark/55 dark:backdrop:bg-black/70 dark:border-surface-300 dark:bg-surface-700 dark:text-gray-100 dark:shadow-none',
                 sizes[size]
@@ -134,15 +138,20 @@ export function Modal({
                     <button
                         type="button"
                         aria-label="Tutup dialog"
-                        className="rounded-lg p-1 text-light-muted transition hover:bg-light-surface-2 hover:text-light-text dark:text-gray-400 dark:hover:bg-surface-500 dark:hover:text-gray-100"
+                        className="flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg p-2 text-light-muted transition hover:bg-light-surface-2 hover:text-light-text focus-visible:ring-2 focus-visible:ring-brand-fill focus-visible:ring-offset-2 focus-visible:ring-offset-light-bg focus-visible:outline-none sm:p-1 dark:text-gray-400 dark:hover:bg-surface-500 dark:hover:text-gray-100 dark:focus-visible:ring-offset-surface-900"
                         onClick={onClose}
                     >
                         <X className="h-4 w-4" />
                     </button>
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">{children}</div>
+                {hasBody ? <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">{children}</div> : null}
                 {footer ? (
-                    <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-light-border px-5 py-4 dark:border-surface-300">
+                    <div
+                        className={cn(
+                            'flex shrink-0 flex-wrap justify-end gap-3 sm:gap-2 px-5 py-4',
+                            hasBody ? 'border-t border-light-border dark:border-surface-300' : ''
+                        )}
+                    >
                         {footer}
                     </div>
                 ) : null}

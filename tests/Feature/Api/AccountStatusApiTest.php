@@ -73,9 +73,15 @@ class AccountStatusApiTest extends TestCase
         $ownerOnBranch = $this->user('owner', $this->branchOne);
         $this->branchOne->update(['is_active' => false]);
 
-        $this->actingAs($owner)->getJson('/api/v1/auth/me')->assertOk();
-        $this->actingAs($owner)->getJson('/api/v1/users')->assertOk();
-        $this->actingAs($ownerOnBranch)->getJson('/api/v1/auth/me')->assertOk();
+        $this->actingAs($owner)->getJson('/api/v1/auth/me')->assertOk()
+            ->assertJsonPath('user.id', $owner->id)
+            ->assertJsonPath('user.role', 'owner');
+        $this->actingAs($owner)->getJson('/api/v1/users')->assertOk()
+            ->assertJsonFragment(['id' => $owner->id])
+            ->assertJsonFragment(['id' => $ownerOnBranch->id]);
+        $this->actingAs($ownerOnBranch)->getJson('/api/v1/auth/me')->assertOk()
+            ->assertJsonPath('user.id', $ownerOnBranch->id)
+            ->assertJsonPath('user.branch.id', $this->branchOne->id);
         $this->actingAs($ownerOnBranch)->getJson('/api/v1/users')->assertOk();
     }
 
@@ -84,8 +90,12 @@ class AccountStatusApiTest extends TestCase
         $owner = $this->user('owner', $this->branchOne);
         $this->branchOne->delete();
 
-        $this->actingAs($owner)->getJson('/api/v1/auth/me')->assertOk();
-        $this->actingAs($owner)->getJson('/api/v1/users')->assertOk();
+        $this->actingAs($owner)->getJson('/api/v1/auth/me')->assertOk()
+            ->assertJsonPath('user.id', $owner->id)
+            ->assertJsonPath('user.role', 'owner');
+        $this->actingAs($owner)->getJson('/api/v1/users')->assertOk()
+            ->assertJsonFragment(['id' => $owner->id])
+            ->assertJsonFragment(['role' => 'owner']);
     }
 
     public function test_non_owner_with_null_branch_is_not_401ed(): void
@@ -141,7 +151,11 @@ class AccountStatusApiTest extends TestCase
 
         $this->actingAs($manager)
             ->patchJson("/api/v1/users/{$own->id}/status")
-            ->assertOk();
+            ->assertOk()
+            ->assertJsonPath('user.id', $own->id)
+            ->assertJsonPath('user.is_active', false);
+
+        $this->assertDatabaseHas('users', ['id' => $own->id, 'is_active' => false]);
 
         $this->actingAs($manager)
             ->patchJson("/api/v1/users/{$other->id}/status")

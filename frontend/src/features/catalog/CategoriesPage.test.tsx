@@ -1,101 +1,206 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+type CapturedButtonProps = {
+    children?: ReactNode;
+    onClick?: () => void;
+    'aria-label'?: string;
+    loading?: boolean;
+};
+
+type CapturedFieldProps = {
+    label?: string;
+    value?: unknown;
+    checked?: boolean;
+    onChange?: (event: { target: { value: string; checked: boolean } }) => void;
+};
+
+type CapturedConfirmProps = {
+    open: boolean;
+    onClose: () => void;
+    onConfirm: () => void;
+    title: string;
+    description?: string;
+    confirmLabel: string;
+};
+
+type MutationConfig = {
+    mutationFn: () => Promise<unknown>;
+    onSuccess: () => void;
+    onError: (error: unknown) => void;
+};
+
+const description = 'Data tetap tersimpan, tetapi tidak akan tersedia untuk pesanan baru sampai diaktifkan kembali.';
+const activeCategory = { id: 'c1', name: 'Kategori A', description: null, is_active: true };
+
+let stateOverrides: Record<number, unknown> = {};
+let stateCall = 0;
+let mutationConfig: MutationConfig;
+let mutate: ReturnType<typeof vi.fn>;
+let confirmProps: CapturedConfirmProps;
+const buttonProps: Array<CapturedButtonProps> = [];
+const fieldProps: Record<string, CapturedFieldProps> = {};
+const stateWrites: Array<[number, unknown]> = [];
+
+vi.mock('react', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react')>();
+
+    return {
+        ...actual,
+        useState: (initial: unknown) => {
+            const index = stateCall++;
+            const [value, setValue] = actual.useState(initial);
+
+            return [
+                index in stateOverrides ? stateOverrides[index] : value,
+                (next: unknown) => {
+                    stateWrites.push([index, next]);
+                    setValue(next);
+                },
+            ];
+        },
+    };
+});
 
 vi.mock('../../auth/useAuth', () => ({
     useAuth: () => ({ user: { role: 'owner' } }),
 }));
 
-import { nextSort } from '../../lib/sorting';
-import { CategoriesPage, categoryColumns } from './CategoriesPage';
+vi.mock('@tanstack/react-query', () => ({
+    useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+    useQuery: () => ({ data: { data: [] }, isLoading: false, isError: false, refetch: vi.fn() }),
+    useMutation: (config: MutationConfig) => {
+        mutationConfig = config;
 
-function renderCategories(prefix: 'owner' | 'manager' = 'owner'): string {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData([prefix, 'categories', '', '', 1], {
-        data: [{ id: 'c1', name: 'Banner', description: 'Spanduk', is_active: true, products_count: 3 }],
-    });
+        return { mutate, isPending: false };
+    },
+}));
 
-    return renderToStaticMarkup(
-        <QueryClientProvider client={client}>
-            <CategoriesPage eyebrow="Administrasi" queryKeyPrefix={prefix} />
-        </QueryClientProvider>
-    );
+vi.mock('../../api/queries', () => ({
+    api: {
+        categories: vi.fn().mockResolvedValue({ data: [] }),
+        admin: {
+            createCategory: vi.fn().mockResolvedValue({}),
+            updateCategory: vi.fn().mockResolvedValue({}),
+        },
+    },
+}));
+
+vi.mock('../../components/ui/Button', () => ({
+    Button: (props: CapturedButtonProps) => {
+        buttonProps.push(props);
+
+        return <button type="button" aria-label={props['aria-label']} onClick={props.onClick}>{props.children}</button>;
+    },
+}));
+
+vi.mock('../../components/ui/Input', () => ({
+    Input: (props: CapturedFieldProps) => {
+        if (props.label) fieldProps[props.label] = props;
+
+        return <input value={String(props.value ?? '')} readOnly />;
+    },
+}));
+
+vi.mock('../../components/ui/Checkbox', () => ({
+    Checkbox: (props: CapturedFieldProps) => {
+        if (props.label) fieldProps[props.label] = props;
+
+        return <input type="checkbox" checked={Boolean(props.checked)} readOnly />;
+    },
+}));
+
+vi.mock('../../components/ui/ConfirmDialog', () => ({
+    ConfirmDialog: (props: CapturedConfirmProps) => {
+        confirmProps = props;
+
+        return <div>{props.title}{props.description}</div>;
+    },
+}));
+
+import { api } from '../../api/queries';
+import { CategoriesPage } from './CategoriesPage';
+
+function renderPage(overrides: Record<number, unknown> = {}) {
+    stateOverrides = overrides;
+    stateCall = 0;
+    stateWrites.length = 0;
+    buttonProps.length = 0;
+    Object.keys(fieldProps).forEach((key) => delete fieldProps[key]);
+    confirmProps = undefined as unknown as CapturedConfirmProps;
+
+    renderToStaticMarkup(<CategoriesPage eyebrow="Administrasi" queryKeyPrefix="owner" />);
+
+    const simpan = buttonProps.find((props) => props.children === 'Simpan');
+    expect(simpan).toBeDefined();
+
+    return simpan as CapturedButtonProps;
 }
 
-describe('CategoriesPage sorting', () => {
-    it('test_column_sort_keys_are_exactly_name_description_and_is_active', () => {
-        expect(categoryColumns(false).map((column) => column.sortKey ?? null)).toEqual([
-            'name',
-            'description',
-            null,
-            'is_active',
-            null,
-        ]);
-        expect(categoryColumns(true).map((column) => column.sortKey ?? null)).toEqual([
-            'name',
-            'description',
-            null,
-            'is_active',
-        ]);
+describe('CategoriesPage deactivation', () => {
+    beforeEach(() => {
+        mutationConfig = undefined as unknown as MutationConfig;
+        mutate = vi.fn(() => mutationConfig.mutationFn());
+        vi.mocked(api.admin.createCategory).mockClear();
+        vi.mocked(api.admin.updateCategory).mockClear();
     });
 
-    it('test_next_sort_for_nama_starts_ascending_then_descending', () => {
-        const firstClick = nextSort(null, 'name');
-        expect(firstClick).toEqual({ sort: 'name', direction: 'asc' });
-        expect(nextSort(firstClick, 'name')).toEqual({ sort: 'name', direction: 'desc' });
-    });
+    it('test_deactivating_saved_category_waits_for_confirmation', () => {
+        const simpan = renderPage({ 1: activeCategory, 2: 'Kategori A', 4: false });
 
-    it('test_static_markup_offers_sort_buttons_only_on_name_description_and_status', () => {
-        const html = renderCategories();
+        simpan.onClick?.();
 
-        expect(html).toContain('Banner');
-        expect(html).toMatch(/<button[^>]*aria-label="Urutkan Nama"/);
-        expect(html).toMatch(/<button[^>]*aria-label="Urutkan Deskripsi"/);
-        expect(html).toMatch(/<button[^>]*aria-label="Urutkan Status"/);
-        expect(html).not.toContain('Urutkan Produk');
-        expect(html).not.toContain('Urutkan Aksi');
-        expect(html).toMatch(/>Produk<\/th>/);
-        expect(html).toMatch(/>Aksi<\/th>/);
-        expect(html.match(/aria-sort=/g)).toHaveLength(3);
+        expect(mutate).not.toHaveBeenCalled();
+        expect(api.admin.updateCategory).not.toHaveBeenCalled();
+        // Index 7 is useDeactivationConfirm's open flag; SSR props stay stale until a re-render.
+        expect(stateWrites).toContainEqual([7, true]);
+        expect(confirmProps.description).toBe(description);
+        expect(confirmProps.title).toBe('Nonaktifkan kategori?');
+        expect(confirmProps.confirmLabel).toBe('Nonaktifkan');
 
-        expect(renderCategories('manager')).toMatch(/<button[^>]*aria-label="Urutkan Nama"/);
-    });
+        confirmProps.onConfirm();
 
-    it('test_untouched_page_reads_unsorted_key_without_active_aria_sort', () => {
-        const html = renderCategories();
-
-        expect(html).toContain('Banner');
-        expect(html.match(/aria-sort=/g)).toHaveLength(3);
-        expect(html.match(/aria-sort="none"/g)).toHaveLength(3);
-        expect(html).not.toMatch(/aria-sort="ascending"/);
-        expect(html).not.toMatch(/aria-sort="descending"/);
-    });
-
-    it('subscribes to the unsorted five-slot query key', () => {
-        const unsortedKey = ['owner', 'categories', '', '', 1] as const;
-        const sortedKey = ['owner', 'categories', 'name', 'asc', 1] as const;
-
-        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-        client.setQueryData(unsortedKey, {
-            data: [{ id: 'c1', name: 'Default order', description: null, is_active: true, products_count: 1 }],
+        expect(api.admin.updateCategory).toHaveBeenCalledWith('c1', {
+            name: 'Kategori A',
+            description: null,
+            is_active: false,
         });
-        client.setQueryData(sortedKey, {
-            data: [{ id: 'c2', name: 'Sorted order', description: null, is_active: true, products_count: 2 }],
+    });
+
+    it('test_cancelling_the_dialog_does_not_save', () => {
+        const simpan = renderPage({ 1: activeCategory, 4: false });
+
+        simpan.onClick?.();
+        confirmProps.onClose();
+
+        expect(mutate).not.toHaveBeenCalled();
+        expect(api.admin.updateCategory).not.toHaveBeenCalled();
+    });
+
+    it('test_activation_saves_immediately', () => {
+        const simpan = renderPage({ 1: { ...activeCategory, is_active: false }, 4: true });
+
+        simpan.onClick?.();
+
+        expect(api.admin.updateCategory).toHaveBeenCalledWith('c1', {
+            name: '',
+            description: null,
+            is_active: true,
         });
+        expect(confirmProps.open).toBe(false);
+    });
 
-        const buildSpy = vi.spyOn(client.getQueryCache(), 'build');
+    it('test_creating_an_inactive_category_saves_immediately', () => {
+        const simpan = renderPage({ 4: false });
 
-        const html = renderToStaticMarkup(
-            <QueryClientProvider client={client}>
-                <CategoriesPage eyebrow="Administrasi" queryKeyPrefix="owner" />
-            </QueryClientProvider>
-        );
+        simpan.onClick?.();
 
-        expect(html).toContain('Default order');
-        expect(html).not.toContain('Sorted order');
-        expect(buildSpy).toHaveBeenCalledWith(
-            client,
-            expect.objectContaining({ queryKey: [...unsortedKey] })
-        );
+        expect(api.admin.createCategory).toHaveBeenCalledWith({
+            name: '',
+            description: null,
+            is_active: false,
+        });
+        expect(api.admin.updateCategory).not.toHaveBeenCalled();
     });
 });

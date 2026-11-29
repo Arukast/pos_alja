@@ -8,11 +8,12 @@ use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
 
 class UserApiTest extends TestCase
 {
+    use CreatesBranchesAndUsers;
     use RefreshDatabase;
 
     private Branch $branchOne;
@@ -436,14 +437,6 @@ class UserApiTest extends TestCase
             ->firstOrFail();
 
         $this->assertArrayNotHasKey('password', $log->payload ?? []);
-    }
-
-    private function branch(string $name): Branch
-    {
-        return Branch::create([
-            'name' => $name,
-            'code' => Str::upper(Str::random(6)),
-        ]);
     }
 
     private function user(string $role, ?Branch $branch, array $overrides = []): User
