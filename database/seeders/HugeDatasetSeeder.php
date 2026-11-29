@@ -460,7 +460,7 @@ class HugeDatasetSeeder extends Seeder
                                 }
 
                                 foreach ($selectedMaterials as $attribute) {
-                                    if ($attribute->material_id === null || ! $isArea || ! $order->wasRecentlyCreated) {
+                                    if ($attribute->material_id === null || ! $order->wasRecentlyCreated) {
                                         continue;
                                     }
 
@@ -471,7 +471,7 @@ class HugeDatasetSeeder extends Seeder
                                         type: 'usage',
                                         reason: 'bahan_atribut',
                                         referenceType: 'order_attribute',
-                                        referenceId: $order->id.'-'.$attribute->id,
+                                        referenceId: $order->id,
                                         loggedAt: $loggedAt,
                                         added: 0.0,
                                         used: $attributeQuantities[$attribute->id] * $quantity,
@@ -528,9 +528,11 @@ class HugeDatasetSeeder extends Seeder
                                         'payment_method' => $paymentMethods[($day + $inv + $branchIndex) % count($paymentMethods)],
                                         'type' => 'settlement',
                                         'cashier_name' => $cashier->name,
-                                        'created_at' => $createdTime->toIso8601String(),
                                     ]
-                                );
+                                )->forceFill([
+                                    'created_at' => $createdTime,
+                                    'updated_at' => $createdTime,
+                                ])->saveQuietly();
                             } elseif ($status === 1) {
                                 $dpRate = [0.3, 0.4, 0.5][($day + $inv + $branchIndex) % 3];
                                 $dpAmount = round($invoiceGrandTotal * $dpRate, 2);
@@ -544,9 +546,11 @@ class HugeDatasetSeeder extends Seeder
                                         'payment_method' => $paymentMethods[($day + $inv + $branchIndex) % count($paymentMethods)],
                                         'type' => 'down_payment',
                                         'cashier_name' => $cashier->name,
-                                        'created_at' => $createdTime->toIso8601String(),
                                     ]
-                                );
+                                )->forceFill([
+                                    'created_at' => $createdTime,
+                                    'updated_at' => $createdTime,
+                                ])->saveQuietly();
                             }
 
                             $invoice->update([

@@ -30,6 +30,7 @@ use Database\Seeders\PrintShopCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Ramsey\Uuid\Uuid;
 use Tests\TestCase;
 
 class SeedersTest extends TestCase
@@ -470,20 +471,27 @@ class SeedersTest extends TestCase
         $this->assertSame(0, Order::query()->where('customer_type', 'Mitra')->count());
     }
 
-    public function test_huge_m2_attribute_linked_material_consumption_uses_count_times_quantity(): void
+    public function test_huge_attribute_linked_material_consumption_uses_count_times_quantity_for_all_units(): void
     {
         (new HugeDatasetSeeder(days: 3))->run();
         $expected = 0.0;
+        $nonAreaOrders = 0;
 
-        foreach (Order::query()->whereHas('product', fn ($query) => $query->where('selling_unit', 'm2'))->get() as $order) {
+        foreach (Order::query()->get() as $order) {
+            $isArea = $order->product->selling_unit === 'm2';
+
             foreach ($order->attribute_quantities as $attributeId => $count) {
                 $attribute = Attribute::query()->findOrFail($attributeId);
                 if ($attribute->name === 'Laminating Glossy') {
                     $expected += $count * $order->quantity;
+                    if (! $isArea) {
+                        $nonAreaOrders++;
+                    }
                 }
             }
         }
         $this->assertGreaterThan(0.0, $expected);
+        $this->assertGreaterThan(0, $nonAreaOrders);
 
         $linkedMaterialId = Material::query()->where('name', 'Laminating Cair')->sole()->id;
         $actual = (float) StockLedger::query()
@@ -492,6 +500,38 @@ class SeedersTest extends TestCase
             ->sum('used_stock');
 
         $this->assertEqualsWithDelta($expected, $actual, 0.01);
+    }
+
+    public function test_huge_seeded_ledger_reference_ids_are_uuids(): void
+    {
+        (new HugeDatasetSeeder(days: 3))->run();
+
+        $referenceIds = StockLedger::query()->whereNotNull('reference_id')->pluck('reference_id')->all();
+        $this->assertNotEmpty($referenceIds);
+
+        foreach ($referenceIds as $referenceId) {
+            $this->assertTrue(Uuid::isValid((string) $referenceId), "Invalid UUID: {$referenceId}");
+        }
+    }
+
+    public function test_huge_seeded_payment_created_at_uses_anchor_date(): void
+    {
+        $days = 3;
+        (new HugeDatasetSeeder(days: $days))->run();
+
+        $anchor = Carbon::parse(HugeDatasetSeeder::ANCHOR_DATE);
+        $start = $anchor->copy()->subDays($days - 1)->toDateString();
+        $end = $anchor->toDateString();
+        $payments = Payment::query()->with('invoice')->get();
+        $this->assertNotEmpty($payments);
+
+        foreach ($payments as $payment) {
+            $paymentDate = Carbon::parse($payment->created_at)->toDateString();
+
+            $this->assertSame($payment->invoice->created_date, $paymentDate);
+            $this->assertGreaterThanOrEqual($start, $paymentDate);
+            $this->assertLessThanOrEqual($end, $paymentDate);
+        }
     }
 
     public function test_huge_ledger_rows_reconcile_with_branch_stock(): void
