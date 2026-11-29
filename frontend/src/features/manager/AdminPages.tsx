@@ -16,6 +16,7 @@ import { AdjustMaterialModal } from '../catalog/AdjustMaterialModal';
 import { MaterialActiveToggle } from '../catalog/MaterialActiveToggle';
 import { MinimumStockInline } from '../catalog/MinimumStockInline';
 import { RestockMaterialButton } from '../catalog/RestockMaterialButton';
+import { MaterialBranchPriceModal } from '../owner/AdminPages';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
@@ -154,8 +155,13 @@ export function ManagerUsersPage() {
 }
 
 export function ManagerMaterialsPage() {
+    const { user: authUser } = useAuth();
     const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
     const [lowStock, setLowStock] = useState(false);
+    const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
+        null
+    );
+    const [priceTarget, setPriceTarget] = useState<Material | null>(null);
     const materialCount = useQuery({
         queryKey: ['manager', 'materials', 'count'],
         queryFn: () => api.materials({ page: 1, per_page: 1 }),
@@ -363,9 +369,22 @@ export function ManagerMaterialsPage() {
             ]}
             fields={fields}
             rowLabel={(material) => material.name}
+            notice={notice}
+            onNoticeChange={setNotice}
             create={(values) => api.admin.createMaterial(values)}
             rowActions={(material) => (
                 <>
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={`Atur harga ${material.name}`}
+                        onClick={() => {
+                            setNotice(null);
+                            setPriceTarget(material);
+                        }}
+                    >
+                        Atur harga
+                    </Button>
                     {material.stocks.length > 0 ? (
                         <MaterialActiveToggle
                             scope="branch"
@@ -382,59 +401,70 @@ export function ManagerMaterialsPage() {
             )}
             createLabel="Tambah bahan"
             footer={
-                <Card>
-                    <CardHeader>
-                        <h2 className="font-semibold">Pergerakan stok terbaru</h2>
-                    </CardHeader>
-                    <CardBody>
-                        {ledgers.isLoading ? (
-                            <div role="status" className="flex items-center justify-center py-6">
-                                <Spinner className="text-brand-primary h-5 w-5" />
-                            </div>
-                        ) : ledgers.isError ? (
-                            <EmptyState
-                                title="Pergerakan stok gagal dimuat"
-                                description="Periksa koneksi lalu coba lagi."
-                                action={
-                                    <Button variant="secondary" onClick={() => ledgers.refetch()}>
-                                        Coba lagi
-                                    </Button>
-                                }
-                            />
-                        ) : (
-                            <Table ariaLabel="Pergerakan stok terbaru">
-                                <TableHead>
-                                    <TableRow>
-                                        <TableHeaderCell>Tanggal</TableHeaderCell>
-                                        <TableHeaderCell>Bahan</TableHeaderCell>
-                                        <TableHeaderCell className="hidden sm:table-cell">Ditambahkan</TableHeaderCell>
-                                        <TableHeaderCell>Digunakan</TableHeaderCell>
-                                        <TableHeaderCell>Tersisa</TableHeaderCell>
-                                    </TableRow>
-                                </TableHead>
-                                <TableBody>
-                                    {ledgerRows.length === 0 ? (
-                                        <TableEmpty colSpan={5}>
-                                            Belum ada pergerakan stok.
-                                        </TableEmpty>
-                                    ) : (
-                                        ledgerRows.map((ledger) => (
-                                            <TableRow key={ledger.id}>
-                                                <TableCell className="whitespace-nowrap">
-                                                    {formatDate(ledger.logged_at)}
-                                                </TableCell>
-                                                <TableCell>{ledger.material?.name ?? '-'}</TableCell>
-                                                <TableCell className="hidden sm:table-cell">{ledgerQuantity(ledger.added_stock, ledger.material?.unit)}</TableCell>
-                                                <TableCell>{ledgerQuantity(ledger.used_stock, ledger.material?.unit)}</TableCell>
-                                                <TableCell>{quantityWithUnit(ledger.remaining_stock, ledger.material?.unit)}</TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-                        )}
-                    </CardBody>
-                </Card>
+                <>
+                    <Card>
+                        <CardHeader>
+                            <h2 className="font-semibold">Pergerakan stok terbaru</h2>
+                        </CardHeader>
+                        <CardBody>
+                            {ledgers.isLoading ? (
+                                <div role="status" className="flex items-center justify-center py-6">
+                                    <Spinner className="text-brand-primary h-5 w-5" />
+                                </div>
+                            ) : ledgers.isError ? (
+                                <EmptyState
+                                    title="Pergerakan stok gagal dimuat"
+                                    description="Periksa koneksi lalu coba lagi."
+                                    action={
+                                        <Button variant="secondary" onClick={() => ledgers.refetch()}>
+                                            Coba lagi
+                                        </Button>
+                                    }
+                                />
+                            ) : (
+                                <Table ariaLabel="Pergerakan stok terbaru">
+                                    <TableHead>
+                                        <TableRow>
+                                            <TableHeaderCell>Tanggal</TableHeaderCell>
+                                            <TableHeaderCell>Bahan</TableHeaderCell>
+                                            <TableHeaderCell className="hidden sm:table-cell">Ditambahkan</TableHeaderCell>
+                                            <TableHeaderCell>Digunakan</TableHeaderCell>
+                                            <TableHeaderCell>Tersisa</TableHeaderCell>
+                                        </TableRow>
+                                    </TableHead>
+                                    <TableBody>
+                                        {ledgerRows.length === 0 ? (
+                                            <TableEmpty colSpan={5}>
+                                                Belum ada pergerakan stok.
+                                            </TableEmpty>
+                                        ) : (
+                                            ledgerRows.map((ledger) => (
+                                                <TableRow key={ledger.id}>
+                                                    <TableCell className="whitespace-nowrap">
+                                                        {formatDate(ledger.logged_at)}
+                                                    </TableCell>
+                                                    <TableCell>{ledger.material?.name ?? '-'}</TableCell>
+                                                    <TableCell className="hidden sm:table-cell">{ledgerQuantity(ledger.added_stock, ledger.material?.unit)}</TableCell>
+                                                    <TableCell>{ledgerQuantity(ledger.used_stock, ledger.material?.unit)}</TableCell>
+                                                    <TableCell>{quantityWithUnit(ledger.remaining_stock, ledger.material?.unit)}</TableCell>
+                                                </TableRow>
+                                            ))
+                                        )}
+                                    </TableBody>
+                                </Table>
+                            )}
+                        </CardBody>
+                    </Card>
+                    {priceTarget ? (
+                        <MaterialBranchPriceModal
+                            material={priceTarget}
+                            fixedBranchId={authUser?.branch?.id ?? ''}
+                            queryKeyPrefix="manager"
+                            onClose={() => setPriceTarget(null)}
+                            onNotice={setNotice}
+                        />
+                    ) : null}
+                </>
             }
         />
     );
