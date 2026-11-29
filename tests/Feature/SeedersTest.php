@@ -31,6 +31,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Ramsey\Uuid\Uuid;
+use ReflectionMethod;
 use Tests\TestCase;
 
 class SeedersTest extends TestCase
@@ -219,6 +220,13 @@ class SeedersTest extends TestCase
 
         $this->assertSame($dpBefore, Decimal::money($downPaymentInvoice->dp_amount));
         $this->assertSame($receivableBefore, Decimal::money($downPaymentInvoice->accounts_receivable));
+    }
+
+    public function test_huge_seeder_default_days_is_thirty(): void
+    {
+        $constructor = new ReflectionMethod(HugeDatasetSeeder::class, '__construct');
+
+        $this->assertSame(30, $constructor->getParameters()[0]->getDefaultValue());
     }
 
     public function test_huge_dataset_seeder_with_capped_days_produces_valid_structure(): void
