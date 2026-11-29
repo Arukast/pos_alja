@@ -1,8 +1,32 @@
 import { api } from '../../api/queries';
 import { CUSTOMER_INSTITUTIONS, type Customer } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
-import { CrudPage, type CrudField } from '../../components/admin/CrudPage';
+import { CrudPage, type CrudField, type FormValues } from '../../components/admin/CrudPage';
 import { canEditCustomer } from './customerAccess';
+
+const DUPLICATE_CONFIRMATION = 'Pelanggan dengan nama atau telepon ini sudah ada. Tetap simpan sebagai pelanggan baru?';
+
+async function createCustomerWithDuplicateCheck(values: FormValues): Promise<unknown> {
+    const name = String(values.name ?? '');
+    const phone = String(values.phone ?? '');
+    let rows: Customer[] = [];
+
+    try {
+        rows = (await api.customers({ search: name })).data;
+    } catch {
+        // A failed advisory lookup must not block saving the customer.
+    }
+
+    const suspected = rows.some(
+        (row) => row.name.toLowerCase() === name.toLowerCase() || (phone !== '' && row.phone === phone)
+    );
+
+    if (suspected && !window.confirm(DUPLICATE_CONFIRMATION)) {
+        throw new Error(DUPLICATE_CONFIRMATION);
+    }
+
+    return api.createCustomer(values);
+}
 
 const DEFAULT_INSTITUTION = 'Masyarakat/Retail';
 const KNOWN_INSTITUTIONS = new Set<string>(CUSTOMER_INSTITUTIONS);
@@ -59,7 +83,7 @@ export function CustomerManagementPage() {
                 { header: 'Telepon', sortKey: 'phone', cell: (customer) => customer.phone ?? '-' },
             ]}
             fields={fields}
-            create={editable ? (values) => api.createCustomer(values) : undefined}
+            create={editable ? createCustomerWithDuplicateCheck : undefined}
             update={editable ? (id, values) => api.updateCustomer(id, values) : undefined}
             canEditRow={() => editable}
             createLabel="Tambah Pelanggan"
