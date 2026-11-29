@@ -195,6 +195,29 @@ class SeedersTest extends TestCase
         $this->assertSame($before, $counts());
     }
 
+    public function test_original_seeded_down_payment_invoice_has_matching_payment_row(): void
+    {
+        $this->app->make(DatabaseSeeder::class)->seedOriginal();
+
+        $downPaymentInvoice = Invoice::query()->where('status', 1)->sole();
+        $paidInvoice = Invoice::query()->where('status', 2)->sole();
+
+        $this->assertSame(1, $downPaymentInvoice->payments()->where('type', 'down_payment')->count());
+        $this->assertSame(
+            Decimal::money($downPaymentInvoice->dp_amount),
+            Decimal::money($downPaymentInvoice->payments()->where('type', 'down_payment')->sole()->amount)
+        );
+        $this->assertSame(1, $paidInvoice->payments()->where('type', 'settlement')->count());
+        $this->assertSame(0, $paidInvoice->payments()->where('type', 'down_payment')->count());
+
+        $dpBefore = Decimal::money($downPaymentInvoice->dp_amount);
+        $receivableBefore = Decimal::money($downPaymentInvoice->accounts_receivable);
+        $downPaymentInvoice->recalculatePayments();
+
+        $this->assertSame($dpBefore, Decimal::money($downPaymentInvoice->dp_amount));
+        $this->assertSame($receivableBefore, Decimal::money($downPaymentInvoice->accounts_receivable));
+    }
+
     public function test_huge_dataset_seeder_with_capped_days_produces_valid_structure(): void
     {
         $connection = DB::connection();

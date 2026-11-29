@@ -308,6 +308,19 @@ class DatabaseSeeder extends Seeder
                 ]
             );
 
+            if ($sample['status'] === 1) {
+                Payment::firstOrCreate(
+                    ['invoice_id' => $invoice->id, 'type' => 'down_payment'],
+                    [
+                        'branch_id' => $branchMain->id,
+                        'user_id' => $cashierUser->id,
+                        'amount' => $dpAmount,
+                        'payment_method' => 'Cash',
+                        'cashier_name' => $cashierUser->name,
+                    ]
+                );
+            }
+
             if ($sample['status'] === 2) {
                 Payment::firstOrCreate(
                     ['invoice_id' => $invoice->id, 'type' => 'settlement'],
