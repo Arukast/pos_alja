@@ -13,6 +13,7 @@ use App\Models\Invoice;
 use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\Order;
+use App\Models\Payment;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductQuantityDiscount;
@@ -27,6 +28,7 @@ use Database\Seeders\HugeDatasetSeeder;
 use Database\Seeders\MinimalUserSeeder;
 use Database\Seeders\PrintShopCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -233,47 +235,94 @@ class SeedersTest extends TestCase
 
             $this->assertSame(3, User::query()->where('role', 'owner')->count());
             $this->assertSame(3, User::query()->where('role', 'owner')->whereNull('branch_id')->count());
+            $this->assertSame(count(PrintShopCatalog::branches()) * 3, User::query()->where('role', 'manager')->count());
+            foreach (['cashier', 'designer', 'production'] as $role) {
+                $this->assertSame(
+                    count(PrintShopCatalog::branches()) * 10,
+                    User::query()->where('role', $role)->count()
+                );
+            }
 
-            $branchIds = Branch::query()->pluck('id')->all();
-            $this->assertCount(3, $branchIds);
-            foreach (User::query()->where('role', '!=', 'owner')->get() as $user) {
+            $branchIds = Branch::query()->orderBy('code')->pluck('id')->all();
+            $this->assertCount(count(PrintShopCatalog::branches()), $branchIds);
+            foreach (User::query()->where('role', '!=', 'owner')->orderBy('email')->get() as $user) {
                 $this->assertContains($user->branch_id, $branchIds);
             }
 
-            foreach (Product::query()->inRandomOrder()->limit(5)->get() as $product) {
+            $this->assertSame(count(PrintShopCatalog::products()), Product::query()->count());
+            $this->assertSame(count(PrintShopCatalog::materials()), Material::query()->count());
+            $this->assertSame(
+                count(PrintShopCatalog::attributes()) * count(PrintShopCatalog::branches()),
+                Attribute::query()->count()
+            );
+            $this->assertSame(count(PrintShopCatalog::customers()), Customer::query()->count());
+
+            foreach (Product::query()->orderBy('name')->limit(5)->get() as $product) {
                 $this->assertSame(1, preg_match('/^\d+\.\d{2}$/', Decimal::money($product->price)));
                 $this->assertSame(1, preg_match('/^\d+\.\d{2}$/', Decimal::money($product->cost)));
                 $this->assertIsBool($product->requires_material);
                 $this->assertIsBool($product->uses_attributes);
             }
 
-            foreach (Product::query()->where('requires_material', true)->get() as $product) {
+            foreach (Product::query()->where('requires_material', true)->orderBy('name')->get() as $product) {
                 $this->assertTrue($product->materials()->exists());
             }
 
-            foreach (Product::query()->where('uses_attributes', true)->inRandomOrder()->limit(7)->get() as $product) {
+            foreach (Product::query()->where('uses_attributes', true)->orderBy('name')->limit(7)->get() as $product) {
                 $linkedBranchIds = $product->compatibleAttributes()->pluck('branch_id')->unique()->all();
                 foreach ($branchIds as $branchId) {
                     $this->assertContains($branchId, $linkedBranchIds);
                 }
             }
 
-            foreach (Branch::query()->inRandomOrder()->limit(3)->get() as $branch) {
+            foreach (Branch::query()->orderBy('code')->get() as $branch) {
                 $this->assertSame('10.00', Decimal::money($branch->reseller_discount_percent));
             }
 
-            foreach (Customer::query()->inRandomOrder()->limit(5)->get() as $customer) {
+            foreach (Customer::query()->orderBy('phone')->limit(5)->get() as $customer) {
                 $this->assertIsArray($customer->institutions);
                 $this->assertNotEmpty($customer->institutions);
                 $this->assertSame($customer->institutions[0], $customer->institution);
                 $this->assertContains($customer->institution, Customer::INSTITUTIONS);
             }
 
-            foreach (Invoice::query()->inRandomOrder()->limit(5)->get() as $invoice) {
+            foreach (Invoice::query()->orderBy('invoice_number')->limit(5)->get() as $invoice) {
                 $this->assertContains($invoice->institution, Customer::INSTITUTIONS);
             }
 
-            $selectedOrder = Order::query()->whereNotNull('width')->whereNotNull('length')->first();
+            $firstOrders = Order::query()
+                ->join('invoices', 'invoices.id', '=', 'orders.invoice_id')
+                ->orderBy('invoices.invoice_number')
+                ->limit(5)
+                ->get(['orders.*']);
+            $this->assertCount(5, $firstOrders);
+
+            foreach ($firstOrders as $order) {
+                $quote = (new QuotePricingService)->calculate([
+                    'product_id' => $order->product_id,
+                    'material_id' => $order->material_id,
+                    'branch_id' => $order->invoice->branch_id,
+                    'customer_type' => $order->customer_type,
+                    'quantity' => $order->quantity,
+                    'width' => $order->width ?? 0,
+                    'length' => $order->length ?? 0,
+                    'selected_attributes' => $order->selected_attributes,
+                    'attribute_quantities' => $order->attribute_quantities,
+                ]);
+
+                $this->assertSame($quote['unit_price'], Decimal::money($order->unit_price));
+                $this->assertSame($quote['subtotal'], Decimal::money($order->subtotal));
+                $this->assertSame($quote['cost'], Decimal::money($order->cost));
+                $this->assertSame($quote['profit'], Decimal::money($order->profit));
+            }
+
+            $selectedOrder = Order::query()
+                ->join('invoices', 'invoices.id', '=', 'orders.invoice_id')
+                ->whereNotNull('orders.width')
+                ->whereNotNull('orders.length')
+                ->orderBy('invoices.invoice_number')
+                ->get(['orders.*'])
+                ->first();
             $this->assertNotNull($selectedOrder);
             $this->assertIsArray($selectedOrder->selected_attributes);
             $this->assertNotEmpty($selectedOrder->selected_attributes);
@@ -292,7 +341,7 @@ class SeedersTest extends TestCase
                 $this->assertGreaterThan(0, $count);
             }
 
-            foreach (Order::query()->whereNotNull('selected_attributes')->inRandomOrder()->limit(5)->get() as $order) {
+            foreach (Order::query()->whereNotNull('selected_attributes')->orderBy('id')->limit(5)->get() as $order) {
                 $allowedIds = $order->product
                     ->compatibleAttributes()
                     ->where('attributes.branch_id', $order->invoice->branch_id)
@@ -305,7 +354,7 @@ class SeedersTest extends TestCase
             }
 
             $dates = [];
-            foreach (Invoice::query()->inRandomOrder()->limit(5)->get() as $invoice) {
+            foreach (Invoice::query()->orderBy('invoice_number')->limit(5)->get() as $invoice) {
                 foreach ([$invoice->created_date, $invoice->deadline, $invoice->pickup_date, $invoice->dp_date, $invoice->payment_date] as $date) {
                     if ($date !== null) {
                         $dates[] = $date;
@@ -313,7 +362,7 @@ class SeedersTest extends TestCase
                 }
             }
 
-            foreach (Order::query()->inRandomOrder()->limit(5)->get() as $order) {
+            foreach (Order::query()->orderBy('id')->limit(5)->get() as $order) {
                 foreach ([$order->ordered_at, $order->pickup_date] as $date) {
                     if ($date !== null) {
                         $dates[] = $date;
@@ -321,15 +370,15 @@ class SeedersTest extends TestCase
                 }
             }
 
-            foreach (Expense::query()->inRandomOrder()->limit(5)->get() as $expense) {
+            foreach (Expense::query()->orderBy('id')->limit(5)->get() as $expense) {
                 $dates[] = $expense->incurred_at;
             }
 
-            foreach (WastedMaterial::query()->inRandomOrder()->limit(5)->get() as $waste) {
+            foreach (WastedMaterial::query()->orderBy('id')->limit(5)->get() as $waste) {
                 $dates[] = $waste->logged_at;
             }
 
-            foreach (StockLedger::query()->inRandomOrder()->limit(5)->get() as $ledger) {
+            foreach (StockLedger::query()->orderBy('id')->limit(5)->get() as $ledger) {
                 $dates[] = $ledger->logged_at;
             }
 
@@ -346,6 +395,133 @@ class SeedersTest extends TestCase
         }
 
         $this->assertSame($dispatcher, $connection->getEventDispatcher());
+    }
+
+    private function snapshotBusinessFields(): array
+    {
+        return [
+            'branches' => Branch::query()->orderBy('code')->get(['code', 'name', 'phone'])->toArray(),
+            'users' => User::query()->orderBy('email')->get(['email', 'role'])->toArray(),
+            'products' => Product::query()->orderBy('name')->get(['name', 'selling_unit', 'price', 'cost'])->toArray(),
+            'materials' => Material::query()->orderBy('name')->get(['name', 'unit', 'price', 'cost'])->toArray(),
+            'attributes' => Attribute::query()->orderBy('name')->get(['name', 'type', 'price'])->toArray(),
+            'customers' => Customer::query()->orderBy('phone')->get(['name', 'phone', 'institution'])->toArray(),
+            'invoices' => Invoice::query()->orderBy('invoice_number')->get(['invoice_number', 'status', 'grand_total', 'total_cost', 'total_profit'])->toArray(),
+            'orders' => Order::query()
+                ->join('invoices', 'invoices.id', '=', 'orders.invoice_id')
+                ->orderBy('invoices.invoice_number')
+                ->get([
+                    'invoices.invoice_number', 'orders.unit_price', 'orders.subtotal', 'orders.cost',
+                    'orders.profit', 'orders.reseller_discount_percent', 'orders.quantity_discount_percent',
+                    'orders.discount_amount', 'orders.quantity', 'orders.status',
+                ])->toArray(),
+            'payments' => Payment::query()->orderBy('amount')->get(['amount', 'payment_method', 'type'])->toArray(),
+            'ledgers' => StockLedger::query()->orderBy('logged_at')->get(['logged_at', 'type', 'added_stock', 'used_stock', 'wasted_stock'])->toArray(),
+        ];
+    }
+
+    public function test_huge_seeder_second_run_is_a_no_op(): void
+    {
+        (new HugeDatasetSeeder(days: 2))->run();
+        $before = $this->snapshotBusinessFields();
+        (new HugeDatasetSeeder(days: 2))->run();
+        $this->assertSame($before, $this->snapshotBusinessFields());
+        $this->assertSame(3, User::query()->where('role', 'owner')->count());
+    }
+
+    public function test_huge_seeder_business_fields_are_deterministic_for_same_days(): void
+    {
+        (new HugeDatasetSeeder(days: 2))->run();
+        $first = $this->snapshotBusinessFields();
+
+        foreach ([
+            'stock_ledgers', 'wasted_materials', 'purchase_items', 'purchases', 'payments',
+            'orders', 'invoices', 'expenses', 'material_branch_stock', 'attribute_product',
+            'attribute_type_product', 'material_product', 'attributes',
+            'product_quantity_discounts', 'products', 'materials', 'product_categories',
+            'customers', 'users', 'attribute_types', 'branches',
+        ] as $table) {
+            DB::table($table)->delete();
+        }
+
+        (new HugeDatasetSeeder(days: 2))->run();
+        $this->assertSame($first, $this->snapshotBusinessFields());
+    }
+
+    public function test_huge_seeder_uses_fixed_anchor_date(): void
+    {
+        (new HugeDatasetSeeder(days: 1))->run();
+        $invoice = Invoice::query()->orderBy('invoice_number')->firstOrFail();
+        $anchor = Carbon::parse(HugeDatasetSeeder::ANCHOR_DATE);
+
+        $this->assertSame($anchor->toDateString(), $invoice->created_date);
+        $this->assertStringContainsString($anchor->format('Ymd'), $invoice->invoice_number);
+    }
+
+    public function test_huge_seeded_reseller_lines_use_exact_reseller_string(): void
+    {
+        (new HugeDatasetSeeder(days: 3))->run();
+
+        $resellerOrders = Order::query()->where('customer_type', 'Reseller')->get();
+        $this->assertNotEmpty($resellerOrders);
+        foreach ($resellerOrders as $order) {
+            $this->assertSame('10.00', Decimal::money($order->reseller_discount_percent));
+        }
+        $this->assertSame(0, Order::query()->where('customer_type', 'Mitra')->count());
+    }
+
+    public function test_huge_m2_attribute_linked_material_consumption_uses_count_times_quantity(): void
+    {
+        (new HugeDatasetSeeder(days: 3))->run();
+        $expected = 0.0;
+
+        foreach (Order::query()->whereHas('product', fn ($query) => $query->where('selling_unit', 'm2'))->get() as $order) {
+            foreach ($order->attribute_quantities as $attributeId => $count) {
+                $attribute = Attribute::query()->findOrFail($attributeId);
+                if ($attribute->name === 'Laminating Glossy') {
+                    $expected += $count * $order->quantity;
+                }
+            }
+        }
+        $this->assertGreaterThan(0.0, $expected);
+
+        $linkedMaterialId = Material::query()->where('name', 'Laminating Cair')->sole()->id;
+        $actual = (float) StockLedger::query()
+            ->where('material_id', $linkedMaterialId)
+            ->where('type', 'usage')
+            ->sum('used_stock');
+
+        $this->assertEqualsWithDelta($expected, $actual, 0.01);
+    }
+
+    public function test_huge_ledger_rows_reconcile_with_branch_stock(): void
+    {
+        (new HugeDatasetSeeder(days: 2))->run();
+        $baseStock = array_column(PrintShopCatalog::materials(), 'current_stock', 'name');
+
+        foreach (MaterialBranchStock::query()->get() as $stock) {
+            $materialName = Material::query()->findOrFail($stock->material_id)->name;
+            $ledgers = StockLedger::query()
+                ->where('branch_id', $stock->branch_id)
+                ->where('material_id', $stock->material_id);
+
+            $this->assertEqualsWithDelta(
+                $baseStock[$materialName] + (float) $ledgers->sum('added_stock')
+                    - (float) $ledgers->sum('used_stock') - (float) $ledgers->sum('wasted_stock'),
+                (float) $stock->current_stock,
+                0.01
+            );
+        }
+    }
+
+    public function test_huge_reseed_does_not_reuse_soft_deleted_natural_key(): void
+    {
+        (new HugeDatasetSeeder(days: 1))->run();
+        Product::query()->where('name', 'Jasa Desain Logo')->sole()->delete();
+        (new HugeDatasetSeeder(days: 1))->run();
+
+        $this->assertSame(1, Product::query()->where('name', 'Jasa Desain Logo')->count());
+        $this->assertSame(1, Product::onlyTrashed()->where('name', 'Jasa Desain Logo')->count());
     }
 
     public function test_minimal_user_seeder_creates_one_user_per_valid_role_with_branch_scope(): void
