@@ -15,8 +15,10 @@ use App\Models\Payment;
 use App\Models\ProductCategory;
 use App\Models\User;
 use App\Models\WastedMaterial;
+use App\Modules\Reporting\Actions\ExportReport;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use ReflectionMethod;
 use Tests\TestCase;
 
 class ReportApiTest extends TestCase
@@ -408,6 +410,33 @@ class ReportApiTest extends TestCase
         // Waste quantity is 2 in setUp; the global material cost of 10000 must not be used.
         $this->assertSame(2 * 90.0, (float) $report['total_hpp'] - (float) $report['invoice_cost_total']);
         $this->assertSame('180.00', $report['wasted_cost_total']);
+    }
+
+    public function test_export_waste_rows_use_the_branch_cost_override(): void
+    {
+        MaterialBranchStock::create([
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchOne->id,
+            'current_stock' => 0,
+            'min_stock' => 0,
+            'cost' => 90,
+        ]);
+
+        $export = app(ExportReport::class);
+        $buildReport = new ReflectionMethod($export, 'buildReport');
+        $buildReport->setAccessible(true);
+        $today = now()->toDateString();
+
+        foreach (['base-cost', 'net-profit'] as $type) {
+            $report = $buildReport->invoke($export, $type, $this->branchOne->id, 'Branch One', $today, $today);
+            $wasteSection = collect($report['sections'])
+                ->first(fn (array $section): bool => $section['title'] === 'Bahan Terbuang');
+
+            $this->assertNotNull($wasteSection);
+            $row = $wasteSection['rows'][0];
+            // Waste quantity is 2 in setUp; the global material cost of 10000 must not be used.
+            $this->assertSame('180.00', (string) end($row));
+        }
     }
 
     public function test_owner_reports_tolerate_waste_from_a_soft_deleted_material(): void

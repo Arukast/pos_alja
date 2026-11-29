@@ -35,7 +35,7 @@ final class RestoreProduct
                     array_merge($product->toArray(), $product->auditSnapshot()),
                 );
 
-                $relations = ['category', 'materials', 'attributeTypes', 'compatibleAttributes.typeInfo'];
+                $relations = ['branch', 'category', 'materials', 'attributeTypes', 'compatibleAttributes.typeInfo'];
 
                 return $product->fresh($relations) ?? $product->load($relations);
             });

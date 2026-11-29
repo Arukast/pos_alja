@@ -586,7 +586,7 @@ sequenceDiagram
         loop Each item
             API->>DB: Lock branch stock, increment current_stock
             API->>DB: Insert stock ledger type purchase
-            API->>DB: Update materials.cost from positive unit_cost (last positive wins)
+            API->>DB: Update branch material_branch_stock.cost from positive unit_cost (last positive wins; global materials.cost unchanged)
         end
         API->>DB: Insert audit log, COMMIT
         API-->>SPA: Purchase 201

@@ -84,6 +84,7 @@ final class QuoteOptionsController extends Controller
                             );
                     })
                     ->with([
+                        'branch',
                         'category',
                         'materials',
                         'attributeTypes',
