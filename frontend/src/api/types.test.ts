@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Quote } from './queries';
-import type { Order } from './types';
+import type { MaterialStock, Order, Product } from './types';
 import { CUSTOMER_INSTITUTIONS } from './types';
 
 describe('CUSTOMER_INSTITUTIONS', () => {
@@ -60,5 +60,54 @@ describe('quantity discount contract', () => {
 
         expect(order.quantity_discount_percent).toBe('5.00');
         expect(order.discount_amount).toBe('125000.00');
+    });
+});
+
+describe('branch-scoped catalog contract', () => {
+    const product = {
+        id: 'prod-1',
+        name: 'Banner Vinyl',
+        selling_unit: 'm2',
+        price: '25000.00',
+        is_active: true,
+        branch_id: 'br-1',
+        branch_name: 'Cabang Pusat',
+        category: null,
+        materials: [],
+        material_ids: [],
+        requires_material: false,
+        uses_attributes: false,
+        attribute_types: [],
+        attribute_type_ids: [],
+        compatible_attributes: [],
+        attribute_ids: [],
+    } satisfies Product;
+
+    const stock = {
+        branch_id: 'br-1',
+        branch_name: 'Cabang Pusat',
+        current_stock: '10.00',
+        min_stock: '2.00',
+        price: '12000.00',
+        cost: '7000.00',
+        is_active: true,
+        is_low_stock: false,
+    } satisfies MaterialStock;
+
+    it('types product branch fields as required with a nullable name', () => {
+        const globalProduct: Product = { ...product, branch_name: null };
+
+        expect(product.branch_id).toBe('br-1');
+        expect(product.branch_name).toBe('Cabang Pusat');
+        expect(globalProduct.branch_name).toBeNull();
+    });
+
+    it('types material stock prices as nullable decimal strings', () => {
+        const unpricedStock: MaterialStock = { ...stock, price: null, cost: null };
+
+        expect(stock.price).toBe('12000.00');
+        expect(stock.cost).toBe('7000.00');
+        expect(unpricedStock.price).toBeNull();
+        expect(unpricedStock.cost).toBeNull();
     });
 });

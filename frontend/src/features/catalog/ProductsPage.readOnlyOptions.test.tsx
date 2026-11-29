@@ -105,6 +105,8 @@ describe('read-only product modal compatibility options', () => {
             name: 'Spanduk',
             selling_unit: 'pcs',
             price: '0.00',
+            branch_id: 'b1',
+            branch_name: null,
             is_active: true,
             category: null,
             materials: [material],
