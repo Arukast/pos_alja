@@ -71,4 +71,9 @@ final class MaterialPolicy
     {
         return $user->role === 'owner';
     }
+
+    public function copy(User $user): bool
+    {
+        return $user->role === 'owner';
+    }
 }

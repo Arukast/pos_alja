@@ -64,6 +64,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::put('/products/{product}', [ProductController::class, 'update']);
         Route::delete('/products/{product}', [ProductController::class, 'destroy']);
         Route::post('/products/{product}/restore', [ProductController::class, 'restore']);
+        Route::post('/products/{product}/copy', [ProductController::class, 'copy']);
         Route::get('/materials', [MaterialController::class, 'index']);
         Route::get('/product-quantity-discounts', [ProductQuantityDiscountController::class, 'index']);
         Route::get('/stock-ledgers', [StockLedgerController::class, 'index']);
@@ -73,6 +74,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::put('/materials/{material}', [MaterialController::class, 'update']);
         Route::delete('/materials/{material}', [MaterialController::class, 'destroy']);
         Route::post('/materials/{material}/restore', [MaterialController::class, 'restore']);
+        Route::post('/materials/{material}/copy', [MaterialController::class, 'copy']);
         Route::post('/materials/{material}/stock', [MaterialController::class, 'stock']);
         Route::post('/materials/{material}/adjustments', [MaterialController::class, 'adjust']);
         Route::post('/materials/{material}/activate', [MaterialController::class, 'activate']);
@@ -89,6 +91,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
         Route::post('/attributes', [AttributeController::class, 'store']);
         Route::put('/attributes/{attribute}', [AttributeController::class, 'update']);
+        Route::post('/attributes/{attribute}/copy', [AttributeController::class, 'copy']);
 
         Route::post('/attribute-types', [AttributeTypeController::class, 'store']);
         Route::put('/attribute-types/{type}', [AttributeTypeController::class, 'update']);

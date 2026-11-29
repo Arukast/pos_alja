@@ -7,10 +7,12 @@ namespace App\Modules\Catalog\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\User;
+use App\Modules\Catalog\Actions\CopyProduct;
 use App\Modules\Catalog\Actions\CreateProduct;
 use App\Modules\Catalog\Actions\DeleteProduct;
 use App\Modules\Catalog\Actions\RestoreProduct;
 use App\Modules\Catalog\Actions\UpdateProduct;
+use App\Modules\Catalog\Http\Requests\CopyProductRequest;
 use App\Modules\Catalog\Http\Requests\StoreProductRequest;
 use App\Modules\Catalog\Http\Requests\UpdateProductRequest;
 use App\Modules\Catalog\Http\Resources\ProductResource;
@@ -107,6 +109,24 @@ final class ProductController extends Controller
         $action->execute($product, $actor);
 
         return response()->noContent();
+    }
+
+    public function copy(
+        CopyProductRequest $request,
+        Product $product,
+        CopyProduct $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $copy = $action->execute($product, (string) $request->validated('branch_id'), $actor);
+
+        return response()->json([
+            'product' => new ProductResource($copy),
+        ], 201);
     }
 
     public function restore(Request $request, string $product, RestoreProduct $action): JsonResponse

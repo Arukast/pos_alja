@@ -2209,6 +2209,270 @@ class CatalogWriteApiTest extends TestCase
         );
     }
 
+    public function test_copy_actions_are_independent_and_do_not_copy_stock(): void
+    {
+        $type = AttributeType::query()->where('slug', 'finishing')->firstOrFail();
+        $attribute = Attribute::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Glossy',
+            'type' => 'finishing',
+            'price' => '5000.00',
+            'cost' => '2000.00',
+            'material_id' => $this->material->id,
+        ]);
+
+        $this->product->update([
+            'price' => '150000.00',
+            'cost' => '60000.00',
+            'is_active' => true,
+            'requires_material' => true,
+            'uses_attributes' => true,
+        ]);
+        $this->product->materials()->attach([$this->material->id]);
+        $this->product->attributeTypes()->attach([$type->id]);
+        $this->product->compatibleAttributes()->attach([$attribute->id]);
+        $tier = ProductQuantityDiscount::query()->create([
+            'product_id' => $this->product->id,
+            'min_qty' => 10,
+            'discount_percent' => '5.50',
+        ]);
+
+        MaterialBranchStock::query()
+            ->where('material_id', $this->material->id)
+            ->where('branch_id', $this->branchOne->id)
+            ->update(['price' => 15000, 'cost' => 7000]);
+
+        $productCopy = $this->actingAs($this->owner)
+            ->postJson("/api/v1/products/{$this->product->id}/copy", ['branch_id' => $this->branchTwo->id])
+            ->assertCreated()
+            ->json('product');
+
+        $this->assertNotSame($this->product->id, $productCopy['id']);
+        $this->assertSame($this->branchTwo->id, $productCopy['branch_id']);
+        $this->assertSame('Vinyl Banner', $productCopy['name']);
+        $this->assertSame('150000.00', $productCopy['price']);
+        $this->assertSame('60000.00', $productCopy['cost']);
+        $this->assertSame([$this->material->id], $productCopy['material_ids']);
+        $this->assertSame([$type->id], $productCopy['attribute_type_ids']);
+        $this->assertSame([$attribute->id], $productCopy['attribute_ids']);
+        $this->assertCount(1, $productCopy['tiers']);
+        $this->assertNotSame($tier->id, $productCopy['tiers'][0]['id']);
+        $this->assertSame(10, $productCopy['tiers'][0]['min_qty']);
+        $this->assertSame('5.50', $productCopy['tiers'][0]['discount_percent']);
+        $this->assertDatabaseHas('product_quantity_discounts', [
+            'product_id' => $productCopy['id'],
+            'min_qty' => 10,
+            'discount_percent' => 5.5,
+        ]);
+
+        foreach ([
+            ['material_product', 'material_id', $this->material->id],
+            ['attribute_type_product', 'attribute_type_id', $type->id],
+            ['attribute_product', 'attribute_id', $attribute->id],
+        ] as [$table, $column, $id]) {
+            $this->assertDatabaseHas($table, [
+                'product_id' => $productCopy['id'],
+                $column => $id,
+            ]);
+        }
+
+        $attributeCopy = $this->actingAs($this->owner)
+            ->postJson("/api/v1/attributes/{$attribute->id}/copy", ['branch_id' => $this->branchTwo->id])
+            ->assertCreated()
+            ->json('attribute');
+
+        $this->assertNotSame($attribute->id, $attributeCopy['id']);
+        $this->assertSame($this->branchTwo->id, $attributeCopy['branch_id']);
+        $this->assertSame('Glossy', $attributeCopy['name']);
+        $this->assertSame('finishing', $attributeCopy['type']);
+        $this->assertSame('5000.00', $attributeCopy['price']);
+        $this->assertSame('2000.00', $attributeCopy['cost']);
+        $this->assertSame($this->material->id, $attributeCopy['material_id']);
+
+        $materialCopy = $this->actingAs($this->owner)
+            ->postJson("/api/v1/materials/{$this->material->id}/copy", [
+                'branch_id' => $this->branchTwo->id,
+                'source_branch_id' => $this->branchOne->id,
+            ])
+            ->assertCreated()
+            ->json('material');
+
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchTwo->id,
+            'current_stock' => 0,
+            'min_stock' => 1,
+            'price' => 15000,
+            'cost' => 7000,
+            'is_active' => true,
+        ]);
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchOne->id,
+            'current_stock' => 5,
+        ]);
+        $this->assertDatabaseHas('materials', [
+            'id' => $this->material->id,
+            'price' => 2000,
+            'cost' => 1000,
+        ]);
+
+        $branchTwoStock = collect($materialCopy['stocks'])->firstWhere('branch_id', $this->branchTwo->id);
+        $this->assertNotNull($branchTwoStock);
+        $this->assertSame(0.0, (float) $branchTwoStock['current_stock']);
+        $this->assertSame('15000.00', $branchTwoStock['price']);
+        $this->assertSame('7000.00', $branchTwoStock['cost']);
+
+        $this->actingAs($this->owner)->putJson("/api/v1/products/{$this->product->id}", [
+            'name' => 'Source Renamed',
+            'product_category_id' => $this->category->id,
+            'selling_unit' => 'm2',
+            'price' => '1',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('products', ['id' => $productCopy['id'], 'name' => 'Vinyl Banner']);
+        $this->assertDatabaseHas('products', ['id' => $this->product->id, 'name' => 'Source Renamed']);
+    }
+
+    public function test_copy_actions_are_owner_only_and_validate_branch(): void
+    {
+        $attribute = Attribute::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Glossy',
+            'type' => 'finishing',
+            'price' => 5000,
+            'cost' => 2000,
+        ]);
+
+        $endpoints = [
+            "/api/v1/products/{$this->product->id}/copy" => ['branch_id' => $this->branchTwo->id],
+            "/api/v1/attributes/{$attribute->id}/copy" => ['branch_id' => $this->branchTwo->id],
+            "/api/v1/materials/{$this->material->id}/copy" => [
+                'branch_id' => $this->branchTwo->id,
+                'source_branch_id' => $this->branchOne->id,
+            ],
+        ];
+
+        foreach ($endpoints as $path => $body) {
+            $this->postJson($path, $body)->assertUnauthorized();
+        }
+
+        $designer = $this->user('designer', $this->branchOne);
+        $production = $this->user('production', $this->branchOne);
+
+        foreach ([$this->manager, $this->cashier, $designer, $production] as $actor) {
+            foreach ($endpoints as $path => $body) {
+                $this->actingAs($actor)->postJson($path, $body)->assertForbidden();
+            }
+        }
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/products/{$this->product->id}/copy", ['branch_id' => (string) Str::uuid()])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/attributes/{$attribute->id}/copy", [])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/materials/{$this->material->id}/copy", [
+                'branch_id' => $this->branchTwo->id,
+                'source_branch_id' => (string) Str::uuid(),
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('source_branch_id');
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/materials/{$this->material->id}/copy", [
+                'branch_id' => $this->branchOne->id,
+                'source_branch_id' => $this->branchOne->id,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('source_branch_id');
+
+        $this->assertDatabaseMissing('products', ['branch_id' => $this->branchTwo->id]);
+        $this->assertDatabaseMissing('attributes', ['branch_id' => $this->branchTwo->id]);
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchTwo->id,
+            'current_stock' => 7,
+        ]);
+    }
+
+    public function test_material_copy_audits_and_activates_an_existing_zero_stock_row(): void
+    {
+        $this->actingAs($this->owner)->postJson("/api/v1/materials/{$this->otherMaterial->id}/activate", [
+            'branch_id' => $this->branchTwo->id,
+            'initial_stock' => 4,
+            'min_stock' => 3,
+        ])->assertOk();
+
+        $row = MaterialBranchStock::query()
+            ->where('material_id', $this->otherMaterial->id)
+            ->where('branch_id', $this->branchTwo->id)
+            ->firstOrFail();
+        $row->update(['is_active' => false]);
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/materials/{$this->otherMaterial->id}/copy", [
+                'branch_id' => $this->branchTwo->id,
+                'source_branch_id' => $this->branchOne->id,
+            ])
+            ->assertCreated();
+
+        $fresh = $row->fresh();
+        $this->assertTrue((bool) $fresh->is_active);
+        $this->assertSame(0.0, (float) $fresh->current_stock);
+        $this->assertSame(3.0, (float) $fresh->min_stock);
+        $this->assertSame(1000.0, (float) $fresh->price);
+        $this->assertSame(500.0, (float) $fresh->cost);
+        $this->assertSame(1, MaterialBranchStock::query()
+            ->where('material_id', $this->otherMaterial->id)
+            ->where('branch_id', $this->branchTwo->id)
+            ->count());
+
+        $log = ActivityLog::query()
+            ->where('model_type', Material::class)
+            ->where('model_id', $this->otherMaterial->id)
+            ->where('description', 'Menyalin bahan ke cabang: Paper Roll')
+            ->firstOrFail();
+
+        $this->assertSame($this->owner->id, $log->user_id);
+        $this->assertSame($this->branchTwo->id, $log->branch_id);
+        $this->assertSame($this->branchOne->id, $log->payload['source_branch_id']);
+        $this->assertSame('1000.00', $log->payload['price']);
+        $this->assertSame('500.00', $log->payload['cost']);
+
+        $this->actingAs($this->owner)->patchJson("/api/v1/materials/{$this->otherMaterial->id}/branch-price", [
+            'branch_id' => $this->branchOne->id,
+            'price' => '9999',
+            'cost' => '8888',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->otherMaterial->id,
+            'branch_id' => $this->branchTwo->id,
+            'price' => 1000,
+            'cost' => 500,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/materials/{$this->otherMaterial->id}/copy", [
+                'branch_id' => $this->branchOne->id,
+                'source_branch_id' => $this->branchTwo->id,
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->otherMaterial->id,
+            'branch_id' => $this->branchOne->id,
+            'current_stock' => 0,
+            'min_stock' => 0,
+            'price' => 1000,
+            'cost' => 500,
+            'is_active' => true,
+        ]);
+    }
+
     private function branch(string $name): Branch
     {
         return Branch::create([
