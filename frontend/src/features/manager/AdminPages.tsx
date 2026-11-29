@@ -496,7 +496,7 @@ export function ManagerFinishingPage() {
 }
 
 export function ManagerProductsPage() {
-    return <ProductsPage eyebrow="Konfigurasi" queryKeyPrefix="manager" readOnly />;
+    return <ProductsPage eyebrow="Konfigurasi" queryKeyPrefix="manager" />;
 }
 
 export function ManagerLeaderboardPage() {

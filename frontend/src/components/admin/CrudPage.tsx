@@ -34,7 +34,7 @@ export interface CrudField<T> {
     labelFor?: (values: FormValues) => string;
     disabledWhen?: (values: FormValues) => boolean;
     hideWhen?: (values: FormValues) => boolean;
-    render?: (values: FormValues, setValues: (values: FormValues) => void, errors: Record<string, string>) => ReactNode;
+    render?: (values: FormValues, setValues: (values: FormValues) => void, errors: Record<string, string>, disabled: boolean) => ReactNode;
     hideOnEdit?: boolean;
     min?: string | number;
     max?: string | number;
@@ -513,7 +513,7 @@ export function CrudPage<T extends { id: string }>({
                         }
 
                         if (field.type === 'custom') {
-                            return <div key={field.key}>{field.render?.(values, setValues, errors) ?? null}</div>;
+                            return <div key={field.key}>{field.render?.(values, setValues, errors, readOnly) ?? null}</div>;
                         }
 
                         return (

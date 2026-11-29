@@ -4,24 +4,28 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../components/ui/Modal', () => ({
-    Modal: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    Modal: ({ children, title, footer }: { children: ReactNode; title: string; footer?: ReactNode }) => (
+        <div>{title}{children}{footer}</div>
+    ),
 }));
 
 vi.mock('../../auth/useAuth', () => ({
-    useAuth: () => ({ user: { role: 'manager' } }),
+    useAuth: () => ({
+        user: { role: 'manager', branch: { id: 'b1', name: 'Cabang Satu', code: null } },
+    }),
 }));
 
 import { ProductTiersField } from './ProductTiersField';
 import { ManagerProductsPage } from '../manager/AdminPages';
 
 describe('products page', () => {
-    it('test_manager_product_modal_is_read_only_and_shows_tiers', () => {
+    it('test_manager_product_form_is_editable_and_has_no_branch_picker', () => {
         const tiers = [{ id: 't1', min_qty: 100, discount_percent: '15.00' }];
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         client.setQueryData(['manager', 'products', '', '', '', 'name', 'asc', 1], {
             data: [{
                 id: 'p1', name: 'Spanduk', selling_unit: 'pcs', is_active: true,
-                price: '125000.00', cost: '80000.00',
+                price: '125000.00', cost: '80000.00', branch_id: 'b1', branch_name: 'Cabang Satu',
                 category: { id: 'c1', name: 'Banner', is_active: true },
                 materials: [], material_ids: [], requires_material: false, uses_attributes: false,
                 attribute_types: [], attribute_type_ids: [], compatible_attributes: [], attribute_ids: [],
@@ -37,23 +41,31 @@ describe('products page', () => {
             </QueryClientProvider>
         );
 
-        expect(html).toContain('>Lihat</button>');
+        expect(html).toContain('>Tambah produk</button>');
+        expect(html).toContain('>Ubah</button>');
+        expect(html).not.toContain('>Lihat</button>');
+        expect(html).toContain('>Simpan</button>');
+        expect(html).toContain('>Tambah tier</button>');
+        expect(html).not.toContain('Cabang Satu');
+        expect(html).not.toContain('Cabang</label>');
+
+        const nameInput = html.match(/<input[^>]*type="text"[^>]*>/)?.[0];
+        expect(nameInput).toBeDefined();
+        expect(nameInput).not.toContain('disabled');
+
         expect(html).toContain('aria-sort="ascending"');
         expect(html).toContain('Rp 125.000');
         expect(html).toContain('Rp 80.000');
         expect(html).toMatch(/<button[^>]*aria-label="Urutkan Nama"[^>]*>/);
         expect(html).toContain('Tier Jumlah');
-        expect(html).not.toContain('>Tambah produk</button>');
-        expect(html).not.toContain('>Tambah tier</button>');
-        expect(html).not.toContain('>Simpan</button>');
-        expect(html).not.toContain('>Ubah</button>');
-        expect(html).not.toContain('>Hapus</button>');
-        expect(html).toContain('disabled');
+    });
 
-        // Static markup cannot click Lihat; the read-only modal renders exactly this field.
+    it('test_read_only_tier_field_disables_tier_editing', () => {
+        const tiers = [{ id: 't1', min_qty: 100, discount_percent: '15.00' }];
         const modalTiers = renderToStaticMarkup(
             <ProductTiersField value={tiers} onChange={vi.fn()} errors={{}} disabled />
         );
+
         expect(modalTiers).toContain('Jumlah minimum');
         expect(modalTiers).toContain('value="100"');
         expect(modalTiers).toContain('value="15.00"');
