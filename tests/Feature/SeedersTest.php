@@ -11,13 +11,16 @@ use App\Models\Customer;
 use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\Material;
+use App\Models\MaterialBranchStock;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductQuantityDiscount;
 use App\Models\StockLedger;
 use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Modules\Reporting\Queries\NetProfitQuery;
+use App\Services\QuotePricingService;
 use App\Support\Decimal;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\HugeDatasetSeeder;
@@ -37,10 +40,10 @@ class SeedersTest extends TestCase
 
         $this->app->make(DatabaseSeeder::class)->seedOriginal();
 
-        $this->assertSame(11, ProductCategory::query()->count());
-        $this->assertSame(11, Product::query()->count());
-        $this->assertSame(5, Material::query()->count());
-        $this->assertSame(6, Attribute::query()->count());
+        $this->assertSame(count(PrintShopCatalog::categories()), ProductCategory::query()->count());
+        $this->assertSame(count(PrintShopCatalog::products()), Product::query()->count());
+        $this->assertSame(count(PrintShopCatalog::materials()), Material::query()->count());
+        $this->assertSame(count(PrintShopCatalog::attributes()), Attribute::query()->count());
         $this->assertTrue(Product::query()->where('selling_unit', 'm2')->exists());
 
         foreach (Product::query()->get() as $product) {
@@ -52,12 +55,9 @@ class SeedersTest extends TestCase
             $this->assertNotSame(Decimal::money($product->price), Decimal::money($product->cost));
         }
 
-        $largeFormat = Product::query()->where('name', 'Large Format')->sole();
-        $this->assertSame('25000.00', Decimal::money($largeFormat->price));
-        $this->assertSame('8000.00', Decimal::money($largeFormat->cost));
-        $this->assertFalse(Product::query()->where('name', 'Jasa Desain')->sole()->requires_material);
-        $this->assertTrue(Product::query()->where('name', 'DTF Large Format')->sole()->requires_material);
-        $this->assertFalse(Product::query()->where('name', 'NOTA')->sole()->uses_attributes);
+        $this->assertFalse(Product::query()->where('name', 'Jasa Desain Logo')->sole()->requires_material);
+        $this->assertTrue(Product::query()->where('name', 'DTF Print 60cm')->sole()->requires_material);
+        $this->assertFalse(Product::query()->where('name', 'NOTA 1 Ply')->sole()->uses_attributes);
 
         $this->assertGreaterThan(0, DB::table('material_product')->count());
         $this->assertGreaterThan(0, DB::table('attribute_type_product')->count());
@@ -139,6 +139,60 @@ class SeedersTest extends TestCase
         $branchMain = Branch::query()->where('name', 'Main Branch (Jakarta)')->sole();
         $report = (new NetProfitQuery)->get($branchMain->id, $today, $today);
         $this->assertTrue($report['invoices']->pluck('id')->contains($completedInvoice->id));
+    }
+
+    public function test_original_seeded_order_money_matches_quote_pricing_service(): void
+    {
+        $this->app->make(DatabaseSeeder::class)->seedOriginal();
+
+        foreach (Order::query()->get() as $order) {
+            $quote = (new QuotePricingService)->calculate([
+                'product_id' => $order->product_id,
+                'material_id' => $order->material_id,
+                'branch_id' => $order->invoice->branch_id,
+                'customer_type' => $order->customer_type,
+                'quantity' => $order->quantity,
+                'width' => $order->width ?? 0,
+                'length' => $order->length ?? 0,
+                'selected_attributes' => $order->selected_attributes,
+                'attribute_quantities' => $order->attribute_quantities,
+            ]);
+
+            $this->assertSame($quote['unit_price'], Decimal::money($order->unit_price));
+            $this->assertSame($quote['subtotal'], Decimal::money($order->subtotal));
+            $this->assertSame($quote['cost'], Decimal::money($order->cost));
+            $this->assertSame($quote['profit'], Decimal::money($order->profit));
+        }
+
+        foreach (Invoice::query()->get() as $invoice) {
+            $this->assertEqualsWithDelta(
+                (float) $invoice->orders()->sum('subtotal'),
+                (float) $invoice->grand_total,
+                0.01
+            );
+        }
+    }
+
+    public function test_original_seeder_reuses_masters_on_second_run(): void
+    {
+        $seeder = $this->app->make(DatabaseSeeder::class);
+        $seeder->seedOriginal();
+
+        $counts = fn (): array => [
+            'categories' => ProductCategory::query()->count(),
+            'products' => Product::query()->count(),
+            'materials' => Material::query()->count(),
+            'attributes' => Attribute::query()->count(),
+            'customers' => Customer::query()->count(),
+            'branches' => Branch::query()->count(),
+            'stocks' => MaterialBranchStock::query()->count(),
+            'tiers' => ProductQuantityDiscount::query()->count(),
+        ];
+
+        $before = $counts();
+        $seeder->seedOriginal();
+
+        $this->assertSame($before, $counts());
     }
 
     public function test_huge_dataset_seeder_with_capped_days_produces_valid_structure(): void
