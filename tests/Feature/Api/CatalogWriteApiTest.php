@@ -2300,7 +2300,7 @@ class CatalogWriteApiTest extends TestCase
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->material->id,
             'branch_id' => $this->branchTwo->id,
-            'current_stock' => 0,
+            'current_stock' => 7,
             'min_stock' => 1,
             'price' => 15000,
             'cost' => 7000,
@@ -2319,7 +2319,7 @@ class CatalogWriteApiTest extends TestCase
 
         $branchTwoStock = collect($materialCopy['stocks'])->firstWhere('branch_id', $this->branchTwo->id);
         $this->assertNotNull($branchTwoStock);
-        $this->assertSame(0.0, (float) $branchTwoStock['current_stock']);
+        $this->assertSame(7.0, (float) $branchTwoStock['current_stock']);
         $this->assertSame('15000.00', $branchTwoStock['price']);
         $this->assertSame('7000.00', $branchTwoStock['cost']);
 
@@ -2398,7 +2398,7 @@ class CatalogWriteApiTest extends TestCase
         ]);
     }
 
-    public function test_material_copy_audits_and_activates_an_existing_zero_stock_row(): void
+    public function test_material_copy_preserves_existing_stock_and_starts_new_rows_at_zero(): void
     {
         $this->actingAs($this->owner)->postJson("/api/v1/materials/{$this->otherMaterial->id}/activate", [
             'branch_id' => $this->branchTwo->id,
@@ -2421,7 +2421,7 @@ class CatalogWriteApiTest extends TestCase
 
         $fresh = $row->fresh();
         $this->assertTrue((bool) $fresh->is_active);
-        $this->assertSame(0.0, (float) $fresh->current_stock);
+        $this->assertSame(4.0, (float) $fresh->current_stock);
         $this->assertSame(3.0, (float) $fresh->min_stock);
         $this->assertSame(1000.0, (float) $fresh->price);
         $this->assertSame(500.0, (float) $fresh->cost);
@@ -2441,6 +2441,8 @@ class CatalogWriteApiTest extends TestCase
         $this->assertSame($this->branchOne->id, $log->payload['source_branch_id']);
         $this->assertSame('1000.00', $log->payload['price']);
         $this->assertSame('500.00', $log->payload['cost']);
+        $this->assertSame('4.00', $log->payload['current_stock']);
+        $this->assertFalse($log->payload['created_stock_row']);
 
         $this->actingAs($this->owner)->patchJson("/api/v1/materials/{$this->otherMaterial->id}/branch-price", [
             'branch_id' => $this->branchOne->id,
@@ -2451,6 +2453,8 @@ class CatalogWriteApiTest extends TestCase
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->otherMaterial->id,
             'branch_id' => $this->branchTwo->id,
+            'current_stock' => 4,
+            'min_stock' => 3,
             'price' => 1000,
             'cost' => 500,
         ]);

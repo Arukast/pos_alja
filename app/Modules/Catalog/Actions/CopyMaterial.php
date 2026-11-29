@@ -34,16 +34,24 @@ final class CopyMaterial
                     ->where('branch_id', $targetBranchId)
                     ->first();
 
-                $stock = MaterialBranchStock::query()->updateOrCreate(
-                    ['material_id' => $source->id, 'branch_id' => $targetBranchId],
-                    [
+                if ($existing === null) {
+                    $stock = MaterialBranchStock::query()->create([
+                        'material_id' => $source->id,
+                        'branch_id' => $targetBranchId,
                         'price' => $money['price'],
                         'cost' => $money['cost'],
                         'current_stock' => 0,
-                        'min_stock' => $existing !== null ? $existing->min_stock : 0,
+                        'min_stock' => 0,
                         'is_active' => true,
-                    ],
-                );
+                    ]);
+                } else {
+                    $existing->update([
+                        'price' => $money['price'],
+                        'cost' => $money['cost'],
+                        'is_active' => true,
+                    ]);
+                    $stock = $existing;
+                }
 
                 $this->audit->record(
                     $actor,
@@ -55,7 +63,7 @@ final class CopyMaterial
                         'branch_id' => $targetBranchId,
                         'price' => Decimal::money($money['price']),
                         'cost' => Decimal::money($money['cost']),
-                        'current_stock' => 0,
+                        'current_stock' => Decimal::money($stock->current_stock),
                         'created_stock_row' => $existing === null,
                     ],
                     $targetBranchId,
