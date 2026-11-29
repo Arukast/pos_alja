@@ -18,6 +18,7 @@ class Product extends Model
     use HasFactory, HasUuids, SoftDeletes;
 
     protected $fillable = [
+        'branch_id',
         'name',
         'selling_unit',
         'product_category_id',
@@ -36,6 +37,14 @@ class Product extends Model
         'requires_material' => 'boolean',
         'uses_attributes' => 'boolean',
     ];
+
+    /**
+     * @return BelongsTo<Branch, $this>
+     */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
+    }
 
     /**
      * @return BelongsTo<ProductCategory, $this>

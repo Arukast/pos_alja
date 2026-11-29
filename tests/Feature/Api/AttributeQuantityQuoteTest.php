@@ -48,7 +48,8 @@ class AttributeQuantityQuoteTest extends TestCase
 
         $category = ProductCategory::create(['name' => 'Attribute Quantity Category']);
 
-        $this->product = Product::create([
+        $this->product = Product::forceCreate([
+            'branch_id' => $this->branch->id,
             'name' => 'Quantity Banner',
             'selling_unit' => 'pcs',
             'product_category_id' => $category->id,

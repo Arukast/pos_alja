@@ -20,6 +20,7 @@ use App\Modules\Reporting\Queries\SparklineQuery;
 use App\Modules\Sales\Http\Resources\ExpenseResource;
 use App\Modules\Sales\Http\Resources\InvoiceResource;
 use App\Support\Decimal;
+use App\Support\MaterialPricing;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -159,11 +160,15 @@ final class ReportController extends Controller
                 'id' => $waste->material->id,
                 'name' => $waste->material->name,
                 'unit' => $waste->material->unit,
-                'cost' => Decimal::money($waste->material->cost),
+                'cost' => Decimal::money(
+                    MaterialPricing::effective((string) $waste->material_id, $waste->branch_id)['cost']
+                ),
             ] : null,
             'quantity' => $waste->quantity,
             'wasted_cost' => Decimal::money(
-                (float) $waste->quantity * (float) ($waste->material ? $waste->material->cost : 0)
+                $waste->material === null
+                    ? 0.0
+                    : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id)['cost']
             ),
             'logged_at' => $waste->logged_at,
             'operator' => $waste->operator?->name,

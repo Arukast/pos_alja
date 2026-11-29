@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { api } from '../../api/queries';
@@ -8,6 +8,10 @@ import { PageBanner } from '../../components/PageBanner';
 import type { ResourceColumn } from '../../components/ResourceTable';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { Modal } from '../../components/ui/Modal';
+import { Select } from '../../components/ui/Select';
+import { useBranches } from '../../hooks/useBranches';
+import { errorMessage } from '../../lib/errors';
 import { formatMoney } from '../../lib/money';
 import { collectionAsPage } from '../../lib/pagination';
 import type { TableQueryParams } from '../../lib/sorting';
@@ -100,6 +104,80 @@ export function fetchAttributeTypes({ page, sort, direction }: TableQueryParams)
         .then((response) => collectionAsPage(response.data));
 }
 
+export function CopyAttributeModal({
+    attribute,
+    queryKeyPrefix,
+    onClose,
+    onNotice,
+}: {
+    attribute: Attribute;
+    queryKeyPrefix: 'owner' | 'manager';
+    onClose: () => void;
+    onNotice: (notice: { message: string; tone: 'success' | 'error' }) => void;
+}) {
+    const branches = useBranches();
+    const queryClient = useQueryClient();
+    const [branchId, setBranchId] = useState('');
+    const copy = useMutation({
+        mutationFn: (targetBranchId: string) =>
+            api.copyAttribute(attribute.id, { branch_id: targetBranchId }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['attributes'] });
+            void queryClient.invalidateQueries({ queryKey: ['attribute-types', 'product-options'] });
+            void queryClient.invalidateQueries({ queryKey: ['quote-options'] });
+            void queryClient.invalidateQueries({ queryKey: [queryKeyPrefix, 'attributes'] });
+            onNotice({ message: 'Atribut disalin.', tone: 'success' });
+            onClose();
+        },
+        onError: (error) => onNotice({ message: errorMessage(error), tone: 'error' }),
+    });
+    const branchOptions = (branches.data?.data ?? [])
+        .filter((branch) => branch.id !== attribute.branch_id)
+        .map((branch) => ({ value: branch.id, label: branch.name }));
+
+    return (
+        <Modal
+            open
+            onClose={() => {
+                if (!copy.isPending) {
+                    onClose();
+                }
+            }}
+            title={`Salin ${attribute.name}`}
+            description="Pilih cabang tujuan atribut."
+            footer={
+                <>
+                    <Button variant="secondary" disabled={copy.isPending} onClick={onClose}>
+                        Batal
+                    </Button>
+                    <Button
+                        loading={copy.isPending}
+                        disabled={!branchId}
+                        onClick={() => copy.mutate(branchId)}
+                    >
+                        Salin atribut
+                    </Button>
+                </>
+            }
+        >
+            <div className="space-y-4">
+                <Select
+                    label="Cabang"
+                    value={branchId}
+                    onChange={(event) => setBranchId(event.target.value)}
+                >
+                    <option value="">Pilih cabang</option>
+                    {branchOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                            {option.label}
+                        </option>
+                    ))}
+                </Select>
+            </div>
+        </Modal>
+    );
+}
+
 export function AttributesPage({
     eyebrow,
     queryKeyPrefix,
@@ -110,6 +188,8 @@ export function AttributesPage({
     const isManager = queryKeyPrefix === 'manager';
     const queryClient = useQueryClient();
     const [tab, setTab] = useState<'attributes' | 'types'>('attributes');
+    const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(null);
+    const [copyTarget, setCopyTarget] = useState<Attribute | null>(null);
     const { guard, dialog } = useDeactivationConfirm(tab === 'types' ? 'jenis atribut' : 'atribut');
 
     const branches = useQuery({
@@ -266,6 +346,33 @@ export function AttributesPage({
                     columns={attributeColumns(materials.data ?? [])}
                     fields={attributeFields}
                     rowLabel={(attribute) => attribute.name}
+                    notice={notice}
+                    onNoticeChange={setNotice}
+                    rowActions={(attribute) =>
+                        isManager ? null : (
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                aria-label={`Salin ${attribute.name}`}
+                                onClick={() => {
+                                    setNotice(null);
+                                    setCopyTarget(attribute);
+                                }}
+                            >
+                                Salin
+                            </Button>
+                        )
+                    }
+                    footer={
+                        !isManager && copyTarget ? (
+                            <CopyAttributeModal
+                                attribute={copyTarget}
+                                queryKeyPrefix={queryKeyPrefix}
+                                onClose={() => setCopyTarget(null)}
+                                onNotice={setNotice}
+                            />
+                        ) : null
+                    }
                     create={async (values) => {
                         const result = await api.admin.createAttribute({
                             ...attributePayload(values),

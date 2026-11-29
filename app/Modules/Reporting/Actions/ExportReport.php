@@ -18,6 +18,7 @@ use App\Modules\Reporting\Support\ExcelReportExporter;
 use App\Modules\Reporting\Support\PdfReportExporter;
 use App\Services\AuditLogger;
 use App\Support\Decimal;
+use App\Support\MaterialPricing;
 use DateTimeInterface;
 use Illuminate\Http\Response;
 use Illuminate\Support\Str;
@@ -188,7 +189,11 @@ final class ExportReport
             $waste->material->unit ?? '-',
             (string) $waste->quantity,
             $waste->operator->name ?? '-',
-            Decimal::money((float) $waste->quantity * (float) ($waste->material ? $waste->material->cost : 0)),
+            Decimal::money(
+                $waste->material === null
+                    ? 0.0
+                    : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id)['cost']
+            ),
         ])->values()->all();
 
         return [
@@ -244,7 +249,11 @@ final class ExportReport
             $waste->material->name ?? '-',
             (string) $waste->quantity,
             $waste->operator->name ?? '-',
-            Decimal::money((float) $waste->quantity * (float) ($waste->material ? $waste->material->cost : 0)),
+            Decimal::money(
+                $waste->material === null
+                    ? 0.0
+                    : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id)['cost']
+            ),
         ])->values()->all();
 
         return [

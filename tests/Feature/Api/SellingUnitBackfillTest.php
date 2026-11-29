@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Models\Branch;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use Illuminate\Database\Schema\Blueprint;
@@ -23,7 +24,9 @@ class SellingUnitBackfillTest extends TestCase
         $this->assertFalse(Schema::hasColumn('products', 'pricing_type'));
 
         $category = ProductCategory::create(['name' => 'Kertas']);
-        $product = Product::create([
+        $branch = Branch::create(['name' => 'Branch One']);
+        $product = Product::forceCreate([
+            'branch_id' => $branch->id,
             'name' => 'Kartu Nama',
             'product_category_id' => $category->id,
         ]);
@@ -34,6 +37,7 @@ class SellingUnitBackfillTest extends TestCase
     public function test_migration_backfills_area_and_unit_rows_including_soft_deleted(): void
     {
         $category = ProductCategory::create(['name' => 'Large Format']);
+        $branch = Branch::create(['name' => 'Branch One']);
         $migration = require database_path(
             'migrations/2026_11_27_000008_z_replace_product_pricing_type_with_selling_unit.php'
         );
@@ -47,6 +51,7 @@ class SellingUnitBackfillTest extends TestCase
         });
 
         $base = [
+            'branch_id' => $branch->id,
             'product_category_id' => $category->id,
             'is_active' => true,
             'requires_material' => true,

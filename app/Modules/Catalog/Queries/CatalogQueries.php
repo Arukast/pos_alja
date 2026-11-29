@@ -87,7 +87,7 @@ final class CatalogQueries
     }
 
     /**
-     * @param  array{search?: string|null, category_id?: string|null, is_active?: bool|null, include_deleted?: bool, per_page?: int, sort?: string|null, direction?: string|null}  $filters
+     * @param  array{branch_id?: string|null, search?: string|null, category_id?: string|null, is_active?: bool|null, include_deleted?: bool, per_page?: int, sort?: string|null, direction?: string|null}  $filters
      */
     public function products(User $actor, array $filters): LengthAwarePaginator
     {
@@ -99,12 +99,23 @@ final class CatalogQueries
         );
 
         $query = Product::query()->with([
+            'branch',
             'category',
             'materials',
             'attributeTypes',
             'compatibleAttributes.typeInfo',
             'quantityDiscounts',
         ]);
+
+        if ($actor->role === 'owner') {
+            $branchId = $filters['branch_id'] ?? null;
+
+            if (is_string($branchId) && $branchId !== '' && $branchId !== 'all') {
+                $query->where('branch_id', $branchId);
+            }
+        } else {
+            BranchScope::apply($query, $actor);
+        }
 
         if (($filters['include_deleted'] ?? false) === true) {
             $query->withTrashed();

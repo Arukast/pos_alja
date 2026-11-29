@@ -22,10 +22,16 @@ final class UpdateProduct
     ) {}
 
     /**
-     * @param  array{name: string, product_category_id: string, selling_unit?: string, price?: string, cost?: string, is_active?: bool, requires_material?: bool, uses_attributes?: bool, material_ids?: array<int, string>, attribute_type_ids?: array<int, string>, attribute_ids?: array<int, string>, tiers?: array<int, array{id?: string, min_qty: int, discount_percent: string}>}  $data
+     * @param  array{name: string, branch_id?: string, product_category_id: string, selling_unit?: string, price?: string, cost?: string, is_active?: bool, requires_material?: bool, uses_attributes?: bool, material_ids?: array<int, string>, attribute_type_ids?: array<int, string>, attribute_ids?: array<int, string>, tiers?: array<int, array{id?: string, min_qty: int, discount_percent: string}>}  $data
      */
     public function execute(Product $product, array $data, User $actor): Product
     {
+        if (($data['branch_id'] ?? null) !== null
+            && (string) $data['branch_id'] !== (string) $product->branch_id
+        ) {
+            abort(403);
+        }
+
         $this->composition->validate($data, $product);
 
         try {
@@ -87,7 +93,7 @@ final class UpdateProduct
 
         SafeBroadcast::orderUpdated($actor->branch_id, $actor);
 
-        return $updated->load(['category', 'materials', 'attributeTypes', 'compatibleAttributes.typeInfo', 'quantityDiscounts']);
+        return $updated->load(['branch', 'category', 'materials', 'attributeTypes', 'compatibleAttributes.typeInfo', 'quantityDiscounts']);
     }
 
     /**

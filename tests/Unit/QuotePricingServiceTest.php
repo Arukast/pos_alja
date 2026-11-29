@@ -37,9 +37,15 @@ class QuotePricingServiceTest extends TestCase
 
         $this->service = new QuotePricingService;
 
+        $this->branch = Branch::create([
+            'name' => 'Reseller Branch',
+            'reseller_discount_percent' => 10,
+        ]);
+
         $category = ProductCategory::create(['name' => 'Pricing Fixture']);
 
-        $this->product = Product::create([
+        $this->product = Product::forceCreate([
+            'branch_id' => $this->branch->id,
             'name' => 'Pricing Fixture',
             'selling_unit' => 'pcs',
             'product_category_id' => $category->id,
@@ -70,11 +76,6 @@ class QuotePricingServiceTest extends TestCase
             'price' => 5000,
             'cost' => 2000,
             'is_active' => true,
-        ]);
-
-        $this->branch = Branch::create([
-            'name' => 'Reseller Branch',
-            'reseller_discount_percent' => 10,
         ]);
 
         ProductQuantityDiscount::create([
@@ -133,7 +134,8 @@ class QuotePricingServiceTest extends TestCase
 
     public function test_area_factor_applies_only_when_selling_unit_is_m2(): void
     {
-        $pcsProduct = Product::create([
+        $pcsProduct = Product::forceCreate([
+            'branch_id' => $this->branch->id,
             'name' => 'Piece Fixture',
             'selling_unit' => 'pcs',
             'product_category_id' => $this->material->product_category_id,

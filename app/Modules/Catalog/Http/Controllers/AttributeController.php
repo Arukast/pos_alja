@@ -7,8 +7,10 @@ namespace App\Modules\Catalog\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Models\Attribute;
 use App\Models\User;
+use App\Modules\Catalog\Actions\CopyAttribute;
 use App\Modules\Catalog\Actions\CreateAttribute;
 use App\Modules\Catalog\Actions\UpdateAttribute;
+use App\Modules\Catalog\Http\Requests\CopyAttributeRequest;
 use App\Modules\Catalog\Http\Requests\StoreAttributeRequest;
 use App\Modules\Catalog\Http\Requests\UpdateAttributeRequest;
 use App\Modules\Catalog\Http\Resources\AttributeResource;
@@ -71,5 +73,23 @@ final class AttributeController extends Controller
         return response()->json([
             'attribute' => new AttributeResource($updated),
         ]);
+    }
+
+    public function copy(
+        CopyAttributeRequest $request,
+        Attribute $attribute,
+        CopyAttribute $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $copy = $action->execute($attribute, (string) $request->validated('branch_id'), $actor);
+
+        return response()->json([
+            'attribute' => new AttributeResource($copy),
+        ], 201);
     }
 }

@@ -22,7 +22,7 @@ final class CustomerList
         $query = Customer::query()
             ->when($search, function (Builder $query, string $term): void {
                 $query->where(function (Builder $query) use ($term): void {
-                    $query->where('name', 'like', "%{$term}%")
+                    $query->whereLike('name', "%{$term}%", false)
                         ->orWhere('phone', 'like', "%{$term}%");
                 });
             });

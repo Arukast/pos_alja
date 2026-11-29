@@ -69,7 +69,8 @@ class ProductionFailApiTest extends TestCase
             'calculation_archetype' => 'surface_area',
         ]);
 
-        $this->product = Product::create([
+        $this->product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Vinyl Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $category->id,

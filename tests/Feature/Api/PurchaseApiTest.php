@@ -443,7 +443,12 @@ class PurchaseApiTest extends TestCase
             'branch_id' => $this->branchOne->id,
             'current_stock' => 99999999.99,
         ]);
-        // The earlier-sorted cost write executes before the later overflow, so rollback must undo it.
+        // The earlier-sorted branch cost write executes before the later overflow, so rollback must undo it.
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $first->id,
+            'branch_id' => $this->branchOne->id,
+            'cost' => null,
+        ]);
         $this->assertDatabaseHas('materials', [
             'id' => $first->id,
             'cost' => $firstCost,
@@ -473,6 +478,27 @@ class PurchaseApiTest extends TestCase
         ]);
     }
 
+    public function test_purchase_cost_writes_branch_override_not_global(): void
+    {
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $this->payload([
+                'items' => [
+                    ['material_id' => $this->materialA->id, 'quantity' => 10, 'unit_cost' => '8750'],
+                ],
+            ]))
+            ->assertCreated();
+
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->materialA->id,
+            'branch_id' => $this->branchOne->id,
+            'cost' => 8750,
+        ]);
+        $this->assertDatabaseHas('materials', [
+            'id' => $this->materialA->id,
+            'cost' => 1000,
+        ]);
+    }
+
     public function test_purchase_updates_material_cost_from_each_line(): void
     {
         $payload = $this->payload([
@@ -487,13 +513,23 @@ class PurchaseApiTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('purchase.total_amount', '4000.00');
 
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->materialA->id,
+            'branch_id' => $this->branchOne->id,
+            'cost' => 1500,
+        ]);
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->materialB->id,
+            'branch_id' => $this->branchOne->id,
+            'cost' => 2500,
+        ]);
         $this->assertDatabaseHas('materials', [
             'id' => $this->materialA->id,
-            'cost' => 1500,
+            'cost' => 1000,
         ]);
         $this->assertDatabaseHas('materials', [
             'id' => $this->materialB->id,
-            'cost' => 2500,
+            'cost' => 2000,
         ]);
     }
 
@@ -501,8 +537,8 @@ class PurchaseApiTest extends TestCase
     {
         $payload = $this->payload([
             'items' => [
-                ['material_id' => $this->materialA->id, 'quantity' => 1, 'unit_cost' => 1500],
-                ['material_id' => $this->materialA->id, 'quantity' => 2, 'unit_cost' => 1000],
+                ['material_id' => $this->materialA->id, 'quantity' => 1, 'unit_cost' => 1750],
+                ['material_id' => $this->materialA->id, 'quantity' => 2, 'unit_cost' => 1500],
             ],
         ]);
 
@@ -510,6 +546,11 @@ class PurchaseApiTest extends TestCase
             ->postJson('/api/v1/purchases', $payload)
             ->assertCreated();
 
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->materialA->id,
+            'branch_id' => $this->branchOne->id,
+            'cost' => 1500,
+        ]);
         $this->assertDatabaseHas('materials', [
             'id' => $this->materialA->id,
             'cost' => 1000,
@@ -534,6 +575,11 @@ class PurchaseApiTest extends TestCase
             ->postJson('/api/v1/purchases', $payload)
             ->assertCreated();
 
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->materialA->id,
+            'branch_id' => $this->branchOne->id,
+            'cost' => null,
+        ]);
         $this->assertDatabaseHas('materials', [
             'id' => $this->materialA->id,
             'cost' => 1000,
@@ -553,9 +599,14 @@ class PurchaseApiTest extends TestCase
             ->postJson('/api/v1/purchases', $payload)
             ->assertCreated();
 
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->materialA->id,
+            'branch_id' => $this->branchOne->id,
+            'cost' => 1500,
+        ]);
         $this->assertDatabaseHas('materials', [
             'id' => $this->materialA->id,
-            'cost' => 1500,
+            'cost' => 1000,
         ]);
     }
 
@@ -581,9 +632,14 @@ class PurchaseApiTest extends TestCase
             ]))
             ->assertOk();
 
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->materialB->id,
+            'branch_id' => $this->branchOne->id,
+            'cost' => 5000,
+        ]);
         $this->assertDatabaseHas('materials', [
             'id' => $this->materialB->id,
-            'cost' => 5000,
+            'cost' => 2000,
         ]);
         $this->assertDatabaseCount('purchases', 1);
         $this->assertDatabaseCount('stock_ledgers', 1);

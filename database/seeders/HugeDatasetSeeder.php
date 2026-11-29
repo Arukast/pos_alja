@@ -103,11 +103,15 @@ class HugeDatasetSeeder extends Seeder
             }
 
             $catalogProducts = PrintShopCatalog::products();
+            $branchCodes = array_keys($branches);
             $productModels = [];
-            foreach ($catalogProducts as $product) {
+            $branchCatalogProducts = array_fill_keys($branchCodes, []);
+            foreach ($catalogProducts as $index => $product) {
+                $code = $branchCodes[$index % count($branchCodes)];
                 $productModels[$product['name']] = Product::firstOrCreate(
                     ['name' => $product['name']],
                     [
+                        'branch_id' => $branches[$code]->id,
                         'selling_unit' => $product['selling_unit'],
                         'product_category_id' => $categoriesMap[$product['category']]->id,
                         'price' => $product['price'],
@@ -116,6 +120,7 @@ class HugeDatasetSeeder extends Seeder
                         'uses_attributes' => $product['uses_attributes'],
                     ]
                 );
+                $branchCatalogProducts[$code][] = $product;
             }
 
             $materialModels = [];
@@ -216,10 +221,9 @@ class HugeDatasetSeeder extends Seeder
 
             $startDate = Carbon::parse(self::ANCHOR_DATE)->subDays($this->days - 1);
             $pricing = new QuotePricingService;
-            $branchCodes = array_keys($branches);
 
             DB::transaction(function () use (
-                $branches, $branchCodes, $staff, $catalogProducts, $productModels,
+                $branches, $branchCodes, $staff, $branchCatalogProducts, $productModels,
                 $materialModels, $attributeModels, $customers, $startDate, $pricing
             ): void {
                 $statuses = [2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 0];
@@ -367,7 +371,8 @@ class HugeDatasetSeeder extends Seeder
                             $itemCount = 1 + (($day + $inv * 2 + $branchIndex) % 3);
 
                             for ($item = 1; $item <= $itemCount; $item++) {
-                                $catalogProduct = $catalogProducts[($day * 7 + $inv * 5 + $item * 3 + $branchIndex) % count($catalogProducts)];
+                                $branchCatalog = $branchCatalogProducts[$code];
+                                $catalogProduct = $branchCatalog[($day * 7 + $inv * 5 + $item * 3 + $branchIndex) % count($branchCatalog)];
                                 $product = $productModels[$catalogProduct['name']];
                                 $materialNames = $catalogProduct['materials'];
                                 $material = $materialNames === []

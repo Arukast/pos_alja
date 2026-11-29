@@ -8,7 +8,7 @@
 ## 1. Approved Items
 
 - Raw-material purchase recording and automatic branch stock increments.
-- Separation of purchase cost (recorded as operating expense) from HPP/cost pricing. (Superseded 2026-11-28: purchase `unit_cost` now updates the global `materials.cost`; see FR15 and `docs/requirements/fr.md` change log.)
+- Separation of purchase cost (recorded as operating expense) from HPP/cost pricing. (Superseded 2026-11-28: purchase `unit_cost` now updates the purchasing branch's `material_branch_stock.cost` override, with global `materials.cost` unchanged as the fallback; see FR15 and `docs/requirements/fr.md` change log.)
 - Quantity discount tiers (`min_qty`, `discount_percent`) on Product Categories. Removed in Unit A: the tiers, table, API, and UI are gone; product-level tiers are deferred to Unit B.
 - Basic Product CRUD (category selection, seven-value `Satuan Jual` selling unit) with search and filtering.
 

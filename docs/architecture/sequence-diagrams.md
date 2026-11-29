@@ -146,9 +146,9 @@ sequenceDiagram
         SPA->>API: PATCH /api/v1/materials/{id}/min-stock
         API->>Policy: Authorize CatalogPolicy::manageCategories, manageProducts, createAttribute/updateAttribute, AttributeTypePolicy::create/update, manageProductQuantityDiscounts, or MaterialPolicy::update/setMinimumStock
     else Manager
-        M->>SPA: Edit own-branch attribute option or branch minimum stock; open read-only product modal with tiers
-        SPA->>API: POST/PUT /api/v1/attributes or PATCH /api/v1/materials/{id}/min-stock; GET /api/v1/products
-        API->>Policy: Authorize CatalogPolicy::createAttribute/updateAttribute, viewProductQuantityDiscounts, or MaterialPolicy::setMinimumStock for own branch
+        M->>SPA: Create/edit an own-branch product, own-branch attribute, branch price, or branch minimum stock
+        SPA->>API: POST/PUT /api/v1/products, POST/PUT /api/v1/attributes, PATCH /api/v1/materials/{id}/branch-price or /min-stock
+        API->>Policy: Authorize CatalogPolicy::manageProducts (own branch), createAttribute/updateAttribute, MaterialPolicy::updateBranchPrice or setMinimumStock for own branch
     end
     alt Denied
         Policy-->>API: Deny
@@ -203,6 +203,93 @@ sequenceDiagram
 ```
 
 On both read paths, an empty type or attribute mapping means all active types/attributes. Every `ProductResource` producer must eager-load both pivots; a missing load produces empty arrays and silently means all, and a missing `quantityDiscounts` load would make an edit form silently delete all tiers. The display-only name arrays are not authoritative for writes or quote filtering. Cashier and Production receive no `tiers` key.
+
+### 2.4 Manager Product Write (Own Branch)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor M as Manager
+    participant SPA
+    participant API
+    participant Policy
+    participant DB
+    participant R as Reverb
+
+    M->>SPA: Create or edit an own-branch product (with inline tiers)
+    SPA->>API: POST /api/v1/products or PUT /api/v1/products/{product}
+    API->>Policy: Authorize CatalogPolicy::manageProducts (own-branch product, or null on create)
+    alt Branchless manager, other-branch product, or other branch_id
+        Policy-->>API: Deny
+        API-->>SPA: 403
+    else Own branch
+        API->>API: BranchScope::writeBranchId forces the actor's branch; validate composition and tiers
+        API->>DB: BEGIN, create/update product with branch_id, sync pivots and tiers, audit CREATE/UPDATE, COMMIT
+        API-->>SPA: ProductResource with branch_id and branch_name
+        API->>R: OrderUpdated
+    end
+
+    Note over M,API: Product delete/restore and all copy actions remain Owner-only. An owner must supply branch_id on create and may target any branch.
+```
+
+### 2.5 Owner Copy Flows
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Owner
+    participant SPA
+    participant API
+    participant Policy
+    participant DB
+    participant R as Reverb
+
+    O->>SPA: Copy a product, attribute, or material to another branch
+    SPA->>API: POST /api/v1/products/{id}/copy {branch_id}, /attributes/{id}/copy {branch_id}, or /materials/{id}/copy {branch_id, source_branch_id}
+    API->>Policy: Authorize CatalogPolicy::copy or MaterialPolicy::copy (owner only)
+    alt Not owner, missing/unknown branch, or material source equals target
+        API-->>SPA: 403 or 422
+    else Owner
+        API->>DB: BEGIN, create the new product/attribute row in the target branch (pivots, tiers, money copied) or resolve the source branch's effective material money
+        API->>DB: For a material, create the target stock row with zero stock or update an existing row while preserving current_stock and min_stock; set is_active true
+        API->>DB: Audit one CREATE (with source_id and before/after) and COMMIT
+        API-->>SPA: 201 ProductResource / AttributeResource / MaterialResource
+        API->>R: OrderUpdated on the target branch
+    end
+
+    Note over SPA: Copy modals hide the source branch; there is no unique(name, branch_id) index, so the server accepts a same-branch copy. With one branch the modal has no options and submit is disabled.
+```
+
+### 2.6 Quote Money Resolution (Branch Override)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor D as Designer
+    participant SPA
+    participant API
+    participant PriceCalc as QuotePricingService
+    participant Pricing as MaterialPricing
+    participant DB
+
+    D->>SPA: Build a quote line with a product, material, quantity, attributes
+    SPA->>API: POST /api/v1/quotes {product_id, material_id, branch_id derived from actor, ...}
+    API->>PriceCalc: calculate()
+    PriceCalc->>DB: Find the active product row for the quote branch (products.branch_id)
+    loop Each material (line material and attribute-linked material)
+        PriceCalc->>Pricing: effective(material_id, branch_id)
+        Pricing->>DB: Read material_branch_stock.price/cost for that branch
+        alt Override field present (row may be inactive)
+            Pricing-->>PriceCalc: Branch price/cost
+        else No row or null field
+            Pricing->>DB: Read global materials.price/cost
+            Pricing-->>PriceCalc: Global price/cost
+        end
+    end
+    PriceCalc->>PriceCalc: Add product base price/cost, apply reseller, charge multiplier, and tier
+    PriceCalc-->>API: Two-decimal money strings; no client price trusted
+    API-->>SPA: Quote
+```
 
 ## 3. Sales And Orders
 
@@ -499,7 +586,7 @@ sequenceDiagram
         loop Each item
             API->>DB: Lock branch stock, increment current_stock
             API->>DB: Insert stock ledger type purchase
-            API->>DB: Update materials.cost from positive unit_cost (last positive wins)
+            API->>DB: Update branch material_branch_stock.cost from positive unit_cost (last positive wins; global materials.cost unchanged)
         end
         API->>DB: Insert audit log, COMMIT
         API-->>SPA: Purchase 201

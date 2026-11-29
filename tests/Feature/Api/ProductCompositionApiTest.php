@@ -80,7 +80,8 @@ class ProductCompositionApiTest extends TestCase
             'name' => 'Large Format',
         ]);
 
-        $this->product = Product::create([
+        $this->product = Product::forceCreate([
+            'branch_id' => $this->branch->id,
             'name' => 'Vinyl Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $this->category->id,
@@ -99,7 +100,8 @@ class ProductCompositionApiTest extends TestCase
 
     public function test_product_composition_schema_and_defaults(): void
     {
-        $product = Product::create([
+        $product = Product::forceCreate([
+            'branch_id' => $this->branch->id,
             'name' => 'Banner Tanpa Bahan',
             'selling_unit' => 'pcs',
             'product_category_id' => $this->category->id,
@@ -226,6 +228,7 @@ class ProductCompositionApiTest extends TestCase
         $response = $this->actingAs($this->owner)
             ->postJson('/api/v1/products', [
                 'name' => 'Banner Tanpa Bahan',
+                'branch_id' => $this->branch->id,
                 'product_category_id' => $this->category->id,
                 'selling_unit' => 'pcs',
                 'requires_material' => false,
@@ -389,7 +392,7 @@ class ProductCompositionApiTest extends TestCase
         ]);
     }
 
-    public function test_manager_cannot_write_product_composition(): void
+    public function test_manager_writes_product_composition_in_own_branch(): void
     {
         $payload = [
             'name' => 'Manager Product',
@@ -399,13 +402,21 @@ class ProductCompositionApiTest extends TestCase
             'attribute_ids' => [$this->attribute->id],
         ];
 
-        $this->actingAs($this->manager)
+        $created = $this->actingAs($this->manager)
             ->postJson('/api/v1/products', $payload)
-            ->assertForbidden();
+            ->assertCreated()
+            ->assertJsonPath('product.branch_id', $this->branch->id)
+            ->assertJsonPath('product.attribute_type_ids.0', $this->type->id)
+            ->assertJsonPath('product.attribute_ids.0', $this->attribute->id)
+            ->json('product.id');
+
+        $this->assertDatabaseHas('products', ['id' => $created, 'branch_id' => $this->branch->id]);
 
         $this->actingAs($this->manager)
             ->putJson("/api/v1/products/{$this->product->id}", $payload)
-            ->assertForbidden();
+            ->assertOk()
+            ->assertJsonPath('product.attribute_type_ids.0', $this->type->id)
+            ->assertJsonPath('product.attribute_ids.0', $this->attribute->id);
     }
 
     public function test_restore_returns_composition(): void

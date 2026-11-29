@@ -8,8 +8,11 @@ use App\Models\ActivityLog;
 use App\Models\Attribute;
 use App\Models\AttributeType;
 use App\Models\Branch;
+use App\Models\Customer;
+use App\Models\Invoice;
 use App\Models\Material;
 use App\Models\MaterialBranchStock;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductQuantityDiscount;
@@ -19,6 +22,7 @@ use App\Support\Decimal;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -65,10 +69,11 @@ class CatalogWriteApiTest extends TestCase
             'allowed_attribute_types' => ['finishing'],
         ]);
 
-        $this->product = Product::create([
+        $this->product = Product::forceCreate([
             'name' => 'Vinyl Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $this->category->id,
+            'branch_id' => $this->branchOne->id,
         ]);
 
         $this->material = Material::create([
@@ -516,6 +521,105 @@ class CatalogWriteApiTest extends TestCase
         $ownerRow = collect($ownerResponse->json('data'))->firstWhere('id', $this->material->id);
 
         $this->assertCount(2, $ownerRow['stocks']);
+    }
+
+    public function test_manager_branch_price_write_is_forced_or_rejected(): void
+    {
+        $payload = ['branch_id' => $this->branchOne->id, 'price' => '15000', 'cost' => '7000'];
+
+        $this->patchJson("/api/v1/materials/{$this->material->id}/branch-price", $payload)
+            ->assertUnauthorized();
+
+        $this->actingAs($this->manager)->patchJson("/api/v1/materials/{$this->material->id}/branch-price", $payload)
+            ->assertOk()->assertJsonPath('material.stocks.0.price', '15000.00');
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->material->id, 'branch_id' => $this->branchOne->id,
+            'price' => 15000, 'cost' => 7000,
+        ]);
+
+        $this->actingAs($this->manager)->patchJson("/api/v1/materials/{$this->material->id}/branch-price", [
+            'branch_id' => $this->branchTwo->id, 'price' => '1', 'cost' => '1',
+        ])->assertForbidden();
+
+        $this->actingAs($this->user('cashier', $this->branchOne))->patchJson(
+            "/api/v1/materials/{$this->material->id}/branch-price", $payload)->assertForbidden();
+        $this->actingAs($this->user('manager', null))->patchJson(
+            "/api/v1/materials/{$this->material->id}/branch-price", $payload)->assertForbidden();
+        $this->actingAs($this->owner)->patchJson("/api/v1/materials/{$this->material->id}/branch-price", [
+            'branch_id' => $this->branchTwo->id, 'price' => '1', 'cost' => '1',
+        ])->assertOk();
+        $this->actingAs($this->owner)->patchJson("/api/v1/materials/{$this->material->id}/branch-price", [
+            'branch_id' => $this->branchOne->id, 'price' => '-1', 'cost' => '0',
+        ])->assertStatus(422)->assertJsonValidationErrors('price');
+    }
+
+    public function test_branch_price_override_is_visible_without_touching_the_global_master(): void
+    {
+        $this->actingAs($this->manager)
+            ->patchJson("/api/v1/materials/{$this->material->id}/branch-price", [
+                'branch_id' => $this->branchOne->id, 'price' => '15000', 'cost' => '7000',
+            ])
+            ->assertOk()
+            ->assertJsonPath('material.price', '15000.00')
+            ->assertJsonPath('material.cost', '7000.00')
+            ->assertJsonPath('material.stocks.0.price', '15000.00')
+            ->assertJsonPath('material.stocks.0.cost', '7000.00');
+
+        $this->assertDatabaseHas('materials', [
+            'id' => $this->material->id, 'price' => 2000, 'cost' => 1000,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->patchJson("/api/v1/materials/{$this->material->id}/branch-price", [
+                'branch_id' => $this->branchOne->id, 'price' => '15000', 'cost' => '7000',
+            ])
+            ->assertOk()
+            ->assertJsonPath('material.price', '15000.00')
+            ->assertJsonPath('material.cost', '7000.00');
+
+        $log = ActivityLog::query()
+            ->where('action', 'UPDATE')
+            ->where('model_type', Material::class)
+            ->where('model_id', $this->material->id)
+            ->firstOrFail();
+
+        $this->assertSame($this->manager->id, $log->user_id);
+        $this->assertSame($this->branchOne->id, $log->branch_id);
+        $this->assertSame('Memperbarui harga bahan di cabang: Vinyl Roll', $log->description);
+        $this->assertSame('15000', $log->payload['price']);
+        $this->assertSame('7000', $log->payload['cost']);
+
+        $this->actingAs($this->manager)->getJson('/api/v1/materials')
+            ->assertOk()
+            ->assertJsonPath('data.0.price', '15000.00')
+            ->assertJsonPath('data.0.cost', '7000.00')
+            ->assertJsonPath('data.0.stocks.0.price', '15000.00');
+
+        $ownerAll = $this->actingAs($this->owner)->getJson('/api/v1/materials?branch_id=all&search=Vinyl')
+            ->assertOk()
+            ->assertJsonPath('data.0.price', '2000.00')
+            ->assertJsonPath('data.0.cost', '1000.00')
+            ->json('data.0.stocks');
+
+        $branchOneStock = collect($ownerAll)->firstWhere('branch_id', $this->branchOne->id);
+
+        $this->assertNotNull($branchOneStock);
+        $this->assertSame('15000.00', $branchOneStock['price']);
+        $this->assertSame('7000.00', $branchOneStock['cost']);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/materials?branch_id='.$this->branchOne->id)
+            ->assertOk()
+            ->assertJsonPath('data.0.price', '15000.00')
+            ->assertJsonPath('data.0.cost', '7000.00');
+
+        $this->actingAs($this->user('production', $this->branchOne))
+            ->getJson('/api/v1/materials')
+            ->assertOk()
+            ->assertJsonMissingPath('data.0.price')
+            ->assertJsonMissingPath('data.0.cost')
+            ->assertJsonMissingPath('data.0.stocks.0.price')
+            ->assertJsonMissingPath('data.0.stocks.0.cost');
     }
 
     public function test_owner_creates_global_and_branch_attributes(): void
@@ -1136,6 +1240,7 @@ class CatalogWriteApiTest extends TestCase
         $created = $this->actingAs($this->owner)
             ->postJson('/api/v1/products', [
                 'name' => 'Banner Baru',
+                'branch_id' => $this->branchOne->id,
                 'product_category_id' => $this->category->id,
                 'selling_unit' => 'm2',
                 'material_ids' => [$this->material->id],
@@ -1219,19 +1324,91 @@ class CatalogWriteApiTest extends TestCase
         ]);
     }
 
-    public function test_unauthorized_roles_and_branchless_manager_cannot_manage_products(): void
+    public function test_manager_can_write_own_branch_products_but_not_another_branch(): void
     {
-        $designer = $this->user('designer', $this->branchOne);
-        $production = $this->user('production', $this->branchOne);
-        $branchlessManager = $this->user('manager', null);
+        $own = $this->actingAs($this->manager)->postJson('/api/v1/products', [
+            'name' => 'Manager Product', 'product_category_id' => $this->category->id,
+            'selling_unit' => 'pcs', 'price' => '12500', 'cost' => '5000',
+        ])->assertCreated()->assertJsonPath('product.branch_id', $this->branchOne->id);
 
-        $payload = [
-            'name' => 'Blocked Product',
+        $this->actingAs($this->manager)->postJson('/api/v1/products', [
+            'name' => 'Spoofed', 'product_category_id' => $this->category->id,
+            'selling_unit' => 'pcs', 'branch_id' => $this->branchTwo->id,
+        ])->assertForbidden();
+
+        $this->actingAs($this->manager)->putJson("/api/v1/products/{$own->json('product.id')}", [
+            'name' => 'Spoofed Update', 'product_category_id' => $this->category->id,
+            'branch_id' => $this->branchTwo->id,
+        ])->assertForbidden();
+
+        $this->actingAs($this->manager)->deleteJson("/api/v1/products/{$own->json('product.id')}")->assertForbidden();
+        $this->actingAs($this->manager)->postJson("/api/v1/products/{$own->json('product.id')}/restore")->assertForbidden();
+
+        $foreign = Product::forceCreate([
+            'branch_id' => $this->branchTwo->id,
+            'name' => 'Foreign Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->category->id,
+        ]);
+
+        // No branch_id in the payload: the 403 must come from the policy's record check.
+        $this->actingAs($this->manager)->putJson("/api/v1/products/{$foreign->id}", [
+            'name' => 'Foreign Spoofed Update',
             'product_category_id' => $this->category->id,
             'selling_unit' => 'pcs',
-        ];
+        ])->assertForbidden();
 
-        foreach ([$this->manager, $this->cashier, $designer, $production, $branchlessManager] as $actor) {
+        $this->assertDatabaseMissing('products', ['name' => 'Foreign Spoofed Update']);
+        $this->assertDatabaseHas('products', ['id' => $foreign->id, 'name' => 'Foreign Product']);
+        $this->assertDatabaseMissing('products', ['name' => 'Spoofed']);
+        $this->assertDatabaseHas('products', ['id' => $own->json('product.id'), 'name' => 'Manager Product']);
+    }
+
+    public function test_branchless_manager_denied_and_production_has_no_money_keys(): void
+    {
+        $payload = ['name' => 'Blocked', 'product_category_id' => $this->category->id, 'selling_unit' => 'pcs'];
+        $this->actingAs($this->user('manager', null))->postJson('/api/v1/products', $payload)->assertForbidden();
+        $this->actingAs($this->user('designer', $this->branchOne))->postJson('/api/v1/products', $payload)->assertForbidden();
+        $this->actingAs($this->user('production', $this->branchOne))->postJson('/api/v1/products', $payload)->assertForbidden();
+
+        $json = $this->actingAs($this->user('production', $this->branchOne))
+            ->getJson('/api/v1/products')->assertOk()->json();
+        foreach (['price', 'cost', 'tiers'] as $key) {
+            $this->assertArrayNotHasKey($key, $json['data'][0]);
+        }
+    }
+
+    public function test_product_write_responses_include_branch_name(): void
+    {
+        $id = $this->actingAs($this->manager)
+            ->postJson('/api/v1/products', [
+                'name' => 'Manager Branch Product',
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('product.branch_name', $this->branchOne->name)
+            ->json('product.id');
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$id}", [
+                'name' => 'Owner Updated Product',
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+            ])
+            ->assertOk()
+            ->assertJsonPath('product.branch_name', $this->branchOne->name);
+    }
+
+    public function test_non_manager_staff_cannot_write_or_delete_products(): void
+    {
+        $payload = ['name' => 'Blocked', 'product_category_id' => $this->category->id, 'selling_unit' => 'pcs'];
+
+        foreach ([
+            $this->cashier,
+            $this->user('designer', $this->branchOne),
+            $this->user('production', $this->branchOne),
+        ] as $actor) {
             $this->actingAs($actor)->postJson('/api/v1/products', $payload)->assertForbidden();
             $this->actingAs($actor)->putJson("/api/v1/products/{$this->product->id}", $payload)->assertForbidden();
             $this->actingAs($actor)->deleteJson("/api/v1/products/{$this->product->id}")->assertForbidden();
@@ -1311,6 +1488,7 @@ class CatalogWriteApiTest extends TestCase
     {
         $response = $this->actingAs($this->owner)->postJson('/api/v1/products', [
             'name' => 'Banner Vinyl',
+            'branch_id' => $this->branchOne->id,
             'product_category_id' => $this->category->id,
             'selling_unit' => 'm2',
         ])->assertCreated();
@@ -1492,6 +1670,7 @@ class CatalogWriteApiTest extends TestCase
         $this->actingAs($this->owner)
             ->postJson('/api/v1/products', [
                 'name' => 'Retired Banner',
+                'branch_id' => $this->branchOne->id,
                 'product_category_id' => $inactiveCategory->id,
                 'selling_unit' => 'pcs',
             ])
@@ -1507,11 +1686,12 @@ class CatalogWriteApiTest extends TestCase
             'is_active' => false,
         ]);
 
-        $inactiveProduct = Product::create([
+        $inactiveProduct = Product::forceCreate([
             'name' => 'Retired Banner',
             'selling_unit' => 'pcs',
             'product_category_id' => $inactiveCategory->id,
             'is_active' => true,
+            'branch_id' => $this->branchOne->id,
         ]);
         $inactiveProduct->delete();
 
@@ -1617,6 +1797,7 @@ class CatalogWriteApiTest extends TestCase
     {
         $response = $this->actingAs($this->owner)->postJson('/api/v1/products', [
             'name' => 'Banner Tanpa Tier',
+            'branch_id' => $this->branchOne->id,
             'product_category_id' => $this->category->id,
             'selling_unit' => 'pcs',
         ])->assertCreated();
@@ -1630,6 +1811,7 @@ class CatalogWriteApiTest extends TestCase
     {
         $response = $this->actingAs($this->owner)->postJson('/api/v1/products', [
             'name' => 'Banner Bertingkat',
+            'branch_id' => $this->branchOne->id,
             'product_category_id' => $this->category->id,
             'selling_unit' => 'pcs',
             'tiers' => [
@@ -1707,7 +1889,8 @@ class CatalogWriteApiTest extends TestCase
         $own = ProductQuantityDiscount::query()->create([
             'product_id' => $this->product->id, 'min_qty' => 10, 'discount_percent' => 5,
         ]);
-        $otherProduct = Product::query()->create([
+        $otherProduct = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Produk Lain', 'product_category_id' => $this->category->id, 'selling_unit' => 'pcs',
         ]);
         $foreign = ProductQuantityDiscount::query()->create([
@@ -1770,6 +1953,7 @@ class CatalogWriteApiTest extends TestCase
     {
         $created = $this->actingAs($this->owner)->postJson('/api/v1/products', [
             'name' => 'Banner Audit',
+            'branch_id' => $this->branchOne->id,
             'product_category_id' => $this->category->id,
             'selling_unit' => 'pcs',
             'tiers' => [['min_qty' => 25, 'discount_percent' => '11.00']],
@@ -1824,6 +2008,7 @@ class CatalogWriteApiTest extends TestCase
         $created = $this->actingAs($this->owner)
             ->postJson('/api/v1/products', [
                 'name' => 'Priced Banner',
+                'branch_id' => $this->branchOne->id,
                 'product_category_id' => $this->category->id,
                 'selling_unit' => 'm2',
                 'price' => '150000.00',
@@ -1883,6 +2068,7 @@ class CatalogWriteApiTest extends TestCase
         $created = $this->actingAs($this->owner)
             ->postJson('/api/v1/products', [
                 'name' => 'Partial Update',
+                'branch_id' => $this->branchOne->id,
                 'product_category_id' => $this->category->id,
                 'selling_unit' => 'm2',
                 'price' => '150000.00',
@@ -1917,6 +2103,379 @@ class CatalogWriteApiTest extends TestCase
             'id' => $created['id'],
             'price' => '175000.00',
             'cost' => '70000.00',
+        ]);
+    }
+
+    public function test_branch_scoping_backfill_repoints_orders_and_copies_composition(): void
+    {
+        $path = database_path('migrations/2026_11_28_000001_add_branch_id_to_products.php');
+        $this->assertFileExists($path);
+        $migration = require $path;
+
+        // Recreate the pre-migration state: global products with no branch column.
+        $migration->down();
+
+        $productId = (string) Str::uuid();
+        DB::table('products')->insert([
+            'id' => $productId,
+            'product_category_id' => $this->category->id,
+            'name' => 'Backfill Product',
+            'selling_unit' => 'm2',
+            'price' => 12500,
+            'cost' => 5000,
+            'is_active' => true,
+            'requires_material' => true,
+            'uses_attributes' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $deletedProductId = (string) Str::uuid();
+        DB::table('products')->insert([
+            'id' => $deletedProductId,
+            'product_category_id' => $this->category->id,
+            'name' => 'Deleted Backfill Product',
+            'selling_unit' => 'pcs',
+            'price' => 0,
+            'cost' => 0,
+            'is_active' => true,
+            'requires_material' => true,
+            'uses_attributes' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+            'deleted_at' => now()->subDay(),
+        ]);
+
+        DB::table('material_product')->insert([
+            'product_id' => $productId,
+            'material_id' => $this->material->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('product_quantity_discounts')->insert([
+            'id' => (string) Str::uuid(),
+            'product_id' => $productId,
+            'min_qty' => 10,
+            'discount_percent' => 5,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $customer = Customer::create(['name' => 'Backfill Customer']);
+
+        $invoice = Invoice::create([
+            'invoice_number' => 'INV-BACKFILL-'.Str::upper(Str::random(6)),
+            'branch_id' => $this->branchTwo->id,
+            'created_date' => now(),
+            'customer_id' => $customer->id,
+        ]);
+
+        $order = Order::create([
+            'invoice_id' => $invoice->id,
+            'product_id' => $productId,
+            'ordered_at' => now(),
+        ]);
+
+        $migration->up();
+
+        $copies = Product::query()->where('name', 'Backfill Product')->get();
+
+        $this->assertSame(2, $copies->count());
+        $this->assertDatabaseMissing('products', ['id' => $productId]);
+
+        foreach ($copies as $copy) {
+            $this->assertNotNull($copy->branch_id);
+            $this->assertSame(12500.0, (float) $copy->price);
+            $this->assertSame(5000.0, (float) $copy->cost);
+            $this->assertSame(1, $copy->materials()->count());
+            $this->assertSame(1, $copy->quantityDiscounts()->count());
+        }
+
+        $deletedCopies = Product::withTrashed()
+            ->where('name', 'Deleted Backfill Product')->get();
+
+        $this->assertSame(2, $deletedCopies->count());
+        $this->assertSame(0, Product::query()->where('name', 'Deleted Backfill Product')->count());
+        $this->assertDatabaseMissing('products', ['id' => $deletedProductId]);
+
+        foreach ($deletedCopies as $copy) {
+            $this->assertNotNull($copy->branch_id);
+            $this->assertNotNull($copy->deleted_at);
+        }
+
+        $this->assertSame(
+            Product::query()->where('name', 'Backfill Product')
+                ->where('branch_id', $this->branchTwo->id)->value('id'),
+            Order::query()->findOrFail($order->id)->product_id
+        );
+    }
+
+    public function test_copy_actions_are_independent_and_do_not_copy_stock(): void
+    {
+        $type = AttributeType::query()->where('slug', 'finishing')->firstOrFail();
+        $attribute = Attribute::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Glossy',
+            'type' => 'finishing',
+            'price' => '5000.00',
+            'cost' => '2000.00',
+            'material_id' => $this->material->id,
+        ]);
+
+        $this->product->update([
+            'price' => '150000.00',
+            'cost' => '60000.00',
+            'is_active' => true,
+            'requires_material' => true,
+            'uses_attributes' => true,
+        ]);
+        $this->product->materials()->attach([$this->material->id]);
+        $this->product->attributeTypes()->attach([$type->id]);
+        $this->product->compatibleAttributes()->attach([$attribute->id]);
+        $tier = ProductQuantityDiscount::query()->create([
+            'product_id' => $this->product->id,
+            'min_qty' => 10,
+            'discount_percent' => '5.50',
+        ]);
+
+        MaterialBranchStock::query()
+            ->where('material_id', $this->material->id)
+            ->where('branch_id', $this->branchOne->id)
+            ->update(['price' => 15000, 'cost' => 7000]);
+
+        $productCopy = $this->actingAs($this->owner)
+            ->postJson("/api/v1/products/{$this->product->id}/copy", ['branch_id' => $this->branchTwo->id])
+            ->assertCreated()
+            ->json('product');
+
+        $this->assertNotSame($this->product->id, $productCopy['id']);
+        $this->assertSame($this->branchTwo->id, $productCopy['branch_id']);
+        $this->assertSame('Vinyl Banner', $productCopy['name']);
+        $this->assertSame('150000.00', $productCopy['price']);
+        $this->assertSame('60000.00', $productCopy['cost']);
+        $this->assertSame([$this->material->id], $productCopy['material_ids']);
+        $this->assertSame([$type->id], $productCopy['attribute_type_ids']);
+        $this->assertSame([$attribute->id], $productCopy['attribute_ids']);
+        $this->assertCount(1, $productCopy['tiers']);
+        $this->assertNotSame($tier->id, $productCopy['tiers'][0]['id']);
+        $this->assertSame(10, $productCopy['tiers'][0]['min_qty']);
+        $this->assertSame('5.50', $productCopy['tiers'][0]['discount_percent']);
+        $this->assertDatabaseHas('product_quantity_discounts', [
+            'product_id' => $productCopy['id'],
+            'min_qty' => 10,
+            'discount_percent' => 5.5,
+        ]);
+
+        foreach ([
+            ['material_product', 'material_id', $this->material->id],
+            ['attribute_type_product', 'attribute_type_id', $type->id],
+            ['attribute_product', 'attribute_id', $attribute->id],
+        ] as [$table, $column, $id]) {
+            $this->assertDatabaseHas($table, [
+                'product_id' => $productCopy['id'],
+                $column => $id,
+            ]);
+        }
+
+        $attributeCopy = $this->actingAs($this->owner)
+            ->postJson("/api/v1/attributes/{$attribute->id}/copy", ['branch_id' => $this->branchTwo->id])
+            ->assertCreated()
+            ->json('attribute');
+
+        $this->assertNotSame($attribute->id, $attributeCopy['id']);
+        $this->assertSame($this->branchTwo->id, $attributeCopy['branch_id']);
+        $this->assertSame('Glossy', $attributeCopy['name']);
+        $this->assertSame('finishing', $attributeCopy['type']);
+        $this->assertSame('5000.00', $attributeCopy['price']);
+        $this->assertSame('2000.00', $attributeCopy['cost']);
+        $this->assertSame($this->material->id, $attributeCopy['material_id']);
+
+        $materialCopy = $this->actingAs($this->owner)
+            ->postJson("/api/v1/materials/{$this->material->id}/copy", [
+                'branch_id' => $this->branchTwo->id,
+                'source_branch_id' => $this->branchOne->id,
+            ])
+            ->assertCreated()
+            ->json('material');
+
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchTwo->id,
+            'current_stock' => 7,
+            'min_stock' => 1,
+            'price' => 15000,
+            'cost' => 7000,
+            'is_active' => true,
+        ]);
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchOne->id,
+            'current_stock' => 5,
+        ]);
+        $this->assertDatabaseHas('materials', [
+            'id' => $this->material->id,
+            'price' => 2000,
+            'cost' => 1000,
+        ]);
+
+        $branchTwoStock = collect($materialCopy['stocks'])->firstWhere('branch_id', $this->branchTwo->id);
+        $this->assertNotNull($branchTwoStock);
+        $this->assertSame(7.0, (float) $branchTwoStock['current_stock']);
+        $this->assertSame('15000.00', $branchTwoStock['price']);
+        $this->assertSame('7000.00', $branchTwoStock['cost']);
+
+        $this->actingAs($this->owner)->putJson("/api/v1/products/{$this->product->id}", [
+            'name' => 'Source Renamed',
+            'product_category_id' => $this->category->id,
+            'selling_unit' => 'm2',
+            'price' => '1',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('products', ['id' => $productCopy['id'], 'name' => 'Vinyl Banner']);
+        $this->assertDatabaseHas('products', ['id' => $this->product->id, 'name' => 'Source Renamed']);
+    }
+
+    public function test_copy_actions_are_owner_only_and_validate_branch(): void
+    {
+        $attribute = Attribute::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Glossy',
+            'type' => 'finishing',
+            'price' => 5000,
+            'cost' => 2000,
+        ]);
+
+        $endpoints = [
+            "/api/v1/products/{$this->product->id}/copy" => ['branch_id' => $this->branchTwo->id],
+            "/api/v1/attributes/{$attribute->id}/copy" => ['branch_id' => $this->branchTwo->id],
+            "/api/v1/materials/{$this->material->id}/copy" => [
+                'branch_id' => $this->branchTwo->id,
+                'source_branch_id' => $this->branchOne->id,
+            ],
+        ];
+
+        foreach ($endpoints as $path => $body) {
+            $this->postJson($path, $body)->assertUnauthorized();
+        }
+
+        $designer = $this->user('designer', $this->branchOne);
+        $production = $this->user('production', $this->branchOne);
+
+        foreach ([$this->manager, $this->cashier, $designer, $production] as $actor) {
+            foreach ($endpoints as $path => $body) {
+                $this->actingAs($actor)->postJson($path, $body)->assertForbidden();
+            }
+        }
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/products/{$this->product->id}/copy", ['branch_id' => (string) Str::uuid()])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/attributes/{$attribute->id}/copy", [])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/materials/{$this->material->id}/copy", [
+                'branch_id' => $this->branchTwo->id,
+                'source_branch_id' => (string) Str::uuid(),
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('source_branch_id');
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/materials/{$this->material->id}/copy", [
+                'branch_id' => $this->branchOne->id,
+                'source_branch_id' => $this->branchOne->id,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('source_branch_id');
+
+        $this->assertDatabaseMissing('products', ['branch_id' => $this->branchTwo->id]);
+        $this->assertDatabaseMissing('attributes', ['branch_id' => $this->branchTwo->id]);
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchTwo->id,
+            'current_stock' => 7,
+        ]);
+    }
+
+    public function test_material_copy_preserves_existing_stock_and_starts_new_rows_at_zero(): void
+    {
+        $this->actingAs($this->owner)->postJson("/api/v1/materials/{$this->otherMaterial->id}/activate", [
+            'branch_id' => $this->branchTwo->id,
+            'initial_stock' => 4,
+            'min_stock' => 3,
+        ])->assertOk();
+
+        $row = MaterialBranchStock::query()
+            ->where('material_id', $this->otherMaterial->id)
+            ->where('branch_id', $this->branchTwo->id)
+            ->firstOrFail();
+        $row->update(['is_active' => false]);
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/materials/{$this->otherMaterial->id}/copy", [
+                'branch_id' => $this->branchTwo->id,
+                'source_branch_id' => $this->branchOne->id,
+            ])
+            ->assertCreated();
+
+        $fresh = $row->fresh();
+        $this->assertTrue((bool) $fresh->is_active);
+        $this->assertSame(4.0, (float) $fresh->current_stock);
+        $this->assertSame(3.0, (float) $fresh->min_stock);
+        $this->assertSame(1000.0, (float) $fresh->price);
+        $this->assertSame(500.0, (float) $fresh->cost);
+        $this->assertSame(1, MaterialBranchStock::query()
+            ->where('material_id', $this->otherMaterial->id)
+            ->where('branch_id', $this->branchTwo->id)
+            ->count());
+
+        $log = ActivityLog::query()
+            ->where('model_type', Material::class)
+            ->where('model_id', $this->otherMaterial->id)
+            ->where('description', 'Menyalin bahan ke cabang: Paper Roll')
+            ->firstOrFail();
+
+        $this->assertSame($this->owner->id, $log->user_id);
+        $this->assertSame($this->branchTwo->id, $log->branch_id);
+        $this->assertSame($this->branchOne->id, $log->payload['source_branch_id']);
+        $this->assertSame('1000.00', $log->payload['price']);
+        $this->assertSame('500.00', $log->payload['cost']);
+        $this->assertSame('4.00', $log->payload['current_stock']);
+        $this->assertFalse($log->payload['created_stock_row']);
+
+        $this->actingAs($this->owner)->patchJson("/api/v1/materials/{$this->otherMaterial->id}/branch-price", [
+            'branch_id' => $this->branchOne->id,
+            'price' => '9999',
+            'cost' => '8888',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->otherMaterial->id,
+            'branch_id' => $this->branchTwo->id,
+            'current_stock' => 4,
+            'min_stock' => 3,
+            'price' => 1000,
+            'cost' => 500,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/materials/{$this->otherMaterial->id}/copy", [
+                'branch_id' => $this->branchOne->id,
+                'source_branch_id' => $this->branchTwo->id,
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->otherMaterial->id,
+            'branch_id' => $this->branchOne->id,
+            'current_stock' => 0,
+            'min_stock' => 0,
+            'price' => 1000,
+            'cost' => 500,
+            'is_active' => true,
         ]);
     }
 }

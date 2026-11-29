@@ -57,7 +57,8 @@ class QuoteApiTest extends TestCase
             'allowed_attribute_types' => ['finishing'],
         ]);
 
-        $this->product = Product::create([
+        $this->product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Vinyl Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $category->id,
@@ -130,7 +131,8 @@ class QuoteApiTest extends TestCase
 
     public function test_quote_options_excludes_inactive_products(): void
     {
-        $inactive = Product::create([
+        $inactive = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Inactive Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $this->product->product_category_id,
@@ -175,7 +177,8 @@ class QuoteApiTest extends TestCase
             'is_active' => false,
         ]);
 
-        $inactiveProduct = Product::create([
+        $inactiveProduct = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Retired Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $inactiveCategory->id,
@@ -215,7 +218,8 @@ class QuoteApiTest extends TestCase
 
     public function test_quote_options_keep_products_without_a_category(): void
     {
-        $loose = Product::create([
+        $loose = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Loose',
             'selling_unit' => 'pcs',
             'product_category_id' => null,
@@ -392,7 +396,8 @@ class QuoteApiTest extends TestCase
 
     public function test_product_and_material_resources_report_category_active_state(): void
     {
-        $loose = Product::create([
+        $loose = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Loose',
             'selling_unit' => 'pcs',
             'product_category_id' => null,
@@ -461,7 +466,8 @@ class QuoteApiTest extends TestCase
 
     public function test_quote_uses_product_base_price_when_there_is_no_material_or_attribute(): void
     {
-        $product = Product::create([
+        $product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Service Fee',
             'selling_unit' => 'pcs',
             'product_category_id' => $this->product->product_category_id,
@@ -488,7 +494,8 @@ class QuoteApiTest extends TestCase
     {
         $this->branchOne->update(['reseller_discount_percent' => 10]);
 
-        $product = Product::create([
+        $product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Priced Banner',
             'selling_unit' => 'pcs',
             'product_category_id' => $this->product->product_category_id,
@@ -1008,5 +1015,107 @@ class QuoteApiTest extends TestCase
             ])
             ->assertOk()
             ->assertJsonPath('quote.unit_price', '25000.00');
+    }
+
+    public function test_quote_uses_branch_override_money_with_global_fallback(): void
+    {
+        $designerOne = $this->user('designer', $this->branchOne);
+        $designerTwo = $this->user('designer', $this->branchTwo);
+
+        $this->material->update(['price' => 100, 'cost' => 60]);
+
+        MaterialBranchStock::query()
+            ->where('material_id', $this->material->id)
+            ->where('branch_id', $this->branchOne->id)
+            ->update(['price' => 150, 'cost' => 90]);
+
+        $branchOneProduct = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Override Banner',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->product->product_category_id,
+        ]);
+        $branchOneProduct->materials()->sync([$this->material->id]);
+
+        $branchTwoProduct = Product::forceCreate([
+            'branch_id' => $this->branchTwo->id,
+            'name' => 'Fallback Banner',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->product->product_category_id,
+        ]);
+        $branchTwoProduct->materials()->sync([$this->material->id]);
+
+        MaterialBranchStock::create([
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchTwo->id,
+            'current_stock' => 10,
+            'min_stock' => 1,
+        ]);
+
+        $result = $this->actingAs($designerOne)->postJson('/api/v1/quotes', [
+            'product_id' => $branchOneProduct->id,
+            'material_id' => $this->material->id,
+            'quantity' => 1,
+        ])->assertOk()->json();
+
+        $this->assertSame('150.00', $result['quote']['unit_price']);
+
+        $this->actingAs($designerTwo)->postJson('/api/v1/quotes', [
+            'product_id' => $branchTwoProduct->id,
+            'material_id' => $this->material->id,
+            'quantity' => 1,
+        ])->assertOk()->assertJsonPath('quote.unit_price', '100.00');
+
+        $this->actingAs($designerOne)->postJson('/api/v1/quotes', [
+            'product_id' => $branchTwoProduct->id,
+            'material_id' => $this->material->id,
+            'quantity' => 1,
+        ])->assertStatus(422)->assertJsonValidationErrors('quote');
+    }
+
+    public function test_quote_uses_branch_override_for_attribute_linked_material(): void
+    {
+        $linkedMaterial = Material::create([
+            'name' => 'Linked Foil',
+            'product_category_id' => $this->product->product_category_id,
+            'type' => 'roll',
+            'price' => 100,
+            'cost' => 60,
+        ]);
+
+        MaterialBranchStock::create([
+            'material_id' => $linkedMaterial->id,
+            'branch_id' => $this->branchOne->id,
+            'current_stock' => 5,
+            'min_stock' => 1,
+            'price' => 25,
+            'cost' => 15,
+        ]);
+
+        MaterialBranchStock::query()
+            ->where('material_id', $this->material->id)
+            ->where('branch_id', $this->branchOne->id)
+            ->update(['price' => 150, 'cost' => 90]);
+
+        $finishing = Attribute::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Foil Finish',
+            'type' => 'finishing',
+            'price' => 0,
+            'cost' => 0,
+            'material_id' => $linkedMaterial->id,
+        ]);
+
+        $this->actingAs($this->designer)
+            ->postJson('/api/v1/quotes', [
+                'product_id' => $this->product->id,
+                'material_id' => $this->material->id,
+                'selected_attributes' => [$finishing->id],
+                'quantity' => 1,
+                'width' => 1,
+                'length' => 1,
+            ])
+            ->assertOk()
+            ->assertJsonPath('quote.unit_price', '175.00');
     }
 }

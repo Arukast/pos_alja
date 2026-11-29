@@ -144,6 +144,27 @@ describe('CrudPage', () => {
         expect(modalMarkup).toMatch(/<select[^>]*disabled/);
     });
 
+    it('test_custom_fields_receive_read_only_as_disabled', () => {
+        const html = renderPage(
+            [
+                { key: 'name', label: 'Nama' },
+                {
+                    key: 'custom',
+                    label: 'Aksi khusus',
+                    type: 'custom',
+                    render: (_values, _setValues, _errors, disabled) => (
+                        <button type="button" disabled={disabled}>
+                            Aksi khusus
+                        </button>
+                    ),
+                },
+            ],
+            { readOnly: true, viewTitle: 'Lihat data' }
+        );
+
+        expect(html).toMatch(/<button[^>]*disabled[^>]*>Aksi khusus<\/button>/);
+    });
+
     it('test_sortable_header_marks_the_active_column_ascending', () => {
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         client.setQueryData(['items', 'name', 'asc', 1], {

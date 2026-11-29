@@ -56,7 +56,8 @@ class LocalizationTest extends TestCase
             'name' => 'Large Format',
             'calculation_archetype' => 'surface_area',
         ]);
-        $product = Product::create([
+        $product = Product::forceCreate([
+            'branch_id' => $branch->id,
             'name' => 'Vinyl Banner',
             'selling_unit' => 'm2',
             'product_category_id' => $category->id,

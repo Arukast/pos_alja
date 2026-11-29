@@ -237,6 +237,18 @@ export const api = {
     adjustMaterialStock: (id: string, data: MutationBody) =>
         mutate<{ material: Material }>(`/materials/${id}/adjustments`, 'POST', data),
 
+    copyProduct: (id: string, data: MutationBody) =>
+        mutate<{ product: Product }>(`/products/${id}/copy`, 'POST', data),
+
+    copyAttribute: (id: string, data: MutationBody) =>
+        mutate<{ attribute: Attribute }>(`/attributes/${id}/copy`, 'POST', data),
+
+    copyMaterial: (id: string, data: MutationBody) =>
+        mutate<{ material: Material }>(`/materials/${id}/copy`, 'POST', data),
+
+    setMaterialBranchPrice: (id: string, data: MutationBody) =>
+        mutate<{ material: Material }>(`/materials/${id}/branch-price`, 'PATCH', data),
+
     startOrder: (orderId: string) =>
         mutate<{ order: ProductionQueueItem }>(`/orders/${orderId}/start`, 'POST'),
 

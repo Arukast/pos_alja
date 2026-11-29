@@ -52,6 +52,8 @@ const options: QuoteOptions = {
         name: 'Spanduk Flexy',
         selling_unit: 'm2',
         price: '0.00',
+        branch_id: 'br-1',
+        branch_name: null,
         is_active: true,
         category: null,
         materials: [{ id: 'm-flexy', name: 'Flexy' }],

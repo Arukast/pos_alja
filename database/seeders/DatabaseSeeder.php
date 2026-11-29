@@ -98,6 +98,7 @@ class DatabaseSeeder extends Seeder
             $productModels[$product['name']] = Product::firstOrCreate(
                 ['name' => $product['name']],
                 [
+                    'branch_id' => $branchMain->id,
                     'selling_unit' => $product['selling_unit'],
                     'product_category_id' => $categoriesMap[$product['category']]->id,
                     'price' => $product['price'],

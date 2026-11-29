@@ -1,13 +1,18 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
 import { api } from '../../api/queries';
 import type { Material, Product } from '../../api/types';
-import { CrudPage, type CrudField } from '../../components/admin/CrudPage';
+import { useAuth } from '../../auth/useAuth';
+import { CrudPage, type CrudField, type FormValues } from '../../components/admin/CrudPage';
 import { Badge } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
 import { Card, CardBody } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
+import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
+import { useBranches } from '../../hooks/useBranches';
+import { errorMessage } from '../../lib/errors';
 import { formatMoney } from '../../lib/money';
 import { unitLabel, unitOptions } from '../../lib/units';
 import { productCompositionLabels } from './productOptions';
@@ -26,6 +31,81 @@ async function fetchAllMaterials(): Promise<Material[]> {
     return rows;
 }
 
+export function CopyProductModal({
+    product,
+    queryKeyPrefix,
+    onClose,
+    onNotice,
+}: {
+    product: Product;
+    queryKeyPrefix: 'owner' | 'manager';
+    onClose: () => void;
+    onNotice: (notice: { message: string; tone: 'success' | 'error' }) => void;
+}) {
+    const branches = useBranches();
+    const queryClient = useQueryClient();
+    const [branchId, setBranchId] = useState('');
+    const copy = useMutation({
+        mutationFn: (targetBranchId: string) =>
+            api.copyProduct(product.id, { branch_id: targetBranchId }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['products'] });
+            void queryClient.invalidateQueries({ queryKey: [queryKeyPrefix, 'products'] });
+            onNotice({ message: 'Produk disalin.', tone: 'success' });
+            onClose();
+        },
+        onError: (error) => onNotice({ message: errorMessage(error), tone: 'error' }),
+    });
+    const branchOptions = (branches.data?.data ?? [])
+        .filter((branch) => branch.id !== product.branch_id)
+        .map((branch) => ({
+            value: branch.id,
+            label: branch.name,
+        }));
+
+    return (
+        <Modal
+            open
+            onClose={() => {
+                if (!copy.isPending) {
+                    onClose();
+                }
+            }}
+            title={`Salin ${product.name}`}
+            description="Pilih cabang tujuan produk."
+            footer={
+                <>
+                    <Button variant="secondary" disabled={copy.isPending} onClick={onClose}>
+                        Batal
+                    </Button>
+                    <Button
+                        loading={copy.isPending}
+                        disabled={!branchId}
+                        onClick={() => copy.mutate(branchId)}
+                    >
+                        Salin produk
+                    </Button>
+                </>
+            }
+        >
+            <div className="space-y-4">
+                <Select
+                    label="Cabang"
+                    value={branchId}
+                    onChange={(event) => setBranchId(event.target.value)}
+                >
+                    <option value="">Pilih cabang</option>
+                    {branchOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                            {option.label}
+                        </option>
+                    ))}
+                </Select>
+            </div>
+        </Modal>
+    );
+}
+
 export function ProductsPage({
     eyebrow,
     queryKeyPrefix,
@@ -35,7 +115,12 @@ export function ProductsPage({
     queryKeyPrefix: 'owner' | 'manager';
     readOnly?: boolean;
 }) {
+    const { user } = useAuth();
+    const isOwner = user?.role === 'owner';
     const queryClient = useQueryClient();
+    const branches = useBranches(isOwner);
+    const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(null);
+    const [copyTarget, setCopyTarget] = useState<Product | null>(null);
     const { guard, dialog } = useDeactivationConfirm('produk');
     const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
     const materials = useQuery({
@@ -81,12 +166,31 @@ export function ProductsPage({
             label: `${attribute.name} · ${attribute.type_name}`,
         }));
 
+    const branchOptions = (branches.data?.data ?? []).map((branch) => ({
+        value: branch.id,
+        label: branch.name,
+    }));
+    const branchField: CrudField<Product> = {
+        key: 'branch_id',
+        label: 'Cabang',
+        type: 'select',
+        required: true,
+        options: branchOptions,
+        getValue: (product) => product.branch_id,
+        hideOnEdit: true,
+    };
+    const productInput = (values: FormValues) => ({
+        ...productPayload(values),
+        branch_id: isOwner ? values.branch_id : user?.branch?.id,
+    });
+
     const materialLabel = 'Bahan yang Kompatibel';
     const attributeTypeLabel = 'Tipe Atribut yang Kompatibel';
     const attributeLabel = 'Atribut yang Kompatibel';
 
     const fields: Array<CrudField<Product>> = [
         { key: 'name', label: 'Nama', required: true },
+        ...(isOwner ? [branchField] : []),
         {
             key: 'product_category_id',
             label: 'Kategori',
@@ -195,12 +299,12 @@ export function ProductsPage({
             label: 'Tier Jumlah',
             type: 'custom',
             getValue: (product) => product.tiers ?? [],
-            render: (values, setValues, errors) => (
+            render: (values, setValues, errors, disabled) => (
                 <ProductTiersField
                     value={Array.isArray(values.tiers) ? (values.tiers as ProductTierValue[]) : []}
                     onChange={(tiers) => setValues({ ...values, tiers })}
                     errors={errors}
-                    disabled={readOnly}
+                    disabled={disabled}
                 />
             ),
         },
@@ -296,6 +400,13 @@ export function ProductsPage({
                         </div>
                     ),
                 },
+                ...(isOwner
+                    ? [{
+                          header: 'Cabang',
+                          className: 'hidden sm:table-cell',
+                          cell: (product: Product) => product.branch_name ?? '-',
+                      }]
+                    : []),
                 {
                     header: 'Satuan Jual',
                     sortKey: 'selling_unit',
@@ -339,11 +450,28 @@ export function ProductsPage({
             ]}
             fields={fields}
             rowLabel={(product) => product.name}
+            notice={notice}
+            onNoticeChange={setNotice}
+            rowActions={(product) =>
+                isOwner ? (
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={`Salin ${product.name}`}
+                        onClick={() => {
+                            setNotice(null);
+                            setCopyTarget(product);
+                        }}
+                    >
+                        Salin
+                    </Button>
+                ) : null
+            }
             create={
                 readOnly
                     ? undefined
                     : async (values) => {
-                          const result = await api.admin.createProduct(productPayload(values));
+                          const result = await api.admin.createProduct(productInput(values));
                           void queryClient.invalidateQueries({ queryKey: ['quote-options'] });
 
                           return result;
@@ -353,7 +481,7 @@ export function ProductsPage({
                 readOnly
                     ? undefined
                     : async (id, values) => {
-                          const result = await api.admin.updateProduct(id, productPayload(values));
+                          const result = await api.admin.updateProduct(id, productInput(values));
                           void queryClient.invalidateQueries({ queryKey: ['quote-options'] });
 
                           return result;
@@ -363,7 +491,19 @@ export function ProductsPage({
             viewTitle="Lihat produk"
             guardSave={(values, row, save) => guard(row?.is_active === true, values, save)}
             createLabel="Tambah produk"
-            footer={dialog}
+            footer={
+                <>
+                    {isOwner && copyTarget ? (
+                        <CopyProductModal
+                            product={copyTarget}
+                            queryKeyPrefix={queryKeyPrefix}
+                            onClose={() => setCopyTarget(null)}
+                            onNotice={setNotice}
+                        />
+                    ) : null}
+                    {dialog}
+                </>
+            }
         />
     );
 }

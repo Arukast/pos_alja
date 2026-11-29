@@ -101,6 +101,8 @@ export interface Product {
     selling_unit: string;
     price: string;
     cost?: string;
+    branch_id: string;
+    branch_name: string | null;
     is_active: boolean;
     deleted_at?: string | null;
     category: { id: string; name: string; is_active: boolean } | null;
@@ -125,6 +127,8 @@ export interface MaterialStock {
     branch_name: string | null;
     current_stock: string;
     min_stock: string;
+    price: string | null;
+    cost: string | null;
     is_active: boolean;
     is_low_stock: boolean;
 }

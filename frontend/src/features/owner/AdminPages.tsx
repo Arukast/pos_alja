@@ -15,9 +15,11 @@ import { MaterialActiveToggle } from '../catalog/MaterialActiveToggle';
 import { MinimumStockInline } from '../catalog/MinimumStockInline';
 import { RestockMaterialButton } from '../catalog/RestockMaterialButton';
 import { Badge } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
 import { Card, CardBody } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { Input } from '../../components/ui/Input';
+import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { useBranches } from '../../hooks/useBranches';
 import { costNote } from '../../lib/costNote';
@@ -38,6 +40,215 @@ const roleOptions = ['owner', 'manager', 'cashier', 'designer', 'production'].ma
 }));
 
 const unitLabelFor = (values: Record<string, unknown>) => unitLabel(String(values.unit ?? ''));
+
+const copyTargetBranches = (branches: Branch[], sourceBranchId: string): Branch[] =>
+    branches.filter((branch) => branch.id !== sourceBranchId);
+
+export function MaterialBranchPriceModal({
+    material,
+    fixedBranchId,
+    branches,
+    queryKeyPrefix,
+    onClose,
+    onNotice,
+}: {
+    material: Material;
+    fixedBranchId?: string;
+    branches?: Branch[];
+    queryKeyPrefix: 'owner' | 'manager';
+    onClose: () => void;
+    onNotice: (notice: { message: string; tone: 'success' | 'error' }) => void;
+}) {
+    const initialBranchId =
+        fixedBranchId ?? material.stocks[0]?.branch_id ?? branches?.[0]?.id ?? '';
+    const initialStock = material.stocks.find((row) => row.branch_id === initialBranchId);
+    const [branchId, setBranchId] = useState(initialBranchId);
+    const [price, setPrice] = useState(initialStock?.price ?? material.price);
+    const [cost, setCost] = useState(initialStock?.cost ?? material.cost);
+    const queryClient = useQueryClient();
+
+    const save = useMutation({
+        mutationFn: (data: { branch_id: string; price: string; cost: string }) =>
+            api.setMaterialBranchPrice(material.id, data),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['materials'] });
+            void queryClient.invalidateQueries({ queryKey: [queryKeyPrefix, 'materials'] });
+            void queryClient.invalidateQueries({ queryKey: ['products'] });
+            onNotice({ message: 'Harga bahan cabang diperbarui.', tone: 'success' });
+            onClose();
+        },
+        onError: (error) => onNotice({ message: errorMessage(error), tone: 'error' }),
+    });
+
+    const selectBranch = (nextBranchId: string) => {
+        setBranchId(nextBranchId);
+        const row = material.stocks.find((stock) => stock.branch_id === nextBranchId);
+        setPrice(row?.price ?? material.price);
+        setCost(row?.cost ?? material.cost);
+    };
+
+    return (
+        <Modal
+            open
+            onClose={() => {
+                if (!save.isPending) {
+                    onClose();
+                }
+            }}
+            title={`Atur harga ${material.name}`}
+            description="Harga dan biaya berlaku untuk cabang yang dipilih."
+            footer={
+                <>
+                    <Button variant="secondary" disabled={save.isPending} onClick={onClose}>
+                        Batal
+                    </Button>
+                    <Button
+                        loading={save.isPending}
+                        disabled={!branchId || price === '' || cost === ''}
+                        onClick={() => save.mutate({ branch_id: branchId, price, cost })}
+                    >
+                        Simpan
+                    </Button>
+                </>
+            }
+        >
+            <div className="space-y-4">
+                {branches ? (
+                    <Select
+                        label="Cabang"
+                        value={branchId}
+                        onChange={(event) => selectBranch(event.target.value)}
+                    >
+                        <option value="">Pilih cabang</option>
+                        {branches.map((branch) => (
+                            <option key={branch.id} value={branch.id}>
+                                {branch.name}
+                            </option>
+                        ))}
+                    </Select>
+                ) : null}
+                <Input
+                    label={`Harga per ${unitLabel(material.unit)}`}
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={price}
+                    onChange={(event) => setPrice(event.target.value)}
+                />
+                <Input
+                    label={`Biaya per ${unitLabel(material.unit)}`}
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={cost}
+                    onChange={(event) => setCost(event.target.value)}
+                />
+            </div>
+        </Modal>
+    );
+}
+
+export function CopyMaterialModal({
+    material,
+    queryKeyPrefix,
+    onClose,
+    onNotice,
+}: {
+    material: Material;
+    queryKeyPrefix: 'owner' | 'manager';
+    onClose: () => void;
+    onNotice: (notice: { message: string; tone: 'success' | 'error' }) => void;
+}) {
+    const branches = useBranches();
+    const queryClient = useQueryClient();
+    const [sourceBranchId, setSourceBranchId] = useState(material.stocks[0]?.branch_id ?? '');
+    const [branchId, setBranchId] = useState('');
+
+    const copy = useMutation({
+        mutationFn: (data: { source_branch_id: string; branch_id: string }) =>
+            api.copyMaterial(material.id, data),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['materials'] });
+            void queryClient.invalidateQueries({ queryKey: [queryKeyPrefix, 'materials'] });
+            void queryClient.invalidateQueries({ queryKey: ['products'] });
+            onNotice({ message: 'Bahan disalin.', tone: 'success' });
+            onClose();
+        },
+        onError: (error) => onNotice({ message: errorMessage(error), tone: 'error' }),
+    });
+
+    const branchList = branches.data?.data ?? [];
+    const sourceOptions = branchList.map((branch) => ({
+        value: branch.id,
+        label: branch.name,
+    }));
+    const targetOptions = copyTargetBranches(branchList, sourceBranchId).map((branch) => ({
+        value: branch.id,
+        label: branch.name,
+    }));
+
+    return (
+        <Modal
+            open
+            onClose={() => {
+                if (!copy.isPending) {
+                    onClose();
+                }
+            }}
+            title={`Salin ${material.name}`}
+            description="Pilih cabang sumber dan cabang tujuan bahan."
+            footer={
+                <>
+                    <Button variant="secondary" disabled={copy.isPending} onClick={onClose}>
+                        Batal
+                    </Button>
+                    <Button
+                        loading={copy.isPending}
+                        disabled={!sourceBranchId || !branchId}
+                        onClick={() =>
+                            copy.mutate({ source_branch_id: sourceBranchId, branch_id: branchId })
+                        }
+                    >
+                        Salin bahan
+                    </Button>
+                </>
+            }
+        >
+            <div className="space-y-4">
+                <Select
+                    label="Cabang sumber"
+                    value={sourceBranchId}
+                    onChange={(event) => {
+                        const next = event.target.value;
+                        setSourceBranchId(next);
+                        if (branchId === next) {
+                            setBranchId('');
+                        }
+                    }}
+                >
+                    <option value="">Pilih cabang sumber</option>
+                    {sourceOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                            {option.label}
+                        </option>
+                    ))}
+                </Select>
+                <Select
+                    label="Cabang tujuan"
+                    value={branchId}
+                    onChange={(event) => setBranchId(event.target.value)}
+                >
+                    <option value="">Pilih cabang tujuan</option>
+                    {targetOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                            {option.label}
+                        </option>
+                    ))}
+                </Select>
+            </div>
+        </Modal>
+    );
+}
 
 export function OwnerUsersPage() {
     const { user: authUser } = useAuth();
@@ -314,7 +525,13 @@ export function BranchesPage() {
 
 export function OwnerMaterialsPage() {
     const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
+    const branches = useBranches();
     const [lowStock, setLowStock] = useState(false);
+    const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
+        null
+    );
+    const [priceTarget, setPriceTarget] = useState<Material | null>(null);
+    const [copyTarget, setCopyTarget] = useState<Material | null>(null);
     const categoryOptions = (categories.data?.data ?? []).map((category) => ({
         value: category.id,
         label: category.name,
@@ -497,10 +714,34 @@ export function OwnerMaterialsPage() {
             ]}
             fields={fields}
             rowLabel={(material) => material.name}
+            notice={notice}
+            onNoticeChange={setNotice}
             create={(values) => api.admin.createMaterial(values)}
             update={(id, values) => api.admin.updateMaterial(id, values)}
             rowActions={(material) => (
                 <>
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={`Atur harga ${material.name}`}
+                        onClick={() => {
+                            setNotice(null);
+                            setPriceTarget(material);
+                        }}
+                    >
+                        Atur harga
+                    </Button>
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={`Salin ${material.name}`}
+                        onClick={() => {
+                            setNotice(null);
+                            setCopyTarget(material);
+                        }}
+                    >
+                        Salin
+                    </Button>
                     <MaterialActiveToggle
                         scope="global"
                         materialId={material.id}
@@ -512,6 +753,27 @@ export function OwnerMaterialsPage() {
                 </>
             )}
             createLabel="Tambah bahan"
+            footer={
+                <>
+                    {priceTarget ? (
+                        <MaterialBranchPriceModal
+                            material={priceTarget}
+                            branches={branches.data?.data ?? []}
+                            queryKeyPrefix="owner"
+                            onClose={() => setPriceTarget(null)}
+                            onNotice={setNotice}
+                        />
+                    ) : null}
+                    {copyTarget ? (
+                        <CopyMaterialModal
+                            material={copyTarget}
+                            queryKeyPrefix="owner"
+                            onClose={() => setCopyTarget(null)}
+                            onNotice={setNotice}
+                        />
+                    ) : null}
+                </>
+            }
         />
     );
 }

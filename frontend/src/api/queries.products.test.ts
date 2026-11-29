@@ -247,4 +247,43 @@ describe('api.products and admin product mutations', () => {
         await api.admin.updateProduct('prod-1', body);
         expect(mockedApiFetch).toHaveBeenCalledWith('/products/prod-1', { method: 'PUT', body: JSON.stringify(body) });
     });
+
+    it('exposes copy and branch-price catalog mutations', () => {
+        expect(api.copyProduct).toBeTypeOf('function');
+        expect(api.copyAttribute).toBeTypeOf('function');
+        expect(api.copyMaterial).toBeTypeOf('function');
+        expect(api.setMaterialBranchPrice).toBeTypeOf('function');
+    });
+
+    it('calls the copy endpoints with their target branch payloads', async () => {
+        const productBody = { branch_id: 'br-1' };
+        await api.copyProduct('prod-1', productBody);
+        expect(mockedApiFetch).toHaveBeenCalledWith('/products/prod-1/copy', {
+            method: 'POST',
+            body: JSON.stringify(productBody),
+        });
+
+        const attributeBody = { branch_id: 'br-2' };
+        await api.copyAttribute('attr-1', attributeBody);
+        expect(mockedApiFetch).toHaveBeenCalledWith('/attributes/attr-1/copy', {
+            method: 'POST',
+            body: JSON.stringify(attributeBody),
+        });
+
+        const materialBody = { branch_id: 'br-3', source_branch_id: 'br-4' };
+        await api.copyMaterial('mat-1', materialBody);
+        expect(mockedApiFetch).toHaveBeenCalledWith('/materials/mat-1/copy', {
+            method: 'POST',
+            body: JSON.stringify(materialBody),
+        });
+    });
+
+    it('calls the material branch-price endpoint with a PATCH payload', async () => {
+        const body = { branch_id: 'br-1', price: 12000, cost: 7000 };
+        await api.setMaterialBranchPrice('mat-1', body);
+        expect(mockedApiFetch).toHaveBeenCalledWith('/materials/mat-1/branch-price', {
+            method: 'PATCH',
+            body: JSON.stringify(body),
+        });
+    });
 });

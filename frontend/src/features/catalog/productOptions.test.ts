@@ -8,6 +8,8 @@ const base: Product = {
     name: 'Banner',
     selling_unit: 'pcs',
     price: '0.00',
+    branch_id: 'b1',
+    branch_name: null,
     is_active: true,
     category: null,
     materials: [],

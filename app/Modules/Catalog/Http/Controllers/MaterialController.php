@@ -8,10 +8,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Material;
 use App\Models\User;
+use App\Modules\Catalog\Actions\CopyMaterial;
 use App\Modules\Catalog\Actions\SetMaterialActive;
 use App\Modules\Catalog\Actions\SetMaterialBranchAvailability;
+use App\Modules\Catalog\Actions\SetMaterialBranchPrice;
 use App\Modules\Catalog\Actions\SetMinimumStock;
 use App\Modules\Catalog\Http\Requests\AdjustStockRequest;
+use App\Modules\Catalog\Http\Requests\CopyMaterialRequest;
+use App\Modules\Catalog\Http\Requests\SetMaterialBranchPriceRequest;
 use App\Modules\Catalog\Http\Requests\SetMinimumStockRequest;
 use App\Modules\Catalog\Http\Requests\StoreMaterialRequest;
 use App\Modules\Catalog\Http\Requests\UpdateMaterialActiveRequest;
@@ -427,6 +431,55 @@ final class MaterialController extends Controller
                 $material->fresh(['category', 'branchStocks.branch'])
             ),
         ]);
+    }
+
+    public function branchPrice(
+        SetMaterialBranchPriceRequest $request,
+        Material $material,
+        SetMaterialBranchPrice $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $action->execute($material, $request->validated(), $actor);
+
+        $fresh = $material->fresh(['category', 'branchStocks.branch']);
+
+        if ($actor->role === 'owner') {
+            $fresh?->setAttribute('resolved_stock_branch_id', (string) $request->validated('branch_id'));
+        }
+
+        return response()->json([
+            'material' => new MaterialResource($fresh),
+        ]);
+    }
+
+    public function copy(
+        CopyMaterialRequest $request,
+        Material $material,
+        CopyMaterial $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $action->execute(
+            $material,
+            (string) $request->validated('source_branch_id'),
+            (string) $request->validated('branch_id'),
+            $actor,
+        );
+
+        return response()->json([
+            'material' => new MaterialResource(
+                $material->fresh(['category', 'branchStocks.branch'])
+            ),
+        ], 201);
     }
 
     public function similar(Request $request): AnonymousResourceCollection
