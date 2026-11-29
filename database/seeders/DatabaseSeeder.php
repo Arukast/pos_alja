@@ -33,7 +33,7 @@ class DatabaseSeeder extends Seeder
                 'Which seeder type would you like to run?',
                 [
                     'minimal' => 'Minimal (1 user per role, 1 branch)',
-                    'huge' => 'Huge Dataset (3 branches, larger team, 5000+ invoices/payments/expenses/waste logs)',
+                    'huge' => 'Huge Dataset (3 branches, larger team, 1,000+ invoices/payments/expenses/waste logs)',
                     'original' => 'Original Standard (Jakarta & Bandung, 1 user per role, some demo data)',
                 ],
                 'minimal'
