@@ -265,8 +265,8 @@ describe('read-only product modal compatibility options', () => {
             />
         );
 
-        expect(html).toContain('Cabang Satu');
-        expect(html).toContain('Cabang Dua');
+        expect(html).not.toContain('<option value="b1">');
+        expect(html).toContain('<option value="b2">Cabang Dua</option>');
         expect(html).toContain('Salin');
 
         const config = captured.mutation;

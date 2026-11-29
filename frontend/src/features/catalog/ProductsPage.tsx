@@ -55,10 +55,12 @@ export function CopyProductModal({
         },
         onError: (error) => onNotice({ message: errorMessage(error), tone: 'error' }),
     });
-    const branchOptions = (branches.data?.data ?? []).map((branch) => ({
-        value: branch.id,
-        label: branch.name,
-    }));
+    const branchOptions = (branches.data?.data ?? [])
+        .filter((branch) => branch.id !== product.branch_id)
+        .map((branch) => ({
+            value: branch.id,
+            label: branch.name,
+        }));
 
     return (
         <Modal
