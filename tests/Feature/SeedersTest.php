@@ -554,6 +554,21 @@ class SeedersTest extends TestCase
         }
     }
 
+    public function test_huge_seeded_stock_never_falls_below_zero(): void
+    {
+        (new HugeDatasetSeeder)->run();
+
+        $negativeStocks = [];
+        foreach (MaterialBranchStock::query()->get() as $stock) {
+            if ((float) $stock->current_stock < 0.0) {
+                $materialName = Material::query()->findOrFail($stock->material_id)->name;
+                $negativeStocks[] = $materialName.'@'.$stock->branch_id.'='.$stock->current_stock;
+            }
+        }
+
+        $this->assertSame([], $negativeStocks);
+    }
+
     public function test_huge_ledger_remaining_stock_tracks_running_balance(): void
     {
         (new HugeDatasetSeeder(days: 2))->run();

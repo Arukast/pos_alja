@@ -224,6 +224,7 @@ class HugeDatasetSeeder extends Seeder
             ): void {
                 $statuses = [2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 0];
                 $quantities = [1, 2, 5, 10, 20, 50];
+                $areaQuantities = [1, 2, 3];
                 $widths = [1, 2, 2.5, 3.0];
                 $lengths = [2, 3, 4, 5];
                 $fileNames = [
@@ -232,7 +233,7 @@ class HugeDatasetSeeder extends Seeder
                     'id_card_karyawan.pdf',
                 ];
                 $paymentMethods = ['Cash', 'Transfer', 'QRIS'];
-                $purchaseQuantities = [50, 100, 200, 500];
+                $purchaseQuantities = [100, 200, 400, 1000];
                 $suppliers = ['CV Sinar Abadi', 'PT Kertas Nusantara', 'Toko Bangunan Jaya'];
                 $expenses = [
                     ['description' => 'Pembelian kertas HVS', 'category' => 'Bahan Baku'],
@@ -267,7 +268,7 @@ class HugeDatasetSeeder extends Seeder
                                 continue;
                             }
 
-                            $quantity = $purchaseQuantities[($materialIndex + $day * 2 + $branchIndex) % count($purchaseQuantities)];
+                            $quantity = $purchaseQuantities[($materialIndex + $day * 3 + $branchIndex) % count($purchaseQuantities)];
                             $unitCost = (float) $material->cost;
                             $subtotal = $quantity * $unitCost;
 
@@ -376,7 +377,8 @@ class HugeDatasetSeeder extends Seeder
                                 $isArea = $product->selling_unit === 'm2';
                                 $width = $isArea ? $widths[($day + $inv + $item) % count($widths)] : null;
                                 $length = $isArea ? $lengths[($day + $inv + $item) % count($lengths)] : null;
-                                $quantity = $quantities[($day * 2 + $inv + $item + $branchIndex) % count($quantities)];
+                                $quantityPool = $isArea ? $areaQuantities : $quantities;
+                                $quantity = $quantityPool[($day * 2 + $inv + $item + $branchIndex) % count($quantityPool)];
 
                                 $selectedAttributes = [];
                                 $attributeQuantities = [];
