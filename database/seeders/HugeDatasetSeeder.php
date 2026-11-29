@@ -34,7 +34,7 @@ class HugeDatasetSeeder extends Seeder
 {
     public const ANCHOR_DATE = '2026-01-01';
 
-    public function __construct(public readonly int $days = 91) {}
+    public function __construct(public readonly int $days = 30) {}
 
     public function run(): void
     {
@@ -222,37 +222,40 @@ class HugeDatasetSeeder extends Seeder
             $startDate = Carbon::parse(self::ANCHOR_DATE)->subDays($this->days - 1);
             $pricing = new QuotePricingService;
 
-            DB::transaction(function () use (
-                $branches, $branchCodes, $staff, $branchCatalogProducts, $productModels,
-                $materialModels, $attributeModels, $customers, $startDate, $pricing
-            ): void {
-                $statuses = [2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 0];
-                $quantities = [1, 2, 5, 10, 20, 50];
-                $areaQuantities = [1, 2, 3];
-                $widths = [1, 2, 2.5, 3.0];
-                $lengths = [2, 3, 4, 5];
-                $fileNames = [
-                    'banner_promo.pdf', 'brosur_flyer.pdf', 'sticker_label.tiff',
-                    'kartu_nama_final.cdr', 'spanduk_warung.jpg', 'baliho_perumahan.png',
-                    'id_card_karyawan.pdf',
-                ];
-                $paymentMethods = ['Cash', 'Transfer', 'QRIS'];
-                $purchaseQuantities = [100, 200, 400, 1000];
-                $suppliers = ['CV Sinar Abadi', 'PT Kertas Nusantara', 'Toko Bangunan Jaya'];
-                $expenses = [
-                    ['description' => 'Pembelian kertas HVS', 'category' => 'Bahan Baku'],
-                    ['description' => 'Pembayaran listrik toko', 'category' => 'Listrik & Air'],
-                    ['description' => 'Perbaikan mesin cetak', 'category' => 'Maintenance'],
-                    ['description' => 'Transport pengiriman pesanan', 'category' => 'Transport'],
-                    ['description' => 'Bahan pembersih toko', 'category' => 'Operasional'],
-                ];
-                $expenseAmounts = [25000, 50000, 75000, 100000, 125000];
+            $statuses = [2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 0];
+            $quantities = [1, 2, 5, 10, 20, 50];
+            $areaQuantities = [1, 2, 3];
+            $widths = [1, 2, 2.5, 3.0];
+            $lengths = [2, 3, 4, 5];
+            $fileNames = [
+                'banner_promo.pdf', 'brosur_flyer.pdf', 'sticker_label.tiff',
+                'kartu_nama_final.cdr', 'spanduk_warung.jpg', 'baliho_perumahan.png',
+                'id_card_karyawan.pdf',
+            ];
+            $paymentMethods = ['Cash', 'Transfer', 'QRIS'];
+            $purchaseQuantities = [100, 200, 400, 1000];
+            $suppliers = ['CV Sinar Abadi', 'PT Kertas Nusantara', 'Toko Bangunan Jaya'];
+            $expenses = [
+                ['description' => 'Pembelian kertas HVS', 'category' => 'Bahan Baku'],
+                ['description' => 'Pembayaran listrik toko', 'category' => 'Listrik & Air'],
+                ['description' => 'Perbaikan mesin cetak', 'category' => 'Maintenance'],
+                ['description' => 'Transport pengiriman pesanan', 'category' => 'Transport'],
+                ['description' => 'Bahan pembersih toko', 'category' => 'Operasional'],
+            ];
+            $expenseAmounts = [25000, 50000, 75000, 100000, 125000];
 
-                for ($day = 0; $day < $this->days; $day++) {
-                    $simulatedDate = $startDate->copy()->addDays($day);
-                    $loggedAt = $simulatedDate->toDateString();
+            // shortcut: earlier batches stay committed on failure, traded for bounded PostgreSQL locks; upgrade only if all-or-nothing seeding is required.
+            for ($day = 0; $day < $this->days; $day++) {
+                $simulatedDate = $startDate->copy()->addDays($day);
+                $loggedAt = $simulatedDate->toDateString();
 
-                    foreach ($branchCodes as $branchIndex => $code) {
+                foreach ($branchCodes as $branchIndex => $code) {
+                    DB::transaction(function () use (
+                        $branches, $code, $branchIndex, $day, $staff, $branchCatalogProducts, $productModels,
+                        $materialModels, $attributeModels, $customers, $simulatedDate, $loggedAt, $pricing,
+                        $statuses, $quantities, $areaQuantities, $widths, $lengths, $fileNames,
+                        $paymentMethods, $purchaseQuantities, $suppliers, $expenses, $expenseAmounts
+                    ): void {
                         $branch = $branches[$code];
 
                         $purchase = Purchase::firstOrCreate(
@@ -570,9 +573,9 @@ class HugeDatasetSeeder extends Seeder
                                 'payment_date' => $status === 2 ? $createdTime->toDateString() : null,
                             ]);
                         }
-                    }
+                    });
                 }
-            });
+            }
         } finally {
             if ($dispatcher !== null) {
                 $connection->setEventDispatcher($dispatcher);
