@@ -146,6 +146,10 @@ Priority order:
 - **Realistic seeder money-agreement test scope (deferred):** `test_original_seeded_order_money_matches_quote_pricing_service` recomputes through the same `QuotePricingService` used by the seeder, so it verifies field mapping and round-trip agreement, not the additive pricing formula independently. An independent formula test remains parked.
 - **Realistic seeder verification scope:** PHPStan and `composer audit` were not run per task for Tasks 1-3; the final sweep in this documentation task runs both. The seeders are exercised on SQLite only; PostgreSQL seed and DDL behavior remains unverified.
 - **Stale user-facing seeder copy (needs human approval before change):** the `INV-MN` invoice prefix and the console menu description `Original Standard (Jakarta & Bandung, ...)` are stale. Changing user-facing copy needs explicit human approval, so they are recorded here as debt and were not changed by this task.
+- **Realistic seeder liter purchase magnitude (parked):** the uniform 100-1000-unit purchase pool now also applies to liter materials, so Tinta DTF and Tinta Solvent end with implausibly large stocks; a per-unit purchase pool for liter materials is the suggested future fix.
+- **Realistic seeder non-negative-stock test scope (parked):** the regression test asserts only the final `current_stock`, not that `stock_ledgers.remaining_stock` stays >= 0 across the full ledger history.
+- **Realistic seeder pre-fix dev databases (parked):** dev databases seeded before fix `941af1d` retain negative stock; re-seed from a fresh database.
+- **Realistic seeder days:3 doc sentence (parked):** the sentence claiming tests pass `days: 3` while production stays at `91` is now half-true because the stock regression test deliberately runs the full 91-day default.
 
 ## 2026-11-27 Customer Management Verification Evidence
 
