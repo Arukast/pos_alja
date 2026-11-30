@@ -380,8 +380,16 @@ class HugeDatasetSeeder extends Seeder
                             $customer = $customers[$simulation->pickIndex(count($customers))];
                             $designer = $staff[$code]['designer'][$simulation->pickIndex(10)];
                             $cashier = $staff[$code]['cashier'][$simulation->pickIndex(10)];
+                            $discountRate = $simulation->invoiceDiscount($code, $inv);
+                            $hasFollowUp = $discountRate === 0.0 && $simulation->hasFollowUpSettlement($code, $inv);
                             $status = $simulation->pickStatus();
                             $pickupStatus = $status === 2 && $simulation->pickIndex(10) < 9 ? 1 : 0;
+                            if ($hasFollowUp) {
+                                $status = 1;
+                                $pickupStatus = 1;
+                            } elseif ($discountRate > 0.0) {
+                                $status = 2;
+                            }
                             $pickupDelay = $simulation->random()->int(0, 46);
                             $deadlineOffset = $simulation->random()->int(0, 2);
                             $pickupDate = $pickupStatus === 1
@@ -535,7 +543,7 @@ class HugeDatasetSeeder extends Seeder
                                     );
                                 }
 
-                                if ($material !== null && $simulation->random()->int(1, 37) === 1) {
+                                if ($material !== null && $simulation->random()->chance($simulation->wasteChance($code, $day))) {
                                     $waste = WastedMaterial::firstOrCreate(
                                         ['order_id' => $order->id],
                                         [
@@ -571,18 +579,64 @@ class HugeDatasetSeeder extends Seeder
                                 $invoiceTotalProfit += (float) $quote['profit'];
                             }
 
+                            $discount = round($invoiceGrandTotal * $discountRate, 2);
+                            $grandTotal = round($invoiceGrandTotal - $discount, 2);
+                            $totalProfit = round($grandTotal - $invoiceTotalCost, 2);
+
                             $dpAmount = 0.0;
-                            $receivable = $invoiceGrandTotal;
+                            $receivable = $grandTotal;
                             $dpRate = $simulation->pick([0.3, 0.4, 0.5]);
                             $paymentMethod = $simulation->pickPaymentMethod();
-                            if ($status === 2) {
-                                $receivable = 0.0;
+                            $dpDate = null;
+                            $paymentDate = null;
+
+                            if ($hasFollowUp) {
+                                $dpAmount = round($grandTotal * $dpRate, 2);
+                                $receivable = round($grandTotal - $dpAmount, 2);
+                                Payment::firstOrCreate(
+                                    ['invoice_id' => $invoice->id, 'type' => 'down_payment'],
+                                    [
+                                        'branch_id' => $branch->id,
+                                        'user_id' => $cashier->id,
+                                        'amount' => Decimal::money($dpAmount),
+                                        'payment_method' => $paymentMethod,
+                                        'type' => 'down_payment',
+                                        'cashier_name' => $cashier->name,
+                                    ]
+                                )->forceFill([
+                                    'created_at' => $createdTime,
+                                    'updated_at' => $createdTime,
+                                ])->saveQuietly();
+
+                                $settlementTime = $createdTime->copy()->setTime(23, 59);
                                 Payment::firstOrCreate(
                                     ['invoice_id' => $invoice->id, 'type' => 'settlement'],
                                     [
                                         'branch_id' => $branch->id,
                                         'user_id' => $cashier->id,
-                                        'amount' => Decimal::money($invoiceGrandTotal),
+                                        'amount' => Decimal::money($receivable),
+                                        'payment_method' => $paymentMethod,
+                                        'type' => 'settlement',
+                                        'cashier_name' => $cashier->name,
+                                    ]
+                                )->forceFill([
+                                    'created_at' => $settlementTime,
+                                    'updated_at' => $settlementTime,
+                                ])->saveQuietly();
+
+                                $status = 2;
+                                $receivable = 0.0;
+                                $dpDate = $createdTime->toDateString();
+                                $paymentDate = $createdTime->toDateString();
+                            } elseif ($status === 2) {
+                                $receivable = 0.0;
+                                $paymentDate = $createdTime->toDateString();
+                                Payment::firstOrCreate(
+                                    ['invoice_id' => $invoice->id, 'type' => 'settlement'],
+                                    [
+                                        'branch_id' => $branch->id,
+                                        'user_id' => $cashier->id,
+                                        'amount' => Decimal::money($grandTotal),
                                         'payment_method' => $paymentMethod,
                                         'type' => 'settlement',
                                         'cashier_name' => $cashier->name,
@@ -592,8 +646,9 @@ class HugeDatasetSeeder extends Seeder
                                     'updated_at' => $createdTime,
                                 ])->saveQuietly();
                             } elseif ($status === 1) {
-                                $dpAmount = round($invoiceGrandTotal * $dpRate, 2);
-                                $receivable = round($invoiceGrandTotal - $dpAmount, 2);
+                                $dpAmount = round($grandTotal * $dpRate, 2);
+                                $receivable = round($grandTotal - $dpAmount, 2);
+                                $dpDate = $createdTime->toDateString();
                                 Payment::firstOrCreate(
                                     ['invoice_id' => $invoice->id, 'type' => 'down_payment'],
                                     [
@@ -611,13 +666,15 @@ class HugeDatasetSeeder extends Seeder
                             }
 
                             $invoice->update([
-                                'grand_total' => Decimal::money($invoiceGrandTotal),
+                                'status' => $status,
+                                'discount' => Decimal::money($discount),
+                                'grand_total' => Decimal::money($grandTotal),
                                 'total_cost' => Decimal::money($invoiceTotalCost),
-                                'total_profit' => Decimal::money($invoiceTotalProfit),
+                                'total_profit' => Decimal::money($totalProfit),
                                 'dp_amount' => Decimal::money($dpAmount),
                                 'accounts_receivable' => Decimal::money($receivable),
-                                'dp_date' => $status === 1 ? $createdTime->toDateString() : null,
-                                'payment_date' => $status === 2 ? $createdTime->toDateString() : null,
+                                'dp_date' => $dpDate,
+                                'payment_date' => $paymentDate,
                             ]);
                         }
                     });

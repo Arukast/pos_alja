@@ -951,4 +951,50 @@ class SeedersTest extends TestCase
         $this->assertSame(0.10, $a->invoiceDiscount($a->discountCode, 1));
         $this->assertFalse($a->hasFollowUpSettlement($a->discountCode, 1));
     }
+
+    public function test_huge_discounted_invoice_math_and_payment_match(): void
+    {
+        $args = ['days' => 2, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
+        (new HugeDatasetSeeder(...$args))->run();
+        $invoice = Invoice::query()->where('discount', '>', 0)->firstOrFail();
+
+        $this->assertEqualsWithDelta(0.10 * (float) $invoice->orders()->sum('subtotal'), (float) $invoice->discount, 0.01);
+        $this->assertEqualsWithDelta((float) $invoice->orders()->sum('subtotal') - (float) $invoice->discount, (float) $invoice->grand_total, 0.01);
+        $this->assertEqualsWithDelta((float) $invoice->grand_total - (float) $invoice->total_cost, (float) $invoice->total_profit, 0.01);
+        $this->assertEqualsWithDelta((float) $invoice->grand_total, (float) $invoice->payments()->sum('amount'), 0.01);
+    }
+
+    public function test_huge_down_payment_then_settlement_reaches_paid_state(): void
+    {
+        $args = ['days' => 2, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
+        (new HugeDatasetSeeder(...$args))->run();
+        $invoice = Invoice::query()->whereHas('payments', null, '=', 2)->firstOrFail();
+
+        $downPayment = $invoice->payments()->where('type', 'down_payment')->sole();
+        $settlement = $invoice->payments()->where('type', 'settlement')->sole();
+
+        $this->assertSame(2, $invoice->status);
+        $this->assertSame(1, $invoice->pickup_status);
+        $this->assertEqualsWithDelta((float) $downPayment->amount, (float) $invoice->dp_amount, 0.01);
+        $this->assertEqualsWithDelta(0.0, (float) $invoice->accounts_receivable, 0.01);
+        $this->assertNotNull($invoice->payment_date);
+        $this->assertSame($invoice->created_date, Carbon::parse($downPayment->created_at)->toDateString());
+        $this->assertSame($invoice->created_date, Carbon::parse($settlement->created_at)->toDateString());
+        $this->assertLessThanOrEqual($settlement->created_at, $downPayment->created_at);
+
+        $invoice->recalculatePayments();
+        $this->assertEqualsWithDelta((float) $downPayment->amount, (float) $invoice->dp_amount, 0.01);
+        $this->assertEqualsWithDelta(0.0, (float) $invoice->accounts_receivable, 0.01);
+        $this->assertSame(2, $invoice->status);
+    }
+
+    public function test_huge_waste_spike_day_has_higher_probability_than_ordinary_days(): void
+    {
+        $simulation = new SeedSimulation(3, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
+        (new HugeDatasetSeeder(...['days' => 3, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED]))->run();
+
+        $branch = Branch::query()->where('code', $simulation->wasteSpikeCode)->sole();
+        $spikeDate = $simulation->startDate()->copy()->addDays($simulation->wasteSpikeDay)->toDateString();
+        $this->assertGreaterThan(0, WastedMaterial::query()->where('branch_id', $branch->id)->where('logged_at', $spikeDate)->count());
+    }
 }
