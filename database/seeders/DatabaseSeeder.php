@@ -41,7 +41,7 @@ class DatabaseSeeder extends Seeder
         }
 
         if ($type === 'huge') {
-            $this->call(HugeDatasetSeeder::class);
+            HugeDatasetSeeder::fromEnvironment()->run();
         } elseif ($type === 'original') {
             $this->seedOriginal();
         } else {
