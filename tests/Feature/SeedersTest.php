@@ -292,7 +292,7 @@ class SeedersTest extends TestCase
         $dispatcher = $connection->getEventDispatcher();
 
         try {
-            (new HugeDatasetSeeder(days: 3))->run();
+            (new HugeDatasetSeeder(days: 3, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
 
             $roles = User::query()->distinct()->pluck('role')->all();
             foreach ($roles as $role) {
@@ -315,7 +315,7 @@ class SeedersTest extends TestCase
                 $this->assertContains($user->branch_id, $branchIds);
             }
 
-            $this->assertSame(count(PrintShopCatalog::products()), Product::query()->count());
+            $this->assertSame(count(PrintShopCatalog::products()) - 1, Product::query()->count());
             $this->assertSame(count(PrintShopCatalog::materials()), Material::query()->count());
             $this->assertSame(
                 count(PrintShopCatalog::attributes()) * count(PrintShopCatalog::branches()),
@@ -488,16 +488,16 @@ class SeedersTest extends TestCase
 
     public function test_huge_seeder_second_run_is_a_no_op(): void
     {
-        (new HugeDatasetSeeder(days: 2))->run();
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
         $before = $this->snapshotBusinessFields();
-        (new HugeDatasetSeeder(days: 2))->run();
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
         $this->assertSame($before, $this->snapshotBusinessFields());
         $this->assertSame(3, User::query()->where('role', 'owner')->count());
     }
 
     public function test_huge_seeder_business_fields_are_deterministic_for_same_days(): void
     {
-        (new HugeDatasetSeeder(days: 2))->run();
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
         $first = $this->snapshotBusinessFields();
 
         foreach ([
@@ -510,13 +510,39 @@ class SeedersTest extends TestCase
             DB::table($table)->delete();
         }
 
-        (new HugeDatasetSeeder(days: 2))->run();
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
         $this->assertSame($first, $this->snapshotBusinessFields());
+    }
+
+    public function test_huge_same_seed_reproduces_snapshot_and_different_seed_diverges(): void
+    {
+        $base = ['days' => 2, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
+        $wipe = static function (): void {
+            foreach ([
+                'stock_ledgers', 'wasted_materials', 'purchase_items', 'purchases', 'payments',
+                'orders', 'invoices', 'expenses', 'material_branch_stock', 'attribute_product',
+                'attribute_type_product', 'material_product', 'attributes', 'activity_logs',
+                'product_quantity_discounts', 'products', 'materials', 'product_categories',
+                'customers', 'users', 'attribute_types', 'branches',
+            ] as $table) {
+                DB::table($table)->delete();
+            }
+        };
+
+        (new HugeDatasetSeeder(...$base))->run();
+        $first = $this->snapshotBusinessFields();
+        $wipe();
+        (new HugeDatasetSeeder(...$base))->run();
+        $this->assertSame($first, $this->snapshotBusinessFields());
+
+        $wipe();
+        (new HugeDatasetSeeder(...['days' => 2, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => 20260202]))->run();
+        $this->assertNotSame($first, $this->snapshotBusinessFields());
     }
 
     public function test_huge_seeder_uses_fixed_anchor_date(): void
     {
-        (new HugeDatasetSeeder(days: 1))->run();
+        (new HugeDatasetSeeder(days: 1, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
         $invoice = Invoice::query()->orderBy('invoice_number')->firstOrFail();
         $anchor = Carbon::parse(HugeDatasetSeeder::ANCHOR_DATE);
 
@@ -563,7 +589,7 @@ class SeedersTest extends TestCase
 
     public function test_huge_seeded_reseller_lines_use_exact_reseller_string(): void
     {
-        (new HugeDatasetSeeder(days: 3))->run();
+        (new HugeDatasetSeeder(days: 3, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
 
         $resellerOrders = Order::query()->where('customer_type', 'Reseller')->get();
         $this->assertNotEmpty($resellerOrders);
@@ -575,7 +601,7 @@ class SeedersTest extends TestCase
 
     public function test_huge_attribute_linked_material_consumption_uses_count_times_quantity_for_all_units(): void
     {
-        (new HugeDatasetSeeder(days: 3))->run();
+        (new HugeDatasetSeeder(days: 3, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
         $expected = 0.0;
         $nonAreaOrders = 0;
 
@@ -606,7 +632,7 @@ class SeedersTest extends TestCase
 
     public function test_huge_seeded_ledger_reference_ids_are_uuids(): void
     {
-        (new HugeDatasetSeeder(days: 3))->run();
+        (new HugeDatasetSeeder(days: 3, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
 
         $referenceIds = StockLedger::query()->whereNotNull('reference_id')->pluck('reference_id')->all();
         $this->assertNotEmpty($referenceIds);
@@ -619,7 +645,7 @@ class SeedersTest extends TestCase
     public function test_huge_seeded_payment_created_at_uses_anchor_date(): void
     {
         $days = 3;
-        (new HugeDatasetSeeder(days: $days))->run();
+        (new HugeDatasetSeeder(days: $days, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
 
         $anchor = Carbon::parse(HugeDatasetSeeder::ANCHOR_DATE);
         $start = $anchor->copy()->subDays($days - 1)->toDateString();
@@ -638,17 +664,19 @@ class SeedersTest extends TestCase
 
     public function test_huge_ledger_rows_reconcile_with_branch_stock(): void
     {
-        (new HugeDatasetSeeder(days: 2))->run();
-        $baseStock = array_column(PrintShopCatalog::materials(), 'current_stock', 'name');
+        $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
 
         foreach (MaterialBranchStock::query()->get() as $stock) {
             $materialName = Material::query()->findOrFail($stock->material_id)->name;
+            $branchCode = Branch::query()->findOrFail($stock->branch_id)->code;
+            $baseStock = $simulation->baseStock($branchCode, $materialName);
             $ledgers = StockLedger::query()
                 ->where('branch_id', $stock->branch_id)
                 ->where('material_id', $stock->material_id);
 
             $this->assertEqualsWithDelta(
-                $baseStock[$materialName] + (float) $ledgers->sum('added_stock')
+                $baseStock + (float) $ledgers->sum('added_stock')
                     - (float) $ledgers->sum('used_stock') - (float) $ledgers->sum('wasted_stock'),
                 (float) $stock->current_stock,
                 0.01
@@ -729,7 +757,7 @@ class SeedersTest extends TestCase
 
     public function test_huge_seeded_stock_never_falls_below_zero(): void
     {
-        (new HugeDatasetSeeder)->run();
+        (new HugeDatasetSeeder(anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
 
         $negativeStocks = [];
         foreach (MaterialBranchStock::query()->get() as $stock) {
@@ -744,13 +772,14 @@ class SeedersTest extends TestCase
 
     public function test_huge_ledger_remaining_stock_tracks_running_balance(): void
     {
-        (new HugeDatasetSeeder(days: 2))->run();
-        $baseStock = array_column(PrintShopCatalog::materials(), 'current_stock', 'name');
+        $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
         $checked = 0;
 
         foreach (MaterialBranchStock::query()->get() as $stock) {
             $materialName = Material::query()->findOrFail($stock->material_id)->name;
-            $running = (float) $baseStock[$materialName];
+            $branchCode = Branch::query()->findOrFail($stock->branch_id)->code;
+            $running = $simulation->baseStock($branchCode, $materialName);
 
             $ledgers = StockLedger::query()
                 ->where('branch_id', $stock->branch_id)
@@ -780,12 +809,17 @@ class SeedersTest extends TestCase
 
     public function test_huge_reseed_does_not_reuse_soft_deleted_natural_key(): void
     {
-        (new HugeDatasetSeeder(days: 1))->run();
-        Product::query()->where('name', 'Jasa Desain Logo')->sole()->delete();
-        (new HugeDatasetSeeder(days: 1))->run();
+        $args = ['days' => 1, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
+        $simulation = new SeedSimulation(1, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
+        $active = count(PrintShopCatalog::products()) - 1;
 
-        $this->assertSame(1, Product::query()->where('name', 'Jasa Desain Logo')->count());
-        $this->assertSame(1, Product::onlyTrashed()->where('name', 'Jasa Desain Logo')->count());
+        (new HugeDatasetSeeder(...$args))->run();
+        $this->assertSame($active, Product::query()->count());
+        $this->assertSame(0, Product::query()->where('name', $simulation->softDeletedProduct)->count());
+
+        (new HugeDatasetSeeder(...$args))->run();
+        $this->assertSame($active, Product::query()->count());
+        $this->assertSame(0, Product::query()->where('name', $simulation->softDeletedProduct)->count());
     }
 
     public function test_minimal_user_seeder_creates_one_user_per_valid_role_with_branch_scope(): void
