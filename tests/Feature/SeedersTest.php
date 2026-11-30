@@ -30,6 +30,7 @@ use Database\Seeders\MinimalUserSeeder;
 use Database\Seeders\PrintShopCatalog;
 use Database\Seeders\SeededRandom;
 use Database\Seeders\SeedSimulation;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -272,17 +273,30 @@ class SeedersTest extends TestCase
             }
         }
 
-        $server = $_SERVER['SEED_DAYS'] ?? null;
-        $env = $_ENV['SEED_DAYS'] ?? null;
-        $process = getenv('SEED_DAYS');
-        $set('SEED_DAYS', '2');
+        $keys = [
+            'SEED_DAYS' => '2',
+            'SEED_ANCHOR_DATE' => HugeDatasetSeeder::ANCHOR_DATE,
+            'SEED_RANDOM_SEED' => (string) HugeDatasetSeeder::DEFAULT_SEED,
+        ];
+        $originals = [];
+        foreach ($keys as $key => $value) {
+            $originals[$key] = [
+                $_SERVER[$key] ?? null,
+                $_ENV[$key] ?? null,
+                getenv($key),
+            ];
+            $set($key, $value);
+        }
         try {
             $seeder = HugeDatasetSeeder::fromEnvironment();
             $this->assertSame(2, $seeder->days);
             $this->assertSame(HugeDatasetSeeder::ANCHOR_DATE, $seeder->anchorDate);
             $this->assertSame(HugeDatasetSeeder::DEFAULT_SEED, $seeder->seed);
         } finally {
-            $restore('SEED_DAYS', $server, $env, $process);
+            foreach (array_keys($keys) as $key) {
+                [$server, $env, $process] = $originals[$key];
+                $restore($key, $server, $env, $process);
+            }
         }
     }
 
@@ -1070,5 +1084,82 @@ class SeedersTest extends TestCase
         foreach (['PURCHASE', 'INVOICE', 'PAYMENT', 'WASTE', 'UPDATE', 'DELETE'] as $action) {
             $this->assertTrue($logs->pluck('action')->contains($action), "Missing {$action} audit row");
         }
+    }
+
+    public function test_huge_cost_override_survives_collision_with_the_low_stock_pair(): void
+    {
+        $seed = 13;
+        $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, $seed);
+        $this->assertSame($simulation->lowStockCode, $simulation->costOverrideCode);
+        $this->assertSame($simulation->lowStockMaterial, $simulation->costOverrideMaterial);
+
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: $seed))->run();
+
+        $material = Material::query()->where('name', $simulation->costOverrideMaterial)->sole();
+        $branch = Branch::query()->where('code', $simulation->costOverrideCode)->sole();
+        $stock = MaterialBranchStock::query()
+            ->where('material_id', $material->id)
+            ->where('branch_id', $branch->id)
+            ->sole();
+
+        $this->assertSame(Decimal::money(round((float) $material->cost * 1.12, 2)), Decimal::money($stock->cost));
+    }
+
+    public function test_huge_settlement_audit_uses_the_settlement_payment_timestamp(): void
+    {
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
+
+        $invoice = Invoice::query()->whereHas('payments', null, '=', 2)->firstOrFail();
+        $settlement = $invoice->payments()->where('type', 'settlement')->sole();
+        $audit = ActivityLog::query()
+            ->where('action', 'PAYMENT')
+            ->where('model_id', $settlement->id)
+            ->sole();
+
+        $this->assertSame(
+            Carbon::parse($settlement->created_at)->toDateTimeString(),
+            Carbon::parse($audit->created_at)->toDateTimeString()
+        );
+        $this->assertSame('23:59:00', Carbon::parse($audit->created_at)->toTimeString());
+    }
+
+    public function test_huge_follow_up_invoice_orders_are_picked_up_only_when_completed(): void
+    {
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
+
+        $invoice = Invoice::query()->whereHas('payments', null, '=', 2)->firstOrFail();
+        $this->assertSame(1, $invoice->pickup_status);
+
+        $incomplete = $invoice->orders()->where('status', '!=', 2)->get();
+        $this->assertNotEmpty($incomplete);
+        foreach ($incomplete as $order) {
+            $this->assertSame(0, $order->pickup_status);
+            $this->assertNull($order->pickup_date);
+        }
+
+        foreach ($invoice->orders()->where('status', 2)->get() as $order) {
+            $this->assertSame(1, $order->pickup_status);
+            $this->assertNotNull($order->pickup_date);
+        }
+    }
+
+    public function test_huge_soft_delete_and_its_audit_commit_together(): void
+    {
+        $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
+        DB::statement(
+            'CREATE TRIGGER fail_product_delete_audit BEFORE INSERT ON activity_logs '
+            ."WHEN NEW.description LIKE 'Produk dihapus:%' "
+            ."BEGIN SELECT RAISE(ABORT, 'audit failure'); END"
+        );
+
+        try {
+            (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
+            $this->fail('Expected the injected audit failure to abort the seeder');
+        } catch (QueryException $exception) {
+            $this->assertStringContainsString('audit failure', $exception->getMessage());
+        }
+
+        $this->assertSame(0, Product::onlyTrashed()->where('name', $simulation->softDeletedProduct)->count());
+        $this->assertSame(0, ActivityLog::query()->where('description', 'Produk dihapus: '.$simulation->softDeletedProduct)->count());
     }
 }

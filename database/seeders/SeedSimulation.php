@@ -75,6 +75,9 @@ final class SeedSimulation
             sort($unreferenced, SORT_STRING);
             $this->lowStockMaterial = $this->random()->pick($unreferenced);
         } else {
+            if ($lowStockCandidates === []) {
+                throw new InvalidArgumentException('No low-stock material candidates are available.');
+            }
             usort($lowStockCandidates, static fn (array $left, array $right): int => ($right['min_stock'] <=> $left['min_stock']) ?: strcmp($left['name'], $right['name']));
             $this->lowStockMaterial = $lowStockCandidates[0]['name'];
         }

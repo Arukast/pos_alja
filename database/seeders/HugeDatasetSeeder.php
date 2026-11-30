@@ -318,13 +318,12 @@ class HugeDatasetSeeder extends Seeder
                         $purchaseTotal = 0.0;
                         foreach ($materialModels as $material) {
                             $isPurchased = $simulation->pickIndex(3) === 0;
-                            if ($code === $simulation->lowStockCode && $material->name === $simulation->lowStockMaterial) {
-                                continue;
-                            }
-
                             $isOverride = $day === 0
                                 && $code === $simulation->costOverrideCode
                                 && $material->name === $simulation->costOverrideMaterial;
+                            if (! $isOverride && $code === $simulation->lowStockCode && $material->name === $simulation->lowStockMaterial) {
+                                continue;
+                            }
                             if (! $isOverride && ! $isPurchased) {
                                 continue;
                             }
@@ -513,6 +512,8 @@ class HugeDatasetSeeder extends Seeder
                                 $orderStatus = $status === 2
                                     ? 2
                                     : $simulation->pick([0, 1, 2]);
+                                $orderPickupStatus = $pickupStatus === 1 && $orderStatus === 2 ? 1 : 0;
+                                $orderPickupDate = $orderPickupStatus === 1 ? $pickupDate : null;
                                 $operator = $orderStatus > 0
                                     ? $staff[$code]['production'][$simulation->pickIndex(10)]
                                     : null;
@@ -542,8 +543,8 @@ class HugeDatasetSeeder extends Seeder
                                         'profit' => $quote['profit'],
                                         'ordered_at' => $createdTime->toDateString(),
                                         'status' => $orderStatus,
-                                        'pickup_status' => $pickupStatus,
-                                        'pickup_date' => $pickupDate,
+                                        'pickup_status' => $orderPickupStatus,
+                                        'pickup_date' => $orderPickupDate,
                                     ]
                                 );
 
@@ -687,7 +688,7 @@ class HugeDatasetSeeder extends Seeder
                                         'PAYMENT',
                                         'Pembayaran pelunasan invoice '.$invoice->invoice_number,
                                         $settlement,
-                                        $createdTime,
+                                        $settlementTime,
                                         $branch->id
                                     );
                                 }
@@ -779,20 +780,22 @@ class HugeDatasetSeeder extends Seeder
 
             $deletedProduct = $productModels[$simulation->softDeletedProduct];
             if ($deletedProduct->wasRecentlyCreated) {
-                $deletedProduct->delete();
-                $manager = User::query()
-                    ->where('branch_id', $deletedProduct->branch_id)
-                    ->where('role', 'manager')
-                    ->first();
-                $this->recordScenarioAudit(
-                    $audit,
-                    $manager,
-                    'DELETE',
-                    'Produk dihapus: '.$deletedProduct->name,
-                    $deletedProduct,
-                    $simulation->startDate()->copy()->setHour(16),
-                    $deletedProduct->branch_id
-                );
+                DB::transaction(function () use ($deletedProduct, $audit, $simulation): void {
+                    $deletedProduct->delete();
+                    $manager = User::query()
+                        ->where('branch_id', $deletedProduct->branch_id)
+                        ->where('role', 'manager')
+                        ->first();
+                    $this->recordScenarioAudit(
+                        $audit,
+                        $manager,
+                        'DELETE',
+                        'Produk dihapus: '.$deletedProduct->name,
+                        $deletedProduct,
+                        $simulation->startDate()->copy()->setHour(16),
+                        $deletedProduct->branch_id
+                    );
+                });
             }
         } finally {
             if ($dispatcher !== null) {
