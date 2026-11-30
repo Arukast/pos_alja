@@ -70,7 +70,9 @@ final class SparklineQuery
     private function profitBetween(CarbonInterface $start, CarbonInterface $end, ?string $branchId): float
     {
         $paymentQuery = Payment::query()->whereBetween('created_at', [$start, $end]);
-        $invoiceQuery = Invoice::query()->whereBetween('created_date', [$start, $end]);
+        $invoiceQuery = Invoice::query()
+            ->whereIn('status', [0, 1, 2])
+            ->whereBetween('created_date', [$start, $end]);
 
         $this->scopeBranch($paymentQuery, $branchId);
         $this->scopeBranch($invoiceQuery, $branchId);

@@ -19,6 +19,7 @@ final class BaseCostQuery
     {
         $invoiceQuery = Invoice::query()
             ->with(['customer', 'branch'])
+            ->whereIn('status', [0, 1, 2])
             ->whereBetween('created_date', [$startDate, $endDate]);
 
         $this->scopeBranch($invoiceQuery, $branchId);
