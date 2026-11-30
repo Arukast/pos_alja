@@ -28,6 +28,7 @@ use Database\Seeders\HugeDatasetSeeder;
 use Database\Seeders\MinimalUserSeeder;
 use Database\Seeders\PrintShopCatalog;
 use Database\Seeders\SeededRandom;
+use Database\Seeders\SeedSimulation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -765,5 +766,27 @@ class SeedersTest extends TestCase
             $sequential[1], $sequential[1],
             $sequential[2], $sequential[2],
         ], $interleaved);
+    }
+
+    public function test_huge_simulation_targets_are_stable_per_seed_and_cover_all_scenarios(): void
+    {
+        $args = [2, HugeDatasetSeeder::ANCHOR_DATE, 20260101];
+        $a = new SeedSimulation(...$args);
+        $b = new SeedSimulation(...$args);
+
+        foreach (['costOverrideCode', 'costOverrideMaterial', 'lowStockCode', 'lowStockMaterial',
+            'deactivatedAttributeCode', 'deactivatedAttributeName', 'softDeletedProduct',
+            'discountCode', 'wasteSpikeCode', 'wasteSpikeDay'] as $property) {
+            $this->assertSame($a->{$property}, $b->{$property});
+        }
+
+        $this->assertSame('INV-JKT-20260101-0007', $a->invoiceNumber('JKT', 7, '20260101'));
+        $this->assertSame('INV-JKT-20260101-0007', $a->invoiceNumber('JKT', 7));
+        $this->assertSame('2025-12-31', $a->startDate()->toDateString());
+        $this->assertNotSame('Laminating Glossy', $a->deactivatedAttributeName);
+        $this->assertSame(35, $a->wasteChance($a->wasteSpikeCode, $a->wasteSpikeDay));
+        $this->assertSame(3, $a->wasteChance('ZZZ', 99));
+        $this->assertSame(0.10, $a->invoiceDiscount($a->discountCode, 1));
+        $this->assertFalse($a->hasFollowUpSettlement($a->discountCode, 1));
     }
 }
