@@ -14,7 +14,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 final class InvoiceList
 {
     /**
-     * @param  array{branch_id?: string|null, status?: int|null, pickup_status?: int|null, search?: string|null, sort?: string|null, direction?: string|null}  $filters
+     * @param  array{branch_id?: string|null, status?: int|null, pickup_status?: int|null, unpaid?: bool|null, follow_up?: bool|null, search?: string|null, sort?: string|null, direction?: string|null}  $filters
      */
     public function paginate(User $actor, array $filters): LengthAwarePaginator
     {
@@ -36,6 +36,15 @@ final class InvoiceList
 
         if (($filters['pickup_status'] ?? null) !== null) {
             $query->where('pickup_status', $filters['pickup_status']);
+        }
+
+        // `unpaid` and `status` are applied together, so a conflicting pair intersects to no rows.
+        if ($filters['unpaid'] ?? false) {
+            $query->whereIn('status', [0, 1]);
+        }
+
+        if ($filters['follow_up'] ?? false) {
+            $query->where('follow_up', true);
         }
 
         if ($filters['search'] ?? null) {
