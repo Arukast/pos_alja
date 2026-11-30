@@ -186,6 +186,10 @@ final class CreateInvoice
                     'cost' => $quote['cost'],
                     'profit' => $quote['profit'],
                     'is_manual_price' => $isManual,
+                    'requires_design' => (bool) $product->requires_design,
+                    'design_status' => (bool) $product->requires_design ? 0 : 2,
+                    'design_approved_at' => null,
+                    'priority' => (int) ($item['priority'] ?? 0),
                 ];
 
                 $subtotal += (float) $quote['subtotal'];
@@ -263,6 +267,10 @@ final class CreateInvoice
                     'status' => 0,
                     'pickup_status' => 0,
                     'is_manual_price' => $line['is_manual_price'],
+                    'requires_design' => $line['requires_design'],
+                    'design_status' => $line['design_status'],
+                    'design_approved_at' => $line['design_approved_at'],
+                    'priority' => $line['priority'],
                 ]);
 
                 $orderIds[] = $order->id;
