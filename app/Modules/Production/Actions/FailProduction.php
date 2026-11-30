@@ -7,6 +7,7 @@ namespace App\Modules\Production\Actions;
 use App\Models\Order;
 use App\Models\OrderStatusLog;
 use App\Models\User;
+use App\Modules\Production\Support\ProductionEligibility;
 use App\Services\AuditLogger;
 use App\Services\InventoryService;
 use App\Support\SafeBroadcast;
@@ -18,6 +19,7 @@ final class FailProduction
     public function __construct(
         private readonly InventoryService $inventory,
         private readonly AuditLogger $audit,
+        private readonly ProductionEligibility $eligibility,
     ) {}
 
     public function execute(Order $order, User $operator, string $note): Order
@@ -34,6 +36,8 @@ final class FailProduction
                     'status' => 'Hanya pesanan yang sedang diproses yang dapat ditandai gagal.',
                 ]);
             }
+
+            $this->eligibility->assertInvoiceAllowsWrite($locked);
 
             $statusBefore = $locked->status;
             $operatorBefore = $locked->operator_id;

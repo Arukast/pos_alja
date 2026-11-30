@@ -7,6 +7,7 @@ namespace App\Modules\Production\Actions;
 use App\Models\Order;
 use App\Models\OrderStatusLog;
 use App\Models\User;
+use App\Modules\Production\Support\ProductionEligibility;
 use App\Services\AuditLogger;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +15,10 @@ use Illuminate\Validation\ValidationException;
 
 final class CompleteProduction
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly ProductionEligibility $eligibility,
+    ) {}
 
     public function execute(Order $order, User $operator): Order
     {
@@ -30,6 +34,8 @@ final class CompleteProduction
                     'status' => 'Hanya pesanan yang sedang diproses yang dapat diselesaikan.',
                 ]);
             }
+
+            $this->eligibility->assertInvoiceAllowsWrite($locked);
 
             $statusBefore = $locked->status;
             $operatorBefore = $locked->operator_id;

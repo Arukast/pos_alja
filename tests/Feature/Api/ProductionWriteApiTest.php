@@ -829,7 +829,7 @@ class ProductionWriteApiTest extends TestCase
             'created_date' => now()->toDateString(),
             'customer_id' => $customer->id,
             'designer_id' => $this->designer->id,
-            'status' => 1,
+            'status' => 2,
             'discount' => 0,
             'dp_amount' => 0,
             'accounts_receivable' => 100000,
@@ -865,6 +865,8 @@ class ProductionWriteApiTest extends TestCase
             'status' => 0,
             'pickup_status' => 0,
             'is_manual_price' => false,
+            'requires_design' => false,
+            'design_status' => 2,
         ]);
     }
 }

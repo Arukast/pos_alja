@@ -677,7 +677,7 @@ class ProductionFailApiTest extends TestCase
             'created_date' => now()->toDateString(),
             'customer_id' => $customer->id,
             'designer_id' => $this->user('designer', $branch)->id,
-            'status' => 1,
+            'status' => 2,
             'discount' => 0,
             'dp_amount' => 0,
             'accounts_receivable' => 100000,
@@ -709,6 +709,8 @@ class ProductionFailApiTest extends TestCase
             'status' => $status,
             'pickup_status' => 0,
             'is_manual_price' => false,
+            'requires_design' => false,
+            'design_status' => 2,
         ]);
     }
 }

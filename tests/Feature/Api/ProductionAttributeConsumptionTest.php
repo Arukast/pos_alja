@@ -423,6 +423,11 @@ class ProductionAttributeConsumptionTest extends TestCase
 
         $order = Order::query()->findOrFail($created->json('invoice.orders.0.id'));
 
+        // The catalog product requires design; approve it so the start gate lets production run.
+        $order->update(['design_status' => 2, 'design_approved_at' => now()]);
+
+        Invoice::query()->whereKey($created->json('invoice.id'))->update(['status' => 2]);
+
         $this->start($order)->assertOk()->assertJsonPath('order.status', 1);
 
         // Main m2: area 6 x quantity 2 = 12; attribute eyelets: count 4 x quantity 2 = 8, no area factor.
@@ -519,7 +524,7 @@ class ProductionAttributeConsumptionTest extends TestCase
             'created_date' => now()->toDateString(),
             'customer_id' => $customer->id,
             'designer_id' => $this->user('designer', $branch)->id,
-            'status' => 1,
+            'status' => 2,
             'discount' => 0,
             'dp_amount' => 0,
             'accounts_receivable' => 100000,
@@ -555,6 +560,8 @@ class ProductionAttributeConsumptionTest extends TestCase
             'status' => 0,
             'pickup_status' => 0,
             'is_manual_price' => false,
+            'requires_design' => false,
+            'design_status' => 2,
         ], $overrides));
     }
 }

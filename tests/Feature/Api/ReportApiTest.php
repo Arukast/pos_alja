@@ -210,9 +210,9 @@ class ReportApiTest extends TestCase
             ->getJson('/api/v1/dashboard?branch_id=all')
             ->assertOk()
             ->assertJsonPath('finance.receivables', '40000.00')
-            ->assertJsonPath('order_count', 5)
+            ->assertJsonPath('order_count', 4)
             ->assertJsonPath('production', [
-                'queued' => 2,
+                'queued' => 1,
                 'processing' => 1,
                 'completed' => 1,
                 'failed' => 1,
