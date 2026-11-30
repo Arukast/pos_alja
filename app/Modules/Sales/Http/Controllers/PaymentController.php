@@ -10,12 +10,12 @@ use App\Models\User;
 use App\Modules\Sales\Actions\MarkInvoicePickedUp;
 use App\Modules\Sales\Actions\RegisterDownPayment;
 use App\Modules\Sales\Actions\SettleInvoice;
+use App\Modules\Sales\Http\Requests\PickupInvoiceRequest;
 use App\Modules\Sales\Http\Requests\SettleInvoiceRequest;
 use App\Modules\Sales\Http\Requests\StoreDownPaymentRequest;
 use App\Modules\Sales\Http\Resources\InvoiceResource;
 use App\Modules\Sales\Http\Resources\PaymentResource;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
 final class PaymentController extends Controller
@@ -63,7 +63,7 @@ final class PaymentController extends Controller
     }
 
     public function pickup(
-        Request $request,
+        PickupInvoiceRequest $request,
         Invoice $invoice,
         MarkInvoicePickedUp $action
     ): JsonResponse {
@@ -75,8 +75,12 @@ final class PaymentController extends Controller
             abort(401);
         }
 
+        $validated = $request->validated();
+
         return response()->json([
-            'invoice' => new InvoiceResource($action->execute($invoice, $actor)),
+            'invoice' => new InvoiceResource(
+                $action->execute($invoice, $actor, $validated['pickup_date'] ?? null)
+            ),
         ]);
     }
 }
