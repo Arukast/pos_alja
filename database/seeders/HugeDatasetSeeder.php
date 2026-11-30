@@ -22,9 +22,11 @@ use App\Models\PurchaseItem;
 use App\Models\StockLedger;
 use App\Models\User;
 use App\Models\WastedMaterial;
+use App\Services\AuditLogger;
 use App\Services\QuotePricingService;
 use App\Support\AttributeTypeBackfill;
 use App\Support\Decimal;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -72,6 +74,7 @@ class HugeDatasetSeeder extends Seeder
 
         try {
             $simulation = new SeedSimulation($this->days, $this->anchorDate, $this->seed);
+            $audit = new AuditLogger;
             $password = Hash::make('password');
             $staffNames = PrintShopCatalog::staffNames();
             $nameCount = count($staffNames);
@@ -187,7 +190,7 @@ class HugeDatasetSeeder extends Seeder
             $attributeModels = [];
             foreach ($branches as $code => $branch) {
                 foreach (PrintShopCatalog::attributes() as $attribute) {
-                    $attributeModels[$code][$attribute['name']] = Attribute::firstOrCreate(
+                    $attributeModel = Attribute::firstOrCreate(
                         ['branch_id' => $branch->id, 'name' => $attribute['name']],
                         [
                             'type' => $attribute['type'],
@@ -196,9 +199,24 @@ class HugeDatasetSeeder extends Seeder
                             'material_id' => $attribute['material'] === null
                                 ? null
                                 : $materialModels[$attribute['material']]->id,
-                            'is_active' => ! $simulation->isDeactivatedAttribute($code, $attribute['name']),
+                            'is_active' => true,
                         ]
                     );
+
+                    if ($simulation->isDeactivatedAttribute($code, $attribute['name']) && $attributeModel->is_active) {
+                        $attributeModel->update(['is_active' => false]);
+                        $this->recordScenarioAudit(
+                            $audit,
+                            $staff[$code]['manager'][0],
+                            'UPDATE',
+                            'Atribut dinonaktifkan: '.$attribute['name'],
+                            $attributeModel,
+                            $simulation->startDate()->copy()->setHour(10),
+                            $branch->id
+                        );
+                    }
+
+                    $attributeModels[$code][$attribute['name']] = $attributeModel;
                 }
             }
 
@@ -282,7 +300,7 @@ class HugeDatasetSeeder extends Seeder
                         $materialModels, $attributeModels, $customers, $simulatedDate, $loggedAt, $pricing,
                         $quantities, $areaQuantities, $widths, $lengths, $fileNames,
                         $purchaseQuantities, $suppliers, $expenses, $expenseAmounts,
-                        $simulation, &$sequenceByCode
+                        $simulation, $audit, &$sequenceByCode
                     ): void {
                         $branch = $branches[$code];
 
@@ -349,6 +367,15 @@ class HugeDatasetSeeder extends Seeder
                         }
                         if ($purchase->wasRecentlyCreated) {
                             $purchase->update(['total_amount' => Decimal::money($purchaseTotal)]);
+                            $this->recordScenarioAudit(
+                                $audit,
+                                $staff[$code]['manager'][0],
+                                'PURCHASE',
+                                'Pembelian bahan cetak dari '.$purchase->supplier,
+                                $purchase,
+                                $simulatedDate->copy()->setHour(9),
+                                $branch->id
+                            );
                         }
 
                         for ($i = 0; $i < 2; $i++) {
@@ -416,6 +443,18 @@ class HugeDatasetSeeder extends Seeder
                                     'institution' => $customer->institution,
                                 ]
                             );
+
+                            if ($invoice->wasRecentlyCreated) {
+                                $this->recordScenarioAudit(
+                                    $audit,
+                                    $designer,
+                                    'INVOICE',
+                                    'Invoice dibuat: '.$invoice->invoice_number,
+                                    $invoice,
+                                    $createdTime,
+                                    $branch->id
+                                );
+                            }
 
                             $invoiceGrandTotal = 0.0;
                             $invoiceTotalCost = 0.0;
@@ -571,6 +610,15 @@ class HugeDatasetSeeder extends Seeder
                                             used: 0.0,
                                             wasted: (float) $waste->quantity
                                         );
+                                        $this->recordScenarioAudit(
+                                            $audit,
+                                            $designer,
+                                            'WASTE',
+                                            'Bahan cetak terbuang pada pesanan',
+                                            $waste,
+                                            $simulatedDate->copy()->setHour(15),
+                                            $branch->id
+                                        );
                                     }
                                 }
 
@@ -593,7 +641,7 @@ class HugeDatasetSeeder extends Seeder
                             if ($hasFollowUp) {
                                 $dpAmount = round($grandTotal * $dpRate, 2);
                                 $receivable = round($grandTotal - $dpAmount, 2);
-                                Payment::firstOrCreate(
+                                $downPayment = Payment::firstOrCreate(
                                     ['invoice_id' => $invoice->id, 'type' => 'down_payment'],
                                     [
                                         'branch_id' => $branch->id,
@@ -603,13 +651,25 @@ class HugeDatasetSeeder extends Seeder
                                         'type' => 'down_payment',
                                         'cashier_name' => $cashier->name,
                                     ]
-                                )->forceFill([
+                                );
+                                if ($downPayment->wasRecentlyCreated) {
+                                    $this->recordScenarioAudit(
+                                        $audit,
+                                        $cashier,
+                                        'PAYMENT',
+                                        'Pembayaran uang muka invoice '.$invoice->invoice_number,
+                                        $downPayment,
+                                        $createdTime,
+                                        $branch->id
+                                    );
+                                }
+                                $downPayment->forceFill([
                                     'created_at' => $createdTime,
                                     'updated_at' => $createdTime,
                                 ])->saveQuietly();
 
                                 $settlementTime = $createdTime->copy()->setTime(23, 59);
-                                Payment::firstOrCreate(
+                                $settlement = Payment::firstOrCreate(
                                     ['invoice_id' => $invoice->id, 'type' => 'settlement'],
                                     [
                                         'branch_id' => $branch->id,
@@ -619,7 +679,19 @@ class HugeDatasetSeeder extends Seeder
                                         'type' => 'settlement',
                                         'cashier_name' => $cashier->name,
                                     ]
-                                )->forceFill([
+                                );
+                                if ($settlement->wasRecentlyCreated) {
+                                    $this->recordScenarioAudit(
+                                        $audit,
+                                        $cashier,
+                                        'PAYMENT',
+                                        'Pembayaran pelunasan invoice '.$invoice->invoice_number,
+                                        $settlement,
+                                        $createdTime,
+                                        $branch->id
+                                    );
+                                }
+                                $settlement->forceFill([
                                     'created_at' => $settlementTime,
                                     'updated_at' => $settlementTime,
                                 ])->saveQuietly();
@@ -631,7 +703,7 @@ class HugeDatasetSeeder extends Seeder
                             } elseif ($status === 2) {
                                 $receivable = 0.0;
                                 $paymentDate = $createdTime->toDateString();
-                                Payment::firstOrCreate(
+                                $settlement = Payment::firstOrCreate(
                                     ['invoice_id' => $invoice->id, 'type' => 'settlement'],
                                     [
                                         'branch_id' => $branch->id,
@@ -641,7 +713,19 @@ class HugeDatasetSeeder extends Seeder
                                         'type' => 'settlement',
                                         'cashier_name' => $cashier->name,
                                     ]
-                                )->forceFill([
+                                );
+                                if ($settlement->wasRecentlyCreated) {
+                                    $this->recordScenarioAudit(
+                                        $audit,
+                                        $cashier,
+                                        'PAYMENT',
+                                        'Pembayaran pelunasan invoice '.$invoice->invoice_number,
+                                        $settlement,
+                                        $createdTime,
+                                        $branch->id
+                                    );
+                                }
+                                $settlement->forceFill([
                                     'created_at' => $createdTime,
                                     'updated_at' => $createdTime,
                                 ])->saveQuietly();
@@ -649,7 +733,7 @@ class HugeDatasetSeeder extends Seeder
                                 $dpAmount = round($grandTotal * $dpRate, 2);
                                 $receivable = round($grandTotal - $dpAmount, 2);
                                 $dpDate = $createdTime->toDateString();
-                                Payment::firstOrCreate(
+                                $downPayment = Payment::firstOrCreate(
                                     ['invoice_id' => $invoice->id, 'type' => 'down_payment'],
                                     [
                                         'branch_id' => $branch->id,
@@ -659,7 +743,19 @@ class HugeDatasetSeeder extends Seeder
                                         'type' => 'down_payment',
                                         'cashier_name' => $cashier->name,
                                     ]
-                                )->forceFill([
+                                );
+                                if ($downPayment->wasRecentlyCreated) {
+                                    $this->recordScenarioAudit(
+                                        $audit,
+                                        $cashier,
+                                        'PAYMENT',
+                                        'Pembayaran uang muka invoice '.$invoice->invoice_number,
+                                        $downPayment,
+                                        $createdTime,
+                                        $branch->id
+                                    );
+                                }
+                                $downPayment->forceFill([
                                     'created_at' => $createdTime,
                                     'updated_at' => $createdTime,
                                 ])->saveQuietly();
@@ -684,12 +780,42 @@ class HugeDatasetSeeder extends Seeder
             $deletedProduct = $productModels[$simulation->softDeletedProduct];
             if ($deletedProduct->wasRecentlyCreated) {
                 $deletedProduct->delete();
+                $manager = User::query()
+                    ->where('branch_id', $deletedProduct->branch_id)
+                    ->where('role', 'manager')
+                    ->first();
+                $this->recordScenarioAudit(
+                    $audit,
+                    $manager,
+                    'DELETE',
+                    'Produk dihapus: '.$deletedProduct->name,
+                    $deletedProduct,
+                    $simulation->startDate()->copy()->setHour(16),
+                    $deletedProduct->branch_id
+                );
             }
         } finally {
             if ($dispatcher !== null) {
                 $connection->setEventDispatcher($dispatcher);
             }
         }
+    }
+
+    private function recordScenarioAudit(
+        AuditLogger $audit,
+        ?User $actor,
+        string $action,
+        string $description,
+        ?Model $subject,
+        Carbon $timestamp,
+        string $branchId
+    ): void {
+        $audit->record($actor, $action, $description, $subject, [], $branchId)
+            ->forceFill([
+                'created_at' => $timestamp,
+                'updated_at' => $timestamp,
+            ])
+            ->saveQuietly();
     }
 
     private function recordMovement(

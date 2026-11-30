@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Models\ActivityLog;
 use App\Models\Attribute;
 use App\Models\AttributeType;
 use App\Models\Branch;
@@ -1011,6 +1012,29 @@ class SeedersTest extends TestCase
                 $spikeCount,
                 "Spike day {$simulation->wasteSpikeDay} must exceed ordinary day {$day}"
             );
+        }
+    }
+
+    public function test_huge_scenario_audit_rows_are_backdated_and_branch_scoped(): void
+    {
+        $args = ['days' => 2, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
+        (new HugeDatasetSeeder(...$args))->run();
+
+        $logs = ActivityLog::query()->whereIn('action', ['PURCHASE', 'INVOICE', 'PAYMENT', 'WASTE', 'UPDATE', 'DELETE'])->get();
+        $this->assertNotEmpty($logs);
+
+        foreach ($logs as $log) {
+            $this->assertNotNull($log->user_id);
+            $this->assertNotNull($log->branch_id);
+            $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} /', (string) $log->created_at);
+            $this->assertContains(Carbon::parse($log->created_at)->toDateString(), [
+                HugeDatasetSeeder::ANCHOR_DATE,
+                Carbon::parse(HugeDatasetSeeder::ANCHOR_DATE)->subDay()->toDateString(),
+            ]);
+        }
+
+        foreach (['PURCHASE', 'INVOICE', 'PAYMENT', 'WASTE', 'UPDATE', 'DELETE'] as $action) {
+            $this->assertTrue($logs->pluck('action')->contains($action), "Missing {$action} audit row");
         }
     }
 }
