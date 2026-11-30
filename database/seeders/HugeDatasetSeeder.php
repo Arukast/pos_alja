@@ -52,7 +52,7 @@ class HugeDatasetSeeder extends Seeder
             throw new InvalidArgumentException('SEED_DAYS must be between 1 and 365.');
         }
 
-        $anchorDate = (string) env('SEED_ANCHOR_DATE', self::ANCHOR_DATE);
+        $anchorDate = (string) env('SEED_ANCHOR_DATE', now()->toDateString());
         if (! Carbon::hasFormat($anchorDate, 'Y-m-d')) {
             throw new InvalidArgumentException('SEED_ANCHOR_DATE must use the Y-m-d format.');
         }
