@@ -994,7 +994,23 @@ class SeedersTest extends TestCase
         (new HugeDatasetSeeder(...['days' => 3, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED]))->run();
 
         $branch = Branch::query()->where('code', $simulation->wasteSpikeCode)->sole();
-        $spikeDate = $simulation->startDate()->copy()->addDays($simulation->wasteSpikeDay)->toDateString();
-        $this->assertGreaterThan(0, WastedMaterial::query()->where('branch_id', $branch->id)->where('logged_at', $spikeDate)->count());
+        $countsByDay = [];
+        for ($day = 0; $day < 3; $day++) {
+            $date = $simulation->startDate()->copy()->addDays($day)->toDateString();
+            $countsByDay[$day] = WastedMaterial::query()
+                ->where('branch_id', $branch->id)
+                ->where('logged_at', $date)
+                ->count();
+        }
+
+        $spikeCount = $countsByDay[$simulation->wasteSpikeDay];
+        unset($countsByDay[$simulation->wasteSpikeDay]);
+        foreach ($countsByDay as $day => $ordinaryCount) {
+            $this->assertGreaterThan(
+                $ordinaryCount,
+                $spikeCount,
+                "Spike day {$simulation->wasteSpikeDay} must exceed ordinary day {$day}"
+            );
+        }
     }
 }
