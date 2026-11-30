@@ -246,8 +246,8 @@ class HugeDatasetSeeder extends Seeder
                 );
             }
 
-            $startDate = Carbon::parse(self::ANCHOR_DATE)->subDays($this->days - 1);
             $simulation = new SeedSimulation($this->days, $this->anchorDate, $this->seed);
+            $startDate = $simulation->startDate();
             $sequenceByCode = array_fill_keys($branchCodes, 0);
             $pricing = new QuotePricingService;
 

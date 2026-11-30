@@ -547,6 +547,19 @@ class SeedersTest extends TestCase
         }
     }
 
+    public function test_huge_seeder_named_anchor_date_shifts_transaction_dates(): void
+    {
+        $anchor = '2024-06-15';
+        (new HugeDatasetSeeder(days: 1, anchorDate: $anchor, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
+
+        $this->assertSame([$anchor], Invoice::query()->pluck('created_date')->unique()->values()->all());
+        $this->assertSame([$anchor], Expense::query()->pluck('incurred_at')->unique()->values()->all());
+        $this->assertStringContainsString(
+            '20240615',
+            Invoice::query()->orderBy('invoice_number')->firstOrFail()->invoice_number
+        );
+    }
+
     public function test_huge_seeded_reseller_lines_use_exact_reseller_string(): void
     {
         (new HugeDatasetSeeder(days: 3))->run();
