@@ -233,6 +233,51 @@ class SeedersTest extends TestCase
         $this->assertSame(30, $constructor->getParameters()[0]->getDefaultValue());
     }
 
+    public function test_from_environment_defaults_anchor_to_today(): void
+    {
+        $set = static function (string $key, string $value): void {
+            $_SERVER[$key] = $value;
+            $_ENV[$key] = $value;
+            putenv("{$key}={$value}");
+        };
+        $restore = static function (string $key, ?string $server, ?string $env, string|false $process): void {
+            if ($server === null) {
+                unset($_SERVER[$key]);
+            } else {
+                $_SERVER[$key] = $server;
+            }
+            if ($env === null) {
+                unset($_ENV[$key]);
+            } else {
+                $_ENV[$key] = $env;
+            }
+            putenv($process === false ? $key : "{$key}={$process}");
+        };
+
+        $keys = ['SEED_DAYS', 'SEED_ANCHOR_DATE', 'SEED_RANDOM_SEED'];
+        $originals = [];
+        foreach ($keys as $key) {
+            $originals[$key] = [$_SERVER[$key] ?? null, $_ENV[$key] ?? null, getenv($key)];
+        }
+
+        $set('SEED_DAYS', '30');
+        $set('SEED_RANDOM_SEED', (string) HugeDatasetSeeder::DEFAULT_SEED);
+        unset($_SERVER['SEED_ANCHOR_DATE'], $_ENV['SEED_ANCHOR_DATE']);
+        putenv('SEED_ANCHOR_DATE');
+
+        try {
+            $seeder = HugeDatasetSeeder::fromEnvironment();
+            $this->assertSame(now()->toDateString(), $seeder->anchorDate);
+            $this->assertSame(30, $seeder->days);
+            $this->assertSame(HugeDatasetSeeder::DEFAULT_SEED, $seeder->seed);
+        } finally {
+            foreach ($keys as $key) {
+                [$server, $env, $process] = $originals[$key];
+                $restore($key, $server, $env, $process);
+            }
+        }
+    }
+
     public function test_from_environment_rejects_invalid_seed_configuration(): void
     {
         $set = static function (string $key, string $value): void {
