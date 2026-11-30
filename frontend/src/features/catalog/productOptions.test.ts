@@ -15,6 +15,7 @@ const base: Product = {
     materials: [],
     material_ids: [],
     requires_material: true,
+    requires_design: true,
     uses_attributes: true,
     attribute_types: [],
     attribute_type_ids: [],

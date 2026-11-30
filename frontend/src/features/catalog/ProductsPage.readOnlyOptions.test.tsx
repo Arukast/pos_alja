@@ -169,6 +169,7 @@ const product: Product = {
     materials: [material],
     material_ids: ['m1'],
     requires_material: true,
+    requires_design: true,
     uses_attributes: true,
     attribute_types: [attributeType],
     attribute_type_ids: ['at1'],

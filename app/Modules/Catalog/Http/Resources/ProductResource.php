@@ -44,6 +44,7 @@ final class ProductResource extends JsonResource
                 'is_active' => (bool) $this->category->is_active,
             ] : null,
             'requires_material' => (bool) $this->requires_material,
+            'requires_design' => (bool) $this->requires_design,
             'uses_attributes' => (bool) $this->uses_attributes,
             'attribute_type_ids' => $attributeTypes->pluck('id')->values()->all(),
             'attribute_types' => $attributeTypes->map(static fn (AttributeType $type): array => [

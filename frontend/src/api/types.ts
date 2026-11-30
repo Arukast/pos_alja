@@ -109,6 +109,7 @@ export interface Product {
     materials: Array<{ id: string; name: string }>;
     material_ids: string[];
     requires_material: boolean;
+    requires_design: boolean;
     uses_attributes: boolean;
     attribute_types: Array<{ id: string; name: string }>;
     attribute_type_ids: string[];

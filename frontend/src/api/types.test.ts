@@ -76,6 +76,7 @@ describe('branch-scoped catalog contract', () => {
         materials: [],
         material_ids: [],
         requires_material: false,
+        requires_design: false,
         uses_attributes: false,
         attribute_types: [],
         attribute_type_ids: [],

@@ -245,6 +245,14 @@ export function ProductsPage({
             getValue: (product) => product.requires_material,
         },
         {
+            key: 'requires_design',
+            label: 'Perlu desain',
+            type: 'checkbox',
+            defaultValue: true,
+            getValue: (product) => product.requires_design,
+            labelFor: (values) => (values.requires_design ? 'Perlu desain' : 'Produk jadi (tanpa desain)'),
+        },
+        {
             key: 'uses_attributes',
             label: 'Gunakan atribut',
             type: 'checkbox',

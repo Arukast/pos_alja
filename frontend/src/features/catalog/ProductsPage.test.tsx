@@ -117,6 +117,57 @@ describe('products page', () => {
         expect(html).toContain('Tier Jumlah');
     });
 
+    it('test_requires_design_toggle_labels_finished_products_and_submits_the_flag', async () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const html = renderToStaticMarkup(
+            <QueryClientProvider client={client}>
+                <ManagerProductsPage />
+            </QueryClientProvider>
+        );
+
+        const fields = crudProps.fields as Array<{
+            key: string;
+            label: string;
+            defaultValue?: boolean;
+            labelFor?: (values: FormValues) => string;
+        }>;
+        const requiresDesign = fields.find((field) => field.key === 'requires_design');
+
+        expect(requiresDesign).toBeDefined();
+        expect(requiresDesign?.label).toBe('Perlu desain');
+        expect(requiresDesign?.defaultValue).toBe(true);
+        expect(html).toContain('Produk jadi (tanpa desain)');
+        expect(requiresDesign?.labelFor?.({ requires_design: true })).toBe('Perlu desain');
+        expect(requiresDesign?.labelFor?.({ requires_design: false })).toBe('Produk jadi (tanpa desain)');
+
+        const values: FormValues = {
+            name: 'Spanduk',
+            product_category_id: 'c1',
+            selling_unit: 'pcs',
+            requires_design: false,
+            requires_material: true,
+            uses_attributes: false,
+            material_ids: [],
+            attribute_type_ids: [],
+            attribute_ids: [],
+            tiers: [],
+        };
+
+        await (crudProps.create as (values: FormValues) => Promise<unknown>)(values);
+        expect(api.admin.createProduct).toHaveBeenCalledWith(
+            expect.objectContaining({ requires_design: false })
+        );
+
+        await (crudProps.update as (id: string, values: FormValues) => Promise<unknown>)('p1', {
+            ...values,
+            requires_design: true,
+        });
+        expect(api.admin.updateProduct).toHaveBeenCalledWith(
+            'p1',
+            expect.objectContaining({ requires_design: true })
+        );
+    });
+
     it('test_read_only_tier_field_disables_tier_editing', () => {
         const tiers = [{ id: 't1', min_qty: 100, discount_percent: '15.00' }];
         const modalTiers = renderToStaticMarkup(

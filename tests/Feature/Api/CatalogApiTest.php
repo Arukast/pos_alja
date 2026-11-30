@@ -795,6 +795,26 @@ class CatalogApiTest extends TestCase
         $this->assertDatabaseHas('attribute_types', ['slug' => 'finishing']);
     }
 
+    public function test_product_resource_exposes_requires_design_for_all_roles(): void
+    {
+        $product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Produk Jadi',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->category->id,
+            'requires_design' => false,
+        ]);
+
+        foreach (['owner', 'manager', 'designer', 'cashier', 'production'] as $role) {
+            $request = Request::create('/');
+            $request->setUserResolver(fn () => $this->user($role, $this->branchOne));
+            $data = (new ProductResource($product))->resolve($request);
+
+            $this->assertArrayHasKey('requires_design', $data);
+            $this->assertFalse($data['requires_design']);
+        }
+    }
+
     public function test_product_resource_exposes_tiers_only_to_owner_manager_designer(): void
     {
         $product = Product::forceCreate([

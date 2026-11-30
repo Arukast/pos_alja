@@ -36,6 +36,7 @@ final class CopyProduct
                     'cost' => $source->cost,
                     'is_active' => (bool) $source->is_active,
                     'requires_material' => (bool) $source->requires_material,
+                    'requires_design' => (bool) $source->requires_design,
                     'uses_attributes' => (bool) $source->uses_attributes,
                 ]);
 

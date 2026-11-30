@@ -59,6 +59,7 @@ const options: QuoteOptions = {
         materials: [{ id: 'm-flexy', name: 'Flexy' }],
         material_ids: ['m-flexy'],
         requires_material: true,
+        requires_design: true,
         uses_attributes: false,
         attribute_types: [],
         attribute_type_ids: [],

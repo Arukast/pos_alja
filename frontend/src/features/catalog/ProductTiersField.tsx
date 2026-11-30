@@ -92,6 +92,7 @@ export function productPayload(values: FormValues): Record<string, unknown> {
         cost: String(values.cost ?? '0.00'),
         is_active: Boolean(values.is_active),
         requires_material: Boolean(values.requires_material),
+        requires_design: Boolean(values.requires_design),
         uses_attributes: Boolean(values.uses_attributes),
         material_ids: Array.isArray(values.material_ids) ? values.material_ids : [],
         attribute_type_ids: Array.isArray(values.attribute_type_ids) ? values.attribute_type_ids : [],
