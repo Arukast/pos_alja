@@ -231,6 +231,60 @@ class SeedersTest extends TestCase
         $this->assertSame(30, $constructor->getParameters()[0]->getDefaultValue());
     }
 
+    public function test_from_environment_rejects_invalid_seed_configuration(): void
+    {
+        $set = static function (string $key, string $value): void {
+            $_SERVER[$key] = $value;
+            $_ENV[$key] = $value;
+            putenv("{$key}={$value}");
+        };
+        $restore = static function (string $key, ?string $server, ?string $env, string|false $process): void {
+            if ($server === null) {
+                unset($_SERVER[$key]);
+            } else {
+                $_SERVER[$key] = $server;
+            }
+            if ($env === null) {
+                unset($_ENV[$key]);
+            } else {
+                $_ENV[$key] = $env;
+            }
+            putenv($process === false ? $key : "{$key}={$process}");
+        };
+
+        foreach ([
+            'SEED_DAYS' => '0',
+            'SEED_ANCHOR_DATE' => 'not-a-date',
+            'SEED_RANDOM_SEED' => 'abc',
+        ] as $key => $value) {
+            $server = $_SERVER[$key] ?? null;
+            $env = $_ENV[$key] ?? null;
+            $process = getenv($key);
+            $set($key, $value);
+            try {
+                HugeDatasetSeeder::fromEnvironment();
+                $this->fail("Expected InvalidArgumentException for {$key}");
+            } catch (\InvalidArgumentException $exception) {
+                $this->assertStringContainsString($key, $exception->getMessage());
+            } finally {
+                $restore($key, $server, $env, $process);
+            }
+        }
+
+        $server = $_SERVER['SEED_DAYS'] ?? null;
+        $env = $_ENV['SEED_DAYS'] ?? null;
+        $process = getenv('SEED_DAYS');
+        $set('SEED_DAYS', '2');
+        try {
+            $seeder = HugeDatasetSeeder::fromEnvironment();
+            $this->assertSame(2, $seeder->days);
+            $this->assertSame(HugeDatasetSeeder::ANCHOR_DATE, $seeder->anchorDate);
+            $this->assertSame(HugeDatasetSeeder::DEFAULT_SEED, $seeder->seed);
+        } finally {
+            $restore('SEED_DAYS', $server, $env, $process);
+        }
+    }
+
     public function test_huge_dataset_seeder_with_capped_days_produces_valid_structure(): void
     {
         $connection = DB::connection();

@@ -29,12 +29,39 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use InvalidArgumentException;
 
 class HugeDatasetSeeder extends Seeder
 {
     public const ANCHOR_DATE = '2026-01-01';
 
-    public function __construct(public readonly int $days = 30) {}
+    public const DEFAULT_SEED = 20260101;
+
+    public function __construct(
+        public readonly int $days = 30,
+        public readonly string $anchorDate = self::ANCHOR_DATE,
+        public readonly int $seed = self::DEFAULT_SEED,
+    ) {}
+
+    public static function fromEnvironment(): self
+    {
+        $days = (int) env('SEED_DAYS', 30);
+        if ($days < 1 || $days > 365) {
+            throw new InvalidArgumentException('SEED_DAYS must be between 1 and 365.');
+        }
+
+        $anchorDate = (string) env('SEED_ANCHOR_DATE', self::ANCHOR_DATE);
+        if (! Carbon::hasFormat($anchorDate, 'Y-m-d')) {
+            throw new InvalidArgumentException('SEED_ANCHOR_DATE must use the Y-m-d format.');
+        }
+
+        $seed = env('SEED_RANDOM_SEED', self::DEFAULT_SEED);
+        if (! ctype_digit((string) $seed)) {
+            throw new InvalidArgumentException('SEED_RANDOM_SEED must be numeric.');
+        }
+
+        return new self($days, $anchorDate, (int) $seed);
+    }
 
     public function run(): void
     {
