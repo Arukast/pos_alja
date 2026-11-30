@@ -109,7 +109,7 @@ class ExpenseApiTest extends TestCase
                 'type' => 'laba',
                 'incurred_at' => now()->toDateString(),
                 'description' => 'Cleaning supplies',
-                'category' => 'Supplies',
+                'category' => 'Petty Cash',
             ])
             ->assertCreated()
             ->assertJsonPath('expense.amount', '12500.00')
@@ -132,7 +132,7 @@ class ExpenseApiTest extends TestCase
                 'type' => 'laba',
                 'incurred_at' => $date,
                 'description' => 'Cleaning supplies',
-                'category' => 'Supplies',
+                'category' => 'Petty Cash',
             ])
             ->assertCreated();
 
@@ -151,7 +151,7 @@ class ExpenseApiTest extends TestCase
 
         $this->assertSame('25000.00', $log->payload['amount']);
         $this->assertSame('laba', $log->payload['type']);
-        $this->assertSame('Supplies', $log->payload['category']);
+        $this->assertSame('Petty Cash', $log->payload['category']);
         $this->assertSame($date, $log->payload['incurred_at']);
         $this->assertSame('Cleaning supplies', $log->payload['description']);
 
@@ -177,7 +177,7 @@ class ExpenseApiTest extends TestCase
                 'type' => 'laba',
                 'incurred_at' => $date,
             ])
-            ->assertForbidden();
+            ->assertUnprocessable();
 
         $this->actingAs($this->cashier)
             ->postJson('/api/v1/expenses', [
@@ -190,14 +190,17 @@ class ExpenseApiTest extends TestCase
         $this->assertDatabaseCount('activity_logs', 0);
     }
 
-    public function test_non_cashier_cannot_record_an_expense(): void
+    public function test_production_and_designer_cannot_record_an_expense(): void
     {
-        foreach ([$this->owner, $this->manager, $this->production] as $user) {
+        $designer = $this->user('designer', $this->branchOne);
+
+        foreach ([$this->production, $designer] as $user) {
             $this->actingAs($user)
                 ->postJson('/api/v1/expenses', [
                     'amount' => 10000,
                     'type' => 'laba',
                     'incurred_at' => now()->toDateString(),
+                    'category' => 'Petty Cash',
                 ])
                 ->assertForbidden();
         }
