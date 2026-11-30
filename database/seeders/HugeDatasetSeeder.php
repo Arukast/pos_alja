@@ -71,6 +71,7 @@ class HugeDatasetSeeder extends Seeder
         $connection->unsetEventDispatcher();
 
         try {
+            $simulation = new SeedSimulation($this->days, $this->anchorDate, $this->seed);
             $password = Hash::make('password');
             $staffNames = PrintShopCatalog::staffNames();
             $nameCount = count($staffNames);
@@ -165,10 +166,10 @@ class HugeDatasetSeeder extends Seeder
                 );
                 $materialModels[$material['name']] = $model;
 
-                foreach ($branches as $branch) {
+                foreach ($branches as $code => $branch) {
                     MaterialBranchStock::firstOrCreate(
                         ['material_id' => $model->id, 'branch_id' => $branch->id],
-                        ['current_stock' => $material['current_stock'], 'min_stock' => $material['min_stock']]
+                        ['current_stock' => $simulation->baseStock($code, $material['name']), 'min_stock' => $material['min_stock']]
                     );
                 }
             }
@@ -195,7 +196,7 @@ class HugeDatasetSeeder extends Seeder
                             'material_id' => $attribute['material'] === null
                                 ? null
                                 : $materialModels[$attribute['material']]->id,
-                            'is_active' => true,
+                            'is_active' => ! $simulation->isDeactivatedAttribute($code, $attribute['name']),
                         ]
                     );
                 }
@@ -246,7 +247,6 @@ class HugeDatasetSeeder extends Seeder
                 );
             }
 
-            $simulation = new SeedSimulation($this->days, $this->anchorDate, $this->seed);
             $startDate = $simulation->startDate();
             $sequenceByCode = array_fill_keys($branchCodes, 0);
             $pricing = new QuotePricingService;
@@ -299,12 +299,20 @@ class HugeDatasetSeeder extends Seeder
 
                         $purchaseTotal = 0.0;
                         foreach ($materialModels as $material) {
-                            if ($simulation->pickIndex(3) !== 0) {
+                            $isPurchased = $simulation->pickIndex(3) === 0;
+                            if ($code === $simulation->lowStockCode && $material->name === $simulation->lowStockMaterial) {
+                                continue;
+                            }
+
+                            $isOverride = $day === 0
+                                && $code === $simulation->costOverrideCode
+                                && $material->name === $simulation->costOverrideMaterial;
+                            if (! $isOverride && ! $isPurchased) {
                                 continue;
                             }
 
                             $quantity = $simulation->pick($purchaseQuantities);
-                            $unitCost = (float) $material->cost;
+                            $unitCost = $simulation->purchaseUnitCost($code, $material->name, (float) $material->cost);
                             $subtotal = $quantity * $unitCost;
 
                             PurchaseItem::firstOrCreate(
@@ -330,6 +338,13 @@ class HugeDatasetSeeder extends Seeder
                                     wasted: 0.0
                                 );
                                 $purchaseTotal += $subtotal;
+
+                                if ($isOverride) {
+                                    MaterialBranchStock::updateOrCreate(
+                                        ['material_id' => $material->id, 'branch_id' => $branch->id],
+                                        ['cost' => Decimal::money($simulation->purchaseUnitCost($code, $material->name, (float) $material->cost))]
+                                    );
+                                }
                             }
                         }
                         if ($purchase->wasRecentlyCreated) {
@@ -400,7 +415,10 @@ class HugeDatasetSeeder extends Seeder
                             $itemCount = 1 + $simulation->random()->int(0, 2);
 
                             for ($item = 1; $item <= $itemCount; $item++) {
-                                $branchCatalog = $branchCatalogProducts[$code];
+                                $branchCatalog = array_values(array_filter(
+                                    $branchCatalogProducts[$code],
+                                    static fn (array $product): bool => ! $simulation->isSoftDeletedProduct($product['name'])
+                                ));
                                 $catalogProduct = $simulation->pickProduct($branchCatalog);
                                 $product = $productModels[$catalogProduct['name']];
                                 $materialNames = $catalogProduct['materials'];
@@ -422,7 +440,10 @@ class HugeDatasetSeeder extends Seeder
                                     if ($isArea) {
                                         $attribute = $attributeModels[$code]['Laminating Glossy'];
                                     } else {
-                                        $attribute = $simulation->pick(array_values($attributeModels[$code]));
+                                        $attribute = $simulation->pick(array_values(array_filter(
+                                            $attributeModels[$code],
+                                            static fn (Attribute $candidate): bool => ! $simulation->isDeactivatedAttribute($code, $candidate->name)
+                                        )));
                                     }
 
                                     $selectedAttributes[] = $attribute->id;
@@ -601,6 +622,11 @@ class HugeDatasetSeeder extends Seeder
                         }
                     });
                 }
+            }
+
+            $deletedProduct = $productModels[$simulation->softDeletedProduct];
+            if ($deletedProduct->wasRecentlyCreated) {
+                $deletedProduct->delete();
             }
         } finally {
             if ($dispatcher !== null) {

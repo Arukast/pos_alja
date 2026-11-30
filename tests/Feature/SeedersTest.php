@@ -655,6 +655,77 @@ class SeedersTest extends TestCase
         }
     }
 
+    public function test_huge_cost_override_purchase_diverges_without_changing_global_cost(): void
+    {
+        $args = ['days' => 2, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
+        $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
+        (new HugeDatasetSeeder(...$args))->run();
+
+        $material = Material::query()->where('name', $simulation->costOverrideMaterial)->sole();
+        $branch = Branch::query()->where('code', $simulation->costOverrideCode)->sole();
+        $stock = MaterialBranchStock::query()->where('material_id', $material->id)->where('branch_id', $branch->id)->sole();
+
+        $this->assertSame(Decimal::money(round((float) $material->cost * 1.12, 2)), Decimal::money($stock->cost));
+        $this->assertSame(Decimal::money(PrintShopCatalog::materials()[array_search($simulation->costOverrideMaterial, array_column(PrintShopCatalog::materials(), 'name'), true)]['cost']), Decimal::money($material->cost));
+    }
+
+    public function test_huge_low_stock_pair_starts_below_minimum_and_ledger_reconciles(): void
+    {
+        $args = ['days' => 2, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
+        $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
+        (new HugeDatasetSeeder(...$args))->run();
+
+        $material = Material::query()->where('name', $simulation->lowStockMaterial)->sole();
+        $branch = Branch::query()->where('code', $simulation->lowStockCode)->sole();
+        $stock = MaterialBranchStock::query()->where('material_id', $material->id)->where('branch_id', $branch->id)->sole();
+        $ledger = StockLedger::query()->where('material_id', $material->id)->where('branch_id', $branch->id);
+
+        $this->assertLessThan((float) $stock->min_stock, (float) $stock->current_stock);
+        $this->assertGreaterThanOrEqual(0.0, (float) $stock->current_stock);
+        $this->assertEqualsWithDelta(
+            $simulation->baseStock($simulation->lowStockCode, $simulation->lowStockMaterial)
+                + (float) $ledger->sum('added_stock') - (float) $ledger->sum('used_stock') - (float) $ledger->sum('wasted_stock'),
+            (float) $stock->current_stock,
+            0.01
+        );
+    }
+
+    public function test_huge_deactivated_attribute_is_never_selected_by_orders(): void
+    {
+        $simulation = new SeedSimulation(3, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
+        (new HugeDatasetSeeder(...['days' => 3, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED]))->run();
+
+        $attribute = Attribute::query()
+            ->select('attributes.*')
+            ->join('branches', 'branches.id', '=', 'attributes.branch_id')
+            ->where('branches.code', $simulation->deactivatedAttributeCode)
+            ->where('attributes.name', $simulation->deactivatedAttributeName)
+            ->sole();
+
+        $this->assertFalse($attribute->is_active);
+        foreach (Order::query()->pluck('selected_attributes') as $selected) {
+            $this->assertNotContains($attribute->id, $selected ?? []);
+        }
+    }
+
+    public function test_huge_soft_deleted_product_is_never_ordered_and_reseed_accumulates_trash(): void
+    {
+        $args = ['days' => 2, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
+        $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
+        (new HugeDatasetSeeder(...$args))->run();
+
+        $product = Product::withTrashed()->where('name', $simulation->softDeletedProduct)->sole();
+        $this->assertNotNull($product->deleted_at);
+        $this->assertSame(0, Order::query()->where('product_id', $product->id)->count());
+
+        $active = Product::query()->count();
+        $trashed = Product::onlyTrashed()->where('name', $simulation->softDeletedProduct)->count();
+        (new HugeDatasetSeeder(...$args))->run();
+
+        $this->assertSame($active, Product::query()->count());
+        $this->assertSame($trashed + 1, Product::onlyTrashed()->where('name', $simulation->softDeletedProduct)->count());
+    }
+
     public function test_huge_seeded_stock_never_falls_below_zero(): void
     {
         (new HugeDatasetSeeder)->run();
