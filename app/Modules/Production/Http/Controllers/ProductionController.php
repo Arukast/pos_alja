@@ -38,6 +38,7 @@ final class ProductionController extends Controller
         $validated = $request->validate([
             'status' => ['nullable', 'integer', 'in:0,1,3'],
             'search' => ['nullable', 'string', 'max:255'],
+            'blocked' => ['nullable', 'boolean'],
         ]);
         $branchId = $request->query('branch_id');
 
@@ -47,6 +48,7 @@ final class ProductionController extends Controller
             'search' => $validated['search'] ?? null,
             'sort' => $request->query('sort'),
             'direction' => $request->query('direction'),
+            'blocked' => (bool) ($validated['blocked'] ?? false),
         ]));
     }
 
@@ -134,24 +136,39 @@ final class ProductionController extends Controller
 
         $branchId = $actor->branch_id;
 
-        $orders = Order::query()->whereHas(
-            'invoice',
-            fn (Builder $query) => $query->where('branch_id', $branchId)
-        )->whereHas(
-            'invoice',
-            fn (Builder $query) => $query->whereIn('status', [1, 2])
-        );
+        $orders = Order::query()
+            ->whereHas('invoice', fn (Builder $query) => $query->where('branch_id', $branchId))
+            ->whereHas('invoice', fn (Builder $query) => $query->where('status', '!=', 3));
 
-        $queued = (clone $orders)->where('status', 0)->count();
-        $processing = (clone $orders)->where('status', 1)->count();
-        $completedToday = (clone $orders)
+        $paidOrders = (clone $orders)
+            ->whereHas('invoice', fn (Builder $query) => $query->whereIn('status', [1, 2]));
+
+        $queued = (clone $paidOrders)
+            ->where('status', 0)
+            ->where(function (Builder $query): void {
+                $query->where('requires_design', false)->orWhere('design_status', 2);
+            })
+            ->count();
+        $waitingPayment = (clone $orders)
+            ->where('status', 0)
+            ->whereHas('invoice', fn (Builder $query) => $query->where('status', 0))
+            ->count();
+        $waitingDesign = (clone $paidOrders)
+            ->where('status', 0)
+            ->where('requires_design', true)
+            ->where('design_status', '!=', 2)
+            ->count();
+        $processing = (clone $paidOrders)->where('status', 1)->count();
+        $completedToday = (clone $paidOrders)
             ->where('status', 2)
             ->whereDate('updated_at', now()->toDateString())
             ->count();
-        $failed = (clone $orders)->where('status', 3)->count();
+        $failed = (clone $paidOrders)->where('status', 3)->count();
 
         return response()->json([
             'queued' => $queued,
+            'waiting_payment' => $waitingPayment,
+            'waiting_design' => $waitingDesign,
             'processing' => $processing,
             'completed_today' => $completedToday,
             'failed' => $failed,

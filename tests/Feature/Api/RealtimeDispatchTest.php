@@ -53,6 +53,7 @@ class RealtimeDispatchTest extends TestCase
                 'type' => 'laba',
                 'incurred_at' => now()->toDateString(),
                 'description' => 'Test expense',
+                'category' => 'Petty Cash',
             ])
             ->assertCreated();
 
@@ -110,6 +111,7 @@ class RealtimeDispatchTest extends TestCase
                 'amount' => 0,
                 'type' => 'laba',
                 'incurred_at' => now()->toDateString(),
+                'category' => 'Petty Cash',
             ])
             ->assertStatus(422);
 
