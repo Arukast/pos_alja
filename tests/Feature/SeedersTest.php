@@ -523,6 +523,30 @@ class SeedersTest extends TestCase
         $this->assertStringContainsString($anchor->format('Ymd'), $invoice->invoice_number);
     }
 
+    public function test_huge_invoice_numbers_continue_across_days(): void
+    {
+        $args = [
+            'days' => 2,
+            'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE,
+            'seed' => HugeDatasetSeeder::DEFAULT_SEED,
+        ];
+        (new HugeDatasetSeeder(...$args))->run();
+
+        foreach (Branch::query()->pluck('code') as $code) {
+            $sequences = Invoice::query()
+                ->join('branches', 'branches.id', '=', 'invoices.branch_id')
+                ->where('branches.code', $code)
+                ->orderBy('invoices.created_date')
+                ->pluck('invoices.invoice_number')
+                ->map(static fn (string $number): int => (int) substr($number, -4))
+                ->all();
+
+            $this->assertGreaterThan(1, count($sequences));
+            sort($sequences);
+            $this->assertSame(range(1, count($sequences)), $sequences);
+        }
+    }
+
     public function test_huge_seeded_reseller_lines_use_exact_reseller_string(): void
     {
         (new HugeDatasetSeeder(days: 3))->run();

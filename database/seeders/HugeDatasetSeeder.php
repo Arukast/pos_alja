@@ -247,9 +247,10 @@ class HugeDatasetSeeder extends Seeder
             }
 
             $startDate = Carbon::parse(self::ANCHOR_DATE)->subDays($this->days - 1);
+            $simulation = new SeedSimulation($this->days, $this->anchorDate, $this->seed);
+            $sequenceByCode = array_fill_keys($branchCodes, 0);
             $pricing = new QuotePricingService;
 
-            $statuses = [2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 0];
             $quantities = [1, 2, 5, 10, 20, 50];
             $areaQuantities = [1, 2, 3];
             $widths = [1, 2, 2.5, 3.0];
@@ -259,7 +260,6 @@ class HugeDatasetSeeder extends Seeder
                 'kartu_nama_final.cdr', 'spanduk_warung.jpg', 'baliho_perumahan.png',
                 'id_card_karyawan.pdf',
             ];
-            $paymentMethods = ['Cash', 'Transfer', 'QRIS'];
             $purchaseQuantities = [100, 200, 400, 1000];
             $suppliers = ['CV Sinar Abadi', 'PT Kertas Nusantara', 'Toko Bangunan Jaya'];
             $expenses = [
@@ -276,12 +276,13 @@ class HugeDatasetSeeder extends Seeder
                 $simulatedDate = $startDate->copy()->addDays($day);
                 $loggedAt = $simulatedDate->toDateString();
 
-                foreach ($branchCodes as $branchIndex => $code) {
+                foreach ($branchCodes as $code) {
                     DB::transaction(function () use (
-                        $branches, $code, $branchIndex, $day, $staff, $branchCatalogProducts, $productModels,
+                        $branches, $code, $day, $staff, $branchCatalogProducts, $productModels,
                         $materialModels, $attributeModels, $customers, $simulatedDate, $loggedAt, $pricing,
-                        $statuses, $quantities, $areaQuantities, $widths, $lengths, $fileNames,
-                        $paymentMethods, $purchaseQuantities, $suppliers, $expenses, $expenseAmounts
+                        $quantities, $areaQuantities, $widths, $lengths, $fileNames,
+                        $purchaseQuantities, $suppliers, $expenses, $expenseAmounts,
+                        $simulation, &$sequenceByCode
                     ): void {
                         $branch = $branches[$code];
 
@@ -290,19 +291,19 @@ class HugeDatasetSeeder extends Seeder
                             [
                                 'user_id' => $staff[$code]['manager'][0]->id,
                                 'purchased_at' => $simulatedDate->copy()->setHour(9)->toIso8601String(),
-                                'supplier' => $suppliers[$day % count($suppliers)],
+                                'supplier' => $simulation->pickSupplier($suppliers),
                                 'total_amount' => '0.00',
                                 'notes' => 'Pembelian bahan cetak berkala',
                             ]
                         );
 
                         $purchaseTotal = 0.0;
-                        foreach (array_values($materialModels) as $materialIndex => $material) {
-                            if (($materialIndex + $day + $branchIndex) % 3 !== 0) {
+                        foreach ($materialModels as $material) {
+                            if ($simulation->pickIndex(3) !== 0) {
                                 continue;
                             }
 
-                            $quantity = $purchaseQuantities[($materialIndex + $day * 3 + $branchIndex) % count($purchaseQuantities)];
+                            $quantity = $simulation->pick($purchaseQuantities);
                             $unitCost = (float) $material->cost;
                             $subtotal = $quantity * $unitCost;
 
@@ -335,9 +336,8 @@ class HugeDatasetSeeder extends Seeder
                             $purchase->update(['total_amount' => Decimal::money($purchaseTotal)]);
                         }
 
-                        for ($exp = 1; $exp <= 2; $exp++) {
-                            $expenseIndex = ($day * 2 + $branchIndex + $exp - 1) % count($expenses);
-                            $expense = $expenses[$expenseIndex];
+                        for ($i = 0; $i < 2; $i++) {
+                            $expense = $simulation->pickExpense($expenses);
                             Expense::firstOrCreate(
                                 [
                                     'branch_id' => $branch->id,
@@ -345,7 +345,7 @@ class HugeDatasetSeeder extends Seeder
                                     'description' => $expense['description'],
                                 ],
                                 [
-                                    'amount' => Decimal::money($expenseAmounts[($day + $branchIndex + $exp) % count($expenseAmounts)]),
+                                    'amount' => Decimal::money($simulation->pick($expenseAmounts)),
                                     'cashier_name' => $staff[$code]['manager'][0]->name,
                                     'type' => 'modal',
                                     'category' => $expense['category'],
@@ -353,25 +353,24 @@ class HugeDatasetSeeder extends Seeder
                             );
                         }
 
-                        $invoiceCount = 18 + (($day * 3 + $branchIndex) % 8);
+                        $invoiceCount = 18 + $simulation->random()->int(0, 7);
                         for ($inv = 1; $inv <= $invoiceCount; $inv++) {
-                            $hour = 8 + (($day + $inv + $branchIndex) % 13);
+                            $hour = 8 + $simulation->random()->int(0, 12);
                             $createdTime = $simulatedDate->copy()
                                 ->setHour($hour)
-                                ->setMinute(($day * 7 + $inv * 3 + $branchIndex) % 60);
-                            $invoiceNumber = 'INV-'.$code.'-'.$createdTime->format('Ymd').'-'.str_pad((string) $inv, 4, '0', STR_PAD_LEFT);
+                                ->setMinute($simulation->random()->int(0, 59));
+                            $sequence = ++$sequenceByCode[$code];
+                            $invoiceNumber = $simulation->invoiceNumber($code, $sequence, $simulatedDate->format('Ymd'));
 
-                            if (Invoice::query()->where('invoice_number', $invoiceNumber)->exists()) {
-                                continue;
-                            }
-
-                            $customer = $customers[($day * 11 + $inv * 5 + $branchIndex * 3) % count($customers)];
-                            $designer = $staff[$code]['designer'][($day * 3 + $inv + $branchIndex) % 10];
-                            $cashier = $staff[$code]['cashier'][($day + $inv * 2 + $branchIndex) % 10];
-                            $status = $statuses[($day * 7 + $inv * 3 + $branchIndex) % count($statuses)];
-                            $pickupStatus = $status === 2 && ($day + $inv + $branchIndex) % 10 < 9 ? 1 : 0;
+                            $customer = $customers[$simulation->pickIndex(count($customers))];
+                            $designer = $staff[$code]['designer'][$simulation->pickIndex(10)];
+                            $cashier = $staff[$code]['cashier'][$simulation->pickIndex(10)];
+                            $status = $simulation->pickStatus();
+                            $pickupStatus = $status === 2 && $simulation->pickIndex(10) < 9 ? 1 : 0;
+                            $pickupDelay = $simulation->random()->int(0, 46);
+                            $deadlineOffset = $simulation->random()->int(0, 2);
                             $pickupDate = $pickupStatus === 1
-                                ? $createdTime->copy()->addHours(2 + (($day + $inv) % 47))->toDateString()
+                                ? $createdTime->copy()->addHours(2 + $pickupDelay)->toDateString()
                                 : null;
 
                             $invoice = Invoice::firstOrCreate(
@@ -388,7 +387,7 @@ class HugeDatasetSeeder extends Seeder
                                     'grand_total' => '0.00',
                                     'total_cost' => '0.00',
                                     'total_profit' => '0.00',
-                                    'deadline' => $createdTime->copy()->addDays(1 + (($day + $inv) % 3))->toDateString(),
+                                    'deadline' => $createdTime->copy()->addDays(1 + $deadlineOffset)->toDateString(),
                                     'pickup_status' => $pickupStatus,
                                     'pickup_date' => $pickupDate,
                                     'institution' => $customer->institution,
@@ -398,22 +397,22 @@ class HugeDatasetSeeder extends Seeder
                             $invoiceGrandTotal = 0.0;
                             $invoiceTotalCost = 0.0;
                             $invoiceTotalProfit = 0.0;
-                            $itemCount = 1 + (($day + $inv * 2 + $branchIndex) % 3);
+                            $itemCount = 1 + $simulation->random()->int(0, 2);
 
                             for ($item = 1; $item <= $itemCount; $item++) {
                                 $branchCatalog = $branchCatalogProducts[$code];
-                                $catalogProduct = $branchCatalog[($day * 7 + $inv * 5 + $item * 3 + $branchIndex) % count($branchCatalog)];
+                                $catalogProduct = $simulation->pickProduct($branchCatalog);
                                 $product = $productModels[$catalogProduct['name']];
                                 $materialNames = $catalogProduct['materials'];
                                 $material = $materialNames === []
                                     ? null
-                                    : $materialModels[$materialNames[($day + $inv + $item + $branchIndex) % count($materialNames)]];
+                                    : $materialModels[$simulation->pick($materialNames)];
 
                                 $isArea = $product->selling_unit === 'm2';
-                                $width = $isArea ? $widths[($day + $inv + $item) % count($widths)] : null;
-                                $length = $isArea ? $lengths[($day + $inv + $item) % count($lengths)] : null;
+                                $width = $isArea ? $simulation->pick($widths) : null;
+                                $length = $isArea ? $simulation->pick($lengths) : null;
                                 $quantityPool = $isArea ? $areaQuantities : $quantities;
-                                $quantity = $quantityPool[($day * 2 + $inv + $item + $branchIndex) % count($quantityPool)];
+                                $quantity = $simulation->pick($quantityPool);
 
                                 $selectedAttributes = [];
                                 $attributeQuantities = [];
@@ -423,12 +422,11 @@ class HugeDatasetSeeder extends Seeder
                                     if ($isArea) {
                                         $attribute = $attributeModels[$code]['Laminating Glossy'];
                                     } else {
-                                        $branchAttributes = array_values($attributeModels[$code]);
-                                        $attribute = $branchAttributes[($day * 3 + $inv * 2 + $item + $branchIndex) % count($branchAttributes)];
+                                        $attribute = $simulation->pick(array_values($attributeModels[$code]));
                                     }
 
                                     $selectedAttributes[] = $attribute->id;
-                                    $attributeQuantities[$attribute->id] = 1 + (($day + $inv + $item + $branchIndex) % 3);
+                                    $attributeQuantities[$attribute->id] = 1 + $simulation->random()->int(0, 2);
                                     $selectedMaterials[] = $attribute;
                                 }
 
@@ -446,15 +444,15 @@ class HugeDatasetSeeder extends Seeder
 
                                 $orderStatus = $status === 2
                                     ? 2
-                                    : [0, 1, 2][($day + $inv + $item + $branchIndex) % 3];
+                                    : $simulation->pick([0, 1, 2]);
                                 $operator = $orderStatus > 0
-                                    ? $staff[$code]['production'][($day + $inv + $item) % 10]
+                                    ? $staff[$code]['production'][$simulation->pickIndex(10)]
                                     : null;
 
                                 $order = Order::firstOrCreate(
                                     [
                                         'invoice_id' => $invoice->id,
-                                        'file_name' => $fileNames[($day * 3 + $inv * 2 + $item) % count($fileNames)].'_'.$item,
+                                        'file_name' => $simulation->pick($fileNames).'_'.$item,
                                     ],
                                     [
                                         'product_id' => $product->id,
@@ -516,7 +514,7 @@ class HugeDatasetSeeder extends Seeder
                                     );
                                 }
 
-                                if ($material !== null && ($day * 5 + $inv * 3 + $item + $branchIndex) % 37 === 0) {
+                                if ($material !== null && $simulation->random()->int(1, 37) === 1) {
                                     $waste = WastedMaterial::firstOrCreate(
                                         ['order_id' => $order->id],
                                         [
@@ -525,7 +523,7 @@ class HugeDatasetSeeder extends Seeder
                                             'material_id' => $material->id,
                                             'designer_id' => $designer->id,
                                             'operator_id' => $operator->id ?? null,
-                                            'quantity' => 1 + (($day + $item) % 3),
+                                            'quantity' => 1 + $simulation->random()->int(0, 2),
                                             'dimensions' => $material->dimensions,
                                             'notes' => 'Cetakan gagal, warna tidak presisi',
                                         ]
@@ -554,6 +552,8 @@ class HugeDatasetSeeder extends Seeder
 
                             $dpAmount = 0.0;
                             $receivable = $invoiceGrandTotal;
+                            $dpRate = $simulation->pick([0.3, 0.4, 0.5]);
+                            $paymentMethod = $simulation->pickPaymentMethod();
                             if ($status === 2) {
                                 $receivable = 0.0;
                                 Payment::firstOrCreate(
@@ -562,7 +562,7 @@ class HugeDatasetSeeder extends Seeder
                                         'branch_id' => $branch->id,
                                         'user_id' => $cashier->id,
                                         'amount' => Decimal::money($invoiceGrandTotal),
-                                        'payment_method' => $paymentMethods[($day + $inv + $branchIndex) % count($paymentMethods)],
+                                        'payment_method' => $paymentMethod,
                                         'type' => 'settlement',
                                         'cashier_name' => $cashier->name,
                                     ]
@@ -571,7 +571,6 @@ class HugeDatasetSeeder extends Seeder
                                     'updated_at' => $createdTime,
                                 ])->saveQuietly();
                             } elseif ($status === 1) {
-                                $dpRate = [0.3, 0.4, 0.5][($day + $inv + $branchIndex) % 3];
                                 $dpAmount = round($invoiceGrandTotal * $dpRate, 2);
                                 $receivable = round($invoiceGrandTotal - $dpAmount, 2);
                                 Payment::firstOrCreate(
@@ -580,7 +579,7 @@ class HugeDatasetSeeder extends Seeder
                                         'branch_id' => $branch->id,
                                         'user_id' => $cashier->id,
                                         'amount' => Decimal::money($dpAmount),
-                                        'payment_method' => $paymentMethods[($day + $inv + $branchIndex) % count($paymentMethods)],
+                                        'payment_method' => $paymentMethod,
                                         'type' => 'down_payment',
                                         'cashier_name' => $cashier->name,
                                     ]
