@@ -26,6 +26,7 @@ class Product extends Model
         'cost',
         'is_active',
         'requires_material',
+        'requires_design',
         'uses_attributes',
     ];
 
@@ -35,6 +36,7 @@ class Product extends Model
     protected $casts = [
         'is_active' => 'boolean',
         'requires_material' => 'boolean',
+        'requires_design' => 'boolean',
         'uses_attributes' => 'boolean',
     ];
 
@@ -105,6 +107,7 @@ class Product extends Model
     {
         return [
             'requires_material' => (bool) $this->requires_material,
+            'requires_design' => (bool) $this->requires_design,
             'uses_attributes' => (bool) $this->uses_attributes,
             'material_ids' => $this->materials()->pluck('materials.id')->values()->all(),
             'attribute_type_ids' => $this->attributeTypes()->pluck('attribute_type_product.attribute_type_id')->values()->all(),

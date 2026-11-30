@@ -40,6 +40,10 @@ class Order extends Model
         'pickup_status',
         'pickup_date',
         'is_manual_price',
+        'requires_design',
+        'design_status',
+        'design_approved_at',
+        'priority',
     ];
 
     protected $casts = [
@@ -48,6 +52,10 @@ class Order extends Model
         'reseller_discount_percent' => 'decimal:2',
         'quantity_discount_percent' => 'decimal:2',
         'customer_type' => 'string',
+        'requires_design' => 'boolean',
+        'design_status' => 'integer',
+        'design_approved_at' => 'datetime',
+        'priority' => 'integer',
     ];
 
     /**
