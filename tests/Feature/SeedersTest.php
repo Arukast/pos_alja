@@ -27,6 +27,7 @@ use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\HugeDatasetSeeder;
 use Database\Seeders\MinimalUserSeeder;
 use Database\Seeders\PrintShopCatalog;
+use Database\Seeders\SeededRandom;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -717,5 +718,32 @@ class SeedersTest extends TestCase
             $this->assertContains($user['role'], ['owner', 'manager', 'cashier', 'designer', 'production']);
         }
         $this->assertNotEmpty(PrintShopCatalog::staffNames());
+    }
+
+    public function test_seeded_random_is_reproducible_and_rejects_invalid_input(): void
+    {
+        $first = new SeededRandom(20260101);
+        $second = new SeededRandom(20260101);
+        $drawsA = array_map(static fn (): int => $first->int(1, 100), range(1, 20));
+        $drawsB = array_map(static fn (): int => $second->int(1, 100), range(1, 20));
+        $this->assertSame($drawsA, $drawsB);
+
+        $this->assertSame('b', (new SeededRandom(7))->weighted(['a' => 0, 'b' => 1]));
+        $this->assertTrue((new SeededRandom(7))->chance(100));
+        $this->assertFalse((new SeededRandom(7))->chance(0));
+
+        foreach ([
+            static fn () => (new SeededRandom(1))->pick([]),
+            static fn () => (new SeededRandom(1))->chance(101),
+            static fn () => (new SeededRandom(1))->weighted([]),
+            static fn () => (new SeededRandom(1))->weighted(['a' => -1]),
+        ] as $invalid) {
+            try {
+                $invalid();
+                $this->fail('Expected InvalidArgumentException');
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
     }
 }
