@@ -1,0 +1,356 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Api;
+
+use App\Events\OrderUpdated;
+use App\Models\ActivityLog;
+use App\Models\Branch;
+use App\Models\Customer;
+use App\Models\Invoice;
+use App\Models\Order;
+use App\Models\Product;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
+
+class CancellationApiTest extends TestCase
+{
+    use CreatesBranchesAndUsers;
+    use RefreshDatabase;
+
+    private const CANCELLED_MESSAGE = 'Invoice sudah dibatalkan.';
+
+    private const NOT_ELIGIBLE_MESSAGE = 'Hanya invoice yang belum dibayar yang dapat dibatalkan.';
+
+    private const ORDERS_PROCESSED_MESSAGE = 'Pesanan sudah diproses dan tidak dapat dibatalkan.';
+
+    private Branch $branchOne;
+
+    private Branch $branchTwo;
+
+    private User $owner;
+
+    private User $manager;
+
+    private User $otherManager;
+
+    private User $cashier;
+
+    private User $designer;
+
+    private User $production;
+
+    private Customer $customer;
+
+    private Invoice $invoice;
+
+    private Invoice $otherInvoice;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->branchOne = $this->branch('Branch One');
+        $this->branchTwo = $this->branch('Branch Two');
+
+        $this->owner = $this->user('owner', null);
+        $this->manager = $this->user('manager', $this->branchOne);
+        $this->otherManager = $this->user('manager', $this->branchTwo);
+        $this->cashier = $this->user('cashier', $this->branchOne);
+        $this->designer = $this->user('designer', $this->branchOne);
+        $this->production = $this->user('production', $this->branchOne);
+
+        $this->customer = Customer::create([
+            'name' => 'Jane Customer',
+            'phone' => '08123456789',
+            'type' => 'Reguler',
+        ]);
+
+        $this->invoice = $this->invoice($this->branchOne, 'INV-B1-001');
+        $this->otherInvoice = $this->invoice($this->branchTwo, 'INV-B2-001');
+    }
+
+    public function test_eligible_invoice_is_cancelled_with_all_orders(): void
+    {
+        $first = $this->order($this->invoice, 'job-a.pdf');
+        $second = $this->order($this->invoice, 'job-b.pdf');
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/cancel", [
+                'reason' => 'Pelanggan membatalkan pesanan',
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.status', 3)
+            ->assertJsonPath('invoice.cancel_reason', 'Pelanggan membatalkan pesanan');
+
+        $fresh = $this->invoice->fresh();
+
+        $this->assertSame(3, $fresh->status);
+        $this->assertNotNull($fresh->cancelled_at);
+        $this->assertSame($this->owner->id, $fresh->cancelled_by);
+        $this->assertSame('Pelanggan membatalkan pesanan', $fresh->cancel_reason);
+        $this->assertSame(4, $first->fresh()->status);
+        $this->assertSame(4, $second->fresh()->status);
+    }
+
+    public function test_already_cancelled_invoice_is_rejected(): void
+    {
+        $this->invoice->update([
+            'status' => 3,
+            'cancelled_at' => now(),
+            'cancelled_by' => $this->owner->id,
+            'cancel_reason' => 'Dibatalkan sebelumnya',
+        ]);
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/cancel", [
+                'reason' => 'Percobaan kedua',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.invoice.0', self::CANCELLED_MESSAGE);
+    }
+
+    public function test_paid_or_down_payment_invoice_is_rejected(): void
+    {
+        foreach ([1, 2] as $status) {
+            $invoice = $this->invoice($this->branchOne, "INV-B1-STATUS-{$status}", $status);
+
+            $this->actingAs($this->owner)
+                ->postJson("/api/v1/invoices/{$invoice->id}/cancel", [
+                    'reason' => 'Pelanggan membatalkan pesanan',
+                ])
+                ->assertStatus(422)
+                ->assertJsonPath('errors.invoice.0', self::NOT_ELIGIBLE_MESSAGE);
+        }
+    }
+
+    public function test_invoice_with_a_payment_row_is_rejected_even_at_status_zero(): void
+    {
+        DB::table('payments')->insert([
+            'id' => (string) Str::uuid(),
+            'branch_id' => $this->branchOne->id,
+            'invoice_id' => $this->invoice->id,
+            'amount' => 10000,
+            'payment_method' => 'Cash',
+            'type' => 'partial',
+            'cashier_name' => 'Kasir',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/cancel", [
+                'reason' => 'Pelanggan membatalkan pesanan',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.invoice.0', self::NOT_ELIGIBLE_MESSAGE);
+
+        $this->assertSame(0, $this->invoice->fresh()->status);
+        $this->assertNull($this->invoice->fresh()->cancelled_at);
+    }
+
+    public function test_invoice_with_any_processed_order_is_rejected(): void
+    {
+        foreach ([1, 2, 3, 4] as $status) {
+            $invoice = $this->invoice($this->branchOne, "INV-B1-ORDER-{$status}");
+            $order = $this->order($invoice, "job-{$status}.pdf");
+            $order->update(['status' => $status]);
+
+            $this->actingAs($this->owner)
+                ->postJson("/api/v1/invoices/{$invoice->id}/cancel", [
+                    'reason' => 'Pelanggan membatalkan pesanan',
+                ])
+                ->assertStatus(422)
+                ->assertJsonPath('errors.invoice.0', self::ORDERS_PROCESSED_MESSAGE);
+        }
+    }
+
+    public function test_owner_can_cancel_any_branch(): void
+    {
+        $this->order($this->otherInvoice, 'job-branch-two.pdf');
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/invoices/{$this->otherInvoice->id}/cancel", [
+                'reason' => 'Pelanggan membatalkan pesanan',
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.status', 3);
+    }
+
+    public function test_manager_can_cancel_own_branch_only(): void
+    {
+        $this->order($this->invoice, 'job-own.pdf');
+
+        $this->actingAs($this->manager)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/cancel", [
+                'reason' => 'Pelanggan membatalkan pesanan',
+            ])
+            ->assertOk();
+
+        $this->actingAs($this->manager)
+            ->postJson("/api/v1/invoices/{$this->otherInvoice->id}/cancel", [
+                'reason' => 'Pelanggan membatalkan pesanan',
+            ])
+            ->assertForbidden();
+
+        $this->assertSame(0, $this->otherInvoice->fresh()->status);
+    }
+
+    public function test_non_management_roles_cannot_cancel(): void
+    {
+        foreach ([$this->cashier, $this->designer, $this->production] as $user) {
+            $this->actingAs($user)
+                ->postJson("/api/v1/invoices/{$this->invoice->id}/cancel", [
+                    'reason' => 'Pelanggan membatalkan pesanan',
+                ])
+                ->assertForbidden();
+        }
+    }
+
+    public function test_guest_cannot_cancel(): void
+    {
+        $this->postJson("/api/v1/invoices/{$this->invoice->id}/cancel", [
+            'reason' => 'Pelanggan membatalkan pesanan',
+        ])->assertUnauthorized();
+    }
+
+    public function test_cancel_writes_audit_and_broadcasts_after_commit(): void
+    {
+        Event::fake([OrderUpdated::class]);
+
+        $first = $this->order($this->invoice, 'job-a.pdf');
+        $second = $this->order($this->invoice, 'job-b.pdf');
+
+        $this->actingAs($this->manager)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/cancel", [
+                'reason' => 'Pelanggan membatalkan pesanan',
+            ])
+            ->assertOk();
+
+        $log = ActivityLog::query()
+            ->where('action', 'CANCEL_INVOICE')
+            ->where('model_type', Invoice::class)
+            ->where('model_id', $this->invoice->id)
+            ->firstOrFail();
+
+        $this->assertSame($this->manager->id, $log->user_id);
+        $this->assertSame($this->branchOne->id, $log->branch_id);
+        $this->assertSame(0, $log->payload['before']['status']);
+        $this->assertSame(3, $log->payload['after']['status']);
+        $this->assertSame('Pelanggan membatalkan pesanan', $log->payload['after']['cancel_reason']);
+        $this->assertNotNull($log->payload['after']['cancelled_at']);
+        $this->assertEqualsCanonicalizing(
+            [$first->id, $second->id],
+            array_column($log->payload['after']['orders'], 'id')
+        );
+
+        Event::assertDispatched(
+            OrderUpdated::class,
+            fn (OrderUpdated $event) => $event->branchId === $this->branchOne->id
+        );
+    }
+
+    public function test_cancel_requires_a_valid_reason(): void
+    {
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/cancel", [])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('reason');
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/cancel", ['reason' => 'ab'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('reason');
+    }
+
+    public function test_cancelled_invoice_rejects_payment_edit_and_pickup(): void
+    {
+        $this->order($this->invoice, 'job-a.pdf');
+        $this->invoice->update([
+            'status' => 3,
+            'cancelled_at' => now(),
+            'cancelled_by' => $this->owner->id,
+            'cancel_reason' => 'Dibatalkan sebelumnya',
+        ]);
+
+        $product = Product::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Banner',
+            'price' => 100000,
+            'cost' => 60000,
+            'requires_material' => false,
+            'requires_design' => false,
+        ]);
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/down-payments", [
+                'amount' => 10000,
+                'payment_method' => 'Cash',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.invoice.0', self::CANCELLED_MESSAGE);
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
+                'payment_method' => 'Cash',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.invoice.0', self::CANCELLED_MESSAGE);
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/pickup")
+            ->assertStatus(422)
+            ->assertJsonPath('errors.invoice.0', self::CANCELLED_MESSAGE);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$this->invoice->id}/items", [
+                'items' => [[
+                    'product_id' => $product->id,
+                    'quantity' => 1,
+                ]],
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.invoice.0', self::CANCELLED_MESSAGE);
+
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertSame(3, $this->invoice->fresh()->status);
+    }
+
+    private function invoice(Branch $branch, string $number, int $status = 0): Invoice
+    {
+        return Invoice::create([
+            'invoice_number' => $number,
+            'branch_id' => $branch->id,
+            'created_date' => now()->toDateString(),
+            'customer_id' => $this->customer->id,
+            'designer_id' => $this->designer->id,
+            'status' => $status,
+            'discount' => 0,
+            'dp_amount' => 0,
+            'accounts_receivable' => 100000,
+            'grand_total' => 100000,
+            'total_cost' => 60000,
+            'total_profit' => 40000,
+            'deadline' => now()->addDay()->toDateString(),
+            'pickup_status' => 0,
+            'source' => 0,
+        ]);
+    }
+
+    private function order(Invoice $invoice, string $fileName): Order
+    {
+        return Order::create([
+            'invoice_id' => $invoice->id,
+            'file_name' => $fileName,
+            'ordered_at' => now()->toDateString(),
+            'status' => 0,
+            'pickup_status' => 0,
+        ]);
+    }
+}

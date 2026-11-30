@@ -39,6 +39,16 @@ final class InvoicePolicy
         return $user->role === 'cashier' && $this->sameBranch($user, $invoice);
     }
 
+    public function cancel(User $user, Invoice $invoice): bool
+    {
+        return $this->manageOrders($user, $invoice);
+    }
+
+    public function followUp(User $user, Invoice $invoice): bool
+    {
+        return $this->manageOrders($user, $invoice);
+    }
+
     public function createQuote(User $user): bool
     {
         return $this->create($user);
@@ -70,5 +80,17 @@ final class InvoicePolicy
         return in_array($user->role, self::ROLES, true)
             && ($user->role === 'owner'
                 || ($user->branch_id !== null && $invoice->branch_id === $user->branch_id));
+    }
+
+    /** Owner may manage any branch; a manager only their own. */
+    private function manageOrders(User $user, Invoice $invoice): bool
+    {
+        if ($user->role === 'owner') {
+            return true;
+        }
+
+        return $user->role === 'manager'
+            && $user->branch_id !== null
+            && $invoice->branch_id === $user->branch_id;
     }
 }
