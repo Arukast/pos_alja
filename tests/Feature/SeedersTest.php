@@ -1188,6 +1188,62 @@ class SeedersTest extends TestCase
         }
     }
 
+    public function test_original_seeded_products_and_orders_obey_design_and_priority_rules(): void
+    {
+        $this->app->make(DatabaseSeeder::class)->seedOriginal();
+
+        $this->assertSeededDesignAndPriorityRules('original');
+    }
+
+    public function test_huge_seeded_products_and_orders_obey_design_and_priority_rules(): void
+    {
+        (new HugeDatasetSeeder(days: 3, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
+
+        $this->assertSeededDesignAndPriorityRules('huge');
+
+        $orders = Order::query()->get();
+        $this->assertEqualsCanonicalizing(
+            [0, 1, 2],
+            $orders->pluck('design_status')->unique()->values()->all(),
+            'huge: pending orders must showcase every design status'
+        );
+        $this->assertGreaterThan(1, $orders->pluck('priority')->unique()->count(), 'huge: priority must vary');
+    }
+
+    private function assertSeededDesignAndPriorityRules(string $context): void
+    {
+        $this->assertGreaterThanOrEqual(
+            2,
+            Product::withTrashed()->where('requires_design', false)->count(),
+            "{$context}: at least two seeded products must not require design"
+        );
+
+        $orders = Order::query()->with('invoice')->get();
+        $this->assertNotEmpty($orders);
+        $this->assertSame(
+            0,
+            DB::table('orders')->whereNull('requires_design')->count(),
+            "{$context}: requires_design must be set on every order"
+        );
+
+        foreach ($orders as $order) {
+            $this->assertContains($order->design_status, [0, 1, 2], "{$context}: design_status out of range");
+            $this->assertContains($order->priority, range(0, 5), "{$context}: priority out of range");
+
+            if (! $order->requires_design) {
+                $this->assertSame(2, $order->design_status, "{$context}: no-design order must be approved");
+            }
+
+            if (in_array($order->status, [1, 2], true) && $order->invoice?->status === 2) {
+                $this->assertSame(
+                    2,
+                    $order->design_status,
+                    "{$context}: processing/completed order on a paid invoice must be design approved"
+                );
+            }
+        }
+    }
+
     public function test_huge_soft_delete_and_its_audit_commit_together(): void
     {
         $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
