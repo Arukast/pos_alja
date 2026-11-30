@@ -10,9 +10,11 @@ final class SeededRandom
 {
     private static ?self $current = null;
 
+    private int $draws = 0;
+
     public function __construct(private readonly int $seed)
     {
-        // shortcut: shared mt state is reset per seeder instance; safe because seeding is a CLI-only, single-threaded path.
+        // shortcut: shared mt state is replayed per instance on switch; safe because seeding is a CLI-only, single-threaded path.
         mt_srand($seed, MT_RAND_MT19937);
         self::$current = $this;
     }
@@ -25,8 +27,13 @@ final class SeededRandom
 
         if (self::$current !== $this) {
             mt_srand($this->seed, MT_RAND_MT19937);
+            for ($i = 0; $i < $this->draws; $i++) {
+                mt_rand();
+            }
             self::$current = $this;
         }
+
+        $this->draws++;
 
         return mt_rand($min, $max);
     }

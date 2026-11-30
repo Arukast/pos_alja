@@ -746,4 +746,24 @@ class SeedersTest extends TestCase
             }
         }
     }
+
+    public function test_seeded_random_interleaved_instances_advance_independent_streams(): void
+    {
+        $single = new SeededRandom(7);
+        $sequential = array_map(static fn (): int => $single->int(1, 100), range(1, 6));
+
+        $first = new SeededRandom(7);
+        $second = new SeededRandom(7);
+        $interleaved = [];
+        for ($i = 0; $i < 3; $i++) {
+            $interleaved[] = $first->int(1, 100);
+            $interleaved[] = $second->int(1, 100);
+        }
+
+        $this->assertSame([
+            $sequential[0], $sequential[0],
+            $sequential[1], $sequential[1],
+            $sequential[2], $sequential[2],
+        ], $interleaved);
+    }
 }
