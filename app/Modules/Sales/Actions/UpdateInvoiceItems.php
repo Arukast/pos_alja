@@ -58,6 +58,10 @@ final class UpdateInvoiceItems
                 ->firstOrFail();
             $existingOrders = $lockedInvoice->orders()->with(['product', 'material'])->lockForUpdate()->get();
 
+            if ($designer->role === 'designer') {
+                $existingOrders->load('designer');
+            }
+
             // Invoice-wide allowance: any attribute already stored on this invoice may be kept.
             $invoiceAttributeIds = $existingOrders
                 ->flatMap(static fn (Order $order): array => is_array($order->selected_attributes)
@@ -139,6 +143,17 @@ final class UpdateInvoiceItems
                         === $this->normalizeAttributeSet($selectedAttributes)
                     && $existingQuantities === $quantities;
 
+                if (! $unchanged
+                    && $designer->role === 'designer'
+                    && $existingOrder instanceof Order
+                    && $existingOrder->designer_id !== null
+                    && $existingOrder->designer_id !== $designer->id) {
+                    throw new HttpException(
+                        409,
+                        'Desain sudah diambil oleh '.(optional($existingOrder->designer)->name ?? 'desainer lain').'.'
+                    );
+                }
+
                 if ($materialId !== null
                     && ! $this->availability->isAvailable($material, $branchId)
                     && ($material->trashed()
@@ -211,6 +226,7 @@ final class UpdateInvoiceItems
                     'design_status' => $unchanged
                         ? (int) $existingOrder->design_status
                         : ((bool) $product?->requires_design ? 0 : 2),
+                    'designer_id' => $unchanged ? $existingOrder->designer_id : null,
                     'design_approved_at' => $unchanged ? $existingOrder->design_approved_at : null,
                     'priority' => array_key_exists('priority', $item)
                         ? (int) $item['priority']
@@ -253,6 +269,19 @@ final class UpdateInvoiceItems
                     'attribute_quantities' => $order->attribute_quantities ?? [],
                 ])->all(),
             ];
+
+            if ($designer->role === 'designer') {
+                foreach ($existingOrders as $order) {
+                    if (! in_array($order->id, $retainedIds, true)
+                        && $order->designer_id !== null
+                        && $order->designer_id !== $designer->id) {
+                        throw new HttpException(
+                            409,
+                            'Desain sudah diambil oleh '.(optional($order->designer)->name ?? 'desainer lain').'.'
+                        );
+                    }
+                }
+            }
 
             foreach ($existingOrders as $existingOrder) {
                 if (! in_array($existingOrder->id, $retainedIds, true)) {

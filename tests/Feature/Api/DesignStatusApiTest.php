@@ -28,6 +28,8 @@ class DesignStatusApiTest extends TestCase
 
     private const NOTE_MESSAGE = 'Catatan wajib diisi untuk mengubah status desain ke belakang.';
 
+    private const UNCLAIMED_MESSAGE = 'Desain belum diambil. Ambil desain terlebih dahulu.';
+
     private Branch $branchOne;
 
     private Branch $branchTwo;
@@ -104,17 +106,94 @@ class DesignStatusApiTest extends TestCase
 
     public function test_designer_cannot_reverse_the_first_step_or_skip_a_step(): void
     {
-        $reverse = $this->order(1);
+        $reverse = $this->order(1, true, null, $this->designer);
         $this->actingAs($this->designer)
             ->patchJson("/api/v1/orders/{$reverse->id}/design-status", ['status' => 0])
             ->assertStatus(422);
         $this->assertSame(1, (int) $reverse->fresh()->design_status);
 
-        $skip = $this->order(0);
+        $skip = $this->order(0, true, null, $this->designer);
         $this->actingAs($this->designer)
             ->patchJson("/api/v1/orders/{$skip->id}/design-status", ['status' => 2])
             ->assertStatus(422);
         $this->assertSame(0, (int) $skip->fresh()->design_status);
+    }
+
+    public function test_designer_cannot_advance_an_unclaimed_in_progress_order(): void
+    {
+        $order = $this->order(1);
+
+        $this->actingAs($this->designer)
+            ->patchJson("/api/v1/orders/{$order->id}/design-status", ['status' => 2])
+            ->assertStatus(409)
+            ->assertJsonPath('message', self::UNCLAIMED_MESSAGE);
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'designer_id' => null,
+            'design_status' => 1,
+            'design_approved_at' => null,
+        ]);
+    }
+
+    public function test_designer_cannot_revise_an_unclaimed_approved_order(): void
+    {
+        $order = $this->order(2);
+
+        $this->actingAs($this->designer)
+            ->patchJson("/api/v1/orders/{$order->id}/design-status", [
+                'status' => 1,
+                'note' => 'Revisi desain customer',
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('message', self::UNCLAIMED_MESSAGE);
+
+        $fresh = $order->fresh();
+        $this->assertNull($fresh->designer_id);
+        $this->assertSame(2, (int) $fresh->design_status);
+        $this->assertNotNull($fresh->design_approved_at);
+    }
+
+    public function test_designer_cannot_skip_to_approved_on_an_unclaimed_order(): void
+    {
+        $order = $this->order(0);
+
+        $this->actingAs($this->designer)
+            ->patchJson("/api/v1/orders/{$order->id}/design-status", ['status' => 2])
+            ->assertStatus(409)
+            ->assertJsonPath('message', self::UNCLAIMED_MESSAGE);
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'designer_id' => null,
+            'design_status' => 0,
+            'design_approved_at' => null,
+        ]);
+    }
+
+    public function test_designer_starting_via_design_status_claims_the_order_implicitly(): void
+    {
+        $order = $this->order(0);
+
+        $this->actingAs($this->designer)
+            ->patchJson("/api/v1/orders/{$order->id}/design-status", ['status' => 1])
+            ->assertOk()
+            ->assertJsonPath('order.designer_id', $this->designer->id);
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'designer_id' => $this->designer->id,
+            'design_status' => 1,
+        ]);
+
+        $log = ActivityLog::query()
+            ->where('action', 'DESIGN_STATUS')
+            ->where('model_type', Order::class)
+            ->where('model_id', $order->id)
+            ->firstOrFail();
+
+        $this->assertNull($log->payload['before']['designer_id']);
+        $this->assertSame($this->designer->id, $log->payload['after']['designer_id']);
     }
 
     public function test_owner_and_manager_move_any_direction_and_owner_crosses_branches(): void
@@ -223,8 +302,10 @@ class DesignStatusApiTest extends TestCase
 
         $this->assertSame($this->designer->id, $log->user_id);
         $this->assertSame($this->branchOne->id, $log->branch_id);
-        $this->assertSame(0, $log->payload['before']);
-        $this->assertSame(1, $log->payload['after']);
+        $this->assertSame(0, $log->payload['before']['design_status']);
+        $this->assertSame(1, $log->payload['after']['design_status']);
+        $this->assertNull($log->payload['before']['designer_id']);
+        $this->assertSame($this->designer->id, $log->payload['after']['designer_id']);
         $this->assertSame('Revisi desain', $log->payload['note']);
 
         $this->assertDatabaseCount('order_status_logs', 0);
@@ -261,8 +342,12 @@ class DesignStatusApiTest extends TestCase
             ->assertJsonPath('order.status', 1);
     }
 
-    private function order(int $designStatus, bool $requiresDesign = true, ?Branch $branch = null): Order
-    {
+    private function order(
+        int $designStatus,
+        bool $requiresDesign = true,
+        ?Branch $branch = null,
+        ?User $claimant = null,
+    ): Order {
         $branch = $branch ?? $this->branchOne;
 
         $invoice = Invoice::create([
@@ -300,6 +385,7 @@ class DesignStatusApiTest extends TestCase
             'pickup_status' => 0,
             'is_manual_price' => false,
             'requires_design' => $requiresDesign,
+            'designer_id' => $claimant?->id,
             'design_status' => $designStatus,
             'design_approved_at' => $designStatus === 2 ? now() : null,
             'priority' => 1,

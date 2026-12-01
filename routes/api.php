@@ -119,6 +119,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/invoices/{invoice}/cancel', [InvoiceController::class, 'cancel']);
         Route::patch('/invoices/{invoice}/follow-up', [InvoiceController::class, 'followUp']);
         Route::patch('/orders/{order}/design-status', [DesignController::class, 'updateStatus']);
+        Route::post('/orders/{order}/design-claim', [DesignController::class, 'claim']);
+        Route::delete('/orders/{order}/design-claim', [DesignController::class, 'release']);
         Route::patch('/orders/{order}/priority', [OrderController::class, 'updatePriority']);
         Route::get('/design/queue', [DesignController::class, 'queue']);
         Route::get('/expenses', [ExpenseController::class, 'index']);

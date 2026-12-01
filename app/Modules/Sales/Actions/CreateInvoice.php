@@ -251,6 +251,7 @@ final class CreateInvoice
                     'quantity_discount_percent' => $line['quantity_discount_percent'],
                     'discount_amount' => $line['discount_amount'],
                     'operator_id' => null,
+                    'designer_id' => null,
                     'file_name' => $line['file_name'],
                     'notes' => $line['notes'],
                     'area' => $line['area'],

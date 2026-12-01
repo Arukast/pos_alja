@@ -10,6 +10,7 @@ use App\Services\AuditLogger;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 final class UpdateDesignStatus
 {
@@ -23,7 +24,7 @@ final class UpdateDesignStatus
 
         $updated = DB::transaction(function () use ($order, $actor, $status, $note, &$branchId): Order {
             $locked = Order::query()
-                ->with('invoice')
+                ->with(['invoice', 'designer'])
                 ->whereKey($order->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -36,8 +37,21 @@ final class UpdateDesignStatus
 
             $current = (int) $locked->design_status;
             $backward = $status < $current;
+            $beforeDesignerId = $locked->designer_id;
+            $privileged = in_array($actor->role, ['owner', 'manager'], true);
 
-            if (! in_array($actor->role, ['owner', 'manager'], true)) {
+            if (! $privileged) {
+                if ($beforeDesignerId !== null && $beforeDesignerId !== $actor->id) {
+                    throw new HttpException(
+                        409,
+                        'Desain sudah diambil oleh '.(optional($locked->designer)->name ?? 'desainer lain').'.'
+                    );
+                }
+
+                if ($beforeDesignerId === null && ! ($current === 0 && $status === 1)) {
+                    throw new HttpException(409, 'Desain belum diambil. Ambil desain terlebih dahulu.');
+                }
+
                 $forwardOneStep = $status === $current + 1;
                 $unapprove = $current === 2 && $status === 1;
 
@@ -60,8 +74,18 @@ final class UpdateDesignStatus
                 $locked->design_approved_at = null;
             }
 
+            $implicitClaim = ! $privileged && $beforeDesignerId === null && $current === 0 && $status === 1;
+
+            if ($implicitClaim) {
+                $locked->designer_id = $actor->id;
+            }
+
             $locked->design_status = $status;
             $locked->save();
+
+            if ($implicitClaim) {
+                $locked->load('designer');
+            }
 
             $branchId = $locked->invoice?->branch_id;
 
@@ -71,8 +95,8 @@ final class UpdateDesignStatus
                 'Mengubah status desain pesanan '.($locked->file_name ?? 'item pesanan'),
                 $locked,
                 [
-                    'before' => $current,
-                    'after' => $status,
+                    'before' => ['design_status' => $current, 'designer_id' => $beforeDesignerId],
+                    'after' => ['design_status' => $status, 'designer_id' => $locked->designer_id],
                     'note' => $note,
                 ],
                 $branchId,
