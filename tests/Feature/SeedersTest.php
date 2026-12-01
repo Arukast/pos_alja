@@ -24,6 +24,7 @@ use App\Models\WastedMaterial;
 use App\Modules\Reporting\Queries\NetProfitQuery;
 use App\Services\QuotePricingService;
 use App\Support\Decimal;
+use App\Support\ExpenseCategory;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\HugeDatasetSeeder;
 use Database\Seeders\MinimalUserSeeder;
@@ -548,6 +549,7 @@ class SeedersTest extends TestCase
     public function test_huge_seeder_second_run_is_a_no_op(): void
     {
         (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
+
         $before = $this->snapshotBusinessFields();
         (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
         $this->assertSame($before, $this->snapshotBusinessFields());
@@ -656,6 +658,14 @@ class SeedersTest extends TestCase
             $this->assertSame('10.00', Decimal::money($order->reseller_discount_percent));
         }
         $this->assertSame(0, Order::query()->where('customer_type', 'Mitra')->count());
+    }
+
+    public function test_seeded_expenses_use_canonical_categories(): void
+    {
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
+
+        $this->assertGreaterThan(0, Expense::query()->count());
+        $this->assertSame(0, Expense::query()->whereNotIn('category', ExpenseCategory::VALUES)->count());
     }
 
     public function test_huge_attribute_linked_material_consumption_uses_count_times_quantity_for_all_units(): void

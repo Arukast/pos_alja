@@ -106,10 +106,9 @@ class ExpenseApiTest extends TestCase
         $this->actingAs($this->cashier)
             ->postJson('/api/v1/expenses', [
                 'amount' => 12500,
-                'type' => 'laba',
                 'incurred_at' => now()->toDateString(),
                 'description' => 'Cleaning supplies',
-                'category' => 'Petty Cash',
+                'category' => 'Supplies',
             ])
             ->assertCreated()
             ->assertJsonPath('expense.amount', '12500.00')
@@ -129,10 +128,9 @@ class ExpenseApiTest extends TestCase
         $response = $this->actingAs($this->cashier)
             ->postJson('/api/v1/expenses', [
                 'amount' => 25000,
-                'type' => 'laba',
                 'incurred_at' => $date,
                 'description' => 'Cleaning supplies',
-                'category' => 'Petty Cash',
+                'category' => 'Supplies',
             ])
             ->assertCreated();
 
@@ -150,8 +148,8 @@ class ExpenseApiTest extends TestCase
         $this->assertSame($this->branchOne->id, $log->branch_id);
 
         $this->assertSame('25000.00', $log->payload['amount']);
-        $this->assertSame('laba', $log->payload['type']);
-        $this->assertSame('Petty Cash', $log->payload['category']);
+        $this->assertSame('Cash', $log->payload['payment_method']);
+        $this->assertSame('Supplies', $log->payload['category']);
         $this->assertSame($date, $log->payload['incurred_at']);
         $this->assertSame('Cleaning supplies', $log->payload['description']);
 
@@ -167,14 +165,12 @@ class ExpenseApiTest extends TestCase
 
         $this->postJson('/api/v1/expenses', [
             'amount' => 10000,
-            'type' => 'laba',
             'incurred_at' => $date,
         ])->assertUnauthorized();
 
         $this->actingAs($this->owner)
             ->postJson('/api/v1/expenses', [
                 'amount' => 10000,
-                'type' => 'laba',
                 'incurred_at' => $date,
             ])
             ->assertUnprocessable();
@@ -182,7 +178,6 @@ class ExpenseApiTest extends TestCase
         $this->actingAs($this->cashier)
             ->postJson('/api/v1/expenses', [
                 'amount' => 0,
-                'type' => 'laba',
                 'incurred_at' => $date,
             ])
             ->assertUnprocessable();
@@ -198,9 +193,8 @@ class ExpenseApiTest extends TestCase
             $this->actingAs($user)
                 ->postJson('/api/v1/expenses', [
                     'amount' => 10000,
-                    'type' => 'laba',
                     'incurred_at' => now()->toDateString(),
-                    'category' => 'Petty Cash',
+                    'category' => 'Supplies',
                 ])
                 ->assertForbidden();
         }
@@ -211,7 +205,6 @@ class ExpenseApiTest extends TestCase
         $this->actingAs($this->cashier)
             ->postJson('/api/v1/expenses', [
                 'amount' => 0,
-                'type' => 'laba',
                 'incurred_at' => now()->toDateString(),
             ])
             ->assertStatus(422)
@@ -280,6 +273,60 @@ class ExpenseApiTest extends TestCase
             ->assertJsonCount(2, 'data');
     }
 
+    public function test_voided_expense_remains_in_the_list(): void
+    {
+        $expense = $this->expense($this->branchOne, 'Voided', 25000, now()->toDateString());
+        $expense->voided_at = now();
+        $expense->save();
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?branch_id='.$this->branchOne->id)
+            ->assertOk()
+            ->assertJsonFragment(['id' => $expense->id, 'description' => 'Voided']);
+    }
+
+    public function test_expense_resource_has_payment_method_and_void_fields_without_type(): void
+    {
+        $response = $this->actingAs($this->cashier)
+            ->postJson('/api/v1/expenses', [
+                'amount' => 12500,
+                'incurred_at' => now()->toDateString(),
+                'category' => 'Salary',
+                'payment_method' => 'Cash',
+            ])
+            ->assertCreated();
+
+        $this->assertArrayNotHasKey('type', $response->json('expense'));
+        $this->assertSame('Cash', $response->json('expense.payment_method'));
+        $this->assertNull($response->json('expense.voided_at'));
+        $this->assertNull($response->json('expense.void_reason'));
+    }
+
+    public function test_expense_list_rejects_type_sort_and_allows_payment_method_sort(): void
+    {
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/expenses?sort=type')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/expenses?sort=payment_method&direction=asc')
+            ->assertOk();
+    }
+
+    public function test_incurred_at_is_returned_as_date_only(): void
+    {
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/expenses', [
+                'amount' => 10000,
+                'incurred_at' => '2026-05-12 17:45:00',
+                'category' => 'Rent',
+                'branch_id' => $this->branchOne->id,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('expense.incurred_at', '2026-05-12');
+    }
+
     private function expense(Branch $branch, string $description, int $amount, string $date): Expense
     {
         return Expense::create([
@@ -288,7 +335,6 @@ class ExpenseApiTest extends TestCase
             'amount' => $amount,
             'description' => $description,
             'cashier_name' => 'Cashier Account',
-            'type' => 'laba',
             'category' => 'Supplies',
         ]);
     }

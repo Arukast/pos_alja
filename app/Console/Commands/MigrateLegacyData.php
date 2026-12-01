@@ -364,7 +364,6 @@ class MigrateLegacyData extends Command
                 'amount' => $e->nominal_pengeluaran,
                 'description' => $e->keterangan_pengeluaran,
                 'cashier_name' => $e->session,
-                'type' => $e->dana_pengeluaran ?: 'laba',
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);

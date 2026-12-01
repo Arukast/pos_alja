@@ -123,6 +123,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::get('/design/queue', [DesignController::class, 'queue']);
         Route::get('/expenses', [ExpenseController::class, 'index']);
         Route::post('/expenses', [ExpenseController::class, 'store']);
+        Route::post('/expenses/{expense}/void', [ExpenseController::class, 'void']);
 
         Route::get('/production/queue', [ProductionController::class, 'queue']);
         Route::get('/production/summary', [ProductionController::class, 'summary']);
