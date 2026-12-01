@@ -5,9 +5,16 @@ import { api } from '../../api/queries';
 import { PrintHeader } from '../../components/PrintHeader';
 import { Button } from '../../components/ui/Button';
 import { Spinner } from '../../components/ui/Spinner';
-import { formatDate } from '../../lib/dates';
-import { paymentMethodLabel } from '../../lib/labels';
-import { formatMoney } from '../../lib/money';
+import { formatDateTime } from '../../lib/dates';
+import { paymentMethodLabel, paymentTypeLabel } from '../../lib/labels';
+import { formatMoney, formatQuantity } from '../../lib/money';
+import {
+    itemDimensionLabel,
+    latestPayment,
+    receiptStatusLabel,
+    receiptTotals,
+    tenderedAndChange,
+} from '../../lib/receipt';
 
 export function ReceiptPage() {
     const { id = '' } = useParams();
@@ -35,13 +42,9 @@ export function ReceiptPage() {
     }
 
     const orders = invoice.orders ?? [];
-    const showLineTotals = orders.some((order) => order.subtotal != null);
-    const payments = [...(invoice.payments ?? [])].sort((a, b) =>
-        a.created_at.localeCompare(b.created_at)
-    );
-    const paid = payments.reduce((total, payment) => total + Number(payment.amount), 0);
-    const hasDiscount = Number(invoice.discount) > 0;
-    const subtotal = Math.round((Number(invoice.grand_total) + Number(invoice.discount)) * 100) / 100;
+    const totals = receiptTotals(invoice);
+    const payment = latestPayment(invoice);
+    const tendered = tenderedAndChange(invoice);
 
     return (
         <main className="print-backdrop min-h-screen p-4 text-white sm:p-6 print:min-h-0 print:p-0">
@@ -58,106 +61,117 @@ export function ReceiptPage() {
                 <header className="text-center">
                     <PrintHeader className="justify-center" />
                     {invoice.branch?.name ? <p className="mt-1">{invoice.branch.name}</p> : null}
+                    {invoice.branch?.address ? <p>{invoice.branch.address}</p> : null}
                     {invoice.branch?.phone ? <p>{invoice.branch.phone}</p> : null}
                 </header>
 
                 <div className="my-2 border-y border-dashed border-black py-1.5">
                     <p>Invoice: {invoice.invoice_number}</p>
-                    <p>Tanggal: {formatDate(invoice.created_date)}</p>
+                    <p>Tanggal: {formatDateTime(invoice.created_date)}</p>
                     <p>Pelanggan: {invoice.customer?.name ?? '-'}</p>
                 </div>
 
-                <table className="w-full table-fixed border-collapse">
-                    <thead>
-                        <tr className="border-b border-black text-left">
-                            <th className="py-0.5">Item</th>
-                            <th className="w-7 py-0.5 text-right">Jml</th>
-                            {showLineTotals ? <th className="w-[84px] py-0.5 text-right">Total</th> : null}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {orders.length === 0 ? (
-                            <tr>
-                                <td colSpan={showLineTotals ? 3 : 2} className="py-1 text-center">
-                                    Belum ada item.
-                                </td>
-                            </tr>
-                        ) : (
-                            orders.map((order) => (
-                                <tr key={order.id} className="align-top">
-                                    <td className="py-0.5 pr-1">{order.file_name ?? 'Item'}</td>
-                                    <td className="py-0.5 text-right whitespace-nowrap tabular-nums">
-                                        {order.quantity}
-                                    </td>
-                                    {showLineTotals ? (
-                                        <td className="py-0.5 text-right whitespace-nowrap tabular-nums">
-                                            {order.subtotal == null ? '-' : formatMoney(order.subtotal)}
-                                        </td>
-                                    ) : null}
-                                </tr>
-                            ))
-                        )}
-                    </tbody>
-                </table>
+                <section>
+                    <p className="font-semibold">ITEM</p>
+                    {orders.length === 0 ? (
+                        <p className="py-1 text-center">Belum ada item.</p>
+                    ) : (
+                        <ul className="space-y-2">
+                            {orders.map((order) => {
+                                const primary = order.product ?? order.material ?? 'Item';
+
+                                return (
+                                    <li key={order.id} className="break-words">
+                                        <p className="font-semibold">{primary}</p>
+                                        {order.material && order.material !== primary ? (
+                                            <p>{order.material}</p>
+                                        ) : null}
+                                        <p>{itemDimensionLabel(order)}</p>
+                                        {order.attribute_names && order.attribute_names.length > 0 ? (
+                                            <p>{order.attribute_names.join(', ')}</p>
+                                        ) : null}
+                                        {order.notes ? <p>Catatan: {order.notes}</p> : null}
+                                        {order.file_name ? (
+                                            <p className="text-[9px] text-black/70">{order.file_name}</p>
+                                        ) : null}
+                                        {order.unit_price != null && order.subtotal != null ? (
+                                            <p className="flex justify-between gap-2 tabular-nums">
+                                                <span>
+                                                    {formatQuantity(order.quantity)} x {formatMoney(order.unit_price)}
+                                                </span>
+                                                <span className="text-right whitespace-nowrap">
+                                                    {formatMoney(order.subtotal)}
+                                                </span>
+                                            </p>
+                                        ) : null}
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    )}
+                </section>
 
                 <div className="mt-2 space-y-0.5 border-t border-dashed border-black pt-2">
-                    {hasDiscount ? (
-                        <>
-                            <p className="flex justify-between gap-2">
-                                <span>Subtotal</span>
-                                <span className="text-right tabular-nums">{formatMoney(subtotal)}</span>
-                            </p>
-                            <p className="flex justify-between gap-2">
-                                <span>Diskon</span>
-                                <span className="text-right tabular-nums">{formatMoney(invoice.discount)}</span>
-                            </p>
-                        </>
-                    ) : null}
+                    <p className="flex justify-between gap-2">
+                        <span>Harga Jual</span>
+                        <span className="text-right whitespace-nowrap tabular-nums">{totals.hargaJual}</span>
+                    </p>
+                    <p className="flex justify-between gap-2">
+                        <span>Diskon</span>
+                        <span className="text-right whitespace-nowrap tabular-nums">{totals.diskon}</span>
+                    </p>
                     <p className="flex justify-between gap-2">
                         <span>Total</span>
-                        <span className="text-right tabular-nums">{formatMoney(invoice.grand_total)}</span>
+                        <span className="text-right whitespace-nowrap tabular-nums">{totals.total}</span>
                     </p>
-                    <p className="flex justify-between gap-2">
-                        <span>Dibayar</span>
-                        <span className="text-right tabular-nums">{formatMoney(paid)}</span>
-                    </p>
-                    <p className="flex justify-between gap-2 border-t border-dashed border-black pt-1 font-bold">
-                        <span>Sisa Tagihan</span>
-                        <span className="text-right tabular-nums">
-                            {formatMoney(invoice.accounts_receivable)}
-                        </span>
-                    </p>
+                    {Number(invoice.dp_amount) > 0 ? (
+                        <p className="flex justify-between gap-2">
+                            <span>DP</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">{totals.dp}</span>
+                        </p>
+                    ) : null}
+                    {Number(invoice.accounts_receivable) > 0 ? (
+                        <p className="flex justify-between gap-2">
+                            <span>Sisa</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">{totals.sisa}</span>
+                        </p>
+                    ) : null}
+                    {tendered ? (
+                        <p className="flex justify-between gap-2">
+                            <span>{tendered.label}</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">{tendered.amount}</span>
+                        </p>
+                    ) : null}
+                    {tendered?.change != null ? (
+                        <p className="flex justify-between gap-2">
+                            <span>Kembali</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">{tendered.change}</span>
+                        </p>
+                    ) : null}
                 </div>
 
                 <div className="mt-2 border-t border-dashed border-black pt-2">
-                    <p className="font-semibold">Pembayaran</p>
-                    {payments.length === 0 ? (
-                        <p>Belum ada pembayaran.</p>
+                    {payment ? (
+                        <>
+                            <p>
+                                Pembayaran: {paymentMethodLabel(payment.payment_method)} .{' '}
+                                {paymentTypeLabel(payment.type)}
+                            </p>
+                            <p>Kasir: {payment.cashier_name}</p>
+                            <p>Waktu: {formatDateTime(payment.created_at)}</p>
+                        </>
                     ) : (
-                        <ul className="space-y-0.5">
-                            {payments.map((payment) => (
-                                <li key={payment.id} className="flex justify-between gap-2">
-                                    <span>
-                                        <span className="font-semibold">
-                                            {payment.type === 'down_payment' ? 'DP' : 'Pelunasan'}
-                                        </span>{' '}
-                                        · {paymentMethodLabel(payment.payment_method)}
-                                    </span>
-                                    <span className="text-right whitespace-nowrap tabular-nums">
-                                        {formatMoney(payment.amount)}
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
+                        <p>Belum ada pembayaran.</p>
                     )}
+                    {invoice.designer?.name ? <p>Diinput oleh: {invoice.designer.name}</p> : null}
                 </div>
 
                 <footer className="mt-3 border-t border-dashed border-black pt-2 text-center">
-                    <p className="font-semibold">
-                        Status:{' '}
-                        {invoice.status === 2 ? 'LUNAS' : invoice.status === 1 ? 'DP' : 'BELUM DIBAYAR'}
-                    </p>
+                    <p className="font-semibold">Status: {receiptStatusLabel(invoice.status)}</p>
                     <p className="mt-1">Terima kasih atas pesanan Anda.</p>
+                    <p>Barang yang sudah dibeli tidak dapat dikembalikan.</p>
+                    <p>DP tidak dapat dikembalikan.</p>
+                    <p>Harap tunjukkan nota ini saat pengambilan.</p>
                 </footer>
             </article>
         </main>

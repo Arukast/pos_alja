@@ -148,16 +148,17 @@ describe('OrdersPage follow-up toggle', () => {
 });
 
 describe('OrdersPage order priority', () => {
-    it('renders a 1-5 priority select for every order with the current value selected', () => {
+    it('renders a 1-3 priority select for every order with the current value selected', () => {
         const html = renderOrdersPage(
             invoice({ orders: [order({ priority: 3 })] }),
             'inv-1'
         );
 
         expect(html).toContain('>Prioritas<');
-        expect(html).toMatch(/<option value="3" selected="">3 Sedang<\/option>/);
-        expect(html).toContain('<option value="1">1 Sangat Rendah</option>');
-        expect(html).toContain('<option value="5">5 Sangat Tinggi</option>');
+        expect(html).toMatch(/<option value="3" selected="">3 Urgent<\/option>/);
+        expect(html).toContain('<option value="1">1 Normal</option>');
+        expect(html).not.toContain('<option value="4">');
+        expect(html).not.toContain('<option value="5">');
         const prioritySelect = html.match(/<label[^>]*>Prioritas<\/label><select[^>]*>([\s\S]*?)<\/select>/);
         expect(prioritySelect?.[1]).not.toContain('value="0"');
     });

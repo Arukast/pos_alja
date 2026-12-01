@@ -122,19 +122,15 @@ export function expenseCategoryLabel(category: string | null | undefined): strin
 }
 
 const priorityLabels: Record<number, string> = {
-    1: 'Sangat Rendah',
-    2: 'Rendah',
-    3: 'Sedang',
-    4: 'Tinggi',
-    5: 'Sangat Tinggi',
+    1: 'Normal',
+    2: 'Tinggi',
+    3: 'Urgent',
 };
 
 const priorityTones: Record<number, BadgeTone> = {
     1: 'neutral',
-    2: 'info',
-    3: 'warning',
-    4: 'violet',
-    5: 'danger',
+    2: 'warning',
+    3: 'danger',
 };
 
 export function priorityLabel(priority: number): string {

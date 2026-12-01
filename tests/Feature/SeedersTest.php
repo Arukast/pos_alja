@@ -523,26 +523,40 @@ class SeedersTest extends TestCase
         $this->assertSame($dispatcher, $connection->getEventDispatcher());
     }
 
+    private function clearSeededTables(): void
+    {
+        foreach ([
+            'stock_ledgers', 'wasted_materials', 'purchase_items', 'purchases', 'payments',
+            'orders', 'invoices', 'expenses', 'material_branch_stock', 'attribute_product',
+            'attribute_type_product', 'material_product', 'attributes',
+            'product_quantity_discounts', 'products', 'materials', 'product_categories',
+            'customers', 'users', 'attribute_types', 'branches',
+        ] as $table) {
+            DB::table($table)->delete();
+        }
+    }
+
     private function snapshotBusinessFields(): array
     {
         return [
-            'branches' => Branch::query()->orderBy('code')->get(['code', 'name', 'phone'])->toArray(),
-            'users' => User::query()->orderBy('email')->get(['email', 'role'])->toArray(),
-            'products' => Product::query()->orderBy('name')->get(['name', 'selling_unit', 'price', 'cost'])->toArray(),
-            'materials' => Material::query()->orderBy('name')->get(['name', 'unit', 'price', 'cost'])->toArray(),
-            'attributes' => Attribute::query()->orderBy('name')->get(['name', 'type', 'price'])->toArray(),
-            'customers' => Customer::query()->orderBy('phone')->get(['name', 'phone', 'institution'])->toArray(),
-            'invoices' => Invoice::query()->orderBy('invoice_number')->get(['invoice_number', 'status', 'grand_total', 'total_cost', 'total_profit'])->toArray(),
+            'branches' => Branch::query()->orderBy('code')->orderBy('id')->get(['code', 'name', 'phone'])->toArray(),
+            'users' => User::query()->orderBy('email')->orderBy('id')->get(['email', 'role'])->toArray(),
+            'products' => Product::query()->orderBy('name')->orderBy('id')->get(['name', 'selling_unit', 'price', 'cost'])->toArray(),
+            'materials' => Material::query()->orderBy('name')->orderBy('id')->get(['name', 'unit', 'price', 'cost'])->toArray(),
+            'attributes' => Attribute::query()->orderBy('name')->orderBy('id')->get(['name', 'type', 'price'])->toArray(),
+            'customers' => Customer::query()->orderBy('phone')->orderBy('id')->get(['name', 'phone', 'institution'])->toArray(),
+            'invoices' => Invoice::query()->orderBy('invoice_number')->orderBy('id')->get(['invoice_number', 'status', 'grand_total', 'total_cost', 'total_profit'])->toArray(),
             'orders' => Order::query()
                 ->join('invoices', 'invoices.id', '=', 'orders.invoice_id')
                 ->orderBy('invoices.invoice_number')
+                ->orderBy('orders.id')
                 ->get([
                     'invoices.invoice_number', 'orders.unit_price', 'orders.subtotal', 'orders.cost',
                     'orders.profit', 'orders.reseller_discount_percent', 'orders.quantity_discount_percent',
                     'orders.discount_amount', 'orders.quantity', 'orders.status',
                 ])->toArray(),
-            'payments' => Payment::query()->orderBy('amount')->get(['amount', 'payment_method', 'type'])->toArray(),
-            'ledgers' => StockLedger::query()->orderBy('logged_at')->get(['logged_at', 'type', 'added_stock', 'used_stock', 'wasted_stock'])->toArray(),
+            'payments' => Payment::query()->orderBy('amount')->orderBy('id')->get(['amount', 'payment_method', 'type'])->toArray(),
+            'ledgers' => StockLedger::query()->orderBy('logged_at')->orderBy('id')->get(['logged_at', 'type', 'added_stock', 'used_stock', 'wasted_stock'])->toArray(),
         ];
     }
 
@@ -550,6 +564,8 @@ class SeedersTest extends TestCase
     {
         (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
 
+        $this->clearSeededTables();
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
         $before = $this->snapshotBusinessFields();
         (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
         $this->assertSame($before, $this->snapshotBusinessFields());
@@ -561,15 +577,7 @@ class SeedersTest extends TestCase
         (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
         $first = $this->snapshotBusinessFields();
 
-        foreach ([
-            'stock_ledgers', 'wasted_materials', 'purchase_items', 'purchases', 'payments',
-            'orders', 'invoices', 'expenses', 'material_branch_stock', 'attribute_product',
-            'attribute_type_product', 'material_product', 'attributes',
-            'product_quantity_discounts', 'products', 'materials', 'product_categories',
-            'customers', 'users', 'attribute_types', 'branches',
-        ] as $table) {
-            DB::table($table)->delete();
-        }
+        $this->clearSeededTables();
 
         (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
         $this->assertSame($first, $this->snapshotBusinessFields());
@@ -1238,7 +1246,7 @@ class SeedersTest extends TestCase
 
         foreach ($orders as $order) {
             $this->assertContains($order->design_status, [0, 1, 2], "{$context}: design_status out of range");
-            $this->assertContains($order->priority, range(1, 5), "{$context}: priority out of range");
+            $this->assertContains($order->priority, range(1, 3), "{$context}: priority out of range");
 
             if (! $order->requires_design) {
                 $this->assertSame(2, $order->design_status, "{$context}: no-design order must be approved");

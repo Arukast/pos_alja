@@ -32,7 +32,7 @@ export interface DraftItemState {
     priority: number;
 }
 
-export const PRIORITY_OPTIONS = [1, 2, 3, 4, 5];
+export const PRIORITY_OPTIONS = [1, 2, 3];
 
 export const emptyItem: DraftItemState = {
     product_id: '',

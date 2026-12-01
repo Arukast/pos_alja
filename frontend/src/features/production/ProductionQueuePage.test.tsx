@@ -24,7 +24,7 @@ const actionable: ProductionQueueItem = {
     ordered_at: '2026-11-27',
     status: 0,
     pickup_status: 0,
-    priority: 5,
+    priority: 3,
     is_actionable: true,
     blocked_reasons: [],
     requires_design: false,

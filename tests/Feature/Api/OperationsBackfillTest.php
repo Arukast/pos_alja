@@ -20,7 +20,7 @@ class OperationsBackfillTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * @return array{products: object, orders: object, invoices: object, priority: object}
+     * @return array{products: object, orders: object, invoices: object, priority: object, priority_compress: object}
      */
     private function migrations(): array
     {
@@ -36,6 +36,9 @@ class OperationsBackfillTest extends TestCase
             ),
             'priority' => require database_path(
                 'migrations/2026_12_01_000001_normalize_order_priority_scale.php'
+            ),
+            'priority_compress' => require database_path(
+                'migrations/2026_12_01_000002_compress_order_priority_scale.php'
             ),
         ];
     }
@@ -247,6 +250,129 @@ class OperationsBackfillTest extends TestCase
         $rolledBackId = $insertOrder();
         $this->assertSame(0, (int) DB::table('orders')->where('id', $rolledBackId)->value('priority'));
         $this->assertSame(1, (int) DB::table('orders')->where('id', $legacyId)->value('priority'));
+    }
+
+    public function test_compress_priority_migration_remaps_legacy_values_and_down_spreads_lossily(): void
+    {
+        $migrations = $this->migrations();
+
+        $migrations['priority']->down();
+        $migrations['priority']->up();
+
+        $branch = Branch::create(['name' => 'Priority Compress Branch']);
+        $customer = Customer::create(['name' => 'Priority Compress Customer']);
+        $invoiceId = (string) Str::uuid();
+
+        DB::table('invoices')->insert([
+            'id' => $invoiceId,
+            'invoice_number' => 'INV-PRIORITY-COMPRESS',
+            'created_date' => '2026-12-01 08:00:00',
+            'customer_id' => $customer->id,
+            'status' => 1,
+            'pickup_status' => 0,
+            'created_at' => '2026-12-01 08:00:00',
+            'updated_at' => '2026-12-01 08:00:00',
+        ]);
+
+        $insertOrder = function (?int $priority) use ($invoiceId): string {
+            $id = (string) Str::uuid();
+            $row = [
+                'id' => $id,
+                'invoice_id' => $invoiceId,
+                'ordered_at' => '2026-12-01 09:00:00',
+                'status' => 0,
+                'created_at' => '2026-12-01 09:00:00',
+                'updated_at' => '2026-12-01 09:00:00',
+            ];
+
+            if ($priority !== null) {
+                $row['priority'] = $priority;
+            }
+
+            DB::table('orders')->insert($row);
+
+            return $id;
+        };
+
+        $orderIds = [];
+        foreach ([0, 1, 2, 3, 4, 5] as $priority) {
+            $orderIds[$priority] = $insertOrder($priority);
+        }
+
+        $statusLogId = (string) Str::uuid();
+        DB::table('order_status_logs')->insert([
+            'id' => $statusLogId,
+            'order_id' => $orderIds[1],
+            'status' => 1,
+            'user_name' => 'Produksi',
+            'notes' => 'Mulai dikerjakan',
+            'created_at' => '2026-12-01 10:00:00',
+            'updated_at' => '2026-12-01 10:00:00',
+        ]);
+
+        $categoryId = (string) Str::uuid();
+        DB::table('product_categories')->insert([
+            'id' => $categoryId,
+            'name' => 'Compress Category',
+            'calculation_archetype' => 'per_piece',
+            'created_at' => '2026-12-01 08:00:00',
+            'updated_at' => '2026-12-01 08:00:00',
+        ]);
+
+        $materialId = (string) Str::uuid();
+        DB::table('materials')->insert([
+            'id' => $materialId,
+            'product_category_id' => $categoryId,
+            'name' => 'Compress Material',
+            'created_at' => '2026-12-01 08:00:00',
+            'updated_at' => '2026-12-01 08:00:00',
+        ]);
+
+        $wastedId = (string) Str::uuid();
+        DB::table('wasted_materials')->insert([
+            'id' => $wastedId,
+            'branch_id' => $branch->id,
+            'logged_at' => '2026-12-01 10:30:00',
+            'material_id' => $materialId,
+            'order_id' => $orderIds[1],
+            'quantity' => 1,
+            'created_at' => '2026-12-01 10:30:00',
+            'updated_at' => '2026-12-01 10:30:00',
+        ]);
+
+        $migrations['priority_compress']->up();
+
+        $priorities = static function (array $ids): array {
+            return array_map(
+                static fn (string $id): int => (int) DB::table('orders')->where('id', $id)->value('priority'),
+                $ids
+            );
+        };
+
+        $this->assertSame(
+            [1, 1, 1, 2, 3, 3],
+            $priorities(array_values($orderIds)),
+            'legacy 0..5 compress to 1,1,1,2,3,3'
+        );
+
+        $defaultId = $insertOrder(null);
+        $this->assertSame(
+            1,
+            (int) DB::table('orders')->where('id', $defaultId)->value('priority'),
+            'schema default stays 1'
+        );
+
+        $this->assertSame(1, DB::table('order_status_logs')->where('id', $statusLogId)->count());
+        $this->assertSame(
+            $orderIds[1],
+            DB::table('wasted_materials')->where('id', $wastedId)->value('order_id')
+        );
+
+        $migrations['priority_compress']->down();
+
+        $spread = $priorities(array_values($orderIds));
+        $this->assertSame([3, 3, 3, 4, 5, 5], $spread, 'down spreads lossily to 3,4,5');
+        $this->assertSame([3, 4, 5], array_values(array_unique($spread)));
     }
 
     public function test_models_expose_the_new_attributes(): void

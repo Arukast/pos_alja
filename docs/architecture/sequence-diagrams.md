@@ -493,9 +493,9 @@ sequenceDiagram
     participant R as Reverb
 
     U->>SPA: Change the priority of one order
-    SPA->>API: PATCH /api/v1/orders/{id}/priority (integer 1-5)
+    SPA->>API: PATCH /api/v1/orders/{id}/priority (integer 1-3)
     API->>Policy: updatePriority: owner any branch, manager/designer own branch
-    alt Priority outside 1-5, or role/branch not allowed
+    alt Priority outside 1-3, or role/branch not allowed
         API-->>SPA: 422 or 403
     else Valid
         API->>DB: BEGIN, lock order, set orders.priority, COMMIT
@@ -521,8 +521,8 @@ sequenceDiagram
     participant R as Reverb
 
     loop Until paid
-        C->>SPA: Enter DP amount and method
-        SPA->>API: POST /api/v1/invoices/{id}/down-payments
+        C->>SPA: Enter DP amount and method (cash received only for Cash)
+        SPA->>API: POST /api/v1/invoices/{id}/down-payments (amount, method, optional cash_received)
         API->>Policy: Authorize cashier, same branch
         API->>DB: BEGIN, lock invoice
         alt Amount <= 0
@@ -531,8 +531,10 @@ sequenceDiagram
             API-->>SPA: 422 DP pertama minimal 70% dari total pesanan.
         else Amount above receivable
             API-->>SPA: 422
+        else Cash received below amount for Cash
+            API-->>SPA: 422
         else Valid
-            API->>DB: Create payment, recalculate receivable and status
+            API->>DB: Create payment with normalized cash_received, recalculate receivable and status
             API->>DB: Insert audit log, COMMIT
             API-->>SPA: Payment and invoice
             API->>R: OrderUpdated
@@ -556,7 +558,7 @@ sequenceDiagram
 
     C->>SPA: Enter discount, cash received, method
     SPA->>API: POST /api/v1/invoices/{id}/settlements
-    API->>API: FormRequest requires cash_received (required|numeric|min:0)
+    API->>API: FormRequest requires cash_received (required|numeric|min:0) for every method
     alt Cash received missing
         API-->>SPA: 422 Kolom uang diterima wajib diisi.
     else Cash received present
@@ -568,17 +570,24 @@ sequenceDiagram
         else Cash received below amount
             API-->>SPA: 422 Uang diterima kurang dari jumlah pelunasan.
         else Valid
-            API->>DB: Update discount/totals, create settlement, recalc
+            API->>DB: Update discount/totals, create settlement with persisted cash_received, recalc
             API->>DB: Insert audit log, COMMIT
-            API-->>SPA: Payment and invoice
+            API-->>SPA: Payment (cash_received, change_amount) and invoice
             API->>R: OrderUpdated
             SPA->>API: GET /api/v1/invoices/{id}/receipt
-            API-->>SPA: Receipt with DP history and remaining receivable
+            API->>DB: Load order product/material withTrashed, resolve attribute_names in one query
+            API-->>SPA: Product-first nota payload: totals, latest payment (Tunai/Kembali or method label), attribute names, status incl. DIBATALKAN
         end
     end
 ```
 
-`cash_received` is a confirmation input only: cash above the amount is accepted as change and is not persisted.
+`cash_received` is required and persisted for every method: Cash prints `Tunai`/`Kembali` from it, while
+`Transfer`/`QRIS` store the nominal with `change_amount` `0.00` and print the method label without
+`Kembali`; a legacy null row still returns null/null. The nota prints only the latest payment (greatest
+`created_at`, `id` tie-break) in its payment block and payment-derived row; older DPs are no longer
+listed there. Cashier receives per-line `unit_price`/`subtotal` on this endpoint only, and the footer
+maps status `3` to `DIBATALKAN`. The design-before-DP production gate is unchanged by these print and
+payment changes.
 
 ### 4.3 Pickup With Order Propagation
 

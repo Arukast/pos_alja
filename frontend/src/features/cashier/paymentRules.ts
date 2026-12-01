@@ -78,7 +78,7 @@ export function visibleFieldError(
     mapped: Record<string, string>
 ): string | undefined {
     if (mode === 'down_payment') {
-        return mapped.amount;
+        return mapped.amount || mapped.cash_received;
     }
 
     return mapped.discount || (method === 'Cash' ? mapped.cash_received : undefined);

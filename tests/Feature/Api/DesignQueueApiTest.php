@@ -418,6 +418,39 @@ class DesignQueueApiTest extends TestCase
         );
     }
 
+    public function test_invoice_status_is_exposed_without_money_or_gating_change(): void
+    {
+        $this->order($this->invoice($this->branchOne, 'INV-STATUS-UNPAID', 0));
+        $this->order($this->invoice($this->branchOne, 'INV-STATUS-DP', 1));
+        $this->order($this->invoice($this->branchOne, 'INV-STATUS-PAID', 2));
+        $this->order($this->invoice($this->branchTwo, 'INV-STATUS-OTHER', 2));
+
+        $this->getJson('/api/v1/design/queue')->assertUnauthorized();
+        $this->actingAs($this->cashier)
+            ->getJson('/api/v1/design/queue')
+            ->assertForbidden();
+
+        $rows = $this->actingAs($this->designer)
+            ->getJson('/api/v1/design/queue')
+            ->assertOk()
+            ->assertJsonCount(3, 'data')
+            ->json('data');
+
+        $statuses = [];
+        foreach ($rows as $row) {
+            $statuses[$row['invoice_number']] = $row['invoice_status'];
+
+            foreach (self::MONEY_KEYS as $key) {
+                $this->assertArrayNotHasKey($key, $row);
+            }
+        }
+
+        $this->assertSame(0, $statuses['INV-STATUS-UNPAID']);
+        $this->assertSame(1, $statuses['INV-STATUS-DP']);
+        $this->assertSame(2, $statuses['INV-STATUS-PAID']);
+        $this->assertArrayNotHasKey('INV-STATUS-OTHER', $statuses);
+    }
+
     public function test_response_has_no_money_keys(): void
     {
         $product = Product::create([
@@ -455,6 +488,7 @@ class DesignQueueApiTest extends TestCase
             'ordered_at',
             'deadline',
             'priority',
+            'invoice_status',
             'design_status',
         ], array_keys($rows[0]));
 

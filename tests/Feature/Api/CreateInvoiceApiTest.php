@@ -1418,21 +1418,21 @@ class CreateInvoiceApiTest extends TestCase
                     'product_id' => $noDesignProduct->id,
                     'width' => null,
                     'length' => null,
-                    'priority' => 5,
+                    'priority' => 3,
                 ])],
             ]))
             ->assertCreated()
             ->assertJsonPath('invoice.orders.0.requires_design', false)
             ->assertJsonPath('invoice.orders.0.design_status', 2)
             ->assertJsonPath('invoice.orders.0.design_approved_at', null)
-            ->assertJsonPath('invoice.orders.0.priority', 5);
+            ->assertJsonPath('invoice.orders.0.priority', 3);
 
         $this->assertDatabaseHas('orders', [
             'invoice_id' => $created->json('invoice.id'),
             'requires_design' => false,
             'design_status' => 2,
             'design_approved_at' => null,
-            'priority' => 5,
+            'priority' => 3,
         ]);
     }
 
@@ -1444,14 +1444,14 @@ class CreateInvoiceApiTest extends TestCase
             ->assertJsonPath('invoice.orders.0.priority', 1);
     }
 
-    public function test_invoice_items_reject_priority_outside_one_to_five(): void
+    public function test_invoice_items_reject_priority_outside_one_to_three(): void
     {
         $created = $this->actingAs($this->designer)
             ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item()]]))
             ->assertCreated();
         $invoiceId = (string) $created->json('invoice.id');
 
-        foreach ([0, -1, 6] as $priority) {
+        foreach ([0, -1, 4, 5, 6] as $priority) {
             $this->actingAs($this->designer)
                 ->postJson('/api/v1/invoices', $this->payload([
                     'items' => [$this->item(['priority' => $priority])],
@@ -1480,7 +1480,7 @@ class CreateInvoiceApiTest extends TestCase
         Order::query()->whereKey($orderId)->update([
             'design_status' => 2,
             'design_approved_at' => $approvedAt,
-            'priority' => 4,
+            'priority' => 3,
         ]);
 
         $this->actingAs($this->designer)
@@ -1493,7 +1493,7 @@ class CreateInvoiceApiTest extends TestCase
 
         $this->assertSame(2, (int) $order->design_status);
         $this->assertSame($approvedAt->toDateTimeString(), $order->design_approved_at?->toDateTimeString());
-        $this->assertSame(4, (int) $order->priority);
+        $this->assertSame(3, (int) $order->priority);
     }
 
     public function test_invoice_edit_resets_design_snapshot_for_changed_and_new_lines(): void
@@ -1507,7 +1507,7 @@ class CreateInvoiceApiTest extends TestCase
         Order::query()->whereKey($orderId)->update([
             'design_status' => 2,
             'design_approved_at' => now(),
-            'priority' => 4,
+            'priority' => 3,
         ]);
 
         $designProduct = Product::forceCreate([

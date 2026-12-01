@@ -66,7 +66,7 @@ class OrderPriorityApiTest extends TestCase
     {
         $order = $this->order($this->invoice($this->branchOne, 'INV-PRIORITY'));
 
-        foreach ([1, 5] as $priority) {
+        foreach ([1, 2, 3] as $priority) {
             $this->actingAs($this->manager)
                 ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => $priority])
                 ->assertOk()
@@ -75,14 +75,14 @@ class OrderPriorityApiTest extends TestCase
             $this->assertSame($priority, (int) $order->fresh()->priority);
         }
 
-        foreach ([0, -1, 6, 2.5, 'high', null] as $invalid) {
+        foreach ([0, -1, 4, 5, 6, 2.5, 'high', null] as $invalid) {
             $this->actingAs($this->manager)
                 ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => $invalid])
                 ->assertStatus(422)
                 ->assertJsonValidationErrors('priority');
         }
 
-        $this->assertSame(5, (int) $order->fresh()->priority);
+        $this->assertSame(3, (int) $order->fresh()->priority);
     }
 
     public function test_owner_updates_any_branch_while_manager_and_designer_are_own_branch_only(): void
@@ -96,7 +96,7 @@ class OrderPriorityApiTest extends TestCase
             ->assertJsonPath('order.priority', 3);
 
         $this->actingAs($this->manager)
-            ->patchJson("/api/v1/orders/{$own->id}/priority", ['priority' => 4])
+            ->patchJson("/api/v1/orders/{$own->id}/priority", ['priority' => 3])
             ->assertOk();
 
         $this->actingAs($this->designer)
@@ -143,7 +143,7 @@ class OrderPriorityApiTest extends TestCase
         $order = $this->order($this->invoice($this->branchOne, 'INV-BROADCAST'));
 
         $this->actingAs($this->manager)
-            ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => 5])
+            ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => 3])
             ->assertOk();
 
         Event::assertDispatched(
@@ -157,14 +157,14 @@ class OrderPriorityApiTest extends TestCase
         $branch = $this->branch('Priority Queue Branch');
         $actor = $this->user('production', $branch);
 
-        $highNullDeadline = $this->order($this->invoice($branch, 'INV-HIGH-NULL'), 5);
+        $highNullDeadline = $this->order($this->invoice($branch, 'INV-HIGH-NULL'), 3);
         $highLaterDeadline = $this->order(
             $this->invoice($branch, 'INV-HIGH-LATER', now()->addDays(3)->toDateString()),
-            5
+            3
         );
         $highSoonerDeadline = $this->order(
             $this->invoice($branch, 'INV-HIGH-SOONER', now()->addDays(1)->toDateString()),
-            5
+            3
         );
         $lowEarlier = $this->order(
             $this->invoice($branch, 'INV-LOW-EARLIER', now()->addDays(2)->toDateString()),
@@ -198,11 +198,11 @@ class OrderPriorityApiTest extends TestCase
         $actor = $this->user('production', $branch);
 
         $low = $this->order($this->invoice($branch, 'INV-SORT-LOW', now()->addDays(5)->toDateString()), 1);
-        $mid = $this->order($this->invoice($branch, 'INV-SORT-MID', now()->addDays(3)->toDateString()), 3);
-        $highNull = $this->order($this->invoice($branch, 'INV-SORT-HIGH-NULL'), 5);
+        $mid = $this->order($this->invoice($branch, 'INV-SORT-MID', now()->addDays(3)->toDateString()), 2);
+        $highNull = $this->order($this->invoice($branch, 'INV-SORT-HIGH-NULL'), 3);
         $highSooner = $this->order(
             $this->invoice($branch, 'INV-SORT-HIGH-SOONER', now()->addDays(1)->toDateString()),
-            5
+            3
         );
 
         $byPriority = $this->actingAs($actor)
@@ -210,7 +210,7 @@ class OrderPriorityApiTest extends TestCase
             ->assertOk();
 
         $this->assertSame(
-            [5, 5, 3, 1],
+            [3, 3, 2, 1],
             collect($byPriority->json('data'))->pluck('priority')->all()
         );
 
@@ -238,12 +238,12 @@ class OrderPriorityApiTest extends TestCase
         $branch = $this->branch('Priority Resource Branch');
         $actor = $this->user('production', $branch);
 
-        $this->order($this->invoice($branch, 'INV-RESOURCE'), 4);
+        $this->order($this->invoice($branch, 'INV-RESOURCE'), 3);
 
         $this->actingAs($actor)
             ->getJson('/api/v1/production/queue')
             ->assertOk()
-            ->assertJsonPath('data.0.priority', 4);
+            ->assertJsonPath('data.0.priority', 3);
     }
 
     private function invoice(Branch $branch, string $number, ?string $deadline = null): Invoice

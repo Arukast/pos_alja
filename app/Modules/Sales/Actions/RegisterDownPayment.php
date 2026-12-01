@@ -20,7 +20,7 @@ final class RegisterDownPayment
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
-     * @param  array{amount: numeric, payment_method: string}  $data
+     * @param  array{amount: numeric, payment_method: string, cash_received?: numeric|null}  $data
      */
     public function execute(Invoice $invoice, array $data, User $cashier): Payment
     {
@@ -67,11 +67,16 @@ final class RegisterDownPayment
                 ]);
             }
 
+            $cashReceived = $data['payment_method'] === 'Cash' && isset($data['cash_received'])
+                ? Decimal::money($data['cash_received'])
+                : null;
+
             $payment = Payment::create([
                 'branch_id' => $locked->branch_id,
                 'invoice_id' => $locked->id,
                 'user_id' => $cashier->id,
                 'amount' => $amount,
+                'cash_received' => $cashReceived,
                 'payment_method' => $data['payment_method'],
                 'type' => 'down_payment',
                 'cashier_name' => $cashier->name,

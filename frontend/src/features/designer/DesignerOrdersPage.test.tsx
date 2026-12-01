@@ -3,8 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
-import type { Invoice } from '../../api/types';
+import type { Invoice, Payment } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
+import { formatDateTime } from '../../lib/dates';
 import { DesignerOrdersPage } from './DesignerOrdersPage';
 
 const invoice: Invoice = {
@@ -42,6 +43,8 @@ const invoice: Invoice = {
         length: '1',
         quantity: '1',
         selected_attributes: [],
+        unit_price: '100000.00',
+        subtotal: '100000.00',
         ordered_at: '2026-11-27',
         status: 0,
         pickup_status: 0,
@@ -52,6 +55,44 @@ const invoice: Invoice = {
         is_manual_price: false,
     }],
 };
+
+const singlePayment: Payment = {
+    id: 'pay-1',
+    amount: '100000.00',
+    cash_received: null,
+    change_amount: null,
+    payment_method: 'Transfer',
+    type: 'down_payment',
+    cashier_name: 'Siti',
+    created_at: '2026-11-27T10:00:00',
+};
+
+const earlierPayment: Payment = {
+    ...singlePayment,
+    id: 'pay-old',
+    amount: '20000.00',
+    created_at: '2026-11-27T09:00:00',
+};
+
+const laterPayment: Payment = {
+    ...singlePayment,
+    id: 'pay-new',
+    amount: '80000.00',
+    payment_method: 'QRIS',
+    type: 'settlement',
+    cashier_name: 'Andi',
+    created_at: '2026-11-27T11:00:00',
+};
+
+function itemTable(html: string): string {
+    const match = /<div role="region" aria-label="Item pesanan"[\s\S]*?<\/table>/.exec(html);
+
+    if (!match) {
+        throw new Error('Item table was not rendered.');
+    }
+
+    return match[0];
+}
 
 function renderOrdersPage(currentInvoice: Invoice = invoice): string {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -95,10 +136,11 @@ describe('DesignerOrdersPage', () => {
         expect(html).toContain('[overflow-wrap:anywhere]');
     });
 
-    it('keeps the item table wide enough to scroll instead of collapsing columns at 390px', () => {
+    it('does not force a wide item table at 390px', () => {
         const html = renderOrdersPage();
 
-        expect(html).toMatch(/<table[^>]*aria-label="Item pesanan"[^>]*class="[^"]*min-w-\[36rem\]!/);
+        expect(html).toContain('aria-label="Item pesanan"');
+        expect(html).not.toContain('min-w-[36rem]!');
     });
 
     it('renders a compact lock badge with the reason in the title for a paid invoice', () => {
@@ -129,7 +171,7 @@ describe('DesignerOrdersPage', () => {
             ...invoice,
             orders: [
                 { ...(invoice.orders ?? [])[0], id: 'order-1', requires_design: true, design_status: 0, priority: 2 },
-                { ...(invoice.orders ?? [])[0], id: 'order-2', requires_design: true, design_status: 2, priority: 5 },
+                { ...(invoice.orders ?? [])[0], id: 'order-2', requires_design: true, design_status: 2, priority: 3 },
             ],
         };
 
@@ -138,7 +180,127 @@ describe('DesignerOrdersPage', () => {
         expect(html).toContain('>Desain<');
         expect(html).toContain('>Prioritas<');
         expect(html).toContain('>Menunggu Desain<');
-        expect(html).toContain('>Sangat Tinggi<');
-        expect(html).toContain('title="Prioritas 5"');
+        expect(html).toContain('>Urgent<');
+        expect(html).toContain('title="Prioritas 3"');
+    });
+
+    it('renders the detail modal in nota section order with three item columns', () => {
+        const html = renderOrdersPage({
+            ...invoice,
+            customer: { id: 'c-1', name: 'Budi', phone: '08123456789' },
+            designer: { id: 'u-1', name: 'Dewi' },
+            deadline: '2026-12-01',
+            source: 1,
+            payments: [singlePayment],
+        });
+
+        const meta = html.indexOf('>Tanggal</dt>');
+        const items = html.indexOf('>Item</th>');
+        const totals = html.indexOf('<span>Harga Jual</span>');
+        const payments = html.indexOf('Pembayaran:');
+        const footer = html.indexOf('>Cetak Nota</a>');
+
+        expect(meta).toBeGreaterThanOrEqual(0);
+        expect(items).toBeGreaterThan(meta);
+        expect(totals).toBeGreaterThan(items);
+        expect(payments).toBeGreaterThan(totals);
+        expect(footer).toBeGreaterThan(payments);
+
+        expect(html).toContain('>Pelanggan</dt>');
+        expect(html).toContain('Budi');
+        expect(html).toContain('(08123456789)');
+        expect(html).toContain('>Desainer</dt>');
+        expect(html).toContain('Dewi');
+        expect(html).toContain('>Tenggat</dt>');
+        expect(html).toContain('>Sumber</dt>');
+        expect(html).toContain('Online');
+        expect(html).not.toContain('>Status</dt>');
+
+        const table = itemTable(html);
+        expect(table.match(/<th\b/g) ?? []).toHaveLength(3);
+        expect(table).toContain('>Item</th>');
+        expect(table).toContain('>Jml</th>');
+        expect(table).toContain('>Subtotal</th>');
+        expect(table).not.toContain('>Status</th>');
+        expect(table).not.toContain('>Harga satuan</th>');
+        expect(table).toContain('spanduk_toko.pdf');
+        expect(table).toContain('>Antrean<');
+        expect(table).toContain('1 x Rp 100.000');
+    });
+
+    it('shows totals in Harga Jual, Diskon, Total, DP, Sisa order with no Tunai or Kembali', () => {
+        const html = renderOrdersPage({
+            ...invoice,
+            discount: '10000.00',
+            grand_total: '90000.00',
+            dp_amount: '20000.00',
+            accounts_receivable: '70000.00',
+            payments: [{
+                ...singlePayment,
+                payment_method: 'Cash',
+                cash_received: '100000.00',
+                change_amount: '10000.00',
+            }],
+        });
+
+        const positions = ['Harga Jual', 'Diskon', 'Total', 'DP', 'Sisa']
+            .map((label) => html.indexOf(`<span>${label}</span>`));
+
+        positions.forEach((position) => expect(position).toBeGreaterThanOrEqual(0));
+        for (let index = 1; index < positions.length; index += 1) {
+            expect(positions[index]).toBeGreaterThan(positions[index - 1]);
+        }
+
+        expect(html).toContain('Rp 100.000');
+        expect(html).toContain('Rp 10.000');
+        expect(html).toContain('Rp 90.000');
+        expect(html).toContain('Rp 20.000');
+        expect(html).toContain('Rp 70.000');
+        expect(html).not.toContain('<span>Tunai</span>');
+        expect(html).not.toContain('<span>Kembali</span>');
+    });
+
+    it('shows one latest-payment summary line and no history for a single payment', () => {
+        const html = renderOrdersPage({ ...invoice, payments: [singlePayment] });
+
+        expect(html).toMatch(/<p[^>]*>Pembayaran:[^<]*Transfer[^<]*DP[^<]*Rp 100\.000[^<]*Siti[^<]*<\/p>/);
+        expect(html).toContain(formatDateTime(singlePayment.created_at));
+        expect(html.match(/Pembayaran:/g) ?? []).toHaveLength(1);
+        expect(html).not.toContain('<details');
+        expect(html).not.toContain('<summary');
+    });
+
+    it('shows a native details history only when there is more than one payment', () => {
+        const html = renderOrdersPage({ ...invoice, payments: [earlierPayment, laterPayment] });
+
+        expect(html.match(/<details\b/g) ?? []).toHaveLength(1);
+        expect(html).toMatch(/<summary[^>]*>Riwayat pembayaran \(2\)<\/summary>/);
+        expect(html).toMatch(/<p[^>]*>Pembayaran:[^<]*QRIS[^<]*Pelunasan[^<]*Rp 80\.000[^<]*Andi[^<]*<\/p>/);
+
+        const history = /<details[\s\S]*?<\/details>/.exec(html)?.[0] ?? '';
+        expect(history).toContain('Rp 20.000');
+        expect(history).toContain('Siti');
+        expect(history).not.toContain('Rp 80.000');
+
+        const single = renderOrdersPage({ ...invoice, payments: [singlePayment] });
+        expect(single).not.toContain('<details');
+    });
+
+    it('keeps Cetak Nota and Tutup and renders no cost or profit', () => {
+        const html = renderOrdersPage({
+            ...invoice,
+            total_cost: '12345.67',
+            total_profit: '76543.21',
+            orders: [{ ...(invoice.orders ?? [])[0], cost: '1111.11', profit: '2222.22' }],
+        });
+
+        expect(html).toContain('>Cetak Nota</a>');
+        expect(html).toContain('>Tutup</button>');
+        expect(html).not.toContain('Rp 12.345,67');
+        expect(html).not.toContain('Rp 76.543,21');
+        expect(html).not.toContain('Rp 1.111,11');
+        expect(html).not.toContain('Rp 2.222,22');
+        expect(html).not.toContain('>Biaya<');
+        expect(html).not.toContain('>Profit<');
     });
 });

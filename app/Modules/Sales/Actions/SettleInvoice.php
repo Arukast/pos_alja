@@ -70,6 +70,10 @@ final class SettleInvoice
                 ]);
             }
 
+            $cashReceived = $data['payment_method'] === 'Cash'
+                ? Decimal::money($data['cash_received'])
+                : Decimal::money($amount);
+
             if ($discount > 0) {
                 $locked->discount = round((float) $locked->discount + $discount, 2);
                 $locked->grand_total = round(max(0, (float) $locked->grand_total - $discount), 2);
@@ -85,6 +89,7 @@ final class SettleInvoice
                     'invoice_id' => $locked->id,
                     'user_id' => $cashier->id,
                     'amount' => $amount,
+                    'cash_received' => $cashReceived,
                     'payment_method' => $data['payment_method'],
                     'type' => 'settlement',
                     'cashier_name' => $cashier->name,

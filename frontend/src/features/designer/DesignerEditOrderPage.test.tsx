@@ -143,6 +143,6 @@ describe('DesignerEditOrderPage', () => {
         const html = renderEditPage(prioritizedInvoice);
 
         expect(html).toContain('>Prioritas<');
-        expect(html).toMatch(/<option value="3" selected="">3 Sedang<\/option>/);
+        expect(html).toMatch(/<option value="3" selected="">3 Urgent<\/option>/);
     });
 });
