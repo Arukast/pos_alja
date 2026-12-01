@@ -458,8 +458,11 @@ class DesignQueueApiTest extends TestCase
             'name' => 'Banner Queue',
         ]);
 
+        $invoice = $this->invoice($this->branchOne, 'INV-QUEUE-MONEY');
+        $invoice->update(['designer_id' => null]);
+
         $order = $this->order(
-            $this->invoice($this->branchOne, 'INV-QUEUE-MONEY'),
+            $invoice,
             0,
             true,
             0,
@@ -478,6 +481,8 @@ class DesignQueueApiTest extends TestCase
 
         $this->assertSame([
             'id',
+            'designer',
+            'invoice_designer',
             'invoice_number',
             'customer_name',
             'product_name',
@@ -503,6 +508,30 @@ class DesignQueueApiTest extends TestCase
         $this->assertSame('Queue Customer', $rows[0]['customer_name']);
         $this->assertSame('Banner Queue', $rows[0]['product_name']);
         $this->assertSame('money.pdf', $rows[0]['file_name']);
+        $this->assertNull($rows[0]['designer']);
+        $this->assertNull($rows[0]['invoice_designer']);
+    }
+
+    public function test_queue_exposes_claimant_and_submitter_identities(): void
+    {
+        $invoice = $this->invoice($this->branchOne, 'INV-QUEUE-IDENTITY');
+        $order = $this->order($invoice);
+        $order->update(['designer_id' => $this->manager->id]);
+
+        $rows = $this->actingAs($this->designer)
+            ->getJson('/api/v1/design/queue')
+            ->assertOk()
+            ->json('data');
+
+        $this->assertCount(1, $rows);
+        $this->assertSame([
+            'id' => $this->manager->id,
+            'name' => $this->manager->name,
+        ], $rows[0]['designer']);
+        $this->assertSame([
+            'id' => $this->designer->id,
+            'name' => $this->designer->name,
+        ], $rows[0]['invoice_designer']);
     }
 
     /**

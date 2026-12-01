@@ -174,7 +174,13 @@ final class InvoiceController extends Controller
         Gate::authorize('view', $invoice);
 
         $relations = $actor->role === 'production'
-            ? ['customer', 'designer', 'branch', 'orders']
+            ? [
+                'customer',
+                'designer',
+                'branch',
+                'orders',
+                'orders.product' => fn ($query) => $query->withTrashed(),
+            ]
             : [
                 'customer',
                 'designer',
@@ -182,6 +188,7 @@ final class InvoiceController extends Controller
                 'orders',
                 'orders.product' => fn ($query) => $query->withTrashed(),
                 'orders.material' => fn ($query) => $query->withTrashed(),
+                'orders.designer',
                 'payments',
             ];
 
@@ -207,7 +214,13 @@ final class InvoiceController extends Controller
 
         Gate::authorize('ticket', $invoice);
 
-        $invoice->load(['customer', 'designer', 'branch', 'orders']);
+        $invoice->load([
+            'customer',
+            'designer',
+            'branch',
+            'orders',
+            'orders.product' => fn ($query) => $query->withTrashed(),
+        ]);
 
         return response()->json([
             'invoice' => new ProductionInvoiceResource($invoice),

@@ -18,7 +18,7 @@ final class DesignQueue
     public function paginate(User $actor, array $filters): LengthAwarePaginator
     {
         $query = Order::query()
-            ->with(['invoice.customer', 'product'])
+            ->with(['invoice.customer', 'product', 'designer', 'invoice.designer'])
             ->where('requires_design', true)
             ->whereIn('status', [0, 1, 3])
             ->whereHas('invoice', fn (Builder $query) => $query->where('status', '!=', 3));

@@ -159,6 +159,13 @@ class InvoiceApiTest extends TestCase
      */
     public function test_invoice_list_includes_orders_without_leaking_money_to_production(): void
     {
+        $product = Product::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Banner Produksi',
+        ]);
+        $this->invoiceOne->orders()->first()->update(['product_id' => $product->id]);
+        $product->delete();
+
         $designer = $this->actingAs($this->designer)
             ->getJson('/api/v1/invoices')
             ->assertOk()
@@ -172,11 +179,17 @@ class InvoiceApiTest extends TestCase
             ->getJson('/api/v1/invoices')
             ->assertOk()
             ->assertJsonPath('data.0.orders.0.file_name', 'banner.pdf')
+            ->assertJsonPath('data.0.orders.0.product', 'Banner Produksi')
             ->assertJsonMissingPath('data.0.orders.0.unit_price')
             ->assertJsonMissingPath('data.0.orders.0.subtotal')
             ->assertJsonMissingPath('data.0.orders.0.cost')
             ->assertJsonMissingPath('data.0.orders.0.profit')
             ->assertJsonMissingPath('data.0.grand_total');
+
+        $this->actingAs($this->production)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.product', 'Banner Produksi');
     }
 
     /**
@@ -273,12 +286,16 @@ class InvoiceApiTest extends TestCase
      */
     public function test_invoice_detail_includes_customer_orders_and_payments(): void
     {
+        $this->invoiceOne->orders()->first()->update(['designer_id' => $this->designer->id]);
+
         $this->actingAs($this->cashier)
             ->getJson("/api/v1/invoices/{$this->invoiceOne->id}")
             ->assertOk()
             ->assertJsonPath('invoice.id', $this->invoiceOne->id)
             ->assertJsonPath('invoice.customer.id', $this->customer->id)
             ->assertJsonPath('invoice.orders.0.file_name', 'banner.pdf')
+            ->assertJsonPath('invoice.orders.0.designer_id', $this->designer->id)
+            ->assertJsonPath('invoice.orders.0.designer.name', $this->designer->name)
             ->assertJsonPath('invoice.payments.0.amount', '50000.00')
             ->assertJsonPath('invoice.grand_total', '100000.00')
             ->assertJsonMissingPath('invoice.total_cost')
@@ -437,10 +454,19 @@ class InvoiceApiTest extends TestCase
      */
     public function test_production_invoice_detail_redacts_every_money_field(): void
     {
+        $product = Product::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Banner Produksi',
+        ]);
+        $this->invoiceOne->orders()->first()->update(['product_id' => $product->id]);
+
         $this->actingAs($this->production)
             ->getJson("/api/v1/invoices/{$this->invoiceOne->id}")
             ->assertOk()
             ->assertJsonPath('invoice.orders.0.file_name', 'banner.pdf')
+            ->assertJsonPath('invoice.orders.0.product', 'Banner Produksi')
+            ->assertJsonMissingPath('invoice.orders.0.designer')
+            ->assertJsonMissingPath('invoice.orders.0.designer_id')
             ->assertJsonMissingPath('invoice.grand_total')
             ->assertJsonMissingPath('invoice.total_cost')
             ->assertJsonMissingPath('invoice.total_profit')
@@ -491,10 +517,19 @@ class InvoiceApiTest extends TestCase
      */
     public function test_production_ticket_is_allowed_and_has_no_money(): void
     {
+        $product = Product::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Banner Produksi',
+        ]);
+        $this->invoiceOne->orders()->first()->update(['product_id' => $product->id]);
+
         $this->actingAs($this->production)
             ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/ticket")
             ->assertOk()
             ->assertJsonPath('invoice.id', $this->invoiceOne->id)
+            ->assertJsonPath('invoice.orders.0.product', 'Banner Produksi')
+            ->assertJsonMissingPath('invoice.orders.0.designer')
+            ->assertJsonMissingPath('invoice.orders.0.designer_id')
             ->assertJsonMissingPath('invoice.grand_total')
             ->assertJsonMissingPath('invoice.total_cost')
             ->assertJsonMissingPath('invoice.total_profit')

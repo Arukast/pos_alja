@@ -18,6 +18,7 @@ final class ProductionOrderResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'product' => $this->product?->name,
             'file_name' => $this->file_name,
             'notes' => $this->notes,
             'area' => $this->area,
