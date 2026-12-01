@@ -327,8 +327,8 @@ sequenceDiagram
     API->>DB: COMMIT
     API-->>SPA: 201 invoice
     API->>R: OrderUpdated on branch/owners
-    SPA->>API: GET /api/v1/invoices/{id}/print
-    API-->>SPA: Invoice print data with money
+    SPA->>API: GET /api/v1/invoices/{id}/ticket
+    API-->>SPA: Money-free production ticket data
 ```
 
 The institution shown on the invoice comes from the `invoices.institution` snapshot, never from the customer's live labels, so a later `PUT /api/v1/customers/{customer}` does not change past invoices. A label outside the customer's `institutions` list is rejected with 422 on `institution` before the invoice transaction commits.
@@ -381,19 +381,25 @@ sequenceDiagram
     participant DB
     participant R as Reverb
 
-    D->>SPA: Set design status
-    SPA->>API: PATCH /api/v1/orders/{id}/design-status
-    API->>Policy: Authorize designer, or owner/manager override
-    API->>DB: Validate transition (pending -> in_design -> approved)
-    alt Designer attempts backward transition or invalid status
+    D->>SPA: Set design status or request a design revision
+    SPA->>API: PATCH /api/v1/orders/{id}/design-status (status 0/1/2, optional note)
+    API->>Policy: updateDesignStatus: owner all, manager/designer own branch
+    API->>DB: BEGIN, lock order
+    alt requires_design = false
+        API-->>SPA: 422 Pesanan ini tidak memerlukan desain.
+    else Designer moves more than one step forward or backward outside 2 -> 1
         API-->>SPA: 422
+    else Backward move without a note of 3-255 characters
+        API-->>SPA: 422 on note
     else Valid
-        API->>DB: BEGIN, update design_status, approver, timestamp
-        API->>DB: Insert status and audit logs, COMMIT
+        API->>DB: Set design_status; set design_approved_at on 2, clear it when leaving 2
+        API->>DB: Insert DESIGN_STATUS audit row (before, after, note), COMMIT
         API-->>SPA: Order
         API->>R: OrderUpdated
     end
 ```
+
+Production start later requires `design_status = 2` when the order requires design. No `design_approved_by` column and no `order_status_logs` row are written; the acting user is only in the audit row. `GET /api/v1/design/queue` lists design-required orders at status `0` and `1` by default, ordered by `priority DESC`, `deadline ASC` (nulls last), then `ordered_at`.
 
 ### 3.4 No-Material Quote And Invoice Create
 
@@ -474,6 +480,32 @@ sequenceDiagram
 
 The signature is the order's own `product_id` + `material_id` + the lowercased, de-duplicated, sorted `selected_attributes` set, all derived from locked orders. No client flag, reordered list, or changed identity widens it; a new line that reuses an old product/material pair is still enforced. Production no longer depends on a pricing row: it reads `order.material` from this snapshot.
 
+### 3.6 Set Order Priority
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Owner, Manager, or Designer
+    participant SPA
+    participant API
+    participant Policy
+    participant DB
+    participant R as Reverb
+
+    U->>SPA: Change the priority of one order
+    SPA->>API: PATCH /api/v1/orders/{id}/priority (priority 0-5)
+    API->>Policy: updatePriority: owner any branch, manager/designer own branch
+    alt Priority outside 0-5, or role/branch not allowed
+        API-->>SPA: 422 or 403
+    else Valid
+        API->>DB: BEGIN, lock order, set orders.priority, COMMIT
+        API-->>SPA: Order
+        API->>R: OrderUpdated
+    end
+```
+
+Priority is also set per line by `items.{index}.priority` on invoice create and item updates. Both queues sort by `priority DESC`, `deadline ASC` (nulls last), then the creation/order timestamp, so a higher priority moves the order to the front.
+
 ## 4. Payments And Pickup
 
 ### 4.1 Down Payment And Multiple DP
@@ -544,21 +576,77 @@ sequenceDiagram
     participant DB
     participant R as Reverb
 
-    C->>SPA: Mark invoice as picked up
-    SPA->>API: POST /api/v1/invoices/{id}/pickup
+    C->>SPA: Mark invoice as picked up, optionally choose the pickup moment
+    SPA->>API: POST /api/v1/invoices/{id}/pickup (optional pickup_date datetime)
     API->>Policy: Authorize cashier, same branch
     API->>DB: BEGIN, lock invoice
-    API->>DB: Require status = 2 and pickup_status = 0
-    alt Not paid or already picked up
+    alt pickup_date is in the future
+        API-->>SPA: 422
+    else Invoice cancelled, not paid, or already picked up
         API-->>SPA: 422
     else Valid
-        API->>DB: Update invoice pickup status/date
-        API->>DB: Update all related orders pickup status/date
-        API->>DB: Insert audit log, COMMIT
+        API->>DB: Set invoice pickup_status = 1 and pickup_date (custom value or now)
+        API->>DB: Set the same pickup_status/pickup_date on every related order
+        API->>DB: Insert PICKUP audit row with before/after and order ids, COMMIT
         API-->>SPA: Invoice
         API->>R: OrderUpdated
     end
 ```
+
+The stored value is a full timestamp, not a date only. Per-item pickup is out of scope: every order on the invoice is marked picked up even when an order has not completed production.
+
+### 4.4 Cancel Invoice (Phase 1)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Owner or Manager
+    participant SPA
+    participant API
+    participant Policy
+    participant DB
+    participant R as Reverb
+
+    O->>SPA: Cancel an invoice and enter a reason
+    SPA->>API: POST /api/v1/invoices/{id}/cancel (reason 3-255)
+    API->>Policy: cancel: owner any branch, manager own branch
+    API->>DB: BEGIN, lock invoice and its orders
+    alt Already cancelled, invoice status not 0, a payment exists, or any order status not 0
+        API-->>SPA: 422
+    else Valid
+        API->>DB: Invoice status = 3, cancelled_at, cancelled_by, cancel_reason
+        API->>DB: Every order status = 4
+        API->>DB: Insert CANCEL_INVOICE audit row with before/after, COMMIT
+        API-->>SPA: Invoice
+        API->>R: OrderUpdated
+    end
+```
+
+A cancelled invoice rejects down payments, settlements, pickup, and item edits with 422, disappears from the production and design queues, and is excluded from revenue, receivable, dashboard, and report aggregations. Refunds for a down-paid or paid invoice are Phase 2 and are not implemented; a customer who cannot be reached is flagged instead (4.5), not cancelled.
+
+### 4.5 Follow-Up Flag
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Owner or Manager
+    participant SPA
+    participant API
+    participant Policy
+    participant DB
+    participant R as Reverb
+
+    O->>SPA: Flag or unflag an invoice for customer follow-up
+    SPA->>API: PATCH /api/v1/invoices/{id}/follow-up (follow_up, optional follow_up_note)
+    API->>Policy: followUp: owner any branch, manager own branch
+    API->>DB: BEGIN, lock invoice
+    API->>DB: Set follow_up and follow_up_note (cleared when the flag is off)
+    API->>DB: Insert FOLLOW_UP audit row with before/after, COMMIT
+    API-->>SPA: Invoice
+    API->>R: OrderUpdated
+```
+
+The flag changes no money, order status, or production state. `GET /api/v1/invoices?follow_up=1` filters flagged invoices and `InvoiceResource` returns both fields.
 
 ## 5. Inventory
 
@@ -679,16 +767,24 @@ sequenceDiagram
     participant Policy
     participant DB
 
-    A->>SPA: Open production queue
-    SPA->>API: GET /api/v1/production/queue?branch_id&status&search
+    A->>SPA: Open the production queue tab (Siap Produksi or Menunggu)
+    SPA->>API: GET /api/v1/production/queue?branch_id&status&search&blocked
     API->>Policy: Authorize viewQueue
     Policy-->>API: All roles, owner all branches, others own branch
-    API->>DB: Query status 0, 1, and 3 rows whose invoice status is 1 or 2, by branch
+    API->>DB: Query status 0, 1, 3 rows; exclude cancelled invoices and orders
+    alt blocked omitted or 0
+        API->>DB: Actionable rows only: invoice status 1/2 and design approved when required
+    else blocked = 1
+        API->>DB: Gated rows only: invoice status 0 or design not approved
+    end
     opt status or search filter
         API->>DB: Apply status 0/1/3 (422 otherwise) and search invoice number, file, or order UUID
     end
-    API-->>SPA: Queue resource with Gagal rows, no money for production
+    API->>DB: Order by priority DESC, deadline ASC (nulls last), created_at ASC, id
+    API-->>SPA: Rows with is_actionable, blocked_reasons, has_waste, priority, design_status; no money
 ```
+
+`GET /api/v1/production/summary` applies the same split and returns `queued` (actionable), `waiting_payment`, `waiting_design`, `processing`, `completed_today`, `failed`, and `waste_today_by_unit`. Showing a waiting row never allows a write: the server gates every production transition on invoice status `1`/`2` and, for start, on design approval.
 
 ### 6.2 Start, Usage, And Complete Production
 
@@ -1130,6 +1226,7 @@ Every request shown above:
 2. Is scoped to the actor's branch unless the actor is the owner.
 3. Returns 403 for another branch and 422 for invalid business input.
 4. Omits price, cost, profit, discount, receivable, and payment fields from production responses.
-5. Denies invoice and receipt print to production; production uses the queue only.
+5. Denies the 80 mm receipt to production because it contains money; the money-free production ticket is available to every authenticated role.
 6. Uses private Reverb channels for branch events; the owner channel is separate.
 7. Runs multi-table mutations inside one database transaction with `lockForUpdate()` on invoices, orders, and stock rows.
+8. Follows `docs/requirements/access-matrix.md` for design status, design queue, priority, cancellation, follow-up, and expense categories: designer/manager own branch, owner all branches, and cashier only `Petty Cash`.

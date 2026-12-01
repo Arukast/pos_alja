@@ -7,7 +7,7 @@
 
 ## Summary
 
-Sprint Review 1 Sales acceptance, superseded in part by the customer-management change (2026-11-27): Pesanan Baru is search-first and customers are managed on one shared `/customers` page (owner/manager/designer write, cashier read-only). A customer carries one or more institution labels and the chosen label is snapshotted on the invoice; institution is required while phone, email, and address remain optional. Designer item configuration follows Product -> Material -> Finishing -> Display. Cashiers have no expense-entry screen; invoice print is the customer-facing print flow.
+Sprint Review 1 Sales acceptance, superseded in part by the customer-management change (2026-11-27): Pesanan Baru is search-first and customers are managed on one shared `/customers` page (owner/manager/designer write, cashier read-only). A customer carries one or more institution labels and the chosen label is snapshotted on the invoice; institution is required while phone, email, and address remain optional. Designer item configuration follows Product -> Material -> Finishing -> Display. Cashiers record petty-cash expenses only; the money-free production ticket and the 80 mm payment receipt are the print outputs, and the A4 PDF format belongs to report export (FR24).
 
 | ID | Module | Roles |
 | :--- | :--- | :--- |
@@ -37,6 +37,8 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
 | FR24 | Laporan | Owner, Branch Manager |
 | FR25 | Sistem | All (view: Owner) |
 | FR26 | Sistem | Owner, system scheduler |
+| FR27 | Pesanan | Owner, Branch Manager |
+| FR28 | Pesanan | Owner, Branch Manager |
 
 ---
 
@@ -154,7 +156,8 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
   - For area calculations, width and length are separate inputs; reported area is computed server-side as `width * length` and is never raised by the minimum charge. Only the chargeable multiplier for `m2` uses `max(area * quantity, 1)` (minimum 1 m²); production stock continues to consume raw `area * quantity`.
   - Submission creates one invoice, its orders (including `width`, `length`, and `selected_attributes`), initial status logs, and an activity log in one transaction. No `order_attributes` rows are written.
   - Invoice number follows `INV-{branch prefix}-{YYYYMMDD}-{NNNN}`.
-  - A printable A4 invoice is available. The invoice is the single customer document; the production queue is the production work list and never exposes money.
+  - Each order snapshots `requires_design` from its product and starts at `design_status = 0`, or `2` for a product with `requires_design = false`. An item may send `priority` (`0`-`5`, default `0`); it is stored per order and drives the production queue order.
+  - No A4 customer invoice print is part of the scope. The money-free production ticket and the 80 mm receipt are the print outputs; the A4 PDF format exists only for report export (FR24). The production queue is the production work list and never exposes money.
 - **Traceability:** NFR3, NFR9, PB-02.
 
 ### FR9 Update order before production
@@ -164,6 +167,7 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
   - A request on a fully paid invoice (`status = 2`), after production starts, or for an invoice containing an `is_manual_price` order is rejected with HTTP 409.
   - The designer list and edit page share one eligibility check with exactly four Indonesian lock reasons: `lunas`, `sudah diproduksi`, `tarif tidak tersedia`, and `harga manual`. The list shows `Terkunci — <reason>` instead of the `Edit` link when locked, and the edit page shows the `Invoice tidak dapat diubah` empty state; the backend 409 rule is unchanged.
   - The Designer may add, remove, or change items, quantities, specifications, and the deadline. An omitted `deadline` preserves the stored value; an explicit `null` clears it.
+  - A whole unchanged line preserves its stored `requires_design`, `design_status`, `design_approved_at`, and `priority`. A new or changed line re-snapshots `requires_design` from the product and resets `design_status` to `0`, or `2` when the product needs no design. `items.{index}.priority` (`0`-`5`) is applied when sent; otherwise a new line defaults to `0` and an unchanged line keeps its stored value.
   - Invoice `grand_total`, `total_cost`, `total_profit`, and `accounts_receivable` are recalculated; existing payments are preserved.
   - Invoice status is recalculated: `2` when the receivable is zero, `1` when a receivable remains after a payment.
   - The remaining receivable cannot become negative. If the new total is less than the total already paid, the request is rejected with HTTP 422.
@@ -175,12 +179,18 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
 - **Traceability:** NFR3, NFR9, NFR10, PB-02.
 
 ### FR10 Update design status
-- **Requirement:** Designer SHALL update the design status of an order.
+- **Requirement:** Designer SHALL update the design status of an order in their branch; Owner and Branch Manager SHALL override any transition in scope.
+- **Status:** Built (2026-11-30).
 - **Acceptance criteria:**
-  - Statuses: `pending` (new), `in_design` (Proses Desain), `approved` (Desain Disetujui).
-  - Allowed transitions: `pending -> in_design -> approved`; no backward transition without a manager/owner override.
-  - Approval stores `design_approved_at` and `design_approved_by`.
-  - Each transition writes an audit/status log and dispatches `OrderUpdated`.
+  - Statuses: `0` pending, `1` in design (Proses Desain), `2` approved by the customer (Desain Disetujui). The stored field is `design_status`; the request field is `status`.
+  - `PATCH /orders/{order}/design-status` accepts `status` (`0`, `1`, or `2`) and an optional `note` (3-255). A backward move without a valid note returns 422 on `note`.
+  - Designer may move forward one step (`0 -> 1`, `1 -> 2`) and may return an approved design for revision (`2 -> 1`, note required). Any other designer move returns 422.
+  - Owner may move any direction in any branch; Branch Manager may move any direction in their own branch. Designer and manager are branch-scoped.
+  - Approval sets `design_approved_at = now()`; leaving `2` clears it. There is no `design_approved_by` column: the acting user is recorded in the `DESIGN_STATUS` audit row together with the before/after status and the note. No `order_status_logs` row is written.
+  - An order whose snapshot `requires_design = false` returns 422 (`Pesanan ini tidak memerlukan desain.`); such an order is created at status `2` and never enters the design queue.
+  - `GET /design/queue` lists `requires_design = true` orders at `design_status` `0` and `1` by default (`status` selects one of `0`/`1`/`2`), excludes cancelled invoices and orders, and is branch-scoped (owner all or one branch; manager and designer own branch).
+  - Production start requires `design_status = 2` when `requires_design = true`, else 422 `Desain belum disetujui customer.`
+  - Each transition broadcasts `OrderUpdated` after commit.
 - **Traceability:** NFR9, NFR10, PB-02.
 
 ---
@@ -206,23 +216,25 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
   - Duplicate or over-limit payments are rejected.
 - **Traceability:** NFR3, NFR9, PB-03.
 
-### FR13 Display and print invoice and payment receipt
-- **Requirement:** Owner, Branch Manager, Cashier, and Designer SHALL display and print the invoice and the payment receipt.
+### FR13 Display invoice and print payment receipt
+- **Requirement:** Owner, Branch Manager, Cashier, and Designer SHALL display the invoice detail and print the payment receipt; every authenticated role SHALL print the money-free production ticket.
 - **Acceptance criteria:**
-  - The invoice includes invoice number, customer, items, atribut, quantity, area, price, discount, total, DP history, and remaining receivable.
-  - The invoice prints on A4. The invoice is the single customer document; no separate work-order ticket is produced.
-  - The payment receipt prints on 80 mm paper and includes invoice number, customer, items, total, DP history, settlement, total paid, and remaining receivable.
-  - Production is denied both print views because they contain money fields. Production uses the queue without money.
+  - `GET /invoices/{invoice}` returns invoice number, customer, items, atribut, quantity, area, price, discount, total, DP history, and remaining receivable for the money-bearing roles.
+  - The payment receipt prints on 80 mm paper and includes invoice number, customer, items, total, DP history, settlement, total paid, and remaining receivable. Production is denied the receipt because it contains money.
+  - The production ticket (`GET /invoices/{invoice}/ticket`, SPA `/orders/:id/ticket`) is money-free and available to every authenticated role.
+  - No A4 customer invoice layout is produced. A4 output exists only for report export (FR24).
 - **Traceability:** NFR4, PB-04.
 
 ### FR14 Record operational expenses
-- **Requirement:** Owner and Branch Manager SHALL record branch operational expenses. Cashier SHALL NOT create expenses.
+- **Requirement:** Owner, Branch Manager, and Cashier SHALL record branch operational expenses. A cashier SHALL create only the `Petty Cash` category.
+- **Status:** Built (2026-11-30).
 - **Acceptance criteria:**
   - Fields: amount, type (`modal` or `laba`), incurred date, category, description.
-  - Category is a dropdown: `Bahan Baku`, `Gaji`, `Sewa`, `Listrik & Air`, `Maintenance`, `Transport`, `Marketing`, `Operasional`, `Lain-lain`.
-  - A manager writes to their own branch. An owner selects the branch.
-  - The expense stores the actor user id and a name snapshot.
-  - The write is audited.
+  - Categories are a fixed list (`App\Support\ExpenseCategory`): `Petty Cash`, `Salary`, `Supplies`, `Maintenance`, `Utilities`, `Office`, `Other`. Any value outside the list returns 422.
+  - A cashier must send `category = Petty Cash`; any other value returns 422. Owner and Branch Manager may send any listed category and an omitted category is stored as `Office`.
+  - An owner must send `branch_id`; a manager or cashier writes to their own branch and an explicit other branch returns 403. A branchless manager or cashier is denied.
+  - The expense stores the actor's name snapshot in `expenses.cashier_name` and returns it as `cashier_name`; there is no `recorded_by_name` column.
+  - The write is audited and broadcasts `OrderUpdated`.
 - **Traceability:** NFR3, PB-04.
 
 ---
@@ -286,23 +298,26 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
 ## 6. Production
 
 ### FR19 Production queue sorted by deadline and priority
-- **Requirement:** Owner, Branch Manager, Cashier, Designer, and Production SHALL view a production queue ordered by target completion date and priority, with a status filter.
+- **Requirement:** Owner, Branch Manager, Cashier, Designer, and Production SHALL view a production queue ordered by priority and target completion date, with a status filter and an actionable/waiting split.
+- **Status:** Built API-side (2026-11-30); the SPA queue page remains production-only.
 - **Acceptance criteria:**
-  - Sort: `created_at ASC`, then `id`. The target rule is `deadline ASC (nulls last)`, `priority DESC`, `created_at ASC`; it is not implemented.
-  - The implemented queue returns status `0`, `1`, and `3`; status `2` is excluded. `status` accepts 0/1/3 (422 otherwise) and `search` matches invoice number, file name, or exact order UUID. The owner may also filter by branch.
-  - Orders whose invoice status is `0` (Belum Dibayar) are excluded from the queue and from all four `/production/summary` counts; invoices with DP (`1`) or Lunas (`2`) remain visible.
-  - Each row shows order, customer, deadline, status, designer, and operator.
-  - Branch-bound users see only their branch; owner may view all or one branch.
-  - Statuses: `0` (Antre Produksi), `1` (Diproses), `3` (Gagal). Status `2` (Selesai) is not queued.
-  - The queue is the production work list and contains no money fields. Failed rows offer `Proses Ulang`; waste can be recorded after a failure.
-  - A failed row with no `wasted_materials` row exposes `has_waste: false` and shows a `Belum ada bahan terbuang` warning badge. Closing its auto-opened waste modal asks `Belum ada bahan terbuang. Tetap tutup?`; saving waste clears the badge after the queue refetches.
+  - Default sort: `priority DESC`, `deadline ASC` (nulls last), `created_at ASC`, then `id`. `sort` accepts the endpoint allow-list, including `priority` and `deadline`. Priority is an integer `0`-`5`, default `0`, and higher is more urgent.
+  - The queue returns status `0`, `1`, and `3`; status `2` (Selesai) and `4` (Dibatalkan) are excluded, as are orders whose invoice status is `3` (Dibatalkan).
+  - `blocked` omitted or `0` returns actionable rows only: invoice status `1` or `2` and, when `requires_design = true`, `design_status = 2`. `blocked=1` returns gated rows only.
+  - Every row returns `is_actionable` and `blocked_reasons` (`payment`, `design`, or both). `payment` means invoice status `0`; `design` means `requires_design` with `design_status != 2`.
+  - `status` accepts 0/1/3 (422 otherwise) and `search` matches invoice number, file name, or exact order UUID. The owner may also filter by branch.
+  - Each row shows order, customer, deadline, status, priority, designer, operator, and `has_waste`; the payload has no money fields.
+  - Branch-bound users see only their branch; the owner may view all or one branch.
+  - `/production/summary` returns `queued` (actionable only), `waiting_payment`, `waiting_design`, `processing`, `completed_today`, `failed`, and `waste_today_by_unit`. The dashboard production payload applies the same split.
+  - The queue API is open to every role; the SPA keeps `/production/queue` as the only queue screen, so an all-role queue UI remains out of scope.
+  - The queue is the production work list. Failed rows offer `Proses Ulang`, waste can be recorded after a failure, and a failed row with no `wasted_materials` row exposes `has_waste: false` with the `Belum ada bahan terbuang` badge; closing its auto-opened waste modal asks `Belum ada bahan terbuang. Tetap tutup?`.
 - **Traceability:** NFR1, NFR4, PB-06.
 
 ### FR20 Update production status
 - **Requirement:** Production SHALL update the order status through the production stages from an explicit status control.
 - **Acceptance criteria:**
-  - Transitions: `0 -> 1` (start), `1 -> 2` (complete), `1 -> 3` (fail), and `3 -> 0` (reopen).
-  - Start requires status `0`; complete and fail require status `1`; reopen requires status `3`. Any other source status returns 422 with no status change and no stock movement.
+  - Transitions: `0 -> 1` (start), `1 -> 2` (complete), `1 -> 3` (fail), and `3 -> 0` (reopen). Start requires status `0`; complete and fail require status `1`; reopen requires status `3`. Any other source status returns 422 with no status change and no stock movement. Status `4` (Dibatalkan) is terminal and is never a valid source.
+  - Every transition requires the parent invoice status to be `1` (DP) or `2` (Lunas); otherwise 422 `Pesanan belum memiliki DP atau pembayaran lunas.` Start additionally requires `design_status = 2` when the order's `requires_design = true`, otherwise 422 `Desain belum disetujui customer.` Complete, fail, and reopen rely on the start gate and do not re-check design.
   - Fail requires a `note` of 3–255 characters, keeps the operator, and reverses net usage. Reopen takes no body, clears the operator, and writes the status-log note `Production reopened`.
   - Each transition writes `order_status_logs` with actor and timestamp.
   - Stock usage is recorded when processing starts, using the material unit for the order's own material and the aggregated count-based consumption of attribute-linked materials described in FR16. The availability guard runs before the status change; a mid-loop deduction failure leaves zero ledgers and unchanged stock.
@@ -311,11 +326,13 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
 
 ### FR21 Mark order as picked up
 - **Requirement:** Cashier SHALL mark a paid order as picked up by the customer.
+- **Status:** Built (2026-11-30).
 - **Acceptance criteria:**
-  - Allowed only when the invoice is fully paid (`status = 2`) and not yet picked up.
-  - Invoice and all related orders store `pickup_status = 1` and `pickup_date`.
-  - Branch check is enforced.
-  - `OrderUpdated` is dispatched.
+  - `POST /invoices/{invoice}/pickup` accepts an optional `pickup_date` (ISO-8601 datetime, not in the future, default `now()`).
+  - Allowed only when the invoice is fully paid (`status = 2`) and not yet picked up. A cancelled invoice (`status = 3`), an unpaid invoice, or an already picked-up invoice returns 422.
+  - In one transaction the invoice and every related order store `pickup_status = 1` and the same `pickup_date`, keeping a full timestamp rather than a date only.
+  - Branch check is enforced; only the cashier role is allowed.
+  - The audit row records the pickup status/timestamp before and after and the affected order ids, and `OrderUpdated` is dispatched.
 - **Traceability:** NFR9, PB-06.
 
 ---
@@ -369,16 +386,16 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
 - **Requirement:** The system SHALL record an audit trail for important changes, including payments, order changes, and stock adjustments.
 - **Acceptance criteria:**
   - Log fields: actor, role, branch, action, model type, model ID, before/after payload, timestamp.
-  - Covered actions in code: invoice create/update, payments, pickup, production transitions, expense, purchase create, customer create and update, category and product writes, material create/update/delete/restore/stock and the global active toggle, stock adjustment, material branch-price writes, product/attribute/material copy writes, waste, user and branch writes, and backup operations. Product create/restore records a single flat audit snapshot with `requires_material`, `uses_attributes`, `material_ids`, `attribute_type_ids`, `attribute_ids`, and the ordered `tiers` rows; only product update records `before`/`after`.
+  - Covered actions in code: invoice create/update, payments, pickup, production transitions, expense, purchase create, customer create and update, category and product writes, material create/update/delete/restore/stock and the global active toggle, stock adjustment, material branch-price writes, product/attribute/material copy writes, waste, user and branch writes, backup operations, design-status changes (`DESIGN_STATUS`), invoice cancellation (`CANCEL_INVOICE`), and follow-up changes (`FOLLOW_UP`). Product create/restore records a single flat audit snapshot with `requires_material`, `uses_attributes`, `material_ids`, `attribute_type_ids`, `attribute_ids`, and the ordered `tiers` rows; only product update records `before`/`after`.
   - Owner can view and filter the audit trail.
   - Audit rows are append-only from the application.
-  - **Audit debt:** design status, quantity-tier, attribute, and attribute-type master writes, minimum-stock edits, and the material branch-availability toggle are not logged. In particular, `PATCH /materials/{material}/min-stock` and `PATCH /materials/{material}/branch-availability` write no `activity_logs` row (accepted FR25 debt, see `docs/requirements/implementation-gaps.md`). The retired pricing-matrix write path needs no audit coverage.
+  - **Audit debt:** quantity-tier, attribute, and attribute-type master writes, minimum-stock edits, and the material branch-availability toggle are not logged. In particular, `PATCH /materials/{material}/min-stock` and `PATCH /materials/{material}/branch-availability` write no `activity_logs` row (accepted FR25 debt, see `docs/requirements/implementation-gaps.md`). The retired pricing-matrix write path needs no audit coverage.
 - **Traceability:** NFR5, NFR9, PB-10.
 - **Implementation note (PB-10, 2026-11-26):**
   - `App\Services\AuditLogger` is the single write path. It records actor, role, branch, action, `model_type`, `model_id`, payload, and timestamp; a null actor writes `username = system`, `role = system`, `user_id = null`, and `branch_id = null`. Descriptions are capped at 255 characters; payload keys such as `password`, `token`, and `secret` are dropped.
   - Eloquent updates and deletes throw `LogicException`. Query-builder mass updates and raw SQL still bypass the guard, by convention. `activity_logs.branch_id` is `nullOnDelete`, and `activity_logs.created_at` is indexed.
-  - Covered actions: invoice create/update/manual price, down payment/settlement, pickup, production start/complete/fail/reopen, expense, purchase create, customer create/update, category create/update, product create/update/delete/restore, material create/update/delete/restore/stock and the global active toggle, stock adjustment, waste, user and branch writes, report exports (`EXPORT`), and backup operations. `ACTIVATE` records branch-stock creation and initial stock, and sets an existing inactive stock row active; the global material active toggle writes one `UPDATE` row with the `is_active` before/after. The global toggle audit inherits the actor's `branch_id` (null when the owner has no branch). Product create/restore audit records a single flat `Product::auditSnapshot()` payload; only product update records `before`/`after`. The snapshot carries both flags (`requires_material`, `uses_attributes`) and all three pivot ID arrays (`material_ids`, `attribute_type_ids`, `attribute_ids`).
-  - Not covered: design status (its endpoint and columns do not exist), quantity-tier, attribute, and attribute-type master writes, minimum-stock edits, and the material branch-availability toggle (accepted FR25 debt). Pricing-matrix writes no longer exist.
+  - Covered actions: invoice create/update/manual price, down payment/settlement, pickup, production start/complete/fail/reopen, design status, invoice cancellation, invoice follow-up, expense, purchase create, customer create/update, category create/update, product create/update/delete/restore, material create/update/delete/restore/stock and the global active toggle, stock adjustment, waste, user and branch writes, report exports (`EXPORT`), and backup operations. `ACTIVATE` records branch-stock creation and initial stock, and sets an existing inactive stock row active; the global material active toggle writes one `UPDATE` row with the `is_active` before/after. The global toggle audit inherits the actor's `branch_id` (null when the owner has no branch). Product create/restore audit records a single flat `Product::auditSnapshot()` payload; only product update records `before`/`after`. The snapshot carries both flags (`requires_material`, `uses_attributes`) and all three pivot ID arrays (`material_ids`, `attribute_type_ids`, `attribute_ids`).
+  - Not covered: quantity-tier, attribute, and attribute-type master writes, minimum-stock edits, and the material branch-availability toggle (accepted FR25 debt). Pricing-matrix writes no longer exist.
   - The owner list/search/sort stays global and owner-only. The SPA adds a "Lihat" detail modal over the list payload; there is no extra detail fetch. Audit rows are kept in full: retention and archive-then-delete are deferred until the first real backup size is known.
 
 ### FR26 Manual and scheduled database backup
@@ -402,6 +419,28 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
   - Backups are PostgreSQL-only and never stored in the application database. Storage: the `backupdata` volume at `/var/www/html/storage/app/backups` and an S3-compatible bucket. A queue worker is required; without it a run stays `queued`.
   - Remaining gaps: no in-app restore, no client-side encryption, uploaded files are not backed up, no stale-run cleanup, live R2 upload unverified, dump size unknown, and the restore drill has not been run. See `docs/requirements/nfr.md` and `docs/requirements/implementation-gaps.md`.
 
+### FR27 Cancel an invoice (Phase 1)
+- **Requirement:** Owner and Branch Manager SHALL cancel an invoice that has no payment and no started work.
+- **Status:** Built (2026-11-30).
+- **Acceptance criteria:**
+  - `POST /invoices/{invoice}/cancel` requires `reason` (3-255 characters). Owner may cancel in any branch; Branch Manager only in their own branch. Designer, cashier, and production return 403.
+  - Guards (422 otherwise): the invoice is not already cancelled, the invoice `status = 0`, no payment row exists, and every order `status = 0` (nothing started, completed, failed, or previously cancelled).
+  - Effects in one transaction: invoice `status = 3` (Dibatalkan) with `cancelled_at`, `cancelled_by`, and `cancel_reason`; every order on that invoice `status = 4` (Dibatalkan).
+  - A cancelled invoice rejects down payments, settlements, pickup, and item edits with 422, and is excluded from revenue, receivable, dashboard, and report aggregations.
+  - The write is audited (`CANCEL_INVOICE` with the invoice and order statuses before and after) and broadcasts `OrderUpdated`.
+  - Refunds for a down-paid or paid cancellation are Phase 2 and out of scope: such an invoice cannot be cancelled in this phase. Unreachable customers are handled with the FR28 follow-up flag, not cancellation.
+- **Traceability:** NFR9, PB-06 (extension).
+
+### FR28 Flag an invoice for follow-up
+- **Requirement:** Owner and Branch Manager SHALL flag an invoice for customer follow-up.
+- **Status:** Built (2026-11-30).
+- **Acceptance criteria:**
+  - `PATCH /invoices/{invoice}/follow-up` accepts `follow_up` (required boolean) and an optional `follow_up_note` (max 1000). Owner may act in any branch; Branch Manager only in their own branch; other roles return 403.
+  - Turning the flag off clears the note. The flag changes no money, order status, or production state.
+  - `InvoiceResource` returns `follow_up` and `follow_up_note`, and `GET /invoices?follow_up=1` filters flagged invoices.
+  - The write is audited (`FOLLOW_UP` with before/after) and broadcasts `OrderUpdated`.
+- **Traceability:** NFR9, PB-06 (extension).
+
 ---
 
 ## 9. Traceability to Product Backlog
@@ -416,6 +455,7 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
 | FR15, FR17, FR18 | PB-05 | Sprint 2 |
 | FR16 | PB-07 | Sprint 2 |
 | FR19, FR20, FR21 | PB-06 | Sprint 2 |
+| FR27, FR28 | PB-06 (extension) | Sprint 2 |
 | FR22, FR23, FR24 | PB-09 | Sprint 3 |
 | FR25, FR26 | PB-10 | Sprint 3 |
 
@@ -443,3 +483,4 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
 | 2026-11-28 | Destructive-action confirmation | FR4 account and branch deactivation, FR6 material deactivation and persisted catalog deactivation, and FR26 backup retention reduction use a shared in-app `ConfirmDialog` with `Batal` as initial focus; activation, retention increases, and non-destructive saves stay immediate. Backend contracts, payloads, validation, and role rules are unchanged. |
 | 2026-11-28 | Pembelian material cost | FR15 fresh purchases write each line's positive `unit_cost` to the purchasing branch's `material_branch_stock.cost` override in the purchase transaction (last positive line wins, zero skipped, replay writes no cost; global `materials.cost` stays unchanged as the fallback); FR6 Owner/Manager Bahan & Stok show the non-blocking cost note and Manager gains a read-only `Harga` column from the existing `price`, with no new API field or money exposure for other roles. The earlier operating-expense separation decision in `docs/requirements/sprint-review-2.md` is superseded. |
 | 2026-11-28 | Branch-scoped catalog | FR6 products carry `branch_id` (Owner writes any branch, Manager creates/edits own branch, delete/restore and all copies Owner-only); material money is resolved from per-branch `material_branch_stock.price`/`cost` with global fallback; new branch-price and copy endpoints with audit on every write; FR8 customer create warns on a suspected duplicate name/phone. The B4 pricing-table drop is deliberately not reversed by restoring those tables. |
+| 2026-11-30 | Operations completion | FR8/FR13 drop the A4 customer invoice print (the money-free production ticket and the 80 mm receipt remain; A4 is report export only); FR10 implemented with `design_status`/`design_approved_at`, customer approval, designer forward-plus-revision transitions, owner/manager override, `DESIGN_STATUS` audit, and `GET /design/queue`; FR14 opens expense creation to Owner/Manager/Cashier with a fixed category list and Petty Cash-only cashiers; FR19 priority `0`-`5` with `priority DESC, deadline ASC (nulls last), created_at` ordering, an actionable/waiting split, `waiting_payment`/`waiting_design` summary counts, and cancelled rows excluded; FR20 adds the DP gate on every production write and the design gate on start; FR21 propagates pickup to every order and accepts an optional datetime; FR27 adds Phase 1 invoice cancellation (invoice status `3`, order status `4`, no refunds yet) and FR28 the follow-up flag. |

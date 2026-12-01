@@ -148,10 +148,10 @@ The design source is light-only. Dark mode is a required variant of the same sys
 
 - `PrintHeader` renders four CMYK squares and the wordmark with `print-color-exact`, so the marks survive the
   browser's print colour handling.
-- Invoice: A4 page, `min-h-[297mm]` on screen with `print:min-h-0`, and a 12mm print margin. The invoice is
-  the single customer document and includes prices, discounts, DP history, and the remaining receivable.
-- Production has no invoice or receipt print. Its work list is the production queue, which contains no money
-  field. No separate ticket or money-free print mode is part of the target.
+- There is no A4 customer invoice layout. The print outputs are the money-free production work ticket and
+  the 80 mm payment receipt; A4 output exists only for report export (FR24).
+- Production is denied the receipt because it contains money; the money-free production ticket is
+  available to every role. Its work list is the production queue, which contains no money field.
 - Receipt: 80mm wide, `@page size: 80mm auto`.
 - Paper is always white, including print output where the dark backdrop is dropped. The on-screen backdrop is
   `brand-dark`; `@media print` forces it white.
@@ -191,7 +191,7 @@ needed to state them honestly:
 - Cash-drawer balance.
 - Persisted cash tendered.
 
-Order priority, design status, per-order finishing/display, and the invoice print are now target work from Sprint Review 1; they are no longer treated as permanently dropped.
+Order priority and design status are now implemented (2026-11-30); the invoice print was removed from scope instead, and per-order finishing/display remains future work.
 
 ### Known backend follow-ups
 
