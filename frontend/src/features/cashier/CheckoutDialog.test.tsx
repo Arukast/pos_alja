@@ -159,6 +159,25 @@ function clickConfirm(): void {
     (confirm?.onClick as () => void)?.();
 }
 
+describe('CheckoutDialog payment guards', () => {
+    it('shows the first-DP minimum hint on an unpaid invoice', () => {
+        const html = renderDialog(0);
+
+        expect(html).toContain('Minimal Rp 70.000 (70% dari total pesanan).');
+        expect(html).toContain('aria-required="true"');
+    });
+
+    it('shows the settlement minimum hint on a DP invoice', () => {
+        const html = renderDialog(1);
+
+        expect(html).toContain('Uang diterima');
+        expect(html).toContain('Minimal Rp 100.000 (jumlah pelunasan).');
+        expect(html).toContain('aria-required="true"');
+        expect(html).not.toContain('Opsional.');
+        expect(html).not.toContain('Wajib diisi.');
+    });
+});
+
 describe('CheckoutDialog down payment cash input', () => {
     it('test_dp_mode_shows_cash_input_only_for_cash', () => {
         expect(renderDialog(1)).toContain('Uang diterima');
@@ -187,33 +206,46 @@ describe('CheckoutDialog down payment cash input', () => {
     it('test_dp_mutation_body_carries_cash_received_for_cash', () => {
         renderDialog(0, {
             [MODE]: 'down_payment',
-            [AMOUNT]: '20000',
-            [CASH_RECEIVED]: '30000',
+            [AMOUNT]: '70000',
+            [CASH_RECEIVED]: '80000',
         });
 
         clickConfirm();
 
         expect(apiCalls.find((call) => call.method === 'downPayment')?.data).toMatchObject({
-            amount: 20000,
+            amount: 70000,
             payment_method: 'Cash',
-            cash_received: 30000,
+            cash_received: 80000,
         });
     });
 
     it('test_dp_mutation_body_sends_null_cash_received_for_non_cash', () => {
         renderDialog(0, {
             [MODE]: 'down_payment',
-            [AMOUNT]: '20000',
-            [CASH_RECEIVED]: '30000',
+            [AMOUNT]: '70000',
+            [CASH_RECEIVED]: '80000',
             [METHOD]: 'Transfer',
         });
 
         clickConfirm();
 
         expect(apiCalls.find((call) => call.method === 'downPayment')?.data).toMatchObject({
-            amount: 20000,
+            amount: 70000,
             payment_method: 'Transfer',
             cash_received: null,
+        });
+    });
+});
+
+describe('CheckoutDialog settlement cash payload', () => {
+    it('sends the nominal as cash_received for a non-cash settlement', () => {
+        renderDialog(1, { [METHOD]: 'Transfer' });
+
+        clickConfirm();
+
+        expect(apiCalls.find((call) => call.method === 'settle')?.data).toMatchObject({
+            payment_method: 'Transfer',
+            cash_received: 100000,
         });
     });
 });

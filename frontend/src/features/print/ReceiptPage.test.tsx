@@ -145,15 +145,15 @@ describe('ReceiptPage', () => {
         expect(html).toMatch(/<span>Kembali<\/span><span[^>]*>Rp 0</);
     });
 
-    it('prints a Transfer row and no Kembali for non-cash', () => {
+    it('prints a Transfer row and no Kembali for a persisted non-cash settlement', () => {
         const html = renderReceipt({
             payments: [{
                 ...basePayment,
                 payment_method: 'Transfer',
                 type: 'settlement',
                 amount: '50000.00',
-                cash_received: null,
-                change_amount: null,
+                cash_received: '50000.00',
+                change_amount: '0.00',
             }],
         });
 

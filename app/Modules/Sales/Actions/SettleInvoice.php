@@ -18,7 +18,7 @@ final class SettleInvoice
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
-     * @param  array{discount?: numeric|null, payment_method: string, cash_received?: numeric|null}  $data
+     * @param  array{discount?: numeric|null, payment_method: string, cash_received: numeric}  $data
      */
     public function execute(Invoice $invoice, array $data, User $cashier): ?Payment
     {
@@ -58,17 +58,21 @@ final class SettleInvoice
 
             $amount = round(max(0, $receivable - $discount), 2);
 
-            if ($data['payment_method'] === 'Cash'
-                && isset($data['cash_received'])
-                && (float) $data['cash_received'] < $amount) {
+            if (! isset($data['cash_received'])) {
+                throw ValidationException::withMessages([
+                    'cash_received' => 'Uang diterima wajib diisi.',
+                ]);
+            }
+
+            if ((float) $data['cash_received'] < $amount) {
                 throw ValidationException::withMessages([
                     'cash_received' => 'Uang diterima kurang dari jumlah pelunasan.',
                 ]);
             }
 
-            $cashReceived = $data['payment_method'] === 'Cash' && isset($data['cash_received'])
+            $cashReceived = $data['payment_method'] === 'Cash'
                 ? Decimal::money($data['cash_received'])
-                : null;
+                : Decimal::money($amount);
 
             if ($discount > 0) {
                 $locked->discount = round((float) $locked->discount + $discount, 2);

@@ -525,7 +525,13 @@ sequenceDiagram
         SPA->>API: POST /api/v1/invoices/{id}/down-payments (amount, method, optional cash_received)
         API->>Policy: Authorize cashier, same branch
         API->>DB: BEGIN, lock invoice
-        alt Amount <= 0, above receivable, or cash received below amount for Cash
+        alt Amount <= 0
+            API-->>SPA: 422
+        else First DP (dp_amount = 0) below round(grand_total * 0.7, 2)
+            API-->>SPA: 422 DP pertama minimal 70% dari total pesanan.
+        else Amount above receivable
+            API-->>SPA: 422
+        else Cash received below amount for Cash
             API-->>SPA: 422
         else Valid
             API->>DB: Create payment with normalized cash_received, recalculate receivable and status
@@ -533,8 +539,11 @@ sequenceDiagram
             API-->>SPA: Payment and invoice
             API->>R: OrderUpdated
         end
+        Note over API,DB: Later DPs (dp_amount > 0) skip the 70% floor and only need amount > 0 within the receivable.
     end
 ```
+
+The 70% check runs inside the locked transaction after the greater-than-zero check and before the receivable cap; it is keyed on `dp_amount = 0`, not on invoice status.
 
 ### 4.2 Settlement And Receipt
 
@@ -549,26 +558,36 @@ sequenceDiagram
 
     C->>SPA: Enter discount, cash received, method
     SPA->>API: POST /api/v1/invoices/{id}/settlements
-    API->>DB: BEGIN, lock invoice
-    API->>DB: Validate discount <= receivable
-    API->>DB: amount = receivable - discount, validate cash received
-    alt Invalid discount or cash
-        API-->>SPA: 422
-    else Valid
-        API->>DB: Update discount/totals, create settlement, recalc
-        API->>DB: Insert audit log, COMMIT
-        API-->>SPA: Payment and invoice
-        API->>R: OrderUpdated
-        SPA->>API: GET /api/v1/invoices/{id}/receipt
-        API->>DB: Load order product/material withTrashed, resolve attribute_names in one query
-        API-->>SPA: Product-first nota payload: totals, latest payment (Tunai/Kembali), attribute names, status incl. DIBATALKAN
+    API->>API: FormRequest requires cash_received (required|numeric|min:0) for every method
+    alt Cash received missing
+        API-->>SPA: 422 Kolom uang diterima wajib diisi.
+    else Cash received present
+        API->>DB: BEGIN, lock invoice
+        API->>DB: Validate discount <= receivable
+        API->>DB: amount = max(0, receivable - discount), validate cash_received >= amount
+        alt Invalid discount
+            API-->>SPA: 422
+        else Cash received below amount
+            API-->>SPA: 422 Uang diterima kurang dari jumlah pelunasan.
+        else Valid
+            API->>DB: Update discount/totals, create settlement with persisted cash_received, recalc
+            API->>DB: Insert audit log, COMMIT
+            API-->>SPA: Payment (cash_received, change_amount) and invoice
+            API->>R: OrderUpdated
+            SPA->>API: GET /api/v1/invoices/{id}/receipt
+            API->>DB: Load order product/material withTrashed, resolve attribute_names in one query
+            API-->>SPA: Product-first nota payload: totals, latest payment (Tunai/Kembali or method label), attribute names, status incl. DIBATALKAN
+        end
     end
 ```
 
-The nota prints only the latest payment (greatest `created_at`, `id` tie-break) in its payment block and
-payment-derived `Tunai`/`Kembali` row; older DPs are no longer listed there. Cashier receives per-line
-`unit_price`/`subtotal` on this endpoint only, and the footer maps status `3` to `DIBATALKAN`. The
-design-before-DP production gate is unchanged by these print and payment changes.
+`cash_received` is required and persisted for every method: Cash prints `Tunai`/`Kembali` from it, while
+`Transfer`/`QRIS` store the nominal with `change_amount` `0.00` and print the method label without
+`Kembali`; a legacy null row still returns null/null. The nota prints only the latest payment (greatest
+`created_at`, `id` tie-break) in its payment block and payment-derived row; older DPs are no longer
+listed there. Cashier receives per-line `unit_price`/`subtotal` on this endpoint only, and the footer
+maps status `3` to `DIBATALKAN`. The design-before-DP production gate is unchanged by these print and
+payment changes.
 
 ### 4.3 Pickup With Order Propagation
 
