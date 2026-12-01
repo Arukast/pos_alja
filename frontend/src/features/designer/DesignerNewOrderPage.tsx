@@ -17,11 +17,13 @@ import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, Ta
 import { Toast, type ToastTone } from '../../components/ui/Toast';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { defaultInstitution, institutionOptions } from '../../lib/institutions';
+import { priorityLabel } from '../../lib/labels';
 import { formatMoney, quantityDiscountLabel } from '../../lib/money';
 import {
     emptyItem,
     invoiceItemRequestBody,
     normalizeAttributeCount,
+    PRIORITY_OPTIONS,
     quoteRequestBody,
     type CartLine,
     type DraftItemState,
@@ -258,6 +260,7 @@ export function DesignerNewOrderPage() {
                 width: needsWidth ? item.width : 0,
                 length: needsLength ? item.length : 0,
                 quantity: item.quantity,
+                priority: item.priority,
             },
         ]);
         setQuote(null);
@@ -548,6 +551,19 @@ export function DesignerNewOrderPage() {
                                                 updateDraftItem({ quantity: Number(event.target.value) })
                                             }
                                         />
+                                        <Select
+                                            label="Prioritas"
+                                            value={item.priority}
+                                            onChange={(event) =>
+                                                updateDraftItem({ priority: Number(event.target.value) })
+                                            }
+                                        >
+                                            {PRIORITY_OPTIONS.map((priority) => (
+                                                <option key={priority} value={priority}>
+                                                    {priority} {priorityLabel(priority)}
+                                                </option>
+                                            ))}
+                                        </Select>
                                         {needsWidth ? (
                                             <Input
                                                 label="Lebar (m)"

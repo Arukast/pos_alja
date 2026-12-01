@@ -5,7 +5,8 @@ import { Link, useNavigate } from 'react-router';
 import { api } from '../../api/queries';
 import type { Invoice } from '../../api/types';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
-import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge } from '../../components/StatusBadge';
+import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge, PriorityBadge } from '../../components/StatusBadge';
+import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
@@ -17,6 +18,7 @@ import { formatDate } from '../../lib/dates';
 import { paymentMethodLabel, paymentTypeLabel } from '../../lib/labels';
 import { formatMoney, formatQuantity, quantityDiscountLabel } from '../../lib/money';
 import { selectedAttributeNames } from './attributeOptions';
+import { designSummary } from './designSummary';
 import { editEligibility } from './editEligibility';
 
 /**
@@ -34,85 +36,149 @@ export function DesignerOrdersPage() {
     const trimmedSearch = search.trim();
     const parsedStatus = statusFilter === '' ? undefined : Number(statusFilter);
 
+    const designBadge = (invoice: Invoice) => {
+        const summary = designSummary(invoice.orders ?? []);
+        const tone = summary === 'Disetujui'
+            ? 'success'
+            : summary === 'Menunggu Desain'
+                ? 'warning'
+                : summary === 'Sedang Desain'
+                    ? 'info'
+                    : 'neutral';
+
+        return <Badge tone={tone}>{summary}</Badge>;
+    };
+
+    const priorityOf = (invoice: Invoice): number | null => {
+        const orders = invoice.orders ?? [];
+
+        return orders.length === 0 ? null : Math.max(...orders.map((order) => order.priority));
+    };
+
+    const renderEdit = (invoice: Invoice) => {
+        const eligibility = editEligibility({ status: invoice.status, orders: invoice.orders });
+
+        return eligibility.editable ? (
+            <Link
+                className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                to={`/designer/orders/${invoice.id}/edit`}
+            >
+                Edit
+            </Link>
+        ) : (
+            <Badge
+                tone="neutral"
+                title={eligibility.reason ?? undefined}
+                ariaLabel={`Terkunci: ${eligibility.reason ?? ''}`}
+            >
+                Terkunci
+            </Badge>
+        );
+    };
+
+    const renderActions = (invoice: Invoice) => (
+        <>
+            <button
+                type="button"
+                className="text-light-text dark:text-gray-200 focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                onClick={() => setSelectedInvoiceId(invoice.id)}
+            >
+                Detail
+            </button>
+            <Link
+                className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                to={`/orders/${invoice.id}/receipt`}
+            >
+                Nota
+            </Link>
+        </>
+    );
+
     const columns: Array<ResourceColumn<Invoice>> = [
         {
             header: 'Invoice',
             sortKey: 'invoice_number',
             cell: (invoice) => (
-                <button
-                    type="button"
-                    className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-left font-medium hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                    onClick={() => setSelectedInvoiceId(invoice.id)}
-                >
-                    {invoice.invoice_number}
-                </button>
+                <>
+                    <button
+                        type="button"
+                        className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-left font-medium whitespace-nowrap hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                        onClick={() => setSelectedInvoiceId(invoice.id)}
+                    >
+                        {invoice.invoice_number}
+                    </button>
+                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                        {invoice.customer?.name ?? '-'}
+                    </span>
+                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap lg:hidden">
+                        Tenggat: {formatDate(invoice.deadline ?? '-')}
+                    </span>
+                    <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
+                        <InvoiceStatusBadge status={invoice.status} />
+                        {designBadge(invoice)}
+                        <PickupStatusBadge status={invoice.pickup_status} />
+                    </span>
+                    <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
+                        {priorityOf(invoice) === null ? (
+                            <span className="text-light-muted text-xs">-</span>
+                        ) : (
+                            <PriorityBadge priority={priorityOf(invoice) ?? 0} />
+                        )}
+                    </span>
+                    <span className="mt-1 block text-xs font-semibold tabular-nums lg:hidden">
+                        {formatMoney(invoice.grand_total)}
+                    </span>
+                    <span className="mt-1 block text-xs lg:hidden">{renderEdit(invoice)}</span>
+                </>
             ),
         },
         {
             header: 'Pelanggan',
-            className: 'hidden sm:table-cell',
+            className: 'hidden xl:table-cell',
             cell: (invoice) => invoice.customer?.name ?? '-',
         },
         {
             header: 'Tenggat',
             sortKey: 'deadline',
-            className: 'hidden md:table-cell',
+            className: 'hidden xl:table-cell',
             cell: (invoice) => formatDate(invoice.deadline ?? '-'),
         },
         {
             header: 'Status',
             sortKey: 'status',
+            className: 'hidden lg:table-cell',
             cell: (invoice) => <InvoiceStatusBadge status={invoice.status} />,
         },
         {
-            header: 'Ubah Item',
+            header: 'Desain',
+            className: 'hidden lg:table-cell',
+            cell: (invoice) => designBadge(invoice),
+        },
+        {
+            header: 'Prioritas',
+            className: 'hidden whitespace-nowrap lg:table-cell',
             cell: (invoice) => {
-                const eligibility = editEligibility({ status: invoice.status, orders: invoice.orders });
+                const priority = priorityOf(invoice);
 
-                return eligibility.editable ? (
-                    <Link
-                        className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                        to={`/designer/orders/${invoice.id}/edit`}
-                    >
-                        Edit
-                    </Link>
-                ) : (
-                    <span className="text-light-muted text-sm dark:text-gray-400">Terkunci{eligibility.reason ? ` — ${eligibility.reason}` : ''}</span>
-                );
+                return priority === null ? '-' : <PriorityBadge priority={priority} />;
             },
+        },
+        {
+            header: 'Ubah Item',
+            className: 'hidden lg:table-cell',
+            cell: (invoice) => renderEdit(invoice),
         },
         {
             header: 'Pengambilan',
             sortKey: 'pickup_status',
-            className: 'hidden lg:table-cell',
+            className: 'hidden 2xl:table-cell',
             cell: (invoice) => <PickupStatusBadge status={invoice.pickup_status} />,
         },
         {
             header: 'Total',
             sortKey: 'grand_total',
-            className: 'text-right whitespace-nowrap tabular-nums',
+            className: 'hidden text-right whitespace-nowrap tabular-nums lg:table-cell',
             cell: (invoice) => formatMoney(invoice.grand_total),
-        },
-        {
-            header: 'Aksi',
-            className: 'bg-light-surface border-light-border dark:border-surface-300 dark:bg-surface-700 border-l lg:sticky lg:right-0',
-            cell: (invoice) => (
-                <div className="flex flex-wrap items-center gap-3">
-                    <button
-                        type="button"
-                        className="text-light-text dark:text-gray-200 focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                        onClick={() => setSelectedInvoiceId(invoice.id)}
-                    >
-                        Detail
-                    </button>
-                    <Link
-                        className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                        to={`/orders/${invoice.id}/receipt`}
-                    >
-                        Nota
-                    </Link>
-                </div>
-            ),
         },
     ];
 
@@ -151,6 +217,8 @@ export function DesignerOrdersPage() {
                     })
                 }
                 columns={columns}
+                actions={renderActions}
+                cardBreakpoint="lg"
                 cardActions={
                     <>
                         <div className="grid w-full gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">

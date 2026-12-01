@@ -15,6 +15,7 @@ export interface CartLine {
     width: number;
     length: number;
     quantity: number;
+    priority: number;
 }
 
 /** State formulir draf item sebelum ditambahkan ke keranjang. */
@@ -28,7 +29,10 @@ export interface DraftItemState {
     length: number;
     file_name: string;
     notes: string;
+    priority: number;
 }
+
+export const PRIORITY_OPTIONS = [0, 1, 2, 3, 4, 5];
 
 export const emptyItem: DraftItemState = {
     product_id: '',
@@ -40,6 +44,7 @@ export const emptyItem: DraftItemState = {
     length: 1,
     file_name: '',
     notes: '',
+    priority: 0,
 };
 
 /** Input number menghasilkan string; API menolak string numerik, jadi jumlah dinormalisasi ke integer 1..1000. */
@@ -85,6 +90,7 @@ export function invoiceItemRequestBody(line: CartLine) {
         length: line.length > 0 ? line.length : undefined,
         selected_attributes: line.selected_attributes,
         attribute_quantities: normalizeAttributeCounts(line.attribute_quantities),
+        priority: line.priority,
         is_manual_price: false,
     };
 }

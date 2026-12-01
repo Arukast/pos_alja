@@ -13,8 +13,10 @@ import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { toInputDate } from '../../lib/dates';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
+import { priorityLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
 import { selectableAttributes, selectedAttributeId, setSelectedAttribute, typesForSelection } from './attributeOptions';
+import { PRIORITY_OPTIONS } from './attributeQuantities';
 import { editEligibility } from './editEligibility';
 import { materialForProduct, materialOptionsForEdit } from './materialOptions';
 import { isOrderEditable } from './orderSpecs';
@@ -29,6 +31,7 @@ interface EditableOrderItem {
     width: string;
     length: string;
     selected_attributes: string[];
+    priority: number;
 }
 
 /** Creates a safe draft from a persisted order, preserving dimensions and selected attributes. */
@@ -46,6 +49,7 @@ function editableItem(order: Order): EditableOrderItem {
         width,
         length,
         selected_attributes: order.selected_attributes ?? [],
+        priority: order.priority ?? 0,
     };
 }
 
@@ -243,6 +247,11 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                                     )}
                                     <Input label="Nama file / item" value={item.file_name} error={errors[`items.${index}.file_name`]} onChange={(event) => handleItemChange(index, { file_name: event.target.value })} />
                                     <Input label="Jumlah" type="number" min="0.01" step="0.01" value={item.quantity} error={errors[`items.${index}.quantity`]} onChange={(event) => handleItemChange(index, { quantity: event.target.value })} />
+                                    <Select label="Prioritas" value={item.priority} error={errors[`items.${index}.priority`]} onChange={(event) => handleItemChange(index, { priority: Number(event.target.value) })}>
+                                        {PRIORITY_OPTIONS.map((priority) => (
+                                            <option key={priority} value={priority}>{priority} {priorityLabel(priority)}</option>
+                                        ))}
+                                    </Select>
                                     <Input label="Lebar (m)" type="number" min="0.01" step="0.01" value={item.width} error={errors[`items.${index}.width`]} onChange={(event) => handleItemChange(index, { width: event.target.value })} />
                                     <Input label="Panjang (m)" type="number" min="0.01" step="0.01" value={item.length} error={errors[`items.${index}.length`]} onChange={(event) => handleItemChange(index, { length: event.target.value })} />
                                     {meta?.uses_attributes === false ? null : typesForSelection(

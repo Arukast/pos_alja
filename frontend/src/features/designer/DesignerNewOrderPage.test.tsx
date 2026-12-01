@@ -1,13 +1,17 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
+import type { QuoteOptions } from '../../api/queries';
 import type { Attribute } from '../../api/types';
+import { AuthProvider } from '../../auth/AuthProvider';
 import {
     invoiceItemRequestBody,
     normalizeAttributeCount,
     quoteRequestBody,
 } from './attributeQuantities';
-import { AttributeQuantityInput } from './DesignerNewOrderPage';
+import { AttributeQuantityInput, DesignerNewOrderPage } from './DesignerNewOrderPage';
 
 const countedAttribute: Attribute = {
     id: 'attr-1',
@@ -28,6 +32,29 @@ const uncountedAttribute: Attribute = {
     name: 'Warna',
     material_id: null,
 };
+
+const options: QuoteOptions = {
+    categories: [],
+    products: [],
+    materials: [],
+    attributes: [],
+    attribute_types: [],
+};
+
+function renderNewOrderPage(): string {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(['quote-options'], options);
+
+    return renderToStaticMarkup(
+        <QueryClientProvider client={queryClient}>
+            <AuthProvider>
+                <MemoryRouter initialEntries={['/designer/new-order']}>
+                    <DesignerNewOrderPage />
+                </MemoryRouter>
+            </AuthProvider>
+        </QueryClientProvider>
+    );
+}
 
 describe('DesignerNewOrderPage attribute counts', () => {
     it('renders a bounded Indonesian number input defaulting to 1 for a counted attribute', () => {
@@ -71,6 +98,7 @@ describe('DesignerNewOrderPage attribute counts', () => {
                 length: 1,
                 file_name: '',
                 notes: '',
+                priority: 0,
             },
             { requiresMaterial: true, needsWidth: false, needsLength: false },
             'Reguler'
@@ -101,8 +129,18 @@ describe('DesignerNewOrderPage attribute counts', () => {
             width: 0,
             length: 0,
             quantity: 2,
+            priority: 3,
         });
 
         expect(body.attribute_quantities).toEqual({ 'attr-1': 4 });
+        expect(body.priority).toBe(3);
+    });
+
+    it('renders a Prioritas select with the 0-5 options and defaults to 0', () => {
+        const html = renderNewOrderPage();
+
+        expect(html).toContain('>Prioritas<');
+        expect(html).toMatch(/<option value="0" selected="">0 Normal<\/option>/);
+        expect(html).toMatch(/<option value="5">5 Tinggi<\/option>/);
     });
 });

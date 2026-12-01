@@ -8,10 +8,12 @@ import { CashierPaymentsPage } from '../features/cashier/CashierPaymentsPage';
 import { CashierPickupPage } from '../features/cashier/CashierPickupPage';
 import { DesignerDashboardPage } from '../features/designer/DesignerDashboardPage';
 import { DesignerEditOrderPage } from '../features/designer/DesignerEditOrderPage';
+import { DesignQueuePage } from '../features/designer/DesignQueuePage';
 import { CustomerManagementPage } from '../features/customers/CustomerManagementPage';
 import { DesignerNewOrderPage } from '../features/designer/DesignerNewOrderPage';
 import { DesignerOrdersPage } from '../features/designer/DesignerOrdersPage';
 import { NotFoundPage } from '../features/errors/NotFoundPage';
+import { OrdersPage } from '../features/orders/OrdersPage';
 import {
     BranchesPage,
     OwnerAttributesPage,
@@ -82,6 +84,7 @@ export const router = createBrowserRouter([
                             { path: 'net-profit', element: <NetProfitPage /> },
                             { path: 'expenses', element: <ExpensesPage /> },
                             { path: 'audit', element: <AuditPage /> },
+                            { path: 'orders', element: <OrdersPage /> },
                             { path: 'backups', element: <BackupPage /> },
                             { path: 'users', element: <OwnerUsersPage /> },
                             { path: 'branches', element: <BranchesPage /> },
@@ -105,6 +108,7 @@ export const router = createBrowserRouter([
                             { path: 'base-cost', element: <BaseCostPage /> },
                             { path: 'net-profit', element: <NetProfitPage /> },
                             { path: 'expenses', element: <ExpensesPage /> },
+                            { path: 'orders', element: <OrdersPage /> },
                             { path: 'materials', element: <ManagerMaterialsPage /> },
                             { path: 'purchases', element: <PurchasesPage /> },
                             { path: 'ledgers', element: <ManagerLedgersPage /> },
@@ -141,6 +145,7 @@ export const router = createBrowserRouter([
                             { path: 'new-order', element: <DesignerNewOrderPage /> },
                             { path: 'orders', element: <DesignerOrdersPage /> },
                             { path: 'orders/:id/edit', element: <DesignerEditOrderPage /> },
+                            { path: 'designs', element: <DesignQueuePage /> },
                         ],
                     },
                     {

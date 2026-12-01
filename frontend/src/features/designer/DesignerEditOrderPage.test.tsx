@@ -19,6 +19,10 @@ const invoice: Invoice = {
     status: 0,
     pickup_status: 0,
     pickup_date: null,
+    follow_up: false,
+    follow_up_note: null,
+    cancelled_at: null,
+    cancel_reason: null,
     source: 0,
     discount: '0.00',
     dp_amount: '0.00',
@@ -41,6 +45,10 @@ const invoice: Invoice = {
         ordered_at: '2026-11-27',
         status: 0,
         pickup_status: 0,
+        requires_design: false,
+        design_status: 2,
+        design_approved_at: null,
+        priority: 0,
         is_manual_price: false,
     }],
 };
@@ -124,5 +132,17 @@ describe('DesignerEditOrderPage', () => {
         const html = renderEditPage(savedInvoice, compatibleOptions);
 
         expect(html).toMatch(/<option value="m-kertas"[^>]*>Kertas \(tidak kompatibel\)<\/option>/);
+    });
+
+    it('offers a Prioritas select initialized from the saved order', () => {
+        const prioritizedInvoice: Invoice = {
+            ...invoice,
+            orders: [{ ...(invoice.orders ?? [])[0], priority: 3 }],
+        };
+
+        const html = renderEditPage(prioritizedInvoice);
+
+        expect(html).toContain('>Prioritas<');
+        expect(html).toMatch(/<option value="3" selected="">3 Sedang<\/option>/);
     });
 });
