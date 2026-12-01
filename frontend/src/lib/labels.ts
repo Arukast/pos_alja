@@ -61,6 +61,18 @@ const expenseTypes: Record<string, string> = {
     modal: 'Modal',
 };
 
+// Canonical API values stay English (App\Support\ExpenseCategory); only the display label is Indonesian.
+// Legacy imported rows keep free-text categories, so unknown values fall through unchanged.
+const expenseCategories: Record<string, string> = {
+    'Petty Cash': 'Kas Kecil',
+    Salary: 'Gaji',
+    Supplies: 'Perlengkapan',
+    Maintenance: 'Perawatan',
+    Utilities: 'Listrik & Air',
+    Office: 'Operasional Kantor',
+    Other: 'Lainnya',
+};
+
 const ledgerTypes: Record<string, string> = {
     initial: 'Stok Awal',
     purchase: 'Pembelian',
@@ -107,6 +119,14 @@ export function attributeTypeLabel(type: string): string {
 
 export function expenseTypeLabel(type: string): string {
     return expenseTypes[type] ?? type;
+}
+
+export function expenseCategoryLabel(category: string | null | undefined): string {
+    if (!category) {
+        return '-';
+    }
+
+    return expenseCategories[category] ?? category;
 }
 
 export function priorityLabel(priority: number): string {

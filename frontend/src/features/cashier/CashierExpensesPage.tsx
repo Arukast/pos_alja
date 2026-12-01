@@ -5,7 +5,7 @@ import type { Expense } from '../../api/types';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Toast } from '../../components/ui/Toast';
 import { formatDate } from '../../lib/dates';
-import { expenseTypeLabel } from '../../lib/labels';
+import { expenseCategoryLabel, expenseTypeLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
 import { ExpenseForm, PETTY_CASH_CATEGORIES } from '../expenses/ExpenseForm';
 
@@ -21,7 +21,7 @@ export function CashierExpensesPage() {
                 <>
                     {formatDate(expense.incurred_at)}
                     <span className="text-light-muted mt-1 block text-xs lg:hidden">
-                        {expense.category}
+                        {expenseCategoryLabel(expense.category)}
                     </span>
                     <span className="text-light-muted mt-1 block text-xs lg:hidden">
                         {expense.description ?? '-'}
@@ -34,7 +34,7 @@ export function CashierExpensesPage() {
             header: 'Kategori',
             sortKey: 'category',
             className: 'hidden lg:table-cell',
-            cell: (expense) => expense.category,
+            cell: (expense) => expenseCategoryLabel(expense.category),
         },
         {
             header: 'Deskripsi',

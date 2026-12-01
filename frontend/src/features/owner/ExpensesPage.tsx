@@ -15,6 +15,7 @@ import { Toast } from '../../components/ui/Toast';
 import { useBranches } from '../../hooks/useBranches';
 import { useReportExport } from '../../hooks/useReportExport';
 import { formatDate, todayIso } from '../../lib/dates';
+import { expenseCategoryLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
 import { EXPENSE_CATEGORIES, ExpenseForm } from '../expenses/ExpenseForm';
 
@@ -104,7 +105,7 @@ export function ExpensesPage() {
                             value={formatMoney(query.data.expenses_total)}
                         />
                         {categories.slice(0, 3).map(([category, total]) => (
-                            <StatCard key={category} label={category} value={formatMoney(total)} />
+                            <StatCard key={category} label={expenseCategoryLabel(category)} value={formatMoney(total)} />
                         ))}
                     </div>
 
@@ -131,7 +132,7 @@ export function ExpensesPage() {
                                             <TableRow key={expense.id}>
                                                 <TableCell>{formatDate(expense.incurred_at)}</TableCell>
                                                 <TableCell>{expense.cashier_name ?? '-'}</TableCell>
-                                                <TableCell>{expense.category}</TableCell>
+                                                <TableCell>{expenseCategoryLabel(expense.category)}</TableCell>
                                                 <TableCell>{expense.description ?? '-'}</TableCell>
                                                 <TableCell className="text-right tabular-nums whitespace-nowrap">
                                                     {formatMoney(expense.amount)}

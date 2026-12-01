@@ -8,7 +8,7 @@ import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { todayIso } from '../../lib/dates';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
-import { expenseTypeLabel } from '../../lib/labels';
+import { expenseCategoryLabel, expenseTypeLabel } from '../../lib/labels';
 
 /** Mirrors App\Support\ExpenseCategory::VALUES so the server never rejects an offered option. */
 export const EXPENSE_CATEGORIES = [
@@ -101,7 +101,7 @@ export function ExpenseForm({ categories, branches, defaultBranchId, onSaved }: 
                 >
                     {categories.map((category) => (
                         <option key={category} value={category}>
-                            {category}
+                            {expenseCategoryLabel(category)}
                         </option>
                     ))}
                 </Select>

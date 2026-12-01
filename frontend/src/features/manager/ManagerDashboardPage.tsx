@@ -10,6 +10,7 @@ import { Spinner } from '../../components/ui/Spinner';
 import { StatCard } from '../../components/ui/StatCard';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
 import { formatDate } from '../../lib/dates';
+import { expenseCategoryLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
 import { ledgerQuantity, quantityWithUnit } from '../../lib/units';
 
@@ -215,7 +216,7 @@ export function ManagerDashboardPage() {
                                                 <TableRow key={expense.id}>
                                                     <TableCell>{formatDate(expense.incurred_at)}</TableCell>
                                                     <TableCell>{expense.description ?? '-'}</TableCell>
-                                                    <TableCell>{expense.category}</TableCell>
+                                                    <TableCell>{expenseCategoryLabel(expense.category)}</TableCell>
                                                     <TableCell className="text-right tabular-nums whitespace-nowrap">
                                                         {formatMoney(expense.amount)}
                                                     </TableCell>

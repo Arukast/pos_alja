@@ -32,6 +32,16 @@ describe('ExpenseForm categories', () => {
         expect(EXPENSE_CATEGORIES).toContain('Salary');
     });
 
+    it('labels categories in Indonesian while sending the canonical value', () => {
+        const html = renderForm(<ExpenseForm categories={EXPENSE_CATEGORIES} />);
+
+        expect(html).toContain('>Kas Kecil<');
+        expect(html).toContain('>Listrik &amp; Air<');
+        expect(html).toContain('>Operasional Kantor<');
+        expect(html).toContain('value="Petty Cash"');
+        expect(html).toContain('value="Utilities"');
+    });
+
     it('renders the branch selector only when branches are supplied', () => {
         const withBranches = renderForm(
             <ExpenseForm

@@ -230,7 +230,7 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
 - **Status:** Built (2026-11-30).
 - **Acceptance criteria:**
   - Fields: amount, type (`modal` or `laba`), incurred date, category, description.
-  - Categories are a fixed list (`App\Support\ExpenseCategory`): `Petty Cash`, `Salary`, `Supplies`, `Maintenance`, `Utilities`, `Office`, `Other`. Any value outside the list returns 422.
+  - Categories are a fixed list (`App\Support\ExpenseCategory`): `Petty Cash`, `Salary`, `Supplies`, `Maintenance`, `Utilities`, `Office`, `Other`. Any value outside the list returns 422. The SPA displays these as `Kas Kecil`, `Gaji`, `Perlengkapan`, `Perawatan`, `Listrik & Air`, `Operasional Kantor`, `Lainnya` without changing the stored or transported value.
   - A cashier must send `category = Petty Cash`; any other value returns 422. Owner and Branch Manager may send any listed category and an omitted category is stored as `Office`.
   - An owner must send `branch_id`; a manager or cashier writes to their own branch and an explicit other branch returns 403. A branchless manager or cashier is denied.
   - The expense stores the actor's name snapshot in `expenses.cashier_name` and returns it as `cashier_name`; there is no `recorded_by_name` column.
