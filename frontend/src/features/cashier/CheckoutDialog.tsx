@@ -10,6 +10,15 @@ import { Select } from '../../components/ui/Select';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { paymentMethodLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
+import {
+    cashReceivedError,
+    dpAmountError,
+    firstDpMinimum,
+    settlementCashField,
+    settlementCashPayload,
+    settlementCashValue,
+    visibleFieldError,
+} from './paymentRules';
 
 type Mode = 'down_payment' | 'settlement';
 
@@ -34,12 +43,24 @@ export function CheckoutDialog({
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [notice, setNotice] = useState<string | null>(null);
 
+    const isFirstDp = Number(invoice.dp_amount) === 0;
+    const minimum = isFirstDp ? firstDpMinimum(invoice.grand_total) : 0;
+    const isCash = method === 'Cash';
+
     const refresh = () => {
         void queryClient.invalidateQueries({ queryKey: ['invoices'] });
         void queryClient.invalidateQueries({ queryKey: ['cashier', 'invoices'] });
         void queryClient.invalidateQueries({ queryKey: ['designer', 'invoices'] });
         void queryClient.invalidateQueries({ queryKey: ['cashier', 'pickup'] });
         void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    };
+
+    const handleApiError = (error: unknown) => {
+        const mapped = mapApiErrors(error);
+        const visibleError = visibleFieldError(mode, method, mapped);
+
+        setErrors(mapped);
+        setNotice(visibleError ? null : errorMessage(error));
     };
 
     const downPayment = useMutation({
@@ -52,10 +73,7 @@ export function CheckoutDialog({
             refresh();
             onClose();
         },
-        onError: (error) => {
-            setErrors(mapApiErrors(error));
-            setNotice(errorMessage(error));
-        },
+        onError: handleApiError,
     });
 
     const settle = useMutation({
@@ -63,24 +81,37 @@ export function CheckoutDialog({
             api.settle(invoice.id, {
                 discount: Number(discount),
                 payment_method: method,
-                cash_received: cashReceived === '' ? null : Number(cashReceived),
+                cash_received: settlementCashPayload(method, cashReceived, settlementAmount),
             }),
         onSuccess: () => {
             refresh();
             onClose();
         },
-        onError: (error) => {
-            setErrors(mapApiErrors(error));
-            setNotice(errorMessage(error));
-        },
+        onError: handleApiError,
     });
 
     const submit = () => {
         setErrors({});
         setNotice(null);
         if (mode === 'down_payment') {
+            const error = dpAmountError(amount, minimum);
+
+            if (error) {
+                setErrors({ amount: error });
+
+                return;
+            }
+
             downPayment.mutate();
         } else {
+            const error = isCash ? cashReceivedError(cashReceived, settlementAmount) : null;
+
+            if (error) {
+                setErrors({ cash_received: error });
+
+                return;
+            }
+
             settle.mutate();
         }
     };
@@ -94,7 +125,8 @@ export function CheckoutDialog({
     // Display only: the server recomputes the settlement amount from receivable minus discount.
     const receivable = Number(invoice.accounts_receivable);
     const discountValue = Number(discount) || 0;
-    const settlementAmount = Math.max(0, receivable - discountValue);
+    const settlementAmount = Math.round(Math.max(0, receivable - discountValue) * 100) / 100;
+    const field = settlementCashField(method, settlementAmount);
     const cashValue = Number(cashReceived);
     // A discount larger than the receivable is rejected by the server, so there is no honest change to show.
     const change =
@@ -106,7 +138,11 @@ export function CheckoutDialog({
         <Select
             label="Metode pembayaran"
             value={method}
-            onChange={(event) => setMethod(event.target.value)}
+            onChange={(event) => {
+                setMethod(event.target.value);
+                setErrors((current) => ({ ...current, cash_received: '' }));
+                setNotice(null);
+            }}
         >
             <option value="Cash">{paymentMethodLabel('Cash')}</option>
             <option value="Transfer">{paymentMethodLabel('Transfer')}</option>
@@ -206,12 +242,21 @@ export function CheckoutDialog({
                         <Input
                             label="Jumlah Pembayaran"
                             type="number"
-                            min="0"
+                            min={minimum}
+                            required
                             inputMode="numeric"
                             className="text-right tabular-nums"
                             value={amount}
                             error={errors.amount}
-                            onChange={(event) => setAmount(event.target.value)}
+                            hint={
+                                isFirstDp
+                                    ? `Minimal ${formatMoney(minimum)} (70% dari total pesanan).`
+                                    : undefined
+                            }
+                            onChange={(event) => {
+                                setAmount(event.target.value);
+                                setErrors((current) => ({ ...current, amount: '' }));
+                            }}
                         />
                         {methodField}
                     </>
@@ -225,21 +270,29 @@ export function CheckoutDialog({
                             className="text-right tabular-nums"
                             value={discount}
                             error={errors.discount}
-                            onChange={(event) => setDiscount(event.target.value)}
+                            onChange={(event) => {
+                                setDiscount(event.target.value);
+                                setErrors((current) => ({ ...current, discount: '' }));
+                            }}
                         />
                         {methodField}
                         <Input
-                            label="Uang diterima"
+                            label={field.label}
                             type="number"
                             min="0"
                             inputMode="numeric"
                             className="text-right tabular-nums"
-                            value={cashReceived}
-                            error={errors.cash_received}
-                            onChange={(event) => setCashReceived(event.target.value)}
-                            hint="Opsional."
+                            value={settlementCashValue(method, cashReceived, settlementAmount)}
+                            error={isCash ? errors.cash_received : undefined}
+                            onChange={(event) => {
+                                setCashReceived(event.target.value);
+                                setErrors((current) => ({ ...current, cash_received: '' }));
+                            }}
+                            required={field.required}
+                            readOnly={field.readOnly}
+                            hint={field.hint}
                         />
-                        {change !== null ? (
+                        {field.showChange && change !== null ? (
                             <div className="flex items-center justify-between rounded-xl border border-light-border bg-light-surface-2 px-4 py-2.5 text-sm dark:border-surface-300 dark:bg-surface-600">
                                 <span
                                     className={

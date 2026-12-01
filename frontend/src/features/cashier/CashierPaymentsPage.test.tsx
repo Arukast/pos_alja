@@ -73,4 +73,15 @@ describe('CashierPaymentsPage payment queue', () => {
         expect(html).toContain('INV-UNPAID');
         expect(html).toContain('INV-PAID');
     });
+
+    it('shows collected DP in a sortable column and renders zero DP as Rp 0', () => {
+        const html = renderPage([
+            invoice({ id: 'inv-dp', invoice_number: 'INV-DP', dp_amount: '70000.00' }),
+            invoice({ id: 'inv-zero', invoice_number: 'INV-ZERO', dp_amount: '0.00' }),
+        ]);
+
+        expect(html).toContain('Urutkan DP');
+        expect(html).toContain('>Rp 70.000</td>');
+        expect(html).toContain('>Rp 0</td>');
+    });
 });

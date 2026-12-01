@@ -304,6 +304,7 @@ class CancellationApiTest extends TestCase
         $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
                 'payment_method' => 'Cash',
+                'cash_received' => 0,
             ])
             ->assertStatus(422)
             ->assertJsonPath('errors.invoice.0', self::CANCELLED_MESSAGE);

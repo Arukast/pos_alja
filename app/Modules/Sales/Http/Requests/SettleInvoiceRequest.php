@@ -25,7 +25,7 @@ final class SettleInvoiceRequest extends FormRequest
         return [
             'discount' => ['nullable', 'numeric', 'min:0'],
             'payment_method' => ['required', 'string', 'in:Cash,Transfer,QRIS'],
-            'cash_received' => ['nullable', 'numeric', 'min:0'],
+            'cash_received' => ['required', 'numeric', 'min:0'],
         ];
     }
 }

@@ -15,6 +15,8 @@ use Illuminate\Validation\ValidationException;
 
 final class RegisterDownPayment
 {
+    private const FIRST_DP_MIN_RATE = 0.7;
+
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
@@ -47,6 +49,16 @@ final class RegisterDownPayment
                 throw ValidationException::withMessages([
                     'amount' => 'Jumlah pembayaran harus lebih besar dari nol.',
                 ]);
+            }
+
+            if ((float) $locked->dp_amount === 0.0) {
+                $minimum = round((float) $locked->grand_total * self::FIRST_DP_MIN_RATE, 2);
+
+                if ($amount + 0.001 < $minimum) {
+                    throw ValidationException::withMessages([
+                        'amount' => 'DP pertama minimal 70% dari total pesanan.',
+                    ]);
+                }
             }
 
             if ($amount > $receivable + 0.001) {
