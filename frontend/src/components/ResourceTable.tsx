@@ -67,7 +67,8 @@ export function ResourceTable<T extends { id: string }>({
     useEffect(() => {
         // eslint-disable-next-line react/set-state-in-effect
         setPage(1);
-        setSort(null);
+        setSort(initialSort ?? null);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [keySignature]);
 
     const columnCount = columns.length + (expandedRow ? 1 : 0) + (actions ? 1 : 0);

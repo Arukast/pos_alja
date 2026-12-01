@@ -98,7 +98,7 @@ describe('DesignerNewOrderPage attribute counts', () => {
                 length: 1,
                 file_name: '',
                 notes: '',
-                priority: 0,
+                priority: 1,
             },
             { requiresMaterial: true, needsWidth: false, needsLength: false },
             'Reguler'
@@ -136,11 +136,12 @@ describe('DesignerNewOrderPage attribute counts', () => {
         expect(body.priority).toBe(3);
     });
 
-    it('renders a Prioritas select with the 0-5 options and defaults to 0', () => {
+    it('renders a Prioritas select with the five levels and defaults to 1', () => {
         const html = renderNewOrderPage();
 
         expect(html).toContain('>Prioritas<');
-        expect(html).toMatch(/<option value="0" selected="">0 Normal<\/option>/);
-        expect(html).toMatch(/<option value="5">5 Tinggi<\/option>/);
+        expect(html).toMatch(/<option value="1" selected="">1 Sangat Rendah<\/option>/);
+        expect(html).toMatch(/<option value="5">5 Sangat Tinggi<\/option>/);
+        expect(html).not.toContain('<option value="0">');
     });
 });

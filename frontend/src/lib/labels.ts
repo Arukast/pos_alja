@@ -109,28 +109,28 @@ export function expenseTypeLabel(type: string): string {
     return expenseTypes[type] ?? type;
 }
 
+const priorityLabels: Record<number, string> = {
+    1: 'Sangat Rendah',
+    2: 'Rendah',
+    3: 'Sedang',
+    4: 'Tinggi',
+    5: 'Sangat Tinggi',
+};
+
+const priorityTones: Record<number, BadgeTone> = {
+    1: 'neutral',
+    2: 'info',
+    3: 'warning',
+    4: 'violet',
+    5: 'danger',
+};
+
 export function priorityLabel(priority: number): string {
-    if (priority <= 0) {
-        return 'Normal';
-    }
-
-    if (priority <= 2) {
-        return 'Rendah';
-    }
-
-    return priority === 3 ? 'Sedang' : 'Tinggi';
+    return priorityLabels[priority] ?? String(priority);
 }
 
 export function priorityTone(priority: number): BadgeTone {
-    if (priority <= 0) {
-        return 'neutral';
-    }
-
-    if (priority <= 2) {
-        return 'info';
-    }
-
-    return priority === 3 ? 'warning' : 'danger';
+    return priorityTones[priority] ?? 'neutral';
 }
 
 export function listCardTitle(title: string): string {

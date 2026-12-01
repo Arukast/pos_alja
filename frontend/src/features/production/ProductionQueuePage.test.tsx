@@ -38,7 +38,7 @@ const waiting: ProductionQueueItem = {
     ...actionable,
     id: 'order-2',
     file_name: 'kartu_nama.pdf',
-    priority: 0,
+    priority: 1,
     is_actionable: false,
     blocked_reasons: ['payment', 'design'],
     requires_design: true,

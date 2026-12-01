@@ -127,22 +127,28 @@ describe('expenseTypeLabel', () => {
 });
 
 describe('priorityLabel', () => {
-    it('maps the stored 0-5 priority to Indonesian bands', () => {
-        expect(priorityLabel(0)).toBe('Normal');
-        expect(priorityLabel(1)).toBe('Rendah');
+    it('labels each of the five exact priority levels', () => {
+        expect(priorityLabel(1)).toBe('Sangat Rendah');
         expect(priorityLabel(2)).toBe('Rendah');
         expect(priorityLabel(3)).toBe('Sedang');
         expect(priorityLabel(4)).toBe('Tinggi');
-        expect(priorityLabel(5)).toBe('Tinggi');
+        expect(priorityLabel(5)).toBe('Sangat Tinggi');
+    });
+
+    it('never renders a valid level for an unknown priority', () => {
+        const labels = ['Sangat Rendah', 'Rendah', 'Sedang', 'Tinggi', 'Sangat Tinggi'];
+
+        expect(labels).not.toContain(priorityLabel(0));
+        expect(labels).not.toContain(priorityLabel(6));
     });
 });
 
 describe('priorityTone', () => {
-    it('maps each priority band to a badge tone', () => {
-        expect(priorityTone(0)).toBe('neutral');
-        expect(priorityTone(2)).toBe('info');
-        expect(priorityTone(3)).toBe('warning');
-        expect(priorityTone(5)).toBe('danger');
+    it('maps each priority level to a distinct badge tone', () => {
+        const tones = [1, 2, 3, 4, 5].map((priority) => priorityTone(priority));
+
+        expect(tones).toEqual(['neutral', 'info', 'warning', 'violet', 'danger']);
+        expect(new Set(tones).size).toBe(5);
     });
 });
 
