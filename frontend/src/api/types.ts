@@ -291,8 +291,10 @@ export interface Expense {
     amount: string;
     description: string | null;
     cashier_name: string | null;
-    type: string;
     category: string;
+    payment_method: string;
+    voided_at: string | null;
+    void_reason: string | null;
 }
 
 export interface ProductionQueueItem {
@@ -560,6 +562,7 @@ export interface NetProfitReport {
 export interface ExpenseReport {
     expenses_total: string;
     by_category: Record<string, string>;
+    by_payment_method: Record<string, string>;
     expenses: Expense[];
 }
 

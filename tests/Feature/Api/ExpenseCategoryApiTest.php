@@ -47,27 +47,38 @@ class ExpenseCategoryApiTest extends TestCase
         $this->designer = $this->user('designer', $this->branchOne);
     }
 
-    public function test_cashier_can_record_petty_cash(): void
+    public function test_cashier_can_record_any_canonical_category(): void
     {
-        $this->actingAs($this->cashier)
-            ->postJson('/api/v1/expenses', $this->payload([
-                'category' => ExpenseCategory::PETTY_CASH,
-            ]))
-            ->assertCreated()
-            ->assertJsonPath('expense.category', ExpenseCategory::PETTY_CASH)
-            ->assertJsonPath('expense.branch_id', $this->branchOne->id);
+        foreach (ExpenseCategory::VALUES as $category) {
+            $this->actingAs($this->cashier)
+                ->postJson('/api/v1/expenses', $this->payload([
+                    'category' => $category,
+                ]))
+                ->assertCreated()
+                ->assertJsonPath('expense.category', $category);
 
-        $this->assertDatabaseHas('expenses', [
-            'branch_id' => $this->branchOne->id,
-            'category' => ExpenseCategory::PETTY_CASH,
-        ]);
+            $this->assertDatabaseHas('expenses', [
+                'branch_id' => $this->branchOne->id,
+                'category' => $category,
+            ]);
+        }
     }
 
-    public function test_cashier_other_listed_category_is_rejected(): void
+    public function test_petty_cash_category_is_rejected_for_every_role(): void
     {
-        $this->actingAs($this->cashier)
+        foreach ([$this->cashier, $this->manager] as $user) {
+            $this->actingAs($user)
+                ->postJson('/api/v1/expenses', $this->payload([
+                    'category' => 'Petty Cash',
+                ]))
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('category');
+        }
+
+        $this->actingAs($this->owner)
             ->postJson('/api/v1/expenses', $this->payload([
-                'category' => 'Supplies',
+                'category' => 'Petty Cash',
+                'branch_id' => $this->branchOne->id,
             ]))
             ->assertStatus(422)
             ->assertJsonValidationErrors('category');
@@ -83,6 +94,47 @@ class ExpenseCategoryApiTest extends TestCase
             ->assertJsonValidationErrors('category');
 
         $this->assertDatabaseCount('expenses', 0);
+    }
+
+    public function test_cashier_payment_method_is_restricted_to_cash(): void
+    {
+        foreach (['Transfer', 'QRIS'] as $method) {
+            $this->actingAs($this->cashier)
+                ->postJson('/api/v1/expenses', $this->payload([
+                    'category' => 'Supplies',
+                    'payment_method' => $method,
+                ]))
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('payment_method');
+        }
+
+        foreach ([null, 'Cash'] as $method) {
+            $payload = $this->payload(['category' => 'Supplies']);
+            if ($method !== null) {
+                $payload['payment_method'] = $method;
+            }
+
+            $this->actingAs($this->cashier)
+                ->postJson('/api/v1/expenses', $payload)
+                ->assertCreated()
+                ->assertJsonPath('expense.payment_method', 'Cash');
+        }
+    }
+
+    public function test_owner_and_manager_accept_transfer_and_qris(): void
+    {
+        foreach (['Transfer', 'QRIS'] as $method) {
+            foreach ([$this->manager, $this->owner] as $user) {
+                $this->actingAs($user)
+                    ->postJson('/api/v1/expenses', $this->payload([
+                        'category' => 'Supplies',
+                        'payment_method' => $method,
+                        'branch_id' => $user->role === 'owner' ? $this->branchOne->id : null,
+                    ]))
+                    ->assertCreated()
+                    ->assertJsonPath('expense.payment_method', $method);
+            }
+        }
     }
 
     public function test_owner_and_manager_can_use_any_listed_category(): void
@@ -151,7 +203,7 @@ class ExpenseCategoryApiTest extends TestCase
 
         $this->actingAs($this->cashier)
             ->postJson('/api/v1/expenses', $this->payload([
-                'category' => ExpenseCategory::PETTY_CASH,
+                'category' => 'Supplies',
             ]))
             ->assertCreated()
             ->assertJsonPath('expense.branch_id', $this->branchOne->id);
@@ -241,7 +293,7 @@ class ExpenseCategoryApiTest extends TestCase
         foreach ([$this->production, $this->designer] as $user) {
             $this->actingAs($user)
                 ->postJson('/api/v1/expenses', $this->payload([
-                    'category' => ExpenseCategory::PETTY_CASH,
+                    'category' => 'Supplies',
                 ]))
                 ->assertForbidden();
         }
@@ -257,7 +309,6 @@ class ExpenseCategoryApiTest extends TestCase
     {
         return array_merge([
             'amount' => 15000,
-            'type' => 'laba',
             'incurred_at' => now()->toDateString(),
             'description' => 'Pengeluaran',
         ], $overrides);

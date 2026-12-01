@@ -120,6 +120,7 @@ final class DashboardQuery
         $expenses = $branchId === null
             ? Expense::query()->whereRaw('1 = 0')->get()
             : Expense::query()
+                ->notVoided()
                 ->with('branch')
                 ->where('branch_id', $branchId)
                 ->orderByDesc('incurred_at')
@@ -176,6 +177,7 @@ final class DashboardQuery
         $expenses = $branchId === null
             ? Expense::query()->whereRaw('1 = 0')->get()
             : Expense::query()
+                ->notVoided()
                 ->with('branch')
                 ->where('branch_id', $branchId)
                 ->orderByDesc('incurred_at')
@@ -203,6 +205,7 @@ final class DashboardQuery
             ),
             'expenses_today' => $branchId === null ? '0.00' : Decimal::money(
                 Expense::query()
+                    ->notVoided()
                     ->where('branch_id', $branchId)
                     ->whereDate('incurred_at', now()->toDateString())
                     ->sum('amount')

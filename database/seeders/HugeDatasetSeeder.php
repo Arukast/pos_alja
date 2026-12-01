@@ -282,11 +282,11 @@ class HugeDatasetSeeder extends Seeder
             $purchaseQuantities = [100, 200, 400, 1000];
             $suppliers = ['CV Sinar Abadi', 'PT Kertas Nusantara', 'Toko Bangunan Jaya'];
             $expenses = [
-                ['description' => 'Pembelian kertas HVS', 'category' => 'Bahan Baku'],
-                ['description' => 'Pembayaran listrik toko', 'category' => 'Listrik & Air'],
+                ['description' => 'Pembelian kertas HVS', 'category' => 'Supplies'],
+                ['description' => 'Pembayaran listrik toko', 'category' => 'Utilities'],
                 ['description' => 'Perbaikan mesin cetak', 'category' => 'Maintenance'],
                 ['description' => 'Transport pengiriman pesanan', 'category' => 'Transport'],
-                ['description' => 'Bahan pembersih toko', 'category' => 'Operasional'],
+                ['description' => 'Bahan pembersih toko', 'category' => 'Office'],
             ];
             $expenseAmounts = [25000, 50000, 75000, 100000, 125000];
 
@@ -389,7 +389,6 @@ class HugeDatasetSeeder extends Seeder
                                 [
                                     'amount' => Decimal::money($simulation->pick($expenseAmounts)),
                                     'cashier_name' => $staff[$code]['manager'][0]->name,
-                                    'type' => 'modal',
                                     'category' => $expense['category'],
                                 ]
                             );

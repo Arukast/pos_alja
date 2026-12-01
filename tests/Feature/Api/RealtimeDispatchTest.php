@@ -6,6 +6,7 @@ namespace Tests\Feature\Api;
 
 use App\Events\OrderUpdated;
 use App\Models\Branch;
+use App\Models\Expense;
 use App\Models\Material;
 use App\Models\ProductCategory;
 use App\Models\User;
@@ -50,12 +51,37 @@ class RealtimeDispatchTest extends TestCase
         $this->actingAs($cashier)
             ->postJson('/api/v1/expenses', [
                 'amount' => 10000,
-                'type' => 'laba',
                 'incurred_at' => now()->toDateString(),
                 'description' => 'Test expense',
-                'category' => 'Petty Cash',
+                'category' => 'Salary',
             ])
             ->assertCreated();
+
+        Event::assertDispatched(
+            OrderUpdated::class,
+            fn (OrderUpdated $event) => $event->branchId === $branch->id
+        );
+    }
+
+    public function test_void_broadcasts_order_updated_for_the_expense_branch(): void
+    {
+        Event::fake([OrderUpdated::class]);
+
+        $branch = Branch::create([
+            'name' => 'Branch One',
+            'code' => Str::upper(Str::random(6)),
+        ]);
+        $manager = User::factory()->create(['role' => 'manager', 'branch_id' => $branch->id]);
+        $expense = Expense::create([
+            'branch_id' => $branch->id,
+            'incurred_at' => now()->toDateString(),
+            'amount' => 25000,
+            'category' => 'Salary',
+        ]);
+
+        $this->actingAs($manager)
+            ->postJson("/api/v1/expenses/{$expense->id}/void", ['reason' => 'Salah input'])
+            ->assertOk();
 
         Event::assertDispatched(
             OrderUpdated::class,
@@ -109,9 +135,8 @@ class RealtimeDispatchTest extends TestCase
         $this->actingAs($cashier)
             ->postJson('/api/v1/expenses', [
                 'amount' => 0,
-                'type' => 'laba',
                 'incurred_at' => now()->toDateString(),
-                'category' => 'Petty Cash',
+                'category' => 'Salary',
             ])
             ->assertStatus(422);
 

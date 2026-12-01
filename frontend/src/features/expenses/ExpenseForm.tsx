@@ -8,35 +8,43 @@ import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { todayIso } from '../../lib/dates';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
-import { expenseTypeLabel } from '../../lib/labels';
+import { expenseCategoryLabel, paymentMethodLabel } from '../../lib/labels';
 
 /** Mirrors App\Support\ExpenseCategory::VALUES so the server never rejects an offered option. */
 export const EXPENSE_CATEGORIES = [
-    'Petty Cash',
     'Salary',
     'Supplies',
     'Maintenance',
     'Utilities',
     'Office',
+    'Rent',
+    'Transport',
+    'Marketing',
     'Other',
 ] as const;
 
-/** Cashiers may only record petty cash; the server enforces the same restriction. */
-export const PETTY_CASH_CATEGORIES: readonly string[] = ['Petty Cash'];
+export const EXPENSE_PAYMENT_METHODS = ['Cash', 'Transfer', 'QRIS'] as const;
 
 export interface ExpenseFormProps {
     categories: readonly string[];
+    paymentMethods?: readonly string[];
     branches?: ReadonlyArray<{ id: string; name: string }>;
     defaultBranchId?: string;
     onSaved?: (expense: Expense) => void;
 }
 
-export function ExpenseForm({ categories, branches, defaultBranchId, onSaved }: ExpenseFormProps) {
+export function ExpenseForm({
+    categories,
+    paymentMethods,
+    branches,
+    defaultBranchId,
+    onSaved,
+}: ExpenseFormProps) {
     const queryClient = useQueryClient();
     const [form, setForm] = useState({
         amount: '',
-        type: 'laba',
-        category: categories[0] ?? 'Petty Cash',
+        category: categories[0] ?? 'Salary',
+        payment_method: paymentMethods?.[0] ?? 'Cash',
         description: '',
         incurred_at: todayIso(),
         branch_id: defaultBranchId ?? '',
@@ -47,8 +55,9 @@ export function ExpenseForm({ categories, branches, defaultBranchId, onSaved }: 
         mutationFn: () =>
             api.createExpense({
                 amount: Number(form.amount),
-                type: form.type,
                 category: form.category,
+                payment_method:
+                    paymentMethods && paymentMethods.length > 1 ? form.payment_method : 'Cash',
                 description: form.description,
                 incurred_at: form.incurred_at,
                 ...(branches ? { branch_id: form.branch_id } : {}),
@@ -85,14 +94,6 @@ export function ExpenseForm({ categories, branches, defaultBranchId, onSaved }: 
                     onChange={(event) => setForm({ ...form, amount: event.target.value })}
                 />
                 <Select
-                    label="Tipe"
-                    value={form.type}
-                    onChange={(event) => setForm({ ...form, type: event.target.value })}
-                >
-                    <option value="laba">{expenseTypeLabel('laba')}</option>
-                    <option value="modal">{expenseTypeLabel('modal')}</option>
-                </Select>
-                <Select
                     label="Kategori"
                     required
                     value={form.category}
@@ -101,10 +102,30 @@ export function ExpenseForm({ categories, branches, defaultBranchId, onSaved }: 
                 >
                     {categories.map((category) => (
                         <option key={category} value={category}>
-                            {category}
+                            {expenseCategoryLabel(category)}
                         </option>
                     ))}
                 </Select>
+                {paymentMethods && paymentMethods.length > 1 ? (
+                    <Select
+                        label="Metode"
+                        value={form.payment_method}
+                        error={errors.payment_method}
+                        onChange={(event) =>
+                            setForm({ ...form, payment_method: event.target.value })
+                        }
+                    >
+                        {paymentMethods.map((method) => (
+                            <option key={method} value={method}>
+                                {paymentMethodLabel(method)}
+                            </option>
+                        ))}
+                    </Select>
+                ) : (
+                    <p className="text-light-muted self-center text-sm dark:text-gray-400">
+                        Kas Kecil (Tunai)
+                    </p>
+                )}
                 <Input
                     label="Tanggal"
                     type="date"

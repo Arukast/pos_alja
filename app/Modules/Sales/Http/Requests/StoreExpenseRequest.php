@@ -6,6 +6,7 @@ namespace App\Modules\Sales\Http\Requests;
 
 use App\Models\Expense;
 use App\Support\ExpenseCategory;
+use App\Support\PaymentMethod;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -50,12 +51,14 @@ final class StoreExpenseRequest extends FormRequest
 
         return [
             'amount' => ['required', 'numeric', 'gt:0'],
-            'type' => ['required', 'string', 'in:laba,modal'],
             'incurred_at' => ['required', 'date'],
             'description' => ['nullable', 'string', 'max:1000'],
             'category' => $isOwner || $isManager
                 ? ['nullable', 'string', Rule::in(ExpenseCategory::VALUES)]
-                : ['required', 'string', Rule::in([ExpenseCategory::PETTY_CASH])],
+                : ['required', 'string', Rule::in(ExpenseCategory::VALUES)],
+            'payment_method' => ['nullable', 'string', Rule::in(
+                $actor?->role === 'cashier' ? [PaymentMethod::CASH] : PaymentMethod::VALUES
+            )],
             'branch_id' => [
                 $isOwner ? 'required' : 'nullable',
                 'uuid',

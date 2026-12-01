@@ -276,6 +276,20 @@ The last two migrations are irreversible: every `pricing` and `attribute_pricing
 
 Before deploying to any database that may hold matrix rows, take a verified backup (`pg_dump -Fc <database>` or a verified equivalent), confirm it restores to a scratch database, record the dump location and verification result, and get Owner approval. If a verified backup is absent, stop the deploy. Run the backend and migration first, then the SPA: the old SPA shows `Matriks Harga` and sends `pricing_id`, so it cannot operate against the new API. Rollback requires restoring the verified dump; a partial `migrate:rollback` does not recover data.
 
+### Expense Accounting Fixes (Irreversible Drop And Lossy Normalization)
+
+Three new migrations run in filename order:
+
+1. `2026_12_01_000001_add_payment_method_and_drop_type_from_expenses_table.php` adds `payment_method` (`string(20)`, NOT NULL, default `Cash`) and drops `type` in a separate `Schema::table` closure so SQLite rebuilds the table safely. `down()` re-adds `type` with default `laba` and drops `payment_method`; the original values are not recoverable.
+2. `2026_12_01_000002_add_void_columns_to_expenses_table.php` adds nullable `voided_at`, nullable `voided_by` (UUID FK to `users` with `nullOnDelete`), and nullable `void_reason`. `down()` drops the foreign key before the three columns in the same callback so the SQLite foreign-key rebuild stays portable.
+3. `2026_12_01_000003_normalize_expense_categories.php` reads the distinct `category` values through the query builder and updates them in PHP: `Bahan Baku -> Supplies`, `Gaji -> Salary`, `Sewa -> Rent`, `Listrik & Air -> Utilities`, `Maintenance`/`Transport`/`Marketing` pass through, `Operasional -> Office`, and `Lain-lain`, `Petty Cash`, unknown, empty, or null -> `Other`. There is no platform-specific raw SQL, `lower()`, or `CASE WHEN`. The migration is idempotent and `down()` is a documented no-op; original free-text values cannot be reconstructed.
+
+No merged migration was edited. All three use portable Schema/Builder operations and are exercised on SQLite; PostgreSQL DDL, the `down()` FK rebuild, and void concurrency under `lockForUpdate()` remain unverified here.
+
+**Backup gate:** before running these migrations against any persistent database, export the full `expenses` table and record its row count and distinct `category` and `type` values, verify that the backup restores to a scratch database, and obtain Owner approval of the legacy mapping above. If no verified backup exists, stop. `down()` restores structure only, never the dropped `type` values or the original category strings; recovery requires the verified dump. Tests run `RefreshDatabase` on SQLite `:memory:` and do not touch persistent data, so this gate applies to deployment only.
+
+Deploy the API (migrations and backend) before the SPA: the new form sends `payment_method` and the nine-category list, and the void action needs the new `POST /expenses/{expense}/void` route.
+
 ### Material Availability Flags (Additive)
 
 `2026_11_27_000005_add_is_active_to_materials_and_material_branch_stock.php` adds `materials.is_active` and `material_branch_stock.is_active`, both boolean default `true`. Existing rows read true. It has no backfill, no data loss, and no index. Run `php artisan migrate --force` as usual; `down()` drops only the two flags, so stock, ledger, and history remain.
@@ -337,3 +351,4 @@ Rollout order: deploy the product flags/pivots migration and API first, then the
 12. Record any skipped verification in the change description.
 13. For B2, verify `attribute_type_product`, `attribute_product`, and both new `products` flags. The nullable `pricing.material_id` check was relevant before B4 dropped the table; record that PostgreSQL DDL and the null-row rollback remain unverified here.
 14. For B4, confirm the verified pre-deploy backup and Owner approval, then verify `product_quantity_discounts`, the six `orders` snapshots, and the absence of `pricing`, `attribute_pricing`, and `orders.pricing_id`. Confirm the SPA has no `Matriks Harga` page; record that PostgreSQL DDL and a populated-database rollback remain unverified here.
+15. For the expense accounting fixes, confirm the exported `expenses` row count and distinct `category`/`type` values, the verified backup, and Owner approval of the legacy mapping before migrating. After migration verify that `type` is gone, `payment_method` defaults to `Cash`, all category values are in the nine-value list, and void rows remain listable but absent from reports; record that PostgreSQL DDL, the `down()` FK rebuild, and void concurrency remain unverified here.

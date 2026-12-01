@@ -95,6 +95,9 @@ final class ReportController extends Controller
             'by_category' => collect($data['by_category'])
                 ->map(fn (float $total): string => Decimal::money($total))
                 ->all(),
+            'by_payment_method' => collect($data['by_payment_method'])
+                ->map(fn (float $total): string => Decimal::money($total))
+                ->all(),
             'expenses' => ExpenseResource::collection($data['expenses']),
         ]);
     }

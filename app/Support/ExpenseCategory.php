@@ -7,7 +7,7 @@ namespace App\Support;
 final class ExpenseCategory
 {
     /** @var list<string> */
-    public const VALUES = ['Petty Cash', 'Salary', 'Supplies', 'Maintenance', 'Utilities', 'Office', 'Other'];
+    public const VALUES = ['Salary', 'Supplies', 'Maintenance', 'Utilities', 'Office', 'Rent', 'Transport', 'Marketing', 'Other'];
 
-    public const PETTY_CASH = 'Petty Cash';
+    public const DEFAULT = 'Office';
 }

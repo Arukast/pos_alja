@@ -6,6 +6,7 @@
 - **Soft deletes:** Present on `branches`, `users`, `customers`, `products`, `materials`, and `attributes`.
 - **Target schema:** This diagram shows the as-built schema after B4. PB-05/PB-07 inventory purchasing, stock-ledger traceability, material units, production failure, the Unit A catalog cleanup, the B1a material retirement flags, the B1b attribute types, the B2 product flags/pivots, B3 selling units, and the B4 pricing redesign are implemented; remaining target changes are tracked in `docs/requirements/implementation-gaps.md`.
 - **Operations completion (2026-11-30):** `products.requires_design`, `orders.requires_design`/`design_status`/`design_approved_at`/`priority`, and `invoices.cancelled_at`/`cancelled_by`/`cancel_reason`/`follow_up`/`follow_up_note` are implemented by `2026_11_30_000001_add_requires_design_to_products_table.php`, `2026_11_30_000002_add_design_and_priority_to_orders_table.php`, and `2026_11_30_000003_add_cancellation_and_follow_up_to_invoices_table.php`. Invoice status `3` and order status `4` are live values (notes 16, 17, and 36). **Priority scale (2026-12-01):** `2026_12_01_000001_normalize_order_priority_scale.php` supersedes the original default and range: `orders.priority` is now a non-null `1`-`5` value (default `1`), legacy zero rows are remapped to `1`, and the composite index `(invoice_id, priority)` is added; `down()` restores only the schema default (note 16).
+- **Expense accounting fixes (2026-12-01):** `expenses.type` is dropped and replaced by `payment_method`; `voided_at`/`voided_by`/`void_reason` are added and legacy `category` values are normalized by three new migrations. There is no `expenses.user_id` column (note 9).
 - **Pricing matrix removed:** `pricing`, `attribute_pricing`, and `orders.pricing_id` were dropped by `2026_11_27_000013` and `2026_11_27_000014`; their rows are unrecoverable and require a verified backup before deploy. Prices now compute from material and attribute rows plus global product quantity tiers, with six snapshots on each order (note 4). **B4 reversal:** branch pricing was deliberately not restored to those dropped tables. It is reintroduced through `products.branch_id` and per-branch `material_branch_stock.price`/`cost` overrides with global fallback (notes 4, 31, and 35).
 - **Machine tables:** `machines` and `machine_pricing` are dropped by `2026_11_25_000002_drop_machines_tables.php`; their rows are unrecoverable.
 - **API-first status:** The React refactor did not add domain tables. Sanctum adds `personal_access_tokens`; the purchase and stock-ledger tables and columns are implemented as described here, while the remaining business tables follow this target.
@@ -65,7 +66,7 @@ erDiagram
     USERS ||--o{ PURCHASES : "actor"
     USERS |o--o{ WASTED_MATERIALS : "designer"
     USERS |o--o{ WASTED_MATERIALS : "operator"
-    USERS |o--o{ EXPENSES : "records"
+    USERS |o--o{ EXPENSES : "voids"
     USERS |o--o{ ACTIVITY_LOGS : "actor"
     USERS |o--o{ BACKUPS : "starts"
 
@@ -291,13 +292,15 @@ erDiagram
     EXPENSES {
         uuid id PK
         uuid branch_id FK
-        uuid user_id FK
         timestamp incurred_at
         decimal amount
         text description
         string cashier_name
-        string type
+        string payment_method
         string category
+        timestamp voided_at
+        uuid voided_by FK
+        text void_reason
     }
 
     WASTED_MATERIALS {
@@ -426,7 +429,7 @@ erDiagram
 6. **`orders.operator_id`** is the production operator who started or completed the job; it is null until production starts.
 7. **`invoices.designer_id`** is the user who submitted the order.
 8. **`payments.user_id`** is the cashier; `payments.cashier_name` is a denormalized audit copy.
-9. **`expenses.cashier_name` is the actor-name snapshot.** The `expenses.user_id` column exists in the schema, but `RecordExpense` does not populate it, so new rows store the actor's name in `cashier_name` only. `expenses.category` is a fixed list (`Petty Cash`, `Salary`, `Supplies`, `Maintenance`, `Utilities`, `Office`, `Other`), not free text; an omitted category is stored as `Office` for Owner/Manager, and a cashier may write only `Petty Cash`.
+9. **`expenses.cashier_name` is the actor-name snapshot; there is no `expenses.user_id` column.** Earlier docs claimed that column existed, but no migration has ever created it. `expenses.category` is the fixed nine-value list `Salary`, `Supplies`, `Maintenance`, `Utilities`, `Office`, `Rent`, `Transport`, `Marketing`, `Other`, not free text; `Petty Cash` is not a category. `payment_method` is `Cash`, `Transfer`, or `QRIS`, default `Cash`, and is informational: recognition stays cash-basis at the date-only `incurred_at`. An omitted category is stored as `Office` for Owner/Manager, a cashier must send a category and `Cash`, and an extra `type` key is ignored because the column is gone. Every non-voided row is an operating expense; there is no capital/operating split.
 10. **`activity_logs.model_id` is a UUID without a foreign key**, allowing the log to reference any model type.
 11. **`branch_id` is nullable on** `users`, `attributes`, `invoices`, `wasted_materials`, `stock_ledgers`, and `activity_logs`. A null value means "global" or "unassigned", depending on the table; owner accounts are the main case for a null user branch. `product_quantity_discounts` has no branch column.
 12. **Soft-deleted rows are not shown separately.** The `deleted_at` column is included only on tables that use `SoftDeletes`; deleted rows remain in the table.
@@ -449,7 +452,7 @@ erDiagram
     - `customers.institution` for customer classification; implemented by `2026_11_25_000000_add_institution_to_customers_table.php`. `customers.institutions` (JSON, default `["Masyarakat/Retail"]`) holds the full ordered label list; added by `2026_11_27_000009_add_institutions_to_customers_table.php`, which backfills each legacy primary label. `invoices.institution` (nullable string) holds the per-order snapshot; added by `2026_11_27_000010_add_institution_to_invoices_table.php`, which backfills historical invoices from their customer's current label. Both are portable additive migrations; no merged migration was edited.
     - The transitional order quote-input columns `width`, `length`, and `selected_attributes` are added by `2026_11_26_100000_add_order_edit_specifications.php` and persisted by invoice create/update so pre-production edits can reprice from the saved specifications. `selected_attributes` is a dynamic list with at most one attribute per type.
     - `order_attributes` for attribute snapshots.
-    - `expenses.user_id` exists in the schema but `RecordExpense` does not populate it; `expenses.cashier_name` holds the actor-name snapshot. There is no `recorded_by_name` column.
+    - `expenses.payment_method` (`string(20)`, NOT NULL, default `Cash`), `voided_at` (nullable timestampTz), `voided_by` (nullable UUID FK to `users` with `nullOnDelete`), and `void_reason` (nullable text) are added by `2026_12_01_000001_add_payment_method_and_drop_type_from_expenses_table.php` and `2026_12_01_000002_add_void_columns_to_expenses_table.php`. `2026_12_01_000003_normalize_expense_categories.php` maps legacy Indonesian values to the nine canonical ones in portable `DB::table` updates; see note 37. `expenses.type` is dropped and its `down()` restores the column with default `laba` only, not the original values. There is no `recorded_by_name` column and no `expenses.user_id` column; `expenses.cashier_name` holds the actor-name snapshot.
     - `stock_ledgers.user_id`, `type`, `reason`, `reference_type`, and `reference_id`; implemented by `2026_11_24_000001_add_traceability_to_stock_ledgers_table.php`.
     - `purchases` and `purchase_items` for raw-material purchases; implemented by `2026_11_24_000002_create_purchases_table.php` and `2026_11_24_000003_create_purchase_items_table.php`. `purchases.user_id` is the actor (Owner or Branch Manager), and `purchases.idempotency_key` is unique per branch. On a fresh purchase, positive line costs also update the purchasing branch's `material_branch_stock.cost` override (note 34); global `materials.cost` is unchanged and no purchase column or table changed.
     - `users.is_active` (boolean, default `true`, non-null) by `2026_11_26_140000_add_is_active_to_users_and_convert_trashed_branches.php`. The same migration converts soft-deleted branches to visible inactive rows (`deleted_at = null`, `is_active = false`); `down()` drops only `users.is_active`, so the branch conversion is one-way.
@@ -476,6 +479,7 @@ erDiagram
 34. **`material_branch_stock.cost` is fed by the purchase write path.** On a fresh `POST /purchases`, each line's positive `unit_cost` is written to the purchasing branch's `material_branch_stock.cost` override inside the same `DB::transaction()` as the purchase, items, branch stock increment, stock ledger, and audit log. The cost map is built in original line order, so the last positive line wins for a repeated material and `unit_cost = 0` never erases an existing positive cost; an idempotent replay does not write cost. The global `materials.cost` master is untouched by purchases: pricing, net-profit, base-cost reporting, and report export resolve the branch override first and fall back per field to the global master when the override is null or no stock row exists, as described in note 4. No new column or migration was added for this change; the override columns come from note 35. The seeded day-0 purchase scenario now exercises this branch `cost` override path.
 35. **Branch-scoped catalog and branch money overrides.** `products.branch_id` is a non-null foreign key added by the portable `2026_11_28_000001_add_branch_id_to_products.php` migration: active branch ids are collected, each existing product is copied once per active branch with its pivots, tiers, and `deleted_at` preserved, originals are deleted, and orders are repointed to the copy in their invoice's branch (falling back to `$branchIds[0]` when absent). The original global products cannot be reconstructed by `down()`; soft-deleted branches are not excluded and orders are not chunked. `material_branch_stock.price` and `cost` are nullable `decimal(12,2)` columns added by the portable `2026_11_28_000002_add_branch_price_to_material_branch_stock.php` migration with no backfill: null means "use the global `materials.price`/`cost`", and the override is honored even when `is_active = false`. A purchase writes this branch `cost` override rather than the global master (note 34). `PATCH /materials/{material}/branch-price` uses `updateOrCreate`, so a branch with no stock row gains one with zero stock and `is_active = true`. Owner and Manager writes force or validate `branch_id` through `BranchScope`; copies are Owner-only (`POST /products/{product}/copy`, `/attributes/{attribute}/copy`, and `/materials/{material}/copy` with `{branch_id, source_branch_id}`). There is no `unique(name, branch_id)` index on products or attributes, so same-branch copies are prevented only in the SPA. All new writes are audited. Both migrations reuse timestamp prefixes `000001`/`000002` already used by the attribute-material migrations; SQLite exercises them and PostgreSQL DDL/rollback remains unverified.
 36. **Cancellation and follow-up are invoice-level flags, not new tables.** Phase 1 cancellation is allowed only on an invoice with `status = 0`, no `payments` row, and every order at `status = 0`. In one transaction it writes invoice `status = 3`, `cancelled_at`, `cancelled_by` (the actor, `nullOnDelete`), and `cancel_reason`, and sets every order to `status = 4`; it is audited as `CANCEL_INVOICE` and broadcasts. A cancelled invoice rejects payments, settlement, pickup, and item edits with 422 and is excluded from reporting aggregations. Refunds for a down-paid or paid cancellation are Phase 2 and not implemented. `invoices.follow_up`/`follow_up_note` are a manual owner/manager flag audited as `FOLLOW_UP`; they do not change money, order status, or production.
+37. **Expense void and category normalization.** The only expense state change is create -> void: `expenses.voided_at` marks the row void, `voided_by` records the actor (null on user deletion), and `void_reason` is required by the request but not by a database constraint. The void action locks the row with `lockForUpdate()`, rejects a second void with 422 `Pengeluaran sudah dibatalkan.`, writes `VOID_EXPENSE` before/after, and broadcasts `OrderUpdated` after commit. `POST /expenses/{expense}/void` is Owner any branch or Manager own branch. `Expense::notVoided()` filters every aggregate but not the history list. The category migration normalizes `Bahan Baku -> Supplies`, `Gaji -> Salary`, `Sewa -> Rent`, `Listrik & Air -> Utilities`, `Maintenance`, `Transport`, and `Marketing` to themselves, `Operasional -> Office`, and `Lain-lain`, `Petty Cash`, unknown, empty, or null -> `Other`; it is idempotent, its `down()` is a no-op, and only the `Petty Cash`/`Lain-lain`/unknown mappings are lossy. Dropping `type` is irreversible: `down()` restores the column with default `laba` but not the original values. Expenses use cash-basis recognition at `incurred_at` with no accrual, payable, prepaid, or period close.
 
 ---
 
@@ -504,15 +508,18 @@ erDiagram
 | `payments.type` | `down_payment` | Down payment |
 | `payments.type` | `settlement` | Balance settlement |
 | `payments.type` | `partial` | Reserved by schema; not written by `PaymentService` |
-| `expenses.type` | `modal` | Capital / drawer float label |
-| `expenses.type` | `laba` | Operating expense label |
-| `expenses.category` | `Petty Cash` | Cashier petty cash |
 | `expenses.category` | `Salary` | Payroll |
 | `expenses.category` | `Supplies` | Supplies |
 | `expenses.category` | `Maintenance` | Equipment and building maintenance |
 | `expenses.category` | `Utilities` | Utilities |
 | `expenses.category` | `Office` | General office cost (default for an omitted category) |
+| `expenses.category` | `Rent` | Rent |
+| `expenses.category` | `Transport` | Transport |
+| `expenses.category` | `Marketing` | Marketing |
 | `expenses.category` | `Other` | Other |
+| `expenses.payment_method` | `Cash` | Cash (default; the only value a cashier may send) |
+| `expenses.payment_method` | `Transfer` | Bank transfer |
+| `expenses.payment_method` | `QRIS` | QRIS |
 | `stock_ledgers.type` | `initial` | Initial stock registration |
 | `stock_ledgers.type` | `purchase` | Raw-material purchase |
 | `stock_ledgers.type` | `usage` | Material used by an order |
@@ -531,7 +538,7 @@ erDiagram
 | `backups.status` | `partial` | Local written, remote failed for `both` |
 | `backups.status` | `failed` | No usable destination produced |
 
-Both expense types are summed into `expenses_total` and subtracted from `net_profit`; `type` is a label, not a filter.
+Every non-voided expense row is summed into `expenses_total` and subtracted from `net_profit`; `payment_method` is informational and does not change recognition. A voided row has `voided_at` set and is excluded from every aggregate.
 
 ---
 

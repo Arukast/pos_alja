@@ -8,6 +8,7 @@ use App\Models\Expense;
 use App\Support\Decimal;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Carbon;
 
 /** @mixin Expense */
 final class ExpenseResource extends JsonResource
@@ -24,12 +25,14 @@ final class ExpenseResource extends JsonResource
                 'id' => $this->branch->id,
                 'name' => $this->branch->name,
             ] : null,
-            'incurred_at' => $this->incurred_at,
+            'incurred_at' => Carbon::parse($this->incurred_at)->toDateString(),
             'amount' => Decimal::money($this->amount),
             'description' => $this->description,
             'cashier_name' => $this->cashier_name,
-            'type' => $this->type,
             'category' => $this->category,
+            'payment_method' => $this->payment_method,
+            'voided_at' => $this->voided_at?->toIso8601String(),
+            'void_reason' => $this->void_reason,
         ];
     }
 }

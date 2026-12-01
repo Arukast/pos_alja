@@ -40,7 +40,7 @@ final class ExpenseList
         $sort = Sorting::resolve(
             $filters,
             $actor->role,
-            ['incurred_at', 'amount', 'description', 'cashier_name', 'type', 'category', 'branch_id', 'created_at'],
+            ['incurred_at', 'amount', 'description', 'cashier_name', 'payment_method', 'category', 'branch_id', 'created_at'],
             ['amount' => ['designer', 'production']]
         );
 

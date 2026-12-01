@@ -1229,4 +1229,4 @@ Every request shown above:
 5. Denies the 80 mm receipt to production because it contains money; the money-free production ticket is available to every authenticated role.
 6. Uses private Reverb channels for branch events; the owner channel is separate.
 7. Runs multi-table mutations inside one database transaction with `lockForUpdate()` on invoices, orders, and stock rows.
-8. Follows `docs/requirements/access-matrix.md` for design status, design queue, priority, cancellation, follow-up, and expense categories: designer/manager own branch, owner all branches, and cashier only `Petty Cash`.
+8. Follows `docs/requirements/access-matrix.md` for design status, design queue, priority, cancellation, follow-up, and expenses: designer and production are denied expense writes, a cashier creates in their own branch with `payment_method = Cash`, a manager creates and voids in their own branch, and the owner creates and voids in any branch.
