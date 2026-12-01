@@ -21,7 +21,7 @@ import { formatMoney, formatQuantity } from '../../lib/money';
 import { CancelInvoiceDialog } from './CancelInvoiceDialog';
 import { FollowUpDialog } from './FollowUpDialog';
 
-const priorityValues = [1, 2, 3, 4, 5];
+const priorityValues = [1, 2, 3];
 
 /**
  * The server accepts cancellation only while the invoice is unpaid and every order is

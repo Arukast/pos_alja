@@ -129,7 +129,7 @@ describe('DesignerOrdersPage', () => {
             ...invoice,
             orders: [
                 { ...(invoice.orders ?? [])[0], id: 'order-1', requires_design: true, design_status: 0, priority: 2 },
-                { ...(invoice.orders ?? [])[0], id: 'order-2', requires_design: true, design_status: 2, priority: 5 },
+                { ...(invoice.orders ?? [])[0], id: 'order-2', requires_design: true, design_status: 2, priority: 3 },
             ],
         };
 
@@ -138,7 +138,7 @@ describe('DesignerOrdersPage', () => {
         expect(html).toContain('>Desain<');
         expect(html).toContain('>Prioritas<');
         expect(html).toContain('>Menunggu Desain<');
-        expect(html).toContain('>Sangat Tinggi<');
-        expect(html).toContain('title="Prioritas 5"');
+        expect(html).toContain('>Urgent<');
+        expect(html).toContain('title="Prioritas 3"');
     });
 });

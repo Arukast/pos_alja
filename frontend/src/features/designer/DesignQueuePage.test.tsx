@@ -18,7 +18,7 @@ const baseItem: DesignQueueItem = {
     quantity: '1',
     ordered_at: '2026-11-27',
     deadline: '2026-12-02',
-    priority: 5,
+    priority: 3,
     design_status: 0,
 };
 

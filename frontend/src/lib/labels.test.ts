@@ -140,28 +140,27 @@ describe('expenseCategoryLabel', () => {
 });
 
 describe('priorityLabel', () => {
-    it('labels each of the five exact priority levels', () => {
-        expect(priorityLabel(1)).toBe('Sangat Rendah');
-        expect(priorityLabel(2)).toBe('Rendah');
-        expect(priorityLabel(3)).toBe('Sedang');
-        expect(priorityLabel(4)).toBe('Tinggi');
-        expect(priorityLabel(5)).toBe('Sangat Tinggi');
+    it('labels each of the three exact priority levels', () => {
+        expect(priorityLabel(1)).toBe('Normal');
+        expect(priorityLabel(2)).toBe('Tinggi');
+        expect(priorityLabel(3)).toBe('Urgent');
     });
 
     it('never renders a valid level for an unknown priority', () => {
-        const labels = ['Sangat Rendah', 'Rendah', 'Sedang', 'Tinggi', 'Sangat Tinggi'];
+        const labels = ['Normal', 'Tinggi', 'Urgent'];
 
         expect(labels).not.toContain(priorityLabel(0));
+        expect(labels).not.toContain(priorityLabel(4));
         expect(labels).not.toContain(priorityLabel(6));
     });
 });
 
 describe('priorityTone', () => {
     it('maps each priority level to a distinct badge tone', () => {
-        const tones = [1, 2, 3, 4, 5].map((priority) => priorityTone(priority));
+        const tones = [1, 2, 3].map((priority) => priorityTone(priority));
 
-        expect(tones).toEqual(['neutral', 'info', 'warning', 'violet', 'danger']);
-        expect(new Set(tones).size).toBe(5);
+        expect(tones).toEqual(['neutral', 'warning', 'danger']);
+        expect(new Set(tones).size).toBe(3);
     });
 });
 

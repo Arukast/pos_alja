@@ -136,12 +136,13 @@ describe('DesignerNewOrderPage attribute counts', () => {
         expect(body.priority).toBe(3);
     });
 
-    it('renders a Prioritas select with the five levels and defaults to 1', () => {
+    it('renders a Prioritas select with the three levels and defaults to 1', () => {
         const html = renderNewOrderPage();
 
         expect(html).toContain('>Prioritas<');
-        expect(html).toMatch(/<option value="1" selected="">1 Sangat Rendah<\/option>/);
-        expect(html).toMatch(/<option value="5">5 Sangat Tinggi<\/option>/);
+        expect(html).toMatch(/<option value="1" selected="">1 Normal<\/option>/);
+        expect(html).toMatch(/<option value="3">3 Urgent<\/option>/);
         expect(html).not.toContain('<option value="0">');
+        expect(html).not.toContain('<option value="4">');
     });
 });

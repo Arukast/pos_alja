@@ -959,19 +959,19 @@ class InvoiceApiTest extends TestCase
     public function test_invoice_list_sorts_by_max_order_priority_across_orders(): void
     {
         $mid = $this->invoice($this->branchOne, [
-            'invoice_number' => 'INV-PRIORITY-3',
+            'invoice_number' => 'INV-PRIORITY-MID',
             'created_date' => '2026-01-01',
             'created_at' => '2026-01-01 08:00:00',
         ]);
-        $this->order($mid, 3);
+        $this->order($mid, 2);
 
         $high = $this->invoice($this->branchOne, [
-            'invoice_number' => 'INV-PRIORITY-5',
+            'invoice_number' => 'INV-PRIORITY-HIGH',
             'created_date' => '2026-01-02',
             'created_at' => '2026-01-02 08:00:00',
         ]);
-        $this->order($high, 2);
-        $this->order($high, 5);
+        $this->order($high, 1);
+        $this->order($high, 3);
 
         $low = $this->invoice($this->branchOne, [
             'invoice_number' => 'INV-PRIORITY-1',
@@ -993,8 +993,8 @@ class InvoiceApiTest extends TestCase
             ->getJson($uri.'&direction=desc')
             ->assertOk()
             ->assertJsonPath('data.*.invoice_number', [
-                'INV-PRIORITY-5',
-                'INV-PRIORITY-3',
+                'INV-PRIORITY-HIGH',
+                'INV-PRIORITY-MID',
                 'INV-PRIORITY-0',
                 'INV-PRIORITY-1',
             ]);
@@ -1005,8 +1005,8 @@ class InvoiceApiTest extends TestCase
             ->assertJsonPath('data.*.invoice_number', [
                 'INV-PRIORITY-1',
                 'INV-PRIORITY-0',
-                'INV-PRIORITY-3',
-                'INV-PRIORITY-5',
+                'INV-PRIORITY-MID',
+                'INV-PRIORITY-HIGH',
             ]);
 
         $pageIds = [];
@@ -1015,7 +1015,7 @@ class InvoiceApiTest extends TestCase
                 'invoice_number' => sprintf('INV-PRIORITY-PAGE-%02d', $index),
                 'created_date' => '2026-02-01',
             ]);
-            $this->order($invoice, 5);
+            $this->order($invoice, 3);
             $pageIds[] = $invoice->id;
         }
 
@@ -1081,7 +1081,7 @@ class InvoiceApiTest extends TestCase
             'invoice_number' => 'INV-PRIORITY-ASC-HIGH',
             'created_date' => '2026-03-02',
         ]);
-        $this->order($high, 5);
+        $this->order($high, 3);
 
         $this->actingAs($this->owner)
             ->getJson('/api/v1/invoices?search=INV-PRIORITY-ASC&sort=priority')
