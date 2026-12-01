@@ -47,6 +47,7 @@ export function CheckoutDialog({
             api.downPayment(invoice.id, {
                 amount: Number(amount),
                 payment_method: method,
+                cash_received: cashReceived === '' || method !== 'Cash' ? null : Number(cashReceived),
             }),
         onSuccess: () => {
             refresh();
@@ -106,12 +107,31 @@ export function CheckoutDialog({
         <Select
             label="Metode pembayaran"
             value={method}
-            onChange={(event) => setMethod(event.target.value)}
+            onChange={(event) => {
+                setMethod(event.target.value);
+                if (event.target.value !== 'Cash') {
+                    setCashReceived('');
+                }
+            }}
         >
             <option value="Cash">{paymentMethodLabel('Cash')}</option>
             <option value="Transfer">{paymentMethodLabel('Transfer')}</option>
             <option value="QRIS">{paymentMethodLabel('QRIS')}</option>
         </Select>
+    );
+
+    const cashField = (
+        <Input
+            label="Uang diterima"
+            type="number"
+            min="0"
+            inputMode="numeric"
+            className="text-right tabular-nums"
+            value={cashReceived}
+            error={errors.cash_received}
+            onChange={(event) => setCashReceived(event.target.value)}
+            hint="Opsional."
+        />
     );
 
     return (
@@ -214,6 +234,7 @@ export function CheckoutDialog({
                             onChange={(event) => setAmount(event.target.value)}
                         />
                         {methodField}
+                        {method === 'Cash' ? cashField : null}
                     </>
                 ) : (
                     <>
@@ -228,17 +249,7 @@ export function CheckoutDialog({
                             onChange={(event) => setDiscount(event.target.value)}
                         />
                         {methodField}
-                        <Input
-                            label="Uang diterima"
-                            type="number"
-                            min="0"
-                            inputMode="numeric"
-                            className="text-right tabular-nums"
-                            value={cashReceived}
-                            error={errors.cash_received}
-                            onChange={(event) => setCashReceived(event.target.value)}
-                            hint="Opsional."
-                        />
+                        {cashField}
                         {change !== null ? (
                             <div className="flex items-center justify-between rounded-xl border border-light-border bg-light-surface-2 px-4 py-2.5 text-sm dark:border-surface-300 dark:bg-surface-600">
                                 <span

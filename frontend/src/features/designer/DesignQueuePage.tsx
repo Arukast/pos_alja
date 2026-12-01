@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { api } from '../../api/queries';
 import type { DesignQueueItem } from '../../api/types';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
-import { DesignStatusBadge, PriorityBadge } from '../../components/StatusBadge';
+import { DesignStatusBadge, InvoiceStatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
@@ -197,6 +197,7 @@ export function DesignQueuePage() {
                     </span>
                     <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
                         <PriorityBadge priority={item.priority} />
+                        <InvoiceStatusBadge status={item.invoice_status ?? 0} />
                     </span>
                     <span className="text-light-muted mt-1 block text-xs whitespace-nowrap lg:hidden">
                         Tenggat: {item.deadline ? formatDate(item.deadline) : '-'}
@@ -242,6 +243,11 @@ export function DesignQueuePage() {
             sortKey: 'priority',
             className: 'hidden whitespace-nowrap lg:table-cell',
             cell: (item) => <PriorityBadge priority={item.priority} />,
+        },
+        {
+            header: 'Pembayaran',
+            className: 'hidden lg:table-cell',
+            cell: (item) => <InvoiceStatusBadge status={item.invoice_status ?? 0} />,
         },
         {
             header: 'Status Desain',

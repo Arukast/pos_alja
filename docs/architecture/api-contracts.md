@@ -352,7 +352,7 @@ Production responses omit all money fields. Quantities are numeric. The queue is
 - Filters: `status` (`0`, `1`, or `2`; omitted returns `0` and `1`), `search` (invoice number, file name, or customer name), and `branch_id` (owner only; `all` or omitted means every branch).
 - Only `requires_design = true` orders in status `0`, `1`, or `3` are listed; cancelled invoices (`status = 3`) and cancelled orders (`status = 4`) are excluded.
 - Default sort: `priority DESC`, `deadline ASC` (nulls last), `ordered_at ASC`, then `id`; `sort` accepts `priority`, `deadline`, `ordered_at`, and `design_status`.
-- `DesignOrderResource` fields: `id`, `invoice_number`, `customer_name`, `product_name`, `file_name`, `notes`, `area`, `quantity`, `ordered_at`, `deadline`, `priority`, and `design_status`. No money keys.
+- `DesignOrderResource` fields: `id`, `invoice_number`, `customer_name`, `product_name`, `file_name`, `notes`, `area`, `quantity`, `ordered_at`, `deadline`, `priority`, `invoice_status` (`invoices.status`, or `null`), and `design_status`. No money keys. The design queue shows the payment badge but does not gate design on payment.
 
 ### Order Priority
 

@@ -58,11 +58,17 @@ final class SettleInvoice
 
             $amount = round(max(0, $receivable - $discount), 2);
 
-            if (isset($data['cash_received']) && (float) $data['cash_received'] < $amount) {
+            if ($data['payment_method'] === 'Cash'
+                && isset($data['cash_received'])
+                && (float) $data['cash_received'] < $amount) {
                 throw ValidationException::withMessages([
                     'cash_received' => 'Uang diterima kurang dari jumlah pelunasan.',
                 ]);
             }
+
+            $cashReceived = $data['payment_method'] === 'Cash' && isset($data['cash_received'])
+                ? Decimal::money($data['cash_received'])
+                : null;
 
             if ($discount > 0) {
                 $locked->discount = round((float) $locked->discount + $discount, 2);
@@ -79,6 +85,7 @@ final class SettleInvoice
                     'invoice_id' => $locked->id,
                     'user_id' => $cashier->id,
                     'amount' => $amount,
+                    'cash_received' => $cashReceived,
                     'payment_method' => $data['payment_method'],
                     'type' => 'settlement',
                     'cashier_name' => $cashier->name,

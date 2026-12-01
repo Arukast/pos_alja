@@ -225,6 +225,7 @@ export interface Order {
     length: string | null;
     quantity: string;
     selected_attributes: string[];
+    attribute_names?: string[];
     attribute_quantities?: Record<string, number>;
     unit_price?: string;
     subtotal?: string;
@@ -243,6 +244,8 @@ export interface Order {
 export interface Payment {
     id: string;
     amount: string;
+    cash_received: string | null;
+    change_amount: string | null;
     payment_method: string;
     type: string;
     cashier_name: string;
@@ -335,6 +338,7 @@ export interface DesignQueueItem {
     ordered_at: string;
     deadline: string | null;
     priority: number;
+    invoice_status: number | null;
     design_status: number;
 }
 

@@ -19,6 +19,7 @@ const baseItem: DesignQueueItem = {
     ordered_at: '2026-11-27',
     deadline: '2026-12-02',
     priority: 3,
+    invoice_status: 0,
     design_status: 0,
 };
 
@@ -48,11 +49,20 @@ describe('DesignQueuePage', () => {
         expect(html).toContain('INV-001');
         expect(html).toContain('spanduk_toko.pdf');
         expect(html).toContain('>Prioritas<');
+        expect(html).toContain('>Pembayaran<');
+        expect(html).toContain('Belum Dibayar');
         expect(html).toContain('Menunggu Desain');
         expect(html).toContain('Mulai');
         expect(html).not.toContain('Rp');
         expect(html).not.toContain('Harga');
         expect(html).not.toContain('Subtotal');
+    });
+
+    it('shows the paid invoice badge on a queue row', () => {
+        const html = renderQueue([{ ...baseItem, id: 'order-paid', invoice_status: 2 }]);
+
+        expect(html).toContain('Lunas');
+        expect(html).not.toContain('Belum Dibayar');
     });
 
     it('keeps the product name and quantity in the compact card row', () => {

@@ -28,6 +28,7 @@ final class DesignOrderResource extends JsonResource
             'ordered_at' => $this->ordered_at,
             'deadline' => $this->invoice?->deadline,
             'priority' => $this->priority,
+            'invoice_status' => $this->invoice?->status,
             'design_status' => $this->design_status,
         ];
     }

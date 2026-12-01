@@ -18,6 +18,7 @@ use App\Modules\Sales\Http\Requests\UpdateInvoiceItemsRequest;
 use App\Modules\Sales\Http\Resources\InvoiceResource;
 use App\Modules\Sales\Http\Resources\ProductionInvoiceResource;
 use App\Modules\Sales\Queries\InvoiceList;
+use App\Support\SelectedAttributeNames;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -226,7 +227,28 @@ final class InvoiceController extends Controller
 
         Gate::authorize('receipt', $invoice);
 
-        $invoice->load(['customer', 'designer', 'branch', 'orders', 'payments']);
+        $invoice->load([
+            'customer',
+            'designer',
+            'branch',
+            'orders',
+            'orders.product' => fn ($query) => $query->withTrashed(),
+            'orders.material' => fn ($query) => $query->withTrashed(),
+            'payments',
+        ]);
+
+        $selectedAttributes = [];
+
+        foreach ($invoice->orders as $order) {
+            $selectedAttributes[$order->id] = $order->selected_attributes ?? [];
+        }
+
+        $namesByOrder = SelectedAttributeNames::resolveMany($selectedAttributes);
+
+        foreach ($invoice->orders as $order) {
+            $order->setAttribute('attribute_names', $namesByOrder[$order->id] ?? []);
+            $order->setAttribute('receipt_sell_visibility', true);
+        }
 
         return response()->json([
             'invoice' => new InvoiceResource($invoice),
