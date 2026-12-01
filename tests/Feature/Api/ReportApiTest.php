@@ -176,8 +176,13 @@ class ReportApiTest extends TestCase
     public function test_dashboard_enforces_branch_scope_for_non_owners(): void
     {
         $branchlessManager = $this->user('manager', null);
+        $branchlessProduction = $this->user('production', null);
 
         $this->actingAs($branchlessManager)
+            ->getJson('/api/v1/dashboard')
+            ->assertForbidden();
+
+        $this->actingAs($branchlessProduction)
             ->getJson('/api/v1/dashboard')
             ->assertForbidden();
 

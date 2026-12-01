@@ -29,12 +29,18 @@ final class UpdateInvoiceFollowUp
             ];
 
             $followUp = (bool) $data['follow_up'];
-            $note = $followUp && isset($data['follow_up_note'])
-                ? trim((string) $data['follow_up_note'])
-                : '';
+
+            if (! $followUp) {
+                $note = null;
+            } elseif (array_key_exists('follow_up_note', $data)) {
+                $trimmed = trim((string) $data['follow_up_note']);
+                $note = $trimmed === '' ? null : $trimmed;
+            } else {
+                $note = $locked->follow_up_note;
+            }
 
             $locked->follow_up = $followUp;
-            $locked->follow_up_note = $note === '' ? null : $note;
+            $locked->follow_up_note = $note;
             $locked->save();
 
             $this->audit->record(

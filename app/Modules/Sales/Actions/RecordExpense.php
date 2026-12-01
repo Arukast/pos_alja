@@ -52,6 +52,7 @@ final class RecordExpense
                     'incurred_at' => Carbon::parse($data['incurred_at'])->toDateString(),
                     'description' => $expense->description,
                 ],
+                $branchId,
             );
 
             return $expense;

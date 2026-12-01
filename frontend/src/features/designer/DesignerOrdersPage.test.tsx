@@ -105,6 +105,19 @@ describe('DesignerOrdersPage', () => {
         expect(html).not.toContain('Terkunci —');
     });
 
+    it('shows a compact lock badge with the dibatalkan reason for a cancelled invoice', () => {
+        const html = renderOrdersPage({
+            ...invoice,
+            status: 3,
+            orders: [{ ...(invoice.orders ?? [])[0], status: 4 }],
+        });
+
+        expect(html).toContain('>Terkunci<');
+        expect(html).toContain('title="dibatalkan"');
+        expect(html).toContain('aria-label="Terkunci: dibatalkan"');
+        expect(html).not.toContain('>Edit<');
+    });
+
     it('shows the invoice design summary and the maximum priority across its orders', () => {
         const designInvoice: Invoice = {
             ...invoice,

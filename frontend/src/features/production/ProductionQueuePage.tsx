@@ -293,7 +293,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                 eyebrow="Produksi"
                 title="Antrean Cetak"
                 heading="Pekerjaan aktif"
-                description="Antrean pekerjaan cetak diurutkan berdasarkan waktu masuk."
+                description="Antrean pekerjaan cetak diurutkan berdasarkan prioritas, lalu tenggat, lalu waktu pembuatan."
                 queryKey={queueKey}
                 queryFn={({ page, sort, direction }) =>
                     api.productionQueue({

@@ -267,6 +267,11 @@ class CancellationApiTest extends TestCase
             ->postJson("/api/v1/invoices/{$this->invoice->id}/cancel", ['reason' => 'ab'])
             ->assertStatus(422)
             ->assertJsonValidationErrors('reason');
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/cancel", ['reason' => '   '])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('reason');
     }
 
     public function test_cancelled_invoice_rejects_payment_edit_and_pickup(): void

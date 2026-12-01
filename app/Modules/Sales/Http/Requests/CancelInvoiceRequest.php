@@ -17,6 +17,15 @@ final class CancelInvoiceRequest extends FormRequest
             && $this->user()?->can('cancel', $invoice) === true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $reason = $this->input('reason');
+
+        if (is_string($reason)) {
+            $this->merge(['reason' => trim($reason)]);
+        }
+    }
+
     /**
      * @return array<string, mixed>
      */

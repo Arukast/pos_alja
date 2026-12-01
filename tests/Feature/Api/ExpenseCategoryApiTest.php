@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\Expense;
 use App\Models\User;
@@ -168,6 +169,25 @@ class ExpenseCategoryApiTest extends TestCase
             ]))
             ->assertCreated()
             ->assertJsonPath('expense.branch_id', $this->branchOne->id);
+    }
+
+    public function test_owner_expense_audit_uses_the_supplied_branch(): void
+    {
+        $response = $this->actingAs($this->owner)
+            ->postJson('/api/v1/expenses', $this->payload([
+                'category' => 'Supplies',
+                'branch_id' => $this->branchTwo->id,
+            ]))
+            ->assertCreated();
+
+        $log = ActivityLog::query()
+            ->where('action', 'CREATE')
+            ->where('model_type', Expense::class)
+            ->where('model_id', $response->json('expense.id'))
+            ->firstOrFail();
+
+        $this->assertNull($this->owner->branch_id);
+        $this->assertSame($this->branchTwo->id, $log->branch_id);
     }
 
     public function test_owner_must_pass_an_explicit_branch(): void

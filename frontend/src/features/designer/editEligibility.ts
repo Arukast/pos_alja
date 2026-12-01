@@ -1,4 +1,5 @@
 export type EditLockReason =
+    | 'dibatalkan'
     | 'lunas'
     | 'sudah diproduksi'
     | 'tarif tidak tersedia'
@@ -20,6 +21,10 @@ export interface EditEligibility {
 
 export function editEligibility(invoice: EditEligibilityInput): EditEligibility {
     const orders = invoice.orders ?? [];
+
+    if (invoice.status === 3) {
+        return { editable: false, reason: 'dibatalkan' };
+    }
 
     if (invoice.status === 2) {
         return { editable: false, reason: 'lunas' };

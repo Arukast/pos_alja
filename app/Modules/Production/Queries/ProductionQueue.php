@@ -72,6 +72,8 @@ final class ProductionQueue
                     fn (Builder $query) => $query->where('branch_id', $branchId)
                 );
             }
+        } elseif ($actor->branch_id === null) {
+            $query->whereRaw('1 = 0');
         } else {
             $query->whereHas(
                 'invoice',

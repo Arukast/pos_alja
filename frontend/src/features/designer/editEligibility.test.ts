@@ -21,6 +21,13 @@ describe('editEligibility', () => {
             .toEqual({ editable: true, reason: null });
     });
 
+    it('returns dibatalkan before the order-status lock', () => {
+        expect(editEligibility({
+            status: 3,
+            orders: [order({ status: 4 })],
+        })).toEqual({ editable: false, reason: 'dibatalkan' });
+    });
+
     it('returns lunas before other locks', () => {
         expect(editEligibility({
             status: 2,

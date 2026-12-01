@@ -250,6 +250,31 @@ class ProductionApiTest extends TestCase
             ->assertJsonPath('failed', 1);
     }
 
+    public function test_unassigned_staff_see_no_queue_rows_or_summary_counts(): void
+    {
+        $customer = Customer::create(['name' => 'Global Customer', 'type' => 'Reguler']);
+        $orphanInvoice = $this->invoice(null, $customer, 'INV-GLOBAL-001');
+        $this->order($orphanInvoice, 0);
+
+        $unassigned = $this->user('production', null);
+
+        $this->actingAs($unassigned)
+            ->getJson('/api/v1/production/queue')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+
+        $this->actingAs($unassigned)
+            ->getJson('/api/v1/production/summary')
+            ->assertOk()
+            ->assertJsonPath('queued', 0)
+            ->assertJsonPath('waiting_payment', 0)
+            ->assertJsonPath('waiting_design', 0)
+            ->assertJsonPath('processing', 0)
+            ->assertJsonPath('completed_today', 0)
+            ->assertJsonPath('failed', 0)
+            ->assertJsonPath('waste_today_by_unit', []);
+    }
+
     public function test_queue_searches_invoice_number_and_file_name(): void
     {
         $this->actingAs($this->production)
@@ -635,11 +660,11 @@ class ProductionApiTest extends TestCase
         }
     }
 
-    private function invoice(Branch $branch, Customer $customer, string $number): Invoice
+    private function invoice(?Branch $branch, Customer $customer, string $number): Invoice
     {
         return Invoice::create([
             'invoice_number' => $number,
-            'branch_id' => $branch->id,
+            'branch_id' => $branch?->id,
             'created_date' => now()->toDateString(),
             'customer_id' => $customer->id,
             'designer_id' => $this->designer->id,

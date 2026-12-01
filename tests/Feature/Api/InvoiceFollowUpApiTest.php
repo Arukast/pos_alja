@@ -96,6 +96,36 @@ class InvoiceFollowUpApiTest extends TestCase
         $this->assertNull($fresh->follow_up_note);
     }
 
+    public function test_enabling_without_a_note_preserves_it_and_disabling_clears_it(): void
+    {
+        $this->actingAs($this->manager)
+            ->patchJson("/api/v1/invoices/{$this->invoice->id}/follow-up", [
+                'follow_up' => true,
+                'follow_up_note' => 'Catatan lama',
+            ])
+            ->assertOk();
+
+        $this->actingAs($this->manager)
+            ->patchJson("/api/v1/invoices/{$this->invoice->id}/follow-up", [
+                'follow_up' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.follow_up', true)
+            ->assertJsonPath('invoice.follow_up_note', 'Catatan lama');
+
+        $this->assertSame('Catatan lama', $this->invoice->fresh()->follow_up_note);
+
+        $this->actingAs($this->manager)
+            ->patchJson("/api/v1/invoices/{$this->invoice->id}/follow-up", [
+                'follow_up' => false,
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.follow_up', false)
+            ->assertJsonPath('invoice.follow_up_note', null);
+
+        $this->assertNull($this->invoice->fresh()->follow_up_note);
+    }
+
     public function test_owner_can_toggle_follow_up_on_any_branch(): void
     {
         $this->actingAs($this->owner)

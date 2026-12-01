@@ -258,8 +258,17 @@ final class DashboardQuery
 
         $orders = Order::query()->whereHas(
             'invoice',
-            fn ($query) => $query->where('branch_id', $branchId)->where('status', '!=', 3)
+            fn ($query) => $query->where('status', '!=', 3)
         );
+
+        if ($branchId === null) {
+            $orders->whereRaw('1 = 0');
+        } else {
+            $orders->whereHas(
+                'invoice',
+                fn ($query) => $query->where('branch_id', $branchId)
+            );
+        }
 
         $paidOrders = (clone $orders)
             ->whereHas('invoice', fn ($query) => $query->whereIn('status', [1, 2]));

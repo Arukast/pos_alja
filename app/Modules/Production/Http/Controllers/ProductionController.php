@@ -137,8 +137,13 @@ final class ProductionController extends Controller
         $branchId = $actor->branch_id;
 
         $orders = Order::query()
-            ->whereHas('invoice', fn (Builder $query) => $query->where('branch_id', $branchId))
             ->whereHas('invoice', fn (Builder $query) => $query->where('status', '!=', 3));
+
+        if ($branchId === null) {
+            $orders->whereRaw('1 = 0');
+        } else {
+            $orders->whereHas('invoice', fn (Builder $query) => $query->where('branch_id', $branchId));
+        }
 
         $paidOrders = (clone $orders)
             ->whereHas('invoice', fn (Builder $query) => $query->whereIn('status', [1, 2]));
