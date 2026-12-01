@@ -75,6 +75,12 @@ export function CashierPaymentsPage() {
             cell: (invoice) => formatMoney(invoice.grand_total),
         },
         {
+            header: 'DP',
+            sortKey: 'dp_amount',
+            className: 'hidden text-right tabular-nums whitespace-nowrap sm:table-cell',
+            cell: (invoice) => formatMoney(invoice.dp_amount),
+        },
+        {
             header: 'Sisa Tagihan',
             sortKey: 'accounts_receivable',
             className: 'hidden text-right tabular-nums whitespace-nowrap sm:table-cell',
