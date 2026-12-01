@@ -17,25 +17,12 @@ import { CheckoutDialog } from './CheckoutDialog';
 
 // The server totals expenses for Asia/Jakarta today, so the row filter must use the same calendar day.
 const jakartaDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' });
-const hasOffset = /(?:Z|[+-]\d{2}(?::?\d{2})?)$/;
 
-function toJakartaDate(value: string | Date): string {
-    if (value instanceof Date) {
-        return jakartaDate.format(value);
-    }
-
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-        return value;
-    }
-
-    // The API sends either ISO timestamps with an offset or raw Jakarta wall-clock values without one.
-    const zoned = hasOffset.test(value) ? value : `${value.replace(' ', 'T')}+07:00`;
-
-    return jakartaDate.format(new Date(zoned));
-}
+/** Paid invoices are excluded server-side; the page never filters the response locally. */
+export const paymentInvoiceFilters = { unpaid: 1 } as const;
 
 function jakartaToday(): string {
-    return toJakartaDate(new Date());
+    return jakartaDate.format(new Date());
 }
 
 export function CashierPaymentsPage() {
@@ -48,16 +35,27 @@ export function CashierPaymentsPage() {
 
     const data = dashboard.data?.role === 'cashier' ? dashboard.data : null;
     const today = jakartaToday();
-    // Server sends the latest expenses of any date; the panel and its total claim "today".
-    const todaysExpenses = (data?.expenses ?? []).filter(
-        (expense) => toJakartaDate(expense.incurred_at) === today,
-    );
+    const todaysExpenses = useQuery({
+        queryKey: ['cashier', 'expenses', today],
+        queryFn: () => api.expenses({ from: today, to: today, page: 1 }),
+    });
 
     const columns: Array<ResourceColumn<Invoice>> = [
         {
             header: 'Invoice',
             sortKey: 'invoice_number',
-            cell: (invoice) => invoice.invoice_number,
+            className: 'font-medium whitespace-nowrap',
+            cell: (invoice) => (
+                <>
+                    {invoice.invoice_number}
+                    <span className="mt-1 block sm:hidden">
+                        <InvoiceStatusBadge status={invoice.status} />
+                    </span>
+                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap sm:hidden">
+                        Sisa: {formatMoney(invoice.accounts_receivable)}
+                    </span>
+                </>
+            ),
         },
         {
             header: 'Pelanggan',
@@ -67,6 +65,7 @@ export function CashierPaymentsPage() {
         {
             header: 'Status',
             sortKey: 'status',
+            className: 'hidden sm:table-cell',
             cell: (invoice) => <InvoiceStatusBadge status={invoice.status} />,
         },
         {
@@ -78,18 +77,8 @@ export function CashierPaymentsPage() {
         {
             header: 'Sisa Tagihan',
             sortKey: 'accounts_receivable',
-            className: 'text-right tabular-nums whitespace-nowrap',
+            className: 'hidden text-right tabular-nums whitespace-nowrap sm:table-cell',
             cell: (invoice) => formatMoney(invoice.accounts_receivable),
-        },
-        {
-            header: 'Aksi',
-            className:
-                'bg-light-surface border-light-border lg:sticky lg:right-0 border-l dark:border-surface-300 dark:bg-surface-700',
-            cell: (invoice) => (
-                <Button size="sm" onClick={() => setSelected(invoice)}>
-                    Bayar
-                </Button>
-            ),
         },
     ];
 
@@ -101,16 +90,15 @@ export function CashierPaymentsPage() {
                 heading="Antrean tagihan"
                 description="Invoice belum dibayar dan DP yang menunggu pembayaran."
                 queryKey={['cashier', 'invoices']}
-                // shortcut: the endpoint has no "not paid" filter, so this drops paid rows from the fetched page; meta still counts them
-                queryFn={async ({ page, sort, direction }) => {
-                    const response = await api.invoices({ page, sort, direction });
-
-                    return {
-                        ...response,
-                        data: response.data.filter((invoice) => invoice.status !== 2),
-                    };
-                }}
+                queryFn={({ page, sort, direction }) =>
+                    api.invoices({ page, sort, direction, ...paymentInvoiceFilters })
+                }
                 columns={columns}
+                actions={(invoice) => (
+                    <Button size="sm" onClick={() => setSelected(invoice)}>
+                        Bayar
+                    </Button>
+                )}
                 showSummary={false}
                 cardActions={data ? (
                     <div className="grid w-full gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -176,7 +164,7 @@ export function CashierPaymentsPage() {
                     <CardHeader>
                         <div className="min-w-0">
                             <h2 className="font-semibold">Pengeluaran hari ini</h2>
-                            <p className="text-light-muted text-xs dark:text-gray-400">10 entri terbaru</p>
+                            <p className="text-light-muted text-xs dark:text-gray-400">Hanya hari ini</p>
                         </div>
                         {data ? (
                             <p className="text-light-muted text-[10px] font-semibold uppercase tracking-wider tabular-nums dark:text-gray-400">
@@ -185,16 +173,16 @@ export function CashierPaymentsPage() {
                         ) : null}
                     </CardHeader>
                     <CardBody>
-                        {dashboard.isLoading ? (
+                        {todaysExpenses.isLoading ? (
                             <div role="status" className="flex justify-center py-6">
                                 <Spinner className="text-brand-primary h-5 w-5" />
                             </div>
-                        ) : dashboard.isError ? (
+                        ) : todaysExpenses.isError ? (
                             <EmptyState
                                 title="Pengeluaran gagal dimuat"
                                 description="Periksa koneksi lalu coba lagi."
                                 action={
-                                    <Button variant="secondary" onClick={() => dashboard.refetch()}>
+                                    <Button variant="secondary" onClick={() => todaysExpenses.refetch()}>
                                         Coba lagi
                                     </Button>
                                 }
@@ -209,8 +197,8 @@ export function CashierPaymentsPage() {
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
-                                    {todaysExpenses.length > 0 ? (
-                                        todaysExpenses.map((expense) => (
+                                    {todaysExpenses.data && todaysExpenses.data.data.length > 0 ? (
+                                        todaysExpenses.data.data.map((expense) => (
                                             <TableRow key={expense.id}>
                                                 <TableCell>{formatDate(expense.incurred_at)}</TableCell>
                                                 <TableCell>{expense.description ?? '-'}</TableCell>

@@ -1,0 +1,76 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import type { CashierDashboard, Invoice } from '../../api/types';
+import { AuthProvider } from '../../auth/AuthProvider';
+import { CashierPaymentsPage, paymentInvoiceFilters } from './CashierPaymentsPage';
+
+const invoice = (overrides: Partial<Invoice>): Invoice => ({
+    id: 'inv-1',
+    invoice_number: 'INV-001',
+    branch: null,
+    customer: null,
+    designer: null,
+    created_date: '2026-11-30',
+    deadline: null,
+    status: 1,
+    pickup_status: 0,
+    pickup_date: null,
+    follow_up: false,
+    follow_up_note: null,
+    cancelled_at: null,
+    cancel_reason: null,
+    source: 0,
+    discount: '0.00',
+    dp_amount: '0.00',
+    accounts_receivable: '100000.00',
+    grand_total: '100000.00',
+    ...overrides,
+});
+
+const dashboard: CashierDashboard = {
+    role: 'cashier',
+    stats: {
+        awaiting_checkout: 1,
+        dp_collected_today: '0.00',
+        settlements_today: '0.00',
+        expenses_today: '5000.00',
+    },
+    billing_queue: [],
+    pickup_queue: [],
+    expenses: [],
+};
+
+function renderPage(invoices: Invoice[]): string {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(['dashboard', 'cashier'], dashboard);
+    queryClient.setQueryData(['cashier', 'invoices', '', '', 1], {
+        data: invoices,
+        links: { first: null, last: null, prev: null, next: null },
+        meta: { current_page: 1, last_page: 1, per_page: 20, total: invoices.length },
+    });
+
+    return renderToStaticMarkup(
+        <QueryClientProvider client={queryClient}>
+            <AuthProvider>
+                <CashierPaymentsPage />
+            </AuthProvider>
+        </QueryClientProvider>
+    );
+}
+
+describe('CashierPaymentsPage payment queue', () => {
+    it('asks the server for unpaid invoices instead of filtering the page client-side', () => {
+        expect(paymentInvoiceFilters).toEqual({ unpaid: 1 });
+
+        const html = renderPage([
+            invoice({ id: 'inv-1', invoice_number: 'INV-UNPAID', status: 1 }),
+            invoice({ id: 'inv-2', invoice_number: 'INV-PAID', status: 2 }),
+        ]);
+
+        // A paid row in the response is not dropped locally; the server filter owns the split.
+        expect(html).toContain('INV-UNPAID');
+        expect(html).toContain('INV-PAID');
+    });
+});
