@@ -525,7 +525,11 @@ sequenceDiagram
         SPA->>API: POST /api/v1/invoices/{id}/down-payments
         API->>Policy: Authorize cashier, same branch
         API->>DB: BEGIN, lock invoice
-        alt Amount <= 0 or above receivable
+        alt Amount <= 0
+            API-->>SPA: 422
+        else First DP (dp_amount = 0) below round(grand_total * 0.7, 2)
+            API-->>SPA: 422 DP pertama minimal 70% dari total pesanan.
+        else Amount above receivable
             API-->>SPA: 422
         else Valid
             API->>DB: Create payment, recalculate receivable and status
@@ -533,8 +537,11 @@ sequenceDiagram
             API-->>SPA: Payment and invoice
             API->>R: OrderUpdated
         end
+        Note over API,DB: Later DPs (dp_amount > 0) skip the 70% floor and only need amount > 0 within the receivable.
     end
 ```
+
+The 70% check runs inside the locked transaction after the greater-than-zero check and before the receivable cap; it is keyed on `dp_amount = 0`, not on invoice status.
 
 ### 4.2 Settlement And Receipt
 
@@ -549,20 +556,29 @@ sequenceDiagram
 
     C->>SPA: Enter discount, cash received, method
     SPA->>API: POST /api/v1/invoices/{id}/settlements
-    API->>DB: BEGIN, lock invoice
-    API->>DB: Validate discount <= receivable
-    API->>DB: amount = receivable - discount, validate cash received
-    alt Invalid discount or cash
-        API-->>SPA: 422
-    else Valid
-        API->>DB: Update discount/totals, create settlement, recalc
-        API->>DB: Insert audit log, COMMIT
-        API-->>SPA: Payment and invoice
-        API->>R: OrderUpdated
-        SPA->>API: GET /api/v1/invoices/{id}/receipt
-        API-->>SPA: Receipt with DP history and remaining receivable
+    API->>API: FormRequest requires cash_received (required|numeric|min:0)
+    alt Cash received missing
+        API-->>SPA: 422 Kolom uang diterima wajib diisi.
+    else Cash received present
+        API->>DB: BEGIN, lock invoice
+        API->>DB: Validate discount <= receivable
+        API->>DB: amount = max(0, receivable - discount), validate cash_received >= amount
+        alt Invalid discount
+            API-->>SPA: 422
+        else Cash received below amount
+            API-->>SPA: 422 Uang diterima kurang dari jumlah pelunasan.
+        else Valid
+            API->>DB: Update discount/totals, create settlement, recalc
+            API->>DB: Insert audit log, COMMIT
+            API-->>SPA: Payment and invoice
+            API->>R: OrderUpdated
+            SPA->>API: GET /api/v1/invoices/{id}/receipt
+            API-->>SPA: Receipt with DP history and remaining receivable
+        end
     end
 ```
+
+`cash_received` is a confirmation input only: cash above the amount is accepted as change and is not persisted.
 
 ### 4.3 Pickup With Order Propagation
 
