@@ -283,7 +283,7 @@ class CreateInvoiceApiTest extends TestCase
 
         $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$invoiceId}/down-payments", [
-                'amount' => 100000,
+                'amount' => 210000,
                 'payment_method' => 'Cash',
             ])
             ->assertCreated();
@@ -300,8 +300,8 @@ class CreateInvoiceApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('invoice.status', 1)
             ->assertJsonPath('invoice.grand_total', '450000.00')
-            ->assertJsonPath('invoice.dp_amount', '100000.00')
-            ->assertJsonPath('invoice.accounts_receivable', '350000.00')
+            ->assertJsonPath('invoice.dp_amount', '210000.00')
+            ->assertJsonPath('invoice.accounts_receivable', '240000.00')
             ->assertJsonPath('invoice.orders.0.id', $orderId)
             ->assertJsonPath('invoice.orders.0.file_name', 'banner-revisi.pdf');
         $this->assertDatabaseHas('orders', ['id' => $orderId, 'quantity' => 3]);
@@ -732,7 +732,7 @@ class CreateInvoiceApiTest extends TestCase
 
         $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$invoiceId}/down-payments", [
-                'amount' => 100000,
+                'amount' => 210000,
                 'payment_method' => 'Cash',
             ])
             ->assertCreated();
@@ -744,16 +744,16 @@ class CreateInvoiceApiTest extends TestCase
             ->assertOk()
             ->assertJsonCount(2, 'invoice.orders')
             ->assertJsonPath('invoice.grand_total', '450000.00')
-            ->assertJsonPath('invoice.accounts_receivable', '350000.00');
+            ->assertJsonPath('invoice.accounts_receivable', '240000.00');
 
         $this->actingAs($this->designer)
             ->putJson("/api/v1/invoices/{$invoiceId}/items", [
-                'items' => [$this->item(['id' => $existingOrderId, 'quantity' => 1])],
+                'items' => [$this->item(['id' => $existingOrderId, 'quantity' => 2])],
             ])
             ->assertOk()
             ->assertJsonCount(1, 'invoice.orders')
-            ->assertJsonPath('invoice.grand_total', '150000.00')
-            ->assertJsonPath('invoice.accounts_receivable', '50000.00');
+            ->assertJsonPath('invoice.grand_total', '300000.00')
+            ->assertJsonPath('invoice.accounts_receivable', '90000.00');
 
         $this->assertDatabaseCount('payments', 1);
         $this->assertDatabaseCount('orders', 1);
@@ -817,7 +817,7 @@ class CreateInvoiceApiTest extends TestCase
 
         $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$invoiceId}/down-payments", [
-                'amount' => 200000,
+                'amount' => 210000,
                 'payment_method' => 'Cash',
             ])
             ->assertCreated();
@@ -830,7 +830,7 @@ class CreateInvoiceApiTest extends TestCase
             ->assertJsonValidationErrors('items');
 
         $this->assertDatabaseCount('payments', 1);
-        $this->assertEquals(100000, Invoice::query()->findOrFail($invoiceId)->accounts_receivable);
+        $this->assertEquals(90000, Invoice::query()->findOrFail($invoiceId)->accounts_receivable);
     }
 
     public function test_cross_branch_material_is_rejected(): void
@@ -1338,7 +1338,7 @@ class CreateInvoiceApiTest extends TestCase
 
         $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$invoiceId}/down-payments", [
-                'amount' => 100000,
+                'amount' => 210000,
                 'payment_method' => 'Cash',
             ])
             ->assertCreated();
@@ -1371,7 +1371,7 @@ class CreateInvoiceApiTest extends TestCase
         $this->assertDatabaseHas('payments', [
             'id' => $paymentId,
             'invoice_id' => $invoiceId,
-            'amount' => 100000,
+            'amount' => 210000,
         ]);
         $this->assertDatabaseCount('payments', 1);
     }

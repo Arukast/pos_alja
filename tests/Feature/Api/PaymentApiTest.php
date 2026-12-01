@@ -61,18 +61,18 @@ class PaymentApiTest extends TestCase
     {
         $response = $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$this->invoice->id}/down-payments", [
-                'amount' => 50000,
+                'amount' => 70000,
                 'payment_method' => 'Cash',
             ])
             ->assertCreated()
-            ->assertJsonPath('payment.amount', '50000.00')
-            ->assertJsonPath('invoice.dp_amount', '50000.00')
-            ->assertJsonPath('invoice.accounts_receivable', '50000.00')
+            ->assertJsonPath('payment.amount', '70000.00')
+            ->assertJsonPath('invoice.dp_amount', '70000.00')
+            ->assertJsonPath('invoice.accounts_receivable', '30000.00')
             ->assertJsonPath('invoice.status', 1);
 
         $this->assertDatabaseHas('payments', [
             'invoice_id' => $this->invoice->id,
-            'amount' => 50000,
+            'amount' => 70000,
             'type' => 'down_payment',
         ]);
     }
@@ -81,15 +81,15 @@ class PaymentApiTest extends TestCase
     {
         $this->actingAs($this->cashier)->postJson(
             "/api/v1/invoices/{$this->invoice->id}/down-payments",
-            ['amount' => 30000, 'payment_method' => 'Transfer']
+            ['amount' => 70000, 'payment_method' => 'Transfer']
         )->assertCreated();
 
         $this->actingAs($this->cashier)->postJson(
             "/api/v1/invoices/{$this->invoice->id}/down-payments",
             ['amount' => 20000, 'payment_method' => 'QRIS']
         )->assertCreated()
-            ->assertJsonPath('invoice.dp_amount', '50000.00')
-            ->assertJsonPath('invoice.accounts_receivable', '50000.00');
+            ->assertJsonPath('invoice.dp_amount', '90000.00')
+            ->assertJsonPath('invoice.accounts_receivable', '10000.00');
     }
 
     public function test_down_payment_that_rounds_to_zero_is_rejected(): void
@@ -134,7 +134,7 @@ class PaymentApiTest extends TestCase
     {
         $this->actingAs($this->cashier)->postJson(
             "/api/v1/invoices/{$this->invoice->id}/down-payments",
-            ['amount' => 50000, 'payment_method' => 'Cash']
+            ['amount' => 70000, 'payment_method' => 'Cash']
         )->assertCreated();
 
         $this->actingAs($this->cashier)
@@ -144,7 +144,7 @@ class PaymentApiTest extends TestCase
                 'cash_received' => 50000,
             ])
             ->assertCreated()
-            ->assertJsonPath('payment.amount', '40000.00')
+            ->assertJsonPath('payment.amount', '20000.00')
             ->assertJsonPath('invoice.discount', '10000.00')
             ->assertJsonPath('invoice.grand_total', '90000.00')
             ->assertJsonPath('invoice.accounts_receivable', '0.00')
@@ -157,6 +157,7 @@ class PaymentApiTest extends TestCase
             ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
                 'discount' => 120000,
                 'payment_method' => 'Cash',
+                'cash_received' => 0,
             ])
             ->assertStatus(422)
             ->assertJsonValidationErrors('discount');
@@ -167,12 +168,14 @@ class PaymentApiTest extends TestCase
         $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
                 'payment_method' => 'Cash',
+                'cash_received' => 100000,
             ])
             ->assertCreated();
 
         $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
                 'payment_method' => 'Cash',
+                'cash_received' => 0,
             ])
             ->assertStatus(422)
             ->assertJsonValidationErrors('amount');
@@ -229,7 +232,7 @@ class PaymentApiTest extends TestCase
     {
         $response = $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$this->invoice->id}/down-payments", [
-                'amount' => 50000,
+                'amount' => 70000,
                 'payment_method' => 'Cash',
             ])
             ->assertCreated();
@@ -248,20 +251,20 @@ class PaymentApiTest extends TestCase
         $this->assertSame($this->branchOne->id, $log->branch_id);
 
         $this->assertSame($this->invoice->id, $log->payload['invoice_id']);
-        $this->assertSame('50000.00', $log->payload['amount']);
+        $this->assertSame('70000.00', $log->payload['amount']);
         $this->assertSame('Cash', $log->payload['method']);
         $this->assertSame(0, $log->payload['status_before']);
         $this->assertSame(1, $log->payload['status_after']);
         $this->assertSame('100000.00', $log->payload['receivable_before']);
-        $this->assertSame('50000.00', $log->payload['receivable_after']);
-        $this->assertSame('50000.00', $log->payload['dp_after']);
+        $this->assertSame('30000.00', $log->payload['receivable_after']);
+        $this->assertSame('70000.00', $log->payload['dp_after']);
     }
 
     public function test_settlement_writes_payment_audit_with_discount_and_money_strings(): void
     {
         $this->actingAs($this->cashier)->postJson(
             "/api/v1/invoices/{$this->invoice->id}/down-payments",
-            ['amount' => 50000, 'payment_method' => 'Cash']
+            ['amount' => 70000, 'payment_method' => 'Cash']
         )->assertCreated();
 
         $response = $this->actingAs($this->cashier)
@@ -284,14 +287,14 @@ class PaymentApiTest extends TestCase
         $this->assertSame($this->branchOne->id, $log->branch_id);
 
         $this->assertSame($this->invoice->id, $log->payload['invoice_id']);
-        $this->assertSame('40000.00', $log->payload['amount']);
+        $this->assertSame('20000.00', $log->payload['amount']);
         $this->assertSame('Cash', $log->payload['method']);
         $this->assertSame('10000.00', $log->payload['discount']);
         $this->assertSame(1, $log->payload['status_before']);
         $this->assertSame(2, $log->payload['status_after']);
         $this->assertSame('100000.00', $log->payload['grand_total_before']);
         $this->assertSame('90000.00', $log->payload['grand_total_after']);
-        $this->assertSame('50000.00', $log->payload['receivable_before']);
+        $this->assertSame('30000.00', $log->payload['receivable_before']);
         $this->assertSame('0.00', $log->payload['receivable_after']);
     }
 
@@ -299,13 +302,14 @@ class PaymentApiTest extends TestCase
     {
         $this->actingAs($this->cashier)->postJson(
             "/api/v1/invoices/{$this->invoice->id}/down-payments",
-            ['amount' => 50000, 'payment_method' => 'Cash']
+            ['amount' => 70000, 'payment_method' => 'Cash']
         )->assertCreated();
 
         $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
-                'discount' => 50000,
+                'discount' => 30000,
                 'payment_method' => 'Cash',
+                'cash_received' => 0,
             ])
             ->assertCreated()
             ->assertJsonPath('payment', null);
@@ -317,7 +321,7 @@ class PaymentApiTest extends TestCase
             ->firstOrFail();
 
         $this->assertSame('0.00', $log->payload['amount']);
-        $this->assertSame('50000.00', $log->payload['discount']);
+        $this->assertSame('30000.00', $log->payload['discount']);
         $this->assertSame(1, $log->payload['status_before']);
         $this->assertSame(2, $log->payload['status_after']);
         $this->assertSame('0.00', $log->payload['receivable_after']);
@@ -361,6 +365,147 @@ class PaymentApiTest extends TestCase
             ->assertForbidden();
 
         $this->assertDatabaseCount('activity_logs', 0);
+    }
+
+    public function test_first_down_payment_below_seventy_percent_is_rejected(): void
+    {
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/down-payments", [
+                'amount' => 69999,
+                'payment_method' => 'Cash',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.amount.0', 'DP pertama minimal 70% dari total pesanan.');
+
+        $this->assertDatabaseCount('payments', 0);
+    }
+
+    public function test_first_down_payment_minimum_rounds_to_two_decimals(): void
+    {
+        $this->invoice->update(['grand_total' => 100001, 'accounts_receivable' => 100001]);
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/down-payments", [
+                'amount' => 70000.69,
+                'payment_method' => 'Cash',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.amount.0', 'DP pertama minimal 70% dari total pesanan.');
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/down-payments", [
+                'amount' => 70000.70,
+                'payment_method' => 'Cash',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('invoice.dp_amount', '70000.70')
+            ->assertJsonPath('invoice.accounts_receivable', '30000.30');
+    }
+
+    public function test_settlement_requires_cash_received(): void
+    {
+        $this->actingAs($this->cashier)->postJson(
+            "/api/v1/invoices/{$this->invoice->id}/down-payments",
+            ['amount' => 70000, 'payment_method' => 'Cash']
+        )->assertCreated();
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
+                'discount' => 0,
+                'payment_method' => 'Cash',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.cash_received.0', 'Kolom uang diterima wajib diisi.');
+
+        foreach ([
+            [null, 'Kolom uang diterima wajib diisi.'],
+            [-1, 'Kolom uang diterima minimal 0.'],
+            ['abc', 'Kolom uang diterima harus berupa angka.'],
+        ] as [$cashReceived, $message]) {
+            $this->actingAs($this->cashier)
+                ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
+                    'discount' => 0,
+                    'payment_method' => 'Cash',
+                    'cash_received' => $cashReceived,
+                ])
+                ->assertStatus(422)
+                ->assertJsonPath('errors.cash_received.0', $message);
+        }
+
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseMissing('payments', ['type' => 'settlement']);
+    }
+
+    public function test_settlement_rejects_cash_received_below_the_amount(): void
+    {
+        $this->actingAs($this->cashier)->postJson(
+            "/api/v1/invoices/{$this->invoice->id}/down-payments",
+            ['amount' => 70000, 'payment_method' => 'Cash']
+        )->assertCreated();
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
+                'discount' => 0,
+                'payment_method' => 'Cash',
+                'cash_received' => 29999.99,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.cash_received.0', 'Uang diterima kurang dari jumlah pelunasan.');
+
+        $this->assertSame(1, $this->invoice->fresh()->status);
+    }
+
+    public function test_settlement_accepts_cash_received_equal_to_the_amount(): void
+    {
+        $this->actingAs($this->cashier)->postJson(
+            "/api/v1/invoices/{$this->invoice->id}/down-payments",
+            ['amount' => 70000, 'payment_method' => 'Cash']
+        )->assertCreated();
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
+                'discount' => 0,
+                'payment_method' => 'Cash',
+                'cash_received' => 30000,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('payment.amount', '30000.00')
+            ->assertJsonPath('invoice.status', 2);
+    }
+
+    public function test_guests_cannot_register_payments(): void
+    {
+        $this->postJson("/api/v1/invoices/{$this->invoice->id}/down-payments", [
+            'amount' => 70000,
+            'payment_method' => 'Cash',
+        ])->assertUnauthorized();
+
+        $this->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
+            'payment_method' => 'Cash',
+            'cash_received' => 100000,
+        ])->assertUnauthorized();
+    }
+
+    public function test_non_cashier_roles_cannot_settle_invoices(): void
+    {
+        foreach ([$this->owner, $this->designer] as $user) {
+            $this->actingAs($user)
+                ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
+                    'payment_method' => 'Cash',
+                    'cash_received' => 100000,
+                ])
+                ->assertForbidden();
+        }
+    }
+
+    public function test_cashier_cannot_settle_another_branch_invoice(): void
+    {
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->otherInvoice->id}/settlements", [
+                'payment_method' => 'Cash',
+                'cash_received' => 100000,
+            ])
+            ->assertForbidden();
     }
 
     private function invoice(Branch $branch, Customer $customer, string $number): Invoice
