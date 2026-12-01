@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatDate, periodRange, toInputDate } from './dates';
+import { formatDate, formatDateTime, periodRange, toInputDate } from './dates';
 
 describe('periodRange', () => {
     const reference = new Date(2026, 10, 20, 12, 0, 0);
@@ -32,6 +32,25 @@ describe('formatDate', () => {
         expect(formatDate('2026-11-20')).toBe('20 Nov 2026');
         expect(formatDate('2026-05-20')).toBe('20 Mei 2026');
         expect(formatDate('2026-10-21')).toBe('21 Okt 2026');
+    });
+});
+
+describe('formatDateTime', () => {
+    it('formats an ISO timestamp as local date and time without shifting', () => {
+        expect(formatDateTime('2026-11-20T14:30:00.000000Z')).toBe('20 Nov 2026, 14.30');
+    });
+
+    it('formats a database timestamp as local date and time without shifting', () => {
+        expect(formatDateTime('2026-05-20 08:05:00')).toBe('20 Mei 2026, 08.05');
+    });
+
+    it('formats a date-only value at midnight', () => {
+        expect(formatDateTime('2026-11-20')).toBe('20 Nov 2026, 00.00');
+    });
+
+    it('returns a dash for empty or unparseable values', () => {
+        expect(formatDateTime('')).toBe('-');
+        expect(formatDateTime('not a date')).toBe('-');
     });
 });
 
