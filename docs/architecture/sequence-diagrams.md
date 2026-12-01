@@ -521,14 +521,14 @@ sequenceDiagram
     participant R as Reverb
 
     loop Until paid
-        C->>SPA: Enter DP amount and method
-        SPA->>API: POST /api/v1/invoices/{id}/down-payments
+        C->>SPA: Enter DP amount and method (cash received only for Cash)
+        SPA->>API: POST /api/v1/invoices/{id}/down-payments (amount, method, optional cash_received)
         API->>Policy: Authorize cashier, same branch
         API->>DB: BEGIN, lock invoice
-        alt Amount <= 0 or above receivable
+        alt Amount <= 0, above receivable, or cash received below amount for Cash
             API-->>SPA: 422
         else Valid
-            API->>DB: Create payment, recalculate receivable and status
+            API->>DB: Create payment with normalized cash_received, recalculate receivable and status
             API->>DB: Insert audit log, COMMIT
             API-->>SPA: Payment and invoice
             API->>R: OrderUpdated
@@ -560,9 +560,15 @@ sequenceDiagram
         API-->>SPA: Payment and invoice
         API->>R: OrderUpdated
         SPA->>API: GET /api/v1/invoices/{id}/receipt
-        API-->>SPA: Receipt with DP history and remaining receivable
+        API->>DB: Load order product/material withTrashed, resolve attribute_names in one query
+        API-->>SPA: Product-first nota payload: totals, latest payment (Tunai/Kembali), attribute names, status incl. DIBATALKAN
     end
 ```
+
+The nota prints only the latest payment (greatest `created_at`, `id` tie-break) in its payment block and
+payment-derived `Tunai`/`Kembali` row; older DPs are no longer listed there. Cashier receives per-line
+`unit_price`/`subtotal` on this endpoint only, and the footer maps status `3` to `DIBATALKAN`. The
+design-before-DP production gate is unchanged by these print and payment changes.
 
 ### 4.3 Pickup With Order Propagation
 

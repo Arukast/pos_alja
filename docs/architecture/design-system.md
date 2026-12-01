@@ -147,16 +147,30 @@ The design source is light-only. Dark mode is a required variant of the same sys
 ## Print
 
 - `PrintHeader` renders four CMYK squares and the wordmark with `print-color-exact`, so the marks survive the
-  browser's print colour handling.
+  browser's print colour handling. The thermal nota uses no color logo image: output is effectively 1-bit,
+  so a color logo would print as a black block. Keep the small marks and bold text only; long product names
+  wrap rather than truncate.
 - There is no A4 customer invoice layout. The print outputs are the money-free production work ticket and
-  the 80 mm payment receipt; A4 output exists only for report export (FR24).
+  the product-first 80 mm nota; A4 output exists only for report export (FR24).
 - Production is denied the receipt because it contains money; the money-free production ticket is
   available to every role. Its work list is the production queue, which contains no money field.
-- Receipt: 80mm wide, `@page size: 80mm auto`.
+- Receipt: 80 mm wide, `@page size: 80mm auto`, about 72 mm content width (80 mm minus 4 mm padding per side).
 - Paper is always white, including print output where the dark backdrop is dropped. The on-screen backdrop is
   `brand-dark`; `@media print` forces it white.
-- Receipt totals show three rows when there is no discount (`Total`, `Dibayar`, `Sisa Tagihan`) and five with
-  one (`Subtotal`, `Diskon`, `Total`, `Dibayar`, `Sisa Tagihan`). Payment lines list each DP or settlement.
+- The nota is product-first: each item prints the product name, material, `width x length m` (otherwise `area m2`),
+  server-resolved attribute names, notes, a small file name, and a tabular `quantity x unit_price` / `subtotal`
+  line for every receipt role, cashier included. Queue and designer detail views stay file-first; the difference is intentional.
+- Totals print in a fixed order: `Harga Jual` (`grand_total + discount`), `Diskon` (including `Rp 0`), `Total`,
+  `DP` (only when positive), `Sisa` (only when positive). The old `Dibayar`/`Sisa Tagihan` labels are gone.
+- Below the totals, one payment-derived row uses only the latest payment (greatest `created_at`, `id` tie-break):
+  `Tunai` from `cash_received ?? amount` and `Kembali` from `change_amount ?? '0.00'` for `Cash` (legacy null
+  cash rows print change `0.00`), or one row labelled with the method showing `amount` for `Transfer`/`QRIS`,
+  with no `Kembali`. No payments means no row here. The payment block then prints method/type, `Kasir`, and
+  `Waktu` from that same payment plus `Diinput oleh` from `invoice.designer.name` when present; it does not
+  list every DP or settlement.
+- The footer maps invoice status `0`/`1`/`2`/`3` to `BELUM DIBAYAR`/`DP`/`LUNAS`/`DIBATALKAN` and keeps
+  `Terima kasih atas pesanan Anda.` plus the three lines `Barang yang sudah dibeli tidak dapat dikembalikan.`,
+  `DP tidak dapat dikembalikan.`, and `Harap tunjukkan nota ini saat pengambilan.`
 
 ## Data honesty
 
@@ -188,8 +202,7 @@ needed to state them honestly:
 - File upload.
 - Attendance and on-shift state.
 - User last-active timestamp.
-- Cash-drawer balance.
-- Persisted cash tendered.
+- Cash-drawer balance. Cash tendered is now persisted on `payments.cash_received` and printed as `Tunai`/`Kembali` on the nota, but it never appears as a drawer balance.
 
 Order priority and design status are now implemented (2026-11-30); the invoice print was removed from scope instead, and per-order finishing/display remains future work.
 
