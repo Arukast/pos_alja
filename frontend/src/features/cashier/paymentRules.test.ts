@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { cashReceivedError, dpAmountError, firstDpMinimum } from './paymentRules';
+import {
+    cashReceivedError,
+    dpAmountError,
+    firstDpMinimum,
+    settlementCashField,
+    settlementCashPayload,
+    settlementCashValue,
+    visibleFieldError,
+} from './paymentRules';
 
 describe('firstDpMinimum', () => {
     it('takes 70% of the grand total rounded to two decimals', () => {
@@ -43,5 +51,79 @@ describe('cashReceivedError', () => {
         expect(cashReceivedError('30000', 30000)).toBeNull();
         expect(cashReceivedError('30001', 30000)).toBeNull();
         expect(cashReceivedError('0', 0)).toBeNull();
+    });
+});
+
+describe('settlementCashField', () => {
+    it('describes the editable, required cash field', () => {
+        expect(settlementCashField('Cash', 30000)).toEqual({
+            label: 'Uang diterima',
+            hint: 'Minimal Rp 30.000 (jumlah pelunasan).',
+            readOnly: false,
+            required: true,
+            showChange: true,
+        });
+    });
+
+    it('describes the read-only non-cash field for Transfer and QRIS', () => {
+        const expected = {
+            label: 'Nominal dibayar',
+            hint: 'Sesuai jumlah pelunasan.',
+            readOnly: true,
+            required: false,
+            showChange: false,
+        };
+
+        expect(settlementCashField('Transfer', 30000)).toEqual(expected);
+        expect(settlementCashField('QRIS', 30000)).toEqual(expected);
+    });
+});
+
+describe('settlement cash value and payload', () => {
+    it('uses typed cash for Cash', () => {
+        expect(settlementCashValue('Cash', '29999', 30000)).toBe('29999');
+        expect(settlementCashPayload('Cash', '29999', 30000)).toBe(29999);
+    });
+
+    it('uses the settlement amount for Transfer and QRIS even with stale cash', () => {
+        expect(settlementCashValue('Transfer', '1', 30000)).toBe('30000');
+        expect(settlementCashPayload('Transfer', '1', 30000)).toBe(30000);
+        expect(settlementCashValue('QRIS', '', 30000)).toBe('30000');
+        expect(settlementCashPayload('QRIS', '', 30000)).toBe(30000);
+    });
+});
+
+describe('visibleFieldError', () => {
+    it('uses the amount error in down-payment mode', () => {
+        expect(visibleFieldError('down_payment', 'Cash', { amount: 'jumlah DP invalid' })).toBe(
+            'jumlah DP invalid'
+        );
+    });
+
+    it('uses the discount error in settlement mode', () => {
+        expect(visibleFieldError('settlement', 'Transfer', { discount: 'diskon invalid' })).toBe(
+            'diskon invalid'
+        );
+    });
+
+    it('uses the cash error for Cash settlement', () => {
+        expect(
+            visibleFieldError('settlement', 'Cash', { cash_received: 'uang diterima kurang' })
+        ).toBe('uang diterima kurang');
+    });
+
+    it('ignores the cash error for non-cash settlement so the notice shows', () => {
+        expect(
+            visibleFieldError('settlement', 'Transfer', { cash_received: 'stale cash error' })
+        ).toBeUndefined();
+        expect(
+            visibleFieldError('settlement', 'QRIS', { cash_received: 'stale cash error' })
+        ).toBeUndefined();
+    });
+
+    it('returns undefined when only the invoice error is mapped', () => {
+        expect(
+            visibleFieldError('settlement', 'Cash', { invoice: 'Invoice sudah dibatalkan.' })
+        ).toBeUndefined();
     });
 });

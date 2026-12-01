@@ -77,7 +77,7 @@ export function CashierPaymentsPage() {
         {
             header: 'DP',
             sortKey: 'dp_amount',
-            className: 'hidden text-right tabular-nums whitespace-nowrap sm:table-cell',
+            className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell',
             cell: (invoice) => formatMoney(invoice.dp_amount),
         },
         {

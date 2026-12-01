@@ -50,14 +50,16 @@ describe('CheckoutDialog payment guards', () => {
         );
 
         expect(html).toContain('Minimal Rp 70.000 (70% dari total pesanan).');
+        expect(html).toContain('aria-required="true"');
     });
 
-    it('requires the settlement cash field on a DP invoice', () => {
+    it('shows the settlement minimum hint on a DP invoice', () => {
         const html = renderDialog(invoice({ status: 1, dp_amount: '70000.00' }));
 
         expect(html).toContain('Uang diterima');
-        expect(html).toContain('Wajib diisi.');
+        expect(html).toContain('Minimal Rp 100.000 (jumlah pelunasan).');
         expect(html).toContain('aria-required="true"');
         expect(html).not.toContain('Opsional.');
+        expect(html).not.toContain('Wajib diisi.');
     });
 });
