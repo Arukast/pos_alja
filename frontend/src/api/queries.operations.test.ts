@@ -64,6 +64,15 @@ describe('api design and invoice operations', () => {
         });
     });
 
+    it('posts an expense void with a reason', async () => {
+        await api.voidExpense('exp-1', { reason: 'Salah input' });
+
+        expect(mockedApiFetch).toHaveBeenCalledWith('/expenses/exp-1/void', {
+            method: 'POST',
+            body: JSON.stringify({ reason: 'Salah input' }),
+        });
+    });
+
     it('patches the invoice follow-up flag', async () => {
         await api.followUpInvoice('invoice-1', { follow_up: true, follow_up_note: 'Hubungi besok' });
 

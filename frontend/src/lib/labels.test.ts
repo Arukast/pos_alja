@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     attributeTypeLabel,
-    expenseTypeLabel,
+    expenseCategoryLabel,
     modelTypeLabel,
     paymentMethodLabel,
     paymentTypeLabel,
@@ -115,14 +115,27 @@ describe('paymentTypeLabel', () => {
     });
 });
 
-describe('expenseTypeLabel', () => {
-    it('labels every stored expense type', () => {
-        expect(expenseTypeLabel('laba')).toBe('Operasional');
-        expect(expenseTypeLabel('modal')).toBe('Modal');
+describe('expenseCategoryLabel', () => {
+    it('labels every canonical category in Indonesian', () => {
+        expect(expenseCategoryLabel('Salary')).toBe('Gaji');
+        expect(expenseCategoryLabel('Supplies')).toBe('Perlengkapan');
+        expect(expenseCategoryLabel('Maintenance')).toBe('Perawatan');
+        expect(expenseCategoryLabel('Utilities')).toBe('Listrik & Air');
+        expect(expenseCategoryLabel('Office')).toBe('Operasional Kantor');
+        expect(expenseCategoryLabel('Rent')).toBe('Sewa');
+        expect(expenseCategoryLabel('Transport')).toBe('Transport');
+        expect(expenseCategoryLabel('Marketing')).toBe('Pemasaran');
+        expect(expenseCategoryLabel('Other')).toBe('Lainnya');
     });
 
-    it('falls back to the input for an unknown type', () => {
-        expect(expenseTypeLabel('operational')).toBe('operational');
+    it('falls back to the input for a legacy or unknown category', () => {
+        expect(expenseCategoryLabel('Lain-lain')).toBe('Lain-lain');
+        expect(expenseCategoryLabel('Biaya tak dikenal')).toBe('Biaya tak dikenal');
+    });
+
+    it('renders a dash for a missing category', () => {
+        expect(expenseCategoryLabel(null)).toBe('-');
+        expect(expenseCategoryLabel(undefined)).toBe('-');
     });
 });
 

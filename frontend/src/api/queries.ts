@@ -245,6 +245,9 @@ export const api = {
     createExpense: (data: MutationBody) =>
         mutate<{ expense: Expense }>('/expenses', 'POST', data),
 
+    voidExpense: (expenseId: string, data: { reason: string }) =>
+        mutate<{ expense: Expense }>(`/expenses/${expenseId}/void`, 'POST', data),
+
     createPurchase: (data: MutationBody) =>
         mutate<{ purchase: Purchase }>('/purchases', 'POST', data),
 

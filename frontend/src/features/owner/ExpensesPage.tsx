@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { api } from '../../api/queries';
+import type { Expense } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
 import { PageBanner } from '../../components/PageBanner';
 import { ReportFilterBar, type ReportDraft } from '../../components/ReportFilterBar';
@@ -15,9 +16,14 @@ import { Toast } from '../../components/ui/Toast';
 import { useBranches } from '../../hooks/useBranches';
 import { useReportExport } from '../../hooks/useReportExport';
 import { formatDate, todayIso } from '../../lib/dates';
-import { expenseCategoryLabel } from '../../lib/labels';
+import { expenseCategoryLabel, paymentMethodLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
-import { EXPENSE_CATEGORIES, ExpenseForm } from '../expenses/ExpenseForm';
+import {
+    EXPENSE_CATEGORIES,
+    EXPENSE_PAYMENT_METHODS,
+    ExpenseForm,
+} from '../expenses/ExpenseForm';
+import { VoidExpenseDialog } from '../expenses/VoidExpenseDialog';
 
 export function ExpensesPage() {
     const today = todayIso();
@@ -32,6 +38,8 @@ export function ExpensesPage() {
         branch: isOwner ? 'all' : '',
     });
     const [applied, setApplied] = useState(draft);
+    const [voiding, setVoiding] = useState<Expense | null>(null);
+    const [voidNotice, setVoidNotice] = useState<string | null>(null);
 
     const reportParams = {
         period: applied.period,
@@ -72,6 +80,7 @@ export function ExpensesPage() {
                 <CardBody>
                     <ExpenseForm
                         categories={EXPENSE_CATEGORIES}
+                        paymentMethods={EXPENSE_PAYMENT_METHODS}
                         branches={isOwner ? (branchesQuery.data?.data ?? []) : undefined}
                     />
                 </CardBody>
@@ -120,22 +129,36 @@ export function ExpensesPage() {
                                         <TableHeaderCell>Tanggal</TableHeaderCell>
                                         <TableHeaderCell>Kasir</TableHeaderCell>
                                         <TableHeaderCell>Kategori</TableHeaderCell>
+                                        <TableHeaderCell>Metode</TableHeaderCell>
                                         <TableHeaderCell>Deskripsi</TableHeaderCell>
                                         <TableHeaderCell className="text-right">Jumlah</TableHeaderCell>
+                                        <TableHeaderCell>Aksi</TableHeaderCell>
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
                                     {query.data.expenses.length === 0 ? (
-                                        <TableEmpty colSpan={5}>Belum ada pengeluaran pada periode ini.</TableEmpty>
+                                        <TableEmpty colSpan={7}>Belum ada pengeluaran pada periode ini.</TableEmpty>
                                     ) : (
                                         query.data.expenses.map((expense) => (
                                             <TableRow key={expense.id}>
                                                 <TableCell>{formatDate(expense.incurred_at)}</TableCell>
                                                 <TableCell>{expense.cashier_name ?? '-'}</TableCell>
                                                 <TableCell>{expenseCategoryLabel(expense.category)}</TableCell>
+                                                <TableCell>{paymentMethodLabel(expense.payment_method)}</TableCell>
                                                 <TableCell>{expense.description ?? '-'}</TableCell>
                                                 <TableCell className="text-right tabular-nums whitespace-nowrap">
                                                     {formatMoney(expense.amount)}
+                                                </TableCell>
+                                                <TableCell>
+                                                    {expense.voided_at === null ? (
+                                                        <Button
+                                                            variant="secondary"
+                                                            size="sm"
+                                                            onClick={() => setVoiding(expense)}
+                                                        >
+                                                            Batalkan
+                                                        </Button>
+                                                    ) : null}
                                                 </TableCell>
                                             </TableRow>
                                         ))
@@ -145,6 +168,21 @@ export function ExpensesPage() {
                         </CardBody>
                     </Card>
                 </>
+            ) : null}
+
+            {voiding ? (
+                <VoidExpenseDialog
+                    expense={voiding}
+                    onClose={() => setVoiding(null)}
+                    onVoided={() => {
+                        clearNotice();
+                        setVoidNotice('Pengeluaran dibatalkan.');
+                    }}
+                />
+            ) : null}
+
+            {voidNotice ? (
+                <Toast message={voidNotice} onClose={() => setVoidNotice(null)} />
             ) : null}
 
             {notice ? (

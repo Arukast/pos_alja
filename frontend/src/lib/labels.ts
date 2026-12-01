@@ -55,21 +55,17 @@ const attributeTypes: Record<string, string> = {
     display: 'Display',
 };
 
-// erd.md: `modal` is capital/drawer float, `laba` is the operating expense label.
-const expenseTypes: Record<string, string> = {
-    laba: 'Operasional',
-    modal: 'Modal',
-};
-
 // Canonical API values stay English (App\Support\ExpenseCategory); only the display label is Indonesian.
 // Legacy imported rows keep free-text categories, so unknown values fall through unchanged.
 const expenseCategories: Record<string, string> = {
-    'Petty Cash': 'Kas Kecil',
     Salary: 'Gaji',
     Supplies: 'Perlengkapan',
     Maintenance: 'Perawatan',
     Utilities: 'Listrik & Air',
     Office: 'Operasional Kantor',
+    Rent: 'Sewa',
+    Transport: 'Transport',
+    Marketing: 'Pemasaran',
     Other: 'Lainnya',
 };
 
@@ -115,10 +111,6 @@ export function paymentTypeLabel(type: string): string {
 
 export function attributeTypeLabel(type: string): string {
     return attributeTypes[type] ?? type;
-}
-
-export function expenseTypeLabel(type: string): string {
-    return expenseTypes[type] ?? type;
 }
 
 export function expenseCategoryLabel(category: string | null | undefined): string {

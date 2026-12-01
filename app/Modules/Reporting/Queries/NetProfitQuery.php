@@ -52,8 +52,10 @@ final class NetProfitQuery
         );
 
         $expenseQuery = Expense::query()
+            ->notVoided()
             ->with('branch')
-            ->whereBetween('incurred_at', [$startDate, $endDate]);
+            ->whereDate('incurred_at', '>=', $startDate)
+            ->whereDate('incurred_at', '<=', $endDate);
 
         $this->scopeBranch($expenseQuery, $branchId);
 

@@ -3,11 +3,12 @@ import { useState } from 'react';
 import { api } from '../../api/queries';
 import type { Expense } from '../../api/types';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
+import { Badge } from '../../components/ui/Badge';
 import { Toast } from '../../components/ui/Toast';
 import { formatDate } from '../../lib/dates';
-import { expenseCategoryLabel, expenseTypeLabel } from '../../lib/labels';
+import { expenseCategoryLabel, paymentMethodLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
-import { ExpenseForm, PETTY_CASH_CATEGORIES } from '../expenses/ExpenseForm';
+import { EXPENSE_CATEGORIES, ExpenseForm } from '../expenses/ExpenseForm';
 
 export function CashierExpensesPage() {
     const [notice, setNotice] = useState<string | null>(null);
@@ -19,7 +20,12 @@ export function CashierExpensesPage() {
             className: 'whitespace-nowrap',
             cell: (expense) => (
                 <>
-                    {formatDate(expense.incurred_at)}
+                    <span className="flex flex-wrap items-center gap-2">
+                        {formatDate(expense.incurred_at)}
+                        {expense.voided_at !== null ? (
+                            <Badge tone="danger">Dibatalkan</Badge>
+                        ) : null}
+                    </span>
                     <span className="text-light-muted mt-1 block text-xs lg:hidden">
                         {expenseCategoryLabel(expense.category)}
                     </span>
@@ -29,7 +35,12 @@ export function CashierExpensesPage() {
                 </>
             ),
         },
-        { header: 'Tipe', sortKey: 'type', cell: (expense) => expenseTypeLabel(expense.type) },
+        {
+            header: 'Metode',
+            sortKey: 'payment_method',
+            className: 'hidden lg:table-cell',
+            cell: (expense) => paymentMethodLabel(expense.payment_method),
+        },
         {
             header: 'Kategori',
             sortKey: 'category',
@@ -62,7 +73,8 @@ export function CashierExpensesPage() {
                 cardBreakpoint="lg"
                 cardActions={
                     <ExpenseForm
-                        categories={PETTY_CASH_CATEGORIES}
+                        categories={EXPENSE_CATEGORIES}
+                        paymentMethods={['Cash']}
                         onSaved={() => setNotice('Pengeluaran dicatat.')}
                     />
                 }

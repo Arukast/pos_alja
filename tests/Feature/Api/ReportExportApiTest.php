@@ -14,8 +14,10 @@ use App\Models\Payment;
 use App\Models\ProductCategory;
 use App\Models\User;
 use App\Models\WastedMaterial;
+use App\Modules\Reporting\Actions\ExportReport;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use ReflectionMethod;
 use Tests\TestCase;
 
 class ReportExportApiTest extends TestCase
@@ -109,8 +111,8 @@ class ReportExportApiTest extends TestCase
             'amount' => 15000,
             'description' => 'Tinta printer',
             'cashier_name' => $this->cashier->name,
-            'type' => 'laba',
             'category' => 'Supplies',
+            'payment_method' => 'Cash',
         ]);
 
         WastedMaterial::create([
@@ -251,6 +253,56 @@ class ReportExportApiTest extends TestCase
         $this->assertSame('expenses', $managerAudit->payload['report_type'] ?? null);
         $this->assertSame('pdf', $managerAudit->payload['format'] ?? null);
         $this->assertSame($this->branchOne->id, $managerAudit->payload['branch_id'] ?? null);
+    }
+
+    public function test_export_expense_sections_include_payment_method_and_exclude_voided_rows(): void
+    {
+        $active = Expense::create([
+            'branch_id' => $this->branchOne->id,
+            'incurred_at' => now()->toDateString(),
+            'amount' => 25000,
+            'description' => 'Kertas transfer',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Marketing',
+            'payment_method' => 'Transfer',
+        ]);
+        $voided = Expense::create([
+            'branch_id' => $this->branchOne->id,
+            'incurred_at' => now()->toDateString(),
+            'amount' => 40000,
+            'description' => 'Salah input dibatalkan',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Rent',
+        ]);
+        $voided->voided_at = now();
+        $voided->voided_by = $this->owner->id;
+        $voided->void_reason = 'Salah input nominal';
+        $voided->save();
+
+        $export = app(ExportReport::class);
+        $buildReport = new ReflectionMethod($export, 'buildReport');
+        $buildReport->setAccessible(true);
+        $today = now()->toDateString();
+
+        foreach (['net-profit', 'expenses'] as $type) {
+            $report = $buildReport->invoke($export, $type, $this->branchOne->id, 'Branch One', $today, $today);
+            $section = collect($report['sections'])
+                ->first(fn (array $item): bool => str_contains($item['title'], 'Biaya Operasional'));
+
+            $this->assertNotNull($section);
+            $this->assertContains('Metode', $section['headers']);
+            $this->assertTrue(collect($section['rows'])->contains(fn (array $row): bool => in_array($active->description, $row, true)));
+            $this->assertTrue(collect($section['rows'])->contains(fn (array $row): bool => in_array('Transfer', $row, true)));
+            $this->assertFalse(collect($section['rows'])->contains(fn (array $row): bool => in_array('Salah input dibatalkan', $row, true)));
+        }
+
+        $expensesReport = $buildReport->invoke($export, 'expenses', $this->branchOne->id, 'Branch One', $today, $today);
+        $this->assertTrue(collect($expensesReport['summary'])->contains(
+            fn (array $row): bool => $row[0] === 'Metode: Cash' && $row[1] === '15000.00'
+        ));
+        $this->assertTrue(collect($expensesReport['summary'])->contains(
+            fn (array $row): bool => $row[0] === 'Metode: Transfer' && $row[1] === '25000.00'
+        ));
     }
 
     private function user(string $role, ?Branch $branch): User

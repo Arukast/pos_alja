@@ -240,6 +240,7 @@ final class ExportReport
             $this->formatDate($expense->incurred_at),
             (string) ($expense->cashier_name ?? '-'),
             (string) $expense->category,
+            (string) $expense->payment_method,
             (string) ($expense->description ?? '-'),
             Decimal::money($expense->amount),
         ])->values()->all();
@@ -272,7 +273,7 @@ final class ExportReport
                 ],
                 [
                     'title' => 'Biaya Operasional',
-                    'headers' => ['Tanggal', 'Kasir', 'Kategori', 'Deskripsi', 'Jumlah'],
+                    'headers' => ['Tanggal', 'Kasir', 'Kategori', 'Metode', 'Deskripsi', 'Jumlah'],
                     'rows' => $expenseRows,
                 ],
                 [
@@ -302,11 +303,16 @@ final class ExportReport
             $summary[] = ['Kategori: '.$category, Decimal::money($total)];
         }
 
+        foreach ($data['by_payment_method'] as $method => $total) {
+            $summary[] = ['Metode: '.$method, Decimal::money($total)];
+        }
+
         $rows = $data['expenses']->map(fn (Expense $expense): array => [
             $this->formatDate($expense->incurred_at),
             (string) ($expense->cashier_name ?? '-'),
             $expense->branch->name ?? '-',
             (string) $expense->category,
+            (string) $expense->payment_method,
             (string) ($expense->description ?? '-'),
             Decimal::money($expense->amount),
         ])->values()->all();
@@ -315,7 +321,7 @@ final class ExportReport
             'summary' => $summary,
             'sections' => [[
                 'title' => 'Catatan Biaya Operasional',
-                'headers' => ['Tanggal', 'Kasir', 'Cabang', 'Kategori', 'Deskripsi', 'Jumlah'],
+                'headers' => ['Tanggal', 'Kasir', 'Cabang', 'Kategori', 'Metode', 'Deskripsi', 'Jumlah'],
                 'rows' => $rows,
             ]],
         ];

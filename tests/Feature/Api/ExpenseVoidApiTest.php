@@ -191,11 +191,8 @@ class ExpenseVoidApiTest extends TestCase
             ->assertJsonPath('data.0.id', $expense->id);
     }
 
-    // TODO(Task 4): enable once every reporting and dashboard aggregate uses Expense::notVoided().
     public function test_voided_row_is_excluded_from_every_aggregate(): void
     {
-        $this->markTestIncomplete('Blocked by Task 4: reports and dashboards still include voided expenses.');
-
         $expense = $this->expense($this->branchOne, 'Sewa toko', 25000, 'Transfer');
 
         $this->actingAs($this->owner)
@@ -216,12 +213,13 @@ class ExpenseVoidApiTest extends TestCase
         $this->assertSame('0.00', $netProfit->json('expenses_total'));
         $this->assertNotContains($expense->id, collect($netProfit->json('expenses'))->pluck('id')->all());
 
-        foreach ([$this->manager, $this->cashier] as $user) {
-            $dashboard = $this->actingAs($user)->getJson('/api/v1/dashboard')->assertOk();
+        $managerDashboard = $this->actingAs($this->manager)->getJson('/api/v1/dashboard')->assertOk();
+        $this->assertSame('0.00', $managerDashboard->json('finance.expenses'));
+        $this->assertNotContains($expense->id, collect($managerDashboard->json('expenses'))->pluck('id')->all());
 
-            $this->assertSame('0.00', $dashboard->json('finance.expenses'));
-            $this->assertSame('0.00', $dashboard->json('stats.expenses_today'));
-        }
+        $cashierDashboard = $this->actingAs($this->cashier)->getJson('/api/v1/dashboard')->assertOk();
+        $this->assertSame('0.00', $cashierDashboard->json('stats.expenses_today'));
+        $this->assertNotContains($expense->id, collect($cashierDashboard->json('expenses'))->pluck('id')->all());
     }
 
     private function expense(Branch $branch, string $description, int $amount, string $paymentMethod): Expense

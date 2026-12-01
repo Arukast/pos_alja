@@ -96,8 +96,8 @@ class ReportApiTest extends TestCase
             'amount' => 10000,
             'description' => 'Paper',
             'cashier_name' => $this->cashier->name,
-            'type' => 'laba',
             'category' => 'Supplies',
+            'payment_method' => 'Cash',
         ]);
 
         WastedMaterial::create([
@@ -396,6 +396,33 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('by_category.Supplies', '10000.00');
     }
 
+    public function test_dated_expenses_with_a_time_component_stay_in_the_daily_report(): void
+    {
+        $expense = Expense::create([
+            'branch_id' => $this->branchOne->id,
+            'incurred_at' => '2026-05-12 17:45:00',
+            'amount' => 17500,
+            'description' => 'Iklan malam',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Marketing',
+            'payment_method' => 'Transfer',
+        ]);
+
+        $response = $this->actingAs($this->owner)
+            ->getJson('/api/v1/reports/expenses?branch_id='.$this->branchOne->id.'&start_date=2026-05-12&end_date=2026-05-12')
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '17500.00')
+            ->assertJsonPath('by_category.Marketing', '17500.00')
+            ->assertJsonPath('by_payment_method.Transfer', '17500.00');
+
+        $this->assertContains($expense->id, collect($response->json('expenses'))->pluck('id')->all());
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/reports/net-profit?branch_id='.$this->branchOne->id.'&start_date=2026-05-12&end_date=2026-05-12')
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '17500.00');
+    }
+
     public function test_report_values_waste_at_branch_override_cost(): void
     {
         MaterialBranchStock::create([
@@ -542,6 +569,51 @@ class ReportApiTest extends TestCase
             $this->designer->id,
             collect($response->json('leaders'))->pluck('id')->all()
         );
+    }
+
+    public function test_expenses_report_excludes_voided_rows_from_total_breakdowns_and_list(): void
+    {
+        $active = Expense::create([
+            'branch_id' => $this->branchOne->id,
+            'incurred_at' => now()->toDateString(),
+            'amount' => 25000,
+            'description' => 'Iklan transfer',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Marketing',
+            'payment_method' => 'Transfer',
+        ]);
+        $voided = Expense::create([
+            'branch_id' => $this->branchOne->id,
+            'incurred_at' => now()->toDateString(),
+            'amount' => 40000,
+            'description' => 'Salah input',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Rent',
+        ]);
+        $voided->voided_at = now();
+        $voided->voided_by = $this->owner->id;
+        $voided->void_reason = 'Salah input nominal';
+        $voided->save();
+
+        $date = now()->toDateString();
+        $response = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/expenses?branch_id={$this->branchOne->id}&start_date={$date}&end_date={$date}")
+            ->assertOk();
+
+        $response->assertJsonPath('expenses_total', '35000.00')
+            ->assertJsonPath('by_category.Supplies', '10000.00')
+            ->assertJsonPath('by_category.Marketing', '25000.00')
+            ->assertJsonMissingPath('by_category.Rent')
+            ->assertJsonPath('by_payment_method.Cash', '10000.00')
+            ->assertJsonPath('by_payment_method.Transfer', '25000.00');
+
+        $this->assertContains($active->id, collect($response->json('expenses'))->pluck('id')->all());
+        $this->assertNotContains($voided->id, collect($response->json('expenses'))->pluck('id')->all());
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/net-profit?branch_id={$this->branchOne->id}&start_date={$date}&end_date={$date}")
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '35000.00');
     }
 
     private function invoice(
