@@ -29,7 +29,7 @@ const order = (overrides: Partial<Order> = {}): Order => ({
     requires_design: false,
     design_status: 2,
     design_approved_at: null,
-    priority: 0,
+    priority: 1,
     is_manual_price: false,
     ...overrides,
 });
@@ -58,7 +58,7 @@ const invoice = (overrides: Partial<Invoice> = {}): Invoice => ({
     ...overrides,
 });
 
-const listKey = ['orders', 'list', '', '', '0', '0', '', '', 1] as const;
+const listKey = ['orders', 'list', '', '', '0', '0', 'priority', 'desc', 1] as const;
 
 function renderOrdersPage(current: Invoice, detailInvoiceId?: string): string {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -148,7 +148,7 @@ describe('OrdersPage follow-up toggle', () => {
 });
 
 describe('OrdersPage order priority', () => {
-    it('renders a 0-5 priority select for every order with the current value selected', () => {
+    it('renders a 1-5 priority select for every order with the current value selected', () => {
         const html = renderOrdersPage(
             invoice({ orders: [order({ priority: 3 })] }),
             'inv-1'
@@ -156,8 +156,16 @@ describe('OrdersPage order priority', () => {
 
         expect(html).toContain('>Prioritas<');
         expect(html).toMatch(/<option value="3" selected="">3 Sedang<\/option>/);
-        expect(html).toContain('<option value="0">0 Normal</option>');
-        expect(html).toContain('<option value="5">5 Tinggi</option>');
+        expect(html).toContain('<option value="1">1 Sangat Rendah</option>');
+        expect(html).toContain('<option value="5">5 Sangat Tinggi</option>');
+        const prioritySelect = html.match(/<label[^>]*>Prioritas<\/label><select[^>]*>([\s\S]*?)<\/select>/);
+        expect(prioritySelect?.[1]).not.toContain('value="0"');
+    });
+
+    it('sorts the list by priority descending by default', () => {
+        const html = renderOrdersPage(invoice());
+
+        expect(html).toMatch(/<th[^>]*aria-sort="descending"[^>]*><button[^>]*aria-label="Urutkan Prioritas"/);
     });
 });
 

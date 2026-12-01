@@ -1436,6 +1436,38 @@ class CreateInvoiceApiTest extends TestCase
         ]);
     }
 
+    public function test_invoice_creation_defaults_omitted_priority_to_one(): void
+    {
+        $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item()]]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.orders.0.priority', 1);
+    }
+
+    public function test_invoice_items_reject_priority_outside_one_to_five(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item()]]))
+            ->assertCreated();
+        $invoiceId = (string) $created->json('invoice.id');
+
+        foreach ([0, -1, 6] as $priority) {
+            $this->actingAs($this->designer)
+                ->postJson('/api/v1/invoices', $this->payload([
+                    'items' => [$this->item(['priority' => $priority])],
+                ]))
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('items.0.priority');
+
+            $this->actingAs($this->designer)
+                ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                    'items' => [$this->item(['priority' => $priority])],
+                ])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('items.0.priority');
+        }
+    }
+
     public function test_invoice_edit_preserves_design_snapshot_and_priority_of_an_unchanged_line(): void
     {
         $created = $this->actingAs($this->designer)
@@ -1506,7 +1538,7 @@ class CreateInvoiceApiTest extends TestCase
 
         $this->assertSame(0, (int) $changed->design_status);
         $this->assertNull($changed->design_approved_at);
-        $this->assertSame(0, (int) $changed->priority);
+        $this->assertSame(1, (int) $changed->priority);
 
         $this->actingAs($this->designer)
             ->putJson("/api/v1/invoices/{$invoiceId}/items", [

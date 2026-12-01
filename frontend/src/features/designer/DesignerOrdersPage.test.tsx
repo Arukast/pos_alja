@@ -48,7 +48,7 @@ const invoice: Invoice = {
         requires_design: false,
         design_status: 2,
         design_approved_at: null,
-        priority: 0,
+        priority: 1,
         is_manual_price: false,
     }],
 };
@@ -56,7 +56,7 @@ const invoice: Invoice = {
 function renderOrdersPage(currentInvoice: Invoice = invoice): string {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     queryClient.setQueryData(['invoice', 'detail', null], { invoice: currentInvoice });
-    queryClient.setQueryData(['designer', 'invoices', '', '', '', '', 1], {
+    queryClient.setQueryData(['designer', 'invoices', '', '', 'priority', 'desc', 1], {
         data: [currentInvoice],
         links: { first: null, last: null, prev: null, next: null },
         meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
@@ -80,6 +80,12 @@ describe('DesignerOrdersPage', () => {
         expect(html).toMatch(/<th[^>]*aria-sort="none"[^>]*>/);
         expect(html).toMatch(/<button[^>]*aria-label="Urutkan Invoice"[^>]*>/);
         expect(html).toContain('<h2 class="font-semibold">Pesanan</h2>');
+    });
+
+    it('sorts the list by priority descending by default', () => {
+        const html = renderOrdersPage();
+
+        expect(html).toMatch(/<th[^>]*aria-sort="descending"[^>]*><button[^>]*aria-label="Urutkan Prioritas"/);
     });
 
     it('lets a long item name wrap so the detail table fits a 390px viewport', () => {
@@ -132,7 +138,7 @@ describe('DesignerOrdersPage', () => {
         expect(html).toContain('>Desain<');
         expect(html).toContain('>Prioritas<');
         expect(html).toContain('>Menunggu Desain<');
-        expect(html).toContain('>Tinggi<');
+        expect(html).toContain('>Sangat Tinggi<');
         expect(html).toContain('title="Prioritas 5"');
     });
 });

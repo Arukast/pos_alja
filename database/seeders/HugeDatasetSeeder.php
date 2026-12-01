@@ -523,7 +523,7 @@ class HugeDatasetSeeder extends Seeder
                                     ? 2
                                     : ($orderStatus === 0 ? (int) ['0', '1', '2'][($inv + $item) % 3] : 2);
                                 $designApprovedAt = $requiresDesign && $designStatus === 2 ? $createdTime : null;
-                                $priority = ($inv + $item + $day) % 6;
+                                $priority = (($inv + $item + $day) % 5) + 1;
 
                                 $order = Order::firstOrCreate(
                                     [

@@ -510,7 +510,7 @@ class DesignQueueApiTest extends TestCase
         int $designStatus = 0,
         bool $requiresDesign = true,
         int $status = 0,
-        int $priority = 0,
+        int $priority = 1,
         ?string $orderedAt = null,
         ?string $fileName = null,
         ?Product $product = null

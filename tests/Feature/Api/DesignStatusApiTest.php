@@ -302,7 +302,7 @@ class DesignStatusApiTest extends TestCase
             'requires_design' => $requiresDesign,
             'design_status' => $designStatus,
             'design_approved_at' => $designStatus === 2 ? now() : null,
-            'priority' => 0,
+            'priority' => 1,
         ]);
     }
 }

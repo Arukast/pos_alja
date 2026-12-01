@@ -66,7 +66,7 @@ final class InvoiceList
                 'invoice_number', 'created_date', 'deadline', 'pickup_date',
                 'status', 'pickup_status', 'source', 'branch_id', 'customer_id', 'designer_id',
                 'discount', 'dp_amount', 'accounts_receivable', 'grand_total', 'total_cost', 'total_profit',
-                'created_at',
+                'created_at', 'priority',
             ],
             [
                 'discount' => ['production'],
@@ -78,7 +78,16 @@ final class InvoiceList
             ]
         );
 
-        if ($sort === null) {
+        if ($sort !== null && $sort['column'] === 'priority') {
+            $direction = $sort['direction'];
+
+            $query->orderByRaw(
+                'coalesce((select max(orders.priority) from orders where orders.invoice_id = invoices.id), 1) '.$direction
+            )
+                ->orderBy('created_date', $direction)
+                ->orderBy('created_at', $direction)
+                ->orderBy('id', $direction);
+        } elseif ($sort === null) {
             $query->orderByDesc('created_date')->orderByDesc('created_at');
         } else {
             Sorting::apply($query, $sort);

@@ -58,7 +58,7 @@ describe('quantity discount contract', () => {
             requires_design: false,
             design_status: 2,
             design_approved_at: null,
-            priority: 0,
+            priority: 1,
             is_manual_price: false,
         } satisfies Order;
 

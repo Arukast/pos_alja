@@ -189,7 +189,7 @@ final class CreateInvoice
                     'requires_design' => (bool) $product->requires_design,
                     'design_status' => (bool) $product->requires_design ? 0 : 2,
                     'design_approved_at' => null,
-                    'priority' => (int) ($item['priority'] ?? 0),
+                    'priority' => (int) ($item['priority'] ?? 1),
                 ];
 
                 $subtotal += (float) $quote['subtotal'];

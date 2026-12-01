@@ -956,6 +956,140 @@ class InvoiceApiTest extends TestCase
         $this->assertSame($expected, $actual);
     }
 
+    public function test_invoice_list_sorts_by_max_order_priority_across_orders(): void
+    {
+        $mid = $this->invoice($this->branchOne, [
+            'invoice_number' => 'INV-PRIORITY-3',
+            'created_date' => '2026-01-01',
+            'created_at' => '2026-01-01 08:00:00',
+        ]);
+        $this->order($mid, 3);
+
+        $high = $this->invoice($this->branchOne, [
+            'invoice_number' => 'INV-PRIORITY-5',
+            'created_date' => '2026-01-02',
+            'created_at' => '2026-01-02 08:00:00',
+        ]);
+        $this->order($high, 2);
+        $this->order($high, 5);
+
+        $low = $this->invoice($this->branchOne, [
+            'invoice_number' => 'INV-PRIORITY-1',
+            'created_date' => '2026-01-03',
+            'created_at' => '2026-01-03 08:00:00',
+        ]);
+        $this->order($low, 1);
+
+        // Zero orders coalesce to priority 1; the later date puts it first in that tied group.
+        $this->invoice($this->branchOne, [
+            'invoice_number' => 'INV-PRIORITY-0',
+            'created_date' => '2026-01-04',
+            'created_at' => '2026-01-04 08:00:00',
+        ]);
+
+        $uri = '/api/v1/invoices?search=INV-PRIORITY-&branch_id='.$this->branchOne->id.'&sort=priority';
+
+        $this->actingAs($this->owner)
+            ->getJson($uri.'&direction=desc')
+            ->assertOk()
+            ->assertJsonPath('data.*.invoice_number', [
+                'INV-PRIORITY-5',
+                'INV-PRIORITY-3',
+                'INV-PRIORITY-0',
+                'INV-PRIORITY-1',
+            ]);
+
+        $this->actingAs($this->owner)
+            ->getJson($uri.'&direction=asc')
+            ->assertOk()
+            ->assertJsonPath('data.*.invoice_number', [
+                'INV-PRIORITY-1',
+                'INV-PRIORITY-0',
+                'INV-PRIORITY-3',
+                'INV-PRIORITY-5',
+            ]);
+
+        $pageIds = [];
+        for ($index = 1; $index <= 21; $index++) {
+            $invoice = $this->invoice($this->branchOne, [
+                'invoice_number' => sprintf('INV-PRIORITY-PAGE-%02d', $index),
+                'created_date' => '2026-02-01',
+            ]);
+            $this->order($invoice, 5);
+            $pageIds[] = $invoice->id;
+        }
+
+        $pageUri = '/api/v1/invoices?search=INV-PRIORITY-PAGE&sort=priority&direction=desc';
+        $pageOne = $this->actingAs($this->owner)->getJson($pageUri)
+            ->assertOk()->assertJsonCount(20, 'data');
+        $pageTwo = $this->actingAs($this->owner)->getJson($pageUri.'&page=2')
+            ->assertOk()->assertJsonCount(1, 'data');
+
+        $actual = [
+            ...collect($pageOne->json('data'))->pluck('id')->all(),
+            ...collect($pageTwo->json('data'))->pluck('id')->all(),
+        ];
+        sort($pageIds);
+        sort($actual);
+
+        $this->assertSame($pageIds, $actual);
+    }
+
+    public function test_invoice_list_priority_sort_accepts_all_roles_and_respects_branch_scope(): void
+    {
+        $this->getJson('/api/v1/invoices?sort=priority')->assertUnauthorized();
+
+        $otherManager = $this->user('manager', $this->branchTwo);
+        $scoped = collect($this->actingAs($otherManager)
+            ->getJson('/api/v1/invoices?sort=priority&branch_id='.$this->branchOne->id)
+            ->assertOk()
+            ->json('data'))->pluck('id')->all();
+
+        $this->assertNotContains($this->invoiceOne->id, $scoped);
+        $this->assertContains($this->invoiceTwo->id, $scoped);
+
+        $this->actingAs($this->production)
+            ->getJson('/api/v1/invoices?sort=priority&direction=desc')
+            ->assertOk()
+            ->assertJsonMissingPath('data.0.cost')
+            ->assertJsonMissingPath('data.0.profit')
+            ->assertJsonMissingPath('data.0.discount')
+            ->assertJsonMissingPath('data.0.dp_amount')
+            ->assertJsonMissingPath('data.0.accounts_receivable')
+            ->assertJsonMissingPath('data.0.grand_total')
+            ->assertJsonMissingPath('data.0.total_cost')
+            ->assertJsonMissingPath('data.0.total_profit')
+            ->assertJsonMissingPath('data.0.payments')
+            ->assertJsonMissingPath('data.0.payment_date')
+            ->assertJsonMissingPath('data.0.dp_date')
+            ->assertJsonMissingPath('data.0.orders.0.unit_price')
+            ->assertJsonMissingPath('data.0.orders.0.subtotal')
+            ->assertJsonMissingPath('data.0.orders.0.cost')
+            ->assertJsonMissingPath('data.0.orders.0.profit');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/invoices?sort=priority&direction=sideways')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('direction');
+
+        $low = $this->invoice($this->branchOne, [
+            'invoice_number' => 'INV-PRIORITY-ASC-LOW',
+            'created_date' => '2026-03-01',
+        ]);
+        $this->order($low, 1);
+        $high = $this->invoice($this->branchOne, [
+            'invoice_number' => 'INV-PRIORITY-ASC-HIGH',
+            'created_date' => '2026-03-02',
+        ]);
+        $this->order($high, 5);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/invoices?search=INV-PRIORITY-ASC&sort=priority')
+            ->assertOk()
+            ->assertJsonPath('data.0.invoice_number', 'INV-PRIORITY-ASC-LOW')
+            ->assertJsonPath('data.1.invoice_number', 'INV-PRIORITY-ASC-HIGH');
+    }
+
     /**
      * Membuat data katalog lengkap untuk pengujian penawaran dan pembuatan invoice.
      *
@@ -1045,7 +1179,7 @@ class InvoiceApiTest extends TestCase
     /**
      * Membuat satu item pesanan uji pada invoice terkait.
      */
-    private function order(Invoice $invoice): void
+    private function order(Invoice $invoice, int $priority = 1): void
     {
         Order::create([
             'invoice_id' => $invoice->id,
@@ -1061,6 +1195,7 @@ class InvoiceApiTest extends TestCase
             'status' => 0,
             'pickup_status' => 0,
             'is_manual_price' => false,
+            'priority' => $priority,
         ]);
     }
 

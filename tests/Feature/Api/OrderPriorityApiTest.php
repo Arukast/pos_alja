@@ -66,7 +66,7 @@ class OrderPriorityApiTest extends TestCase
     {
         $order = $this->order($this->invoice($this->branchOne, 'INV-PRIORITY'));
 
-        foreach ([0, 5] as $priority) {
+        foreach ([1, 5] as $priority) {
             $this->actingAs($this->manager)
                 ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => $priority])
                 ->assertOk()
@@ -75,7 +75,7 @@ class OrderPriorityApiTest extends TestCase
             $this->assertSame($priority, (int) $order->fresh()->priority);
         }
 
-        foreach ([-1, 6, 2.5, 'high', null] as $invalid) {
+        foreach ([0, -1, 6, 2.5, 'high', null] as $invalid) {
             $this->actingAs($this->manager)
                 ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => $invalid])
                 ->assertStatus(422)
@@ -133,7 +133,7 @@ class OrderPriorityApiTest extends TestCase
                 ->assertForbidden();
         }
 
-        $this->assertSame(0, (int) $order->fresh()->priority);
+        $this->assertSame(1, (int) $order->fresh()->priority);
     }
 
     public function test_priority_update_broadcasts_order_updated_after_commit(): void
@@ -267,7 +267,7 @@ class OrderPriorityApiTest extends TestCase
         ]);
     }
 
-    private function order(Invoice $invoice, int $priority = 0): Order
+    private function order(Invoice $invoice, int $priority = 1): Order
     {
         return Order::create([
             'invoice_id' => $invoice->id,
