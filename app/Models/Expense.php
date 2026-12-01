@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -17,9 +18,26 @@ class Expense extends Model
         'amount',
         'description',
         'cashier_name',
-        'type', // modal, laba
         'category',
+        'payment_method',
+        'voided_at',
+        'voided_by',
+        'void_reason',
     ];
+
+    /** @var array<string, string> */
+    protected $casts = [
+        'voided_at' => 'datetime',
+    ];
+
+    /**
+     * @param  Builder<*>  $query
+     * @return Builder<*>
+     */
+    public function scopeNotVoided(Builder $query): Builder
+    {
+        return $query->whereNull('voided_at');
+    }
 
     /**
      * @return BelongsTo<Branch, $this>

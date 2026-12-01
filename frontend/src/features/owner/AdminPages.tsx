@@ -1,42 +1,285 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
 import { api } from '../../api/queries';
-import type { Branch, Machine, Material, UserRecord } from '../../api/types';
+import type { Branch, Material, UserRecord } from '../../api/types';
+import { useAuth } from '../../auth/useAuth';
+import { ActiveToggleButton } from '../../components/admin/ActiveToggleButton';
 import { CrudPage, type CrudField } from '../../components/admin/CrudPage';
+import { RoleBadge } from '../../components/RoleBadge';
+import { AttributesPage } from '../catalog/AttributesPage';
 import { CategoriesPage } from '../catalog/CategoriesPage';
 import { ProductsPage } from '../catalog/ProductsPage';
 import { AdjustMaterialModal } from '../catalog/AdjustMaterialModal';
+import { MaterialActiveToggle } from '../catalog/MaterialActiveToggle';
+import { MinimumStockInline } from '../catalog/MinimumStockInline';
 import { RestockMaterialButton } from '../catalog/RestockMaterialButton';
 import { Badge } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
 import { Card, CardBody } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { Input } from '../../components/ui/Input';
+import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { useBranches } from '../../hooks/useBranches';
+import { costNote } from '../../lib/costNote';
+import { errorMessage } from '../../lib/errors';
 import { roleLabel } from '../../lib/labels';
-import { formatMoney, formatQuantity } from '../../lib/money';
+import { formatMoney } from '../../lib/money';
+import { quantityWithUnit, unitLabel, unitOptions } from '../../lib/units';
 
-const branchOptions = (branches: Array<{ id: string; name: string }>) =>
-    branches.map((branch) => ({ value: branch.id, label: branch.name }));
+const branchOptions = (branches: Array<{ id: string; name: string; is_active: boolean }>) =>
+    branches.map((branch) => ({
+        value: branch.id,
+        label: branch.is_active ? branch.name : `${branch.name} (nonaktif)`,
+    }));
 
 const roleOptions = ['owner', 'manager', 'cashier', 'designer', 'production'].map((role) => ({
     value: role,
     label: roleLabel(role),
 }));
 
+const unitLabelFor = (values: Record<string, unknown>) => unitLabel(String(values.unit ?? ''));
+
+const copyTargetBranches = (branches: Branch[], sourceBranchId: string): Branch[] =>
+    branches.filter((branch) => branch.id !== sourceBranchId);
+
+export function MaterialBranchPriceModal({
+    material,
+    fixedBranchId,
+    branches,
+    queryKeyPrefix,
+    onClose,
+    onNotice,
+}: {
+    material: Material;
+    fixedBranchId?: string;
+    branches?: Branch[];
+    queryKeyPrefix: 'owner' | 'manager';
+    onClose: () => void;
+    onNotice: (notice: { message: string; tone: 'success' | 'error' }) => void;
+}) {
+    const initialBranchId =
+        fixedBranchId ?? material.stocks[0]?.branch_id ?? branches?.[0]?.id ?? '';
+    const initialStock = material.stocks.find((row) => row.branch_id === initialBranchId);
+    const [branchId, setBranchId] = useState(initialBranchId);
+    const [price, setPrice] = useState(initialStock?.price ?? material.price);
+    const [cost, setCost] = useState(initialStock?.cost ?? material.cost);
+    const queryClient = useQueryClient();
+
+    const save = useMutation({
+        mutationFn: (data: { branch_id: string; price: string; cost: string }) =>
+            api.setMaterialBranchPrice(material.id, data),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['materials'] });
+            void queryClient.invalidateQueries({ queryKey: [queryKeyPrefix, 'materials'] });
+            void queryClient.invalidateQueries({ queryKey: ['products'] });
+            onNotice({ message: 'Harga bahan cabang diperbarui.', tone: 'success' });
+            onClose();
+        },
+        onError: (error) => onNotice({ message: errorMessage(error), tone: 'error' }),
+    });
+
+    const selectBranch = (nextBranchId: string) => {
+        setBranchId(nextBranchId);
+        const row = material.stocks.find((stock) => stock.branch_id === nextBranchId);
+        setPrice(row?.price ?? material.price);
+        setCost(row?.cost ?? material.cost);
+    };
+
+    return (
+        <Modal
+            open
+            onClose={() => {
+                if (!save.isPending) {
+                    onClose();
+                }
+            }}
+            title={`Atur harga ${material.name}`}
+            description="Harga dan biaya berlaku untuk cabang yang dipilih."
+            footer={
+                <>
+                    <Button variant="secondary" disabled={save.isPending} onClick={onClose}>
+                        Batal
+                    </Button>
+                    <Button
+                        loading={save.isPending}
+                        disabled={!branchId || price === '' || cost === ''}
+                        onClick={() => save.mutate({ branch_id: branchId, price, cost })}
+                    >
+                        Simpan
+                    </Button>
+                </>
+            }
+        >
+            <div className="space-y-4">
+                {branches ? (
+                    <Select
+                        label="Cabang"
+                        value={branchId}
+                        onChange={(event) => selectBranch(event.target.value)}
+                    >
+                        <option value="">Pilih cabang</option>
+                        {branches.map((branch) => (
+                            <option key={branch.id} value={branch.id}>
+                                {branch.name}
+                            </option>
+                        ))}
+                    </Select>
+                ) : null}
+                <Input
+                    label={`Harga per ${unitLabel(material.unit)}`}
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={price}
+                    onChange={(event) => setPrice(event.target.value)}
+                />
+                <Input
+                    label={`Biaya per ${unitLabel(material.unit)}`}
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={cost}
+                    onChange={(event) => setCost(event.target.value)}
+                />
+            </div>
+        </Modal>
+    );
+}
+
+export function CopyMaterialModal({
+    material,
+    queryKeyPrefix,
+    onClose,
+    onNotice,
+}: {
+    material: Material;
+    queryKeyPrefix: 'owner' | 'manager';
+    onClose: () => void;
+    onNotice: (notice: { message: string; tone: 'success' | 'error' }) => void;
+}) {
+    const branches = useBranches();
+    const queryClient = useQueryClient();
+    const [sourceBranchId, setSourceBranchId] = useState(material.stocks[0]?.branch_id ?? '');
+    const [branchId, setBranchId] = useState('');
+
+    const copy = useMutation({
+        mutationFn: (data: { source_branch_id: string; branch_id: string }) =>
+            api.copyMaterial(material.id, data),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['materials'] });
+            void queryClient.invalidateQueries({ queryKey: [queryKeyPrefix, 'materials'] });
+            void queryClient.invalidateQueries({ queryKey: ['products'] });
+            onNotice({ message: 'Bahan disalin.', tone: 'success' });
+            onClose();
+        },
+        onError: (error) => onNotice({ message: errorMessage(error), tone: 'error' }),
+    });
+
+    const branchList = branches.data?.data ?? [];
+    const sourceOptions = branchList.map((branch) => ({
+        value: branch.id,
+        label: branch.name,
+    }));
+    const targetOptions = copyTargetBranches(branchList, sourceBranchId).map((branch) => ({
+        value: branch.id,
+        label: branch.name,
+    }));
+
+    return (
+        <Modal
+            open
+            onClose={() => {
+                if (!copy.isPending) {
+                    onClose();
+                }
+            }}
+            title={`Salin ${material.name}`}
+            description="Pilih cabang sumber dan cabang tujuan bahan."
+            footer={
+                <>
+                    <Button variant="secondary" disabled={copy.isPending} onClick={onClose}>
+                        Batal
+                    </Button>
+                    <Button
+                        loading={copy.isPending}
+                        disabled={!sourceBranchId || !branchId}
+                        onClick={() =>
+                            copy.mutate({ source_branch_id: sourceBranchId, branch_id: branchId })
+                        }
+                    >
+                        Salin bahan
+                    </Button>
+                </>
+            }
+        >
+            <div className="space-y-4">
+                <Select
+                    label="Cabang sumber"
+                    value={sourceBranchId}
+                    onChange={(event) => {
+                        const next = event.target.value;
+                        setSourceBranchId(next);
+                        if (branchId === next) {
+                            setBranchId('');
+                        }
+                    }}
+                >
+                    <option value="">Pilih cabang sumber</option>
+                    {sourceOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                            {option.label}
+                        </option>
+                    ))}
+                </Select>
+                <Select
+                    label="Cabang tujuan"
+                    value={branchId}
+                    onChange={(event) => setBranchId(event.target.value)}
+                >
+                    <option value="">Pilih cabang tujuan</option>
+                    {targetOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                            {option.label}
+                        </option>
+                    ))}
+                </Select>
+            </div>
+        </Modal>
+    );
+}
+
 export function OwnerUsersPage() {
+    const { user: authUser } = useAuth();
+    const queryClient = useQueryClient();
     const branches = useBranches();
     const options = branchOptions(branches.data?.data ?? []);
     const [searchInput, setSearchInput] = useState('');
     const [search, setSearch] = useState('');
     const [role, setRole] = useState('');
+    const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
+        null
+    );
 
     useEffect(() => {
         const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
 
         return () => window.clearTimeout(timer);
     }, [searchInput]);
+
+    const toggleStatus = useMutation({
+        mutationFn: (id: string) => api.admin.toggleUser(id),
+        onSuccess: (response) => {
+            void queryClient.invalidateQueries({ queryKey: ['owner', 'users'] });
+            void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            setNotice({
+                message: `Akun ${response.user.name} ${response.user.is_active ? 'diaktifkan' : 'dinonaktifkan'}.`,
+                tone: 'success',
+            });
+        },
+        onError: (error) => setNotice({ message: errorMessage(error), tone: 'error' }),
+    });
 
     const fields: Array<CrudField<UserRecord>> = [
         { key: 'name', label: 'Nama', required: true },
@@ -51,102 +294,244 @@ export function OwnerUsersPage() {
     ];
 
     return (
-        <CrudPage
-            pageResetKey={`${search}:${role}`}
-            eyebrow="Pemilik"
-            title="Manajemen Pengguna"
-            description="Akun staf, peran, dan penugasan cabang untuk semua cabang."
-            queryKey={['owner', 'users', search, role]}
-            queryFn={(page) =>
-                api.users({ page, include_deleted: 1, search, role })
-            }
-            summary={
-                <Card>
-                    <CardBody>
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                            <div className="w-full sm:max-w-xs">
-                                <Input
-                                    label="Cari pengguna"
-                                    type="search"
-                                    placeholder="Nama atau nama pengguna"
-                                    value={searchInput}
-                                    onChange={(event) => setSearchInput(event.target.value)}
-                                />
+        <>
+            <CrudPage
+                pageResetKey={`${search}:${role}`}
+                eyebrow="Pemilik"
+                title="Manajemen Pengguna"
+                description="Akun staf, peran, dan penugasan cabang untuk semua cabang."
+                queryKey={['owner', 'users', search, role]}
+                queryFn={({ page, sort, direction }) =>
+                    api.users({ page, search, role, sort, direction })
+                }
+                summary={
+                    <Card>
+                        <CardBody>
+                            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                                <div className="w-full sm:max-w-xs">
+                                    <Input
+                                        label="Cari pengguna"
+                                        type="search"
+                                        placeholder="Nama atau nama pengguna"
+                                        value={searchInput}
+                                        onChange={(event) => setSearchInput(event.target.value)}
+                                    />
+                                </div>
+                                <div className="w-full sm:w-48">
+                                    <Select
+                                        label="Peran"
+                                        value={role}
+                                        onChange={(event) => setRole(event.target.value)}
+                                    >
+                                        <option value="">Semua peran</option>
+                                        {roleOptions.map((option) => (
+                                            <option key={option.value} value={option.value}>
+                                                {option.label}
+                                            </option>
+                                        ))}
+                                    </Select>
+                                </div>
                             </div>
-                            <div className="w-full sm:w-48">
-                                <Select
-                                    label="Peran"
-                                    value={role}
-                                    onChange={(event) => setRole(event.target.value)}
-                                >
-                                    <option value="">Semua peran</option>
-                                    {roleOptions.map((option) => (
-                                        <option key={option.value} value={option.value}>
-                                            {option.label}
-                                        </option>
-                                    ))}
-                                </Select>
+                        </CardBody>
+                    </Card>
+                }
+                columns={[
+                    {
+                        header: 'Nama',
+                        sortKey: 'name',
+                        cell: (user) => (
+                            <div>
+                                <span className="block font-medium break-words">{user.name}</span>
+                                <span className="mt-1 block md:hidden">
+                                    <span className="sr-only">Peran: </span>
+                                    <RoleBadge role={user.role} />
+                                </span>
+                                {user.id === authUser?.id ? (
+                                    <span className="text-light-muted mt-1 block text-xs dark:text-gray-400">
+                                        Akun Anda — kelola dari Profil.
+                                    </span>
+                                ) : null}
                             </div>
-                        </div>
-                    </CardBody>
-                </Card>
-            }
-            columns={[
-                { header: 'Nama', cell: (user) => <span className="font-medium">{user.name}</span> },
-                { header: 'Nama Pengguna', className: 'hidden sm:table-cell', cell: (user) => user.username },
-                { header: 'Peran', cell: (user) => <Badge tone="neutral">{roleLabel(user.role)}</Badge> },
-                { header: 'Cabang', className: 'hidden sm:table-cell', cell: (user) => user.branch?.name ?? 'Global' },
-            ]}
-            fields={fields}
-            create={(values) => api.admin.createUser(values)}
-            update={(id, values) => api.admin.updateUser(id, values)}
-            remove={(id) => api.admin.deleteUser(id)}
-            createLabel="Tambah pengguna"
-        />
+                        ),
+                    },
+                    {
+                        header: 'Nama Pengguna',
+                        sortKey: 'username',
+                        className: 'hidden md:table-cell',
+                        cell: (user) => (
+                            <span className="block max-w-[12rem] truncate" title={user.username}>
+                                {user.username}
+                            </span>
+                        ),
+                    },
+                    {
+                        header: 'Peran',
+                        sortKey: 'role',
+                        className: 'hidden md:table-cell',
+                        cell: (user) => <RoleBadge role={user.role} />,
+                    },
+                    {
+                        header: 'Status',
+                        sortKey: 'is_active',
+                        cell: (user) => (
+                            <Badge tone={user.is_active ? 'success' : 'neutral'}>
+                                {user.is_active ? 'Aktif' : 'Nonaktif'}
+                            </Badge>
+                        ),
+                    },
+                    {
+                        header: 'Cabang',
+                        sortKey: 'branch_id',
+                        className: 'hidden md:table-cell',
+                        cell: (user) => (
+                            <span
+                                className="block max-w-[12rem] truncate"
+                                title={user.branch?.name ?? 'Global'}
+                            >
+                                {user.branch?.name ?? 'Global'}
+                            </span>
+                        ),
+                    },
+                ]}
+                fields={fields}
+                rowLabel={(user) => user.name}
+                create={(values) => api.admin.createUser(values)}
+                update={(id, values) => api.admin.updateUser(id, values)}
+                rowActions={(user) =>
+                    user.id === authUser?.id ? null : (
+                        <ActiveToggleButton
+                            active={user.is_active}
+                            pending={toggleStatus.isPending && toggleStatus.variables === user.id}
+                            confirmTitle={`Nonaktifkan ${user.name}?`}
+                            confirmDescription="Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali."
+                            ariaLabel={`${user.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${user.name}`}
+                            onClick={() => toggleStatus.mutate(user.id)}
+                        />
+                    )
+                }
+                createLabel="Tambah pengguna"
+                notice={notice}
+                onNoticeChange={setNotice}
+            />
+        </>
     );
 }
 
 export function BranchesPage() {
+    const queryClient = useQueryClient();
+    const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
+        null
+    );
+
+    const toggleBranch = useMutation({
+        mutationFn: (id: string) => api.admin.toggleBranch(id),
+        onSuccess: (response) => {
+            void queryClient.invalidateQueries({ queryKey: ['owner', 'branches'] });
+            void queryClient.invalidateQueries({ queryKey: ['branches', 'selector'] });
+            void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            setNotice({
+                message: `${response.branch.name} ${response.branch.is_active ? 'diaktifkan' : 'dinonaktifkan'}.`,
+                tone: 'success',
+            });
+        },
+        onError: (error) => setNotice({ message: errorMessage(error), tone: 'error' }),
+    });
+
     const fields: Array<CrudField<Branch>> = [
         { key: 'name', label: 'Nama', required: true },
         { key: 'code', label: 'Kode' },
         { key: 'phone', label: 'Telepon' },
         { key: 'address', label: 'Alamat' },
-        { key: 'is_active', label: 'Aktif', type: 'checkbox', defaultValue: true },
+        {
+            key: 'reseller_discount_percent',
+            label: 'Diskon Reseller (%)',
+            type: 'number',
+            defaultValue: 0,
+            getValue: (branch) => branch.reseller_discount_percent,
+        },
     ];
 
     return (
-        <CrudPage
-            eyebrow="Administrasi"
-            title="Manajemen Cabang"
-            description="Data cabang, detail kontak, dan status aktif."
-            queryKey={['owner', 'branches']}
-            queryFn={(page) => api.branches({ page, include_deleted: 1 })}
-            columns={[
-                { header: 'Nama', cell: (branch) => <span className="font-medium">{branch.name}</span> },
-                { header: 'Kode', cell: (branch) => branch.code ?? '-' },
-                { header: 'Telepon', cell: (branch) => branch.phone ?? '-' },
-                {
-                    header: 'Status',
-                    cell: (branch) => (
-                        <Badge tone={branch.is_active ? 'success' : 'neutral'}>
-                            {branch.is_active ? 'Aktif' : 'Nonaktif'}
-                        </Badge>
-                    ),
-                },
-            ]}
-            fields={fields}
-            create={(values) => api.admin.createBranch(values)}
-            update={(id, values) => api.admin.updateBranch(id, values)}
-            remove={(id) => api.admin.deleteBranch(id)}
-            createLabel="Tambah cabang"
-        />
+        <>
+            <CrudPage
+                eyebrow="Administrasi"
+                title="Manajemen Cabang"
+                description="Data cabang, detail kontak, diskon reseller, dan status aktif."
+                queryKey={['owner', 'branches']}
+                queryFn={({ page, sort, direction }) => api.branches({ page, sort, direction })}
+                columns={[
+                    {
+                        header: 'Nama',
+                        sortKey: 'name',
+                        cell: (branch) => (
+                            <span className="block font-medium break-words">{branch.name}</span>
+                        ),
+                    },
+                    { header: 'Kode', sortKey: 'code', className: 'hidden md:table-cell', cell: (branch) => branch.code ?? '-' },
+                    { header: 'Telepon', sortKey: 'phone', className: 'hidden md:table-cell', cell: (branch) => branch.phone ?? '-' },
+                    {
+                        header: 'Diskon Reseller',
+                        sortKey: 'reseller_discount_percent',
+                        className: 'hidden text-right tabular-nums whitespace-nowrap md:table-cell',
+                        cell: (branch) => `${Number(branch.reseller_discount_percent)}%`,
+                    },
+                    {
+                        header: 'Status',
+                        sortKey: 'is_active',
+                        cell: (branch) => (
+                            <Badge tone={branch.is_active ? 'success' : 'neutral'}>
+                                {branch.is_active ? 'Aktif' : 'Nonaktif'}
+                            </Badge>
+                        ),
+                    },
+                ]}
+                fields={fields}
+                rowLabel={(branch) => branch.name}
+                create={(values) =>
+                    api.admin.createBranch({
+                        ...values,
+                        reseller_discount_percent:
+                            values.reseller_discount_percent === ''
+                                ? 0
+                                : Number(values.reseller_discount_percent),
+                    })
+                }
+                update={(id, values) =>
+                    api.admin.updateBranch(id, {
+                        ...values,
+                        reseller_discount_percent:
+                            values.reseller_discount_percent === ''
+                                ? 0
+                                : Number(values.reseller_discount_percent),
+                    })
+                }
+                rowActions={(branch) => (
+                    <ActiveToggleButton
+                        active={branch.is_active}
+                        pending={toggleBranch.isPending && toggleBranch.variables === branch.id}
+                        confirmTitle={`Nonaktifkan cabang ${branch.name}?`}
+                        confirmDescription="Semua staf cabang ini akan langsung kehilangan akses pada permintaan berikutnya sampai cabang diaktifkan kembali."
+                        ariaLabel={`${branch.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${branch.name}`}
+                        onClick={() => toggleBranch.mutate(branch.id)}
+                    />
+                )}
+                createLabel="Tambah cabang"
+                notice={notice}
+                onNoticeChange={setNotice}
+            />
+        </>
     );
 }
 
 export function OwnerMaterialsPage() {
-    const categories = useQuery({ queryKey: ['categories'], queryFn: api.categories });
+    const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
+    const branches = useBranches();
     const [lowStock, setLowStock] = useState(false);
+    const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
+        null
+    );
+    const [priceTarget, setPriceTarget] = useState<Material | null>(null);
+    const [copyTarget, setCopyTarget] = useState<Material | null>(null);
     const categoryOptions = (categories.data?.data ?? []).map((category) => ({
         value: category.id,
         label: category.name,
@@ -161,13 +546,80 @@ export function OwnerMaterialsPage() {
             options: categoryOptions,
             getValue: (material) => material.category?.id ?? '',
         },
-        { key: 'type', label: 'Jenis' },
-        { key: 'dimensions', label: 'Dimensi' },
-        { key: 'cost', label: 'Biaya', type: 'number' },
-        { key: 'price', label: 'Harga', type: 'number' },
+        { key: 'unit', label: 'Satuan', type: 'select', options: unitOptions, defaultValue: 'pcs' },
+        {
+            key: 'cost',
+            label: 'Biaya',
+            type: 'number',
+            labelFor: (values) => `Biaya per ${unitLabelFor(values)}`,
+        },
+        {
+            key: 'price',
+            label: 'Harga',
+            type: 'number',
+            labelFor: (values) => `Harga per ${unitLabelFor(values)}`,
+        },
+        {
+            key: 'base_cost_hint',
+            label: '',
+            type: 'custom',
+            render: (values) => {
+                const note = costNote(Number(values.cost), Number(values.price));
+
+                return note ? (
+                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{note}</p>
+                ) : null;
+            },
+        },
         { key: 'initial_stock', label: 'Stok awal', type: 'number', hideOnEdit: true },
         { key: 'min_stock', label: 'Stok minimum', type: 'number', hideOnEdit: true },
     ];
+
+    const renderStocks = (material: Material) =>
+        material.stocks.length === 0 ? (
+            '-'
+        ) : (
+            <ul className="min-w-[9rem] space-y-2">
+                {material.stocks.map((stock) => (
+                    <li key={stock.branch_id}>
+                        <span className="block font-medium">
+                            {stock.branch_name ?? '-'}
+                        </span>
+                        <span className="block tabular-nums">
+                            {quantityWithUnit(stock.current_stock, material.unit)}
+                        </span>
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                            <Badge tone={stock.is_active ? 'success' : 'danger'}>
+                                {stock.is_active ? 'Aktif' : 'Nonaktif'}
+                            </Badge>
+                            <MaterialActiveToggle
+                                scope="branch"
+                                materialId={material.id}
+                                isActive={stock.is_active}
+                                branchId={stock.branch_id}
+                                branchName={stock.branch_name ?? 'cabang'}
+                                materialName={material.name}
+                            />
+                        </div>
+                        <div className="text-light-muted flex flex-wrap items-center gap-1 text-xs dark:text-gray-400">
+                            <span>min</span>
+                            <MinimumStockInline
+                                materialId={material.id}
+                                branchId={stock.branch_id}
+                                label={stock.branch_name ?? 'cabang'}
+                                value={stock.min_stock}
+                                unit={material.unit}
+                            />
+                        </div>
+                        {stock.is_low_stock ? (
+                            <span className="block font-semibold text-amber-700 dark:text-amber-300">
+                                menipis
+                            </span>
+                        ) : null}
+                    </li>
+                ))}
+            </ul>
+        );
 
     return (
         <CrudPage
@@ -176,11 +628,13 @@ export function OwnerMaterialsPage() {
             description="Bahan global, stok per cabang, dan harga."
             pageResetKey={lowStock}
             queryKey={['owner', 'materials', lowStock]}
-            queryFn={(page) =>
+            queryFn={({ page, sort, direction }) =>
                 api.materials({
                     page,
                     branch_id: 'all',
                     low_stock: lowStock ? 1 : undefined,
+                    sort,
+                    direction,
                 })
             }
             toolbar={
@@ -195,46 +649,131 @@ export function OwnerMaterialsPage() {
                 </Card>
             }
             columns={[
-                { header: 'Bahan', cell: (material) => <span className="font-medium">{material.name}</span> },
-                { header: 'Kategori', cell: (material) => material.category?.name ?? '-' },
+                { header: 'Bahan', sortKey: 'name', cell: (material) => {
+                    const note = costNote(material.cost, material.price);
+
+                    return (
+                        <div>
+                            <span
+                                className="block font-medium break-words"
+                                title={material.name}
+                            >
+                                {material.name}
+                            </span>
+                            <Badge
+                                tone={material.is_active ? 'success' : 'danger'}
+                                className="mt-1"
+                            >
+                                {material.is_active ? 'Aktif' : 'Nonaktif'}
+                            </Badge>
+                            {material.category && !material.category.is_active ? (
+                                <Badge tone="warning" className="mt-1">
+                                    Kategori nonaktif
+                                </Badge>
+                            ) : null}
+                            <p className="text-light-muted text-xs dark:text-gray-400">
+                                {[material.type, material.dimensions, unitLabel(material.unit)]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                            </p>
+                            {note ? (
+                                <p className="mt-1 text-xs text-amber-700 dark:text-amber-300 lg:hidden">
+                                    {note}
+                                </p>
+                            ) : null}
+                            <div className="mt-2 sm:hidden">{renderStocks(material)}</div>
+                        </div>
+                    );
+                } },
+                { header: 'Kategori', className: 'hidden sm:table-cell', cell: (material) => material.category?.name ?? '-' },
                 {
                     header: 'Stok per cabang',
-                    cell: (material) =>
-                        material.stocks.length === 0 ? (
-                            '-'
-                        ) : (
-                            <ul className="flex flex-wrap gap-x-3 gap-y-1">
-                                {material.stocks.map((stock) => (
-                                    <li key={stock.branch_id}>
-                                        <span>
-                                            {stock.branch_name ?? '-'}:{' '}
-                                            {formatQuantity(stock.current_stock)} /{' '}
-                                            {formatQuantity(stock.min_stock)}
-                                        </span>
-                                        {stock.is_low_stock ? (
-                                            <span className="ml-1 font-semibold text-amber-700 dark:text-amber-300">
-                                                menipis
-                                            </span>
-                                        ) : null}
-                                    </li>
-                                ))}
-                            </ul>
-                        ),
+                    className: 'hidden sm:table-cell',
+                    cell: (material) => renderStocks(material),
                 },
-                { header: 'Biaya', className: 'text-right tabular-nums whitespace-nowrap', cell: (material) => formatMoney(material.cost) },
-                { header: 'Harga', className: 'text-right tabular-nums whitespace-nowrap', cell: (material) => formatMoney(material.price) },
+                {
+                    header: 'Biaya',
+                    sortKey: 'cost',
+                    className: 'hidden text-right tabular-nums lg:table-cell',
+                    cell: (material) => {
+                        const note = costNote(material.cost, material.price);
+
+                        return (
+                            <div>
+                                {formatMoney(material.cost)}
+                                {note ? (
+                                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                                        {note}
+                                    </p>
+                                ) : null}
+                            </div>
+                        );
+                    },
+                },
+                { header: 'Harga', sortKey: 'price', className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell', cell: (material) => formatMoney(material.price) },
             ]}
             fields={fields}
+            rowLabel={(material) => material.name}
+            notice={notice}
+            onNoticeChange={setNotice}
             create={(values) => api.admin.createMaterial(values)}
             update={(id, values) => api.admin.updateMaterial(id, values)}
-            remove={(id) => api.admin.deleteMaterial(id)}
             rowActions={(material) => (
                 <>
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={`Atur harga ${material.name}`}
+                        onClick={() => {
+                            setNotice(null);
+                            setPriceTarget(material);
+                        }}
+                    >
+                        Atur harga
+                    </Button>
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={`Salin ${material.name}`}
+                        onClick={() => {
+                            setNotice(null);
+                            setCopyTarget(material);
+                        }}
+                    >
+                        Salin
+                    </Button>
+                    <MaterialActiveToggle
+                        scope="global"
+                        materialId={material.id}
+                        isActive={material.is_active}
+                        materialName={material.name}
+                    />
                     <RestockMaterialButton material={material} />
                     <AdjustMaterialModal material={material} />
                 </>
             )}
             createLabel="Tambah bahan"
+            footer={
+                <>
+                    {priceTarget ? (
+                        <MaterialBranchPriceModal
+                            material={priceTarget}
+                            branches={branches.data?.data ?? []}
+                            queryKeyPrefix="owner"
+                            onClose={() => setPriceTarget(null)}
+                            onNotice={setNotice}
+                        />
+                    ) : null}
+                    {copyTarget ? (
+                        <CopyMaterialModal
+                            material={copyTarget}
+                            queryKeyPrefix="owner"
+                            onClose={() => setCopyTarget(null)}
+                            onNotice={setNotice}
+                        />
+                    ) : null}
+                </>
+            }
         />
     );
 }
@@ -243,37 +782,10 @@ export function OwnerCategoriesPage() {
     return <CategoriesPage eyebrow="Administrasi" queryKeyPrefix="owner" />;
 }
 
-export function OwnerMachinesPage() {
-    const branches = useBranches();
-    const options = branchOptions(branches.data?.data ?? []);
-
-    const fields: Array<CrudField<Machine>> = [
-        { key: 'name', label: 'Nama', required: true },
-        { key: 'branch_id', label: 'Cabang', type: 'select', options, getValue: (machine) => machine.branch?.id ?? '' },
-        { key: 'cost', label: 'Biaya Dasar', type: 'number' },
-    ];
-
-    return (
-        <CrudPage
-            eyebrow="Administrasi"
-            title="Mesin Cetak"
-            description="Data mesin dan biaya dasar."
-            queryKey={['owner', 'machines']}
-            queryFn={(page) => api.machines({ page, include_deleted: 1 })}
-            columns={[
-                { header: 'Mesin', cell: (machine) => <span className="font-medium">{machine.name}</span> },
-                { header: 'Cabang', cell: (machine) => machine.branch?.name ?? 'Global' },
-                { header: 'Biaya Dasar', className: 'text-right tabular-nums whitespace-nowrap', cell: (machine) => formatMoney(machine.cost) },
-            ]}
-            fields={fields}
-            create={(values) => api.admin.createMachine(values)}
-            update={(id, values) => api.admin.updateMachine(id, values)}
-            remove={(id) => api.admin.deleteMachine(id)}
-            createLabel="Tambah mesin"
-        />
-    );
-}
-
 export function OwnerProductsPage() {
     return <ProductsPage eyebrow="Administrasi" queryKeyPrefix="owner" />;
+}
+
+export function OwnerAttributesPage() {
+    return <AttributesPage eyebrow="Administrasi" queryKeyPrefix="owner" />;
 }

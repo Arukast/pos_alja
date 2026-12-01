@@ -9,16 +9,22 @@ use App\Models\Customer;
 use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\Material;
+use App\Models\MaterialBranchStock;
+use App\Models\Order;
 use App\Models\Payment;
 use App\Models\ProductCategory;
 use App\Models\User;
 use App\Models\WastedMaterial;
+use App\Modules\Reporting\Actions\ExportReport;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use ReflectionMethod;
 use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
 
 class ReportApiTest extends TestCase
 {
+    use CreatesBranchesAndUsers;
     use RefreshDatabase;
 
     private Branch $branchOne;
@@ -72,6 +78,7 @@ class ReportApiTest extends TestCase
             'name' => 'Vinyl Roll',
             'product_category_id' => $category->id,
             'type' => 'roll',
+            'unit' => 'm2',
             'cost' => 10000,
             'price' => 15000,
         ]);
@@ -89,8 +96,8 @@ class ReportApiTest extends TestCase
             'amount' => 10000,
             'description' => 'Paper',
             'cashier_name' => $this->cashier->name,
-            'type' => 'laba',
             'category' => 'Supplies',
+            'payment_method' => 'Cash',
         ]);
 
         WastedMaterial::create([
@@ -110,8 +117,11 @@ class ReportApiTest extends TestCase
             ->getJson('/api/v1/dashboard')
             ->assertOk()
             ->assertJsonPath('role', 'owner')
+            ->assertJsonPath('period', 'daily')
             ->assertJsonStructure([
-                'finance' => ['gross_revenue', 'total_cost', 'net_profit', 'expenses'],
+                'finance' => ['gross_revenue', 'total_cost', 'net_profit', 'expenses', 'receivables'],
+                'order_count',
+                'production' => ['queued', 'processing', 'completed', 'failed'],
                 'sparkline' => ['points', 'labels'],
             ]);
 
@@ -119,7 +129,16 @@ class ReportApiTest extends TestCase
             ->getJson('/api/v1/dashboard')
             ->assertOk()
             ->assertJsonPath('role', 'manager')
-            ->assertJsonStructure(['counts', 'stock_ledgers', 'expenses', 'leaderboard']);
+            ->assertJsonPath('period', 'daily')
+            ->assertJsonStructure([
+                'finance' => ['gross_revenue', 'expenses', 'receivables'],
+                'order_count',
+                'production' => ['queued', 'processing', 'completed', 'failed'],
+                'counts',
+                'stock_ledgers',
+                'expenses',
+                'leaderboard',
+            ]);
 
         $this->actingAs($this->cashier)
             ->getJson('/api/v1/dashboard')
@@ -137,10 +156,105 @@ class ReportApiTest extends TestCase
             ->getJson('/api/v1/dashboard')
             ->assertOk()
             ->assertJsonPath('role', 'production')
-            ->assertJsonStructure(['queued', 'processing', 'completed_today', 'waste_today', 'queue'])
+            ->assertJsonStructure(['queued', 'processing', 'completed_today', 'waste_today_by_unit', 'queue'])
             ->assertJsonMissingPath('finance')
             ->assertJsonMissingPath('queue.data.0.unit_price')
             ->assertJsonMissingPath('queue.data.0.invoice.grand_total');
+    }
+
+    public function test_dashboard_requires_authentication_and_validates_period(): void
+    {
+        $this->getJson('/api/v1/dashboard')
+            ->assertUnauthorized();
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/dashboard?period=yearly')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['period']);
+    }
+
+    public function test_dashboard_enforces_branch_scope_for_non_owners(): void
+    {
+        $branchlessManager = $this->user('manager', null);
+        $branchlessProduction = $this->user('production', null);
+
+        $this->actingAs($branchlessManager)
+            ->getJson('/api/v1/dashboard')
+            ->assertForbidden();
+
+        $this->actingAs($branchlessProduction)
+            ->getJson('/api/v1/dashboard')
+            ->assertForbidden();
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/dashboard?branch_id=all')
+            ->assertForbidden();
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/dashboard?branch_id='.$this->branchTwo->id)
+            ->assertForbidden();
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/dashboard?branch_id='.$this->branchOne->id)
+            ->assertOk()
+            ->assertJsonPath('role', 'manager');
+    }
+
+    public function test_owner_and_manager_dashboards_compute_receivables_orders_and_production_counts(): void
+    {
+        $unpaidBranchOne = $this->invoice($this->branchOne, $this->designer, 1, 25000);
+        $unpaidBranchTwo = $this->invoice($this->branchTwo, $this->otherDesigner, 0, 15000);
+
+        $this->order($unpaidBranchOne, 0);
+        $this->order($unpaidBranchOne, 1);
+        $this->order($unpaidBranchOne, 2);
+        $this->order($unpaidBranchOne, 3);
+        $this->order($unpaidBranchTwo, 0);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/dashboard?branch_id=all')
+            ->assertOk()
+            ->assertJsonPath('finance.receivables', '40000.00')
+            ->assertJsonPath('order_count', 4)
+            ->assertJsonPath('production', [
+                'queued' => 1,
+                'processing' => 1,
+                'completed' => 1,
+                'failed' => 1,
+            ]);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/dashboard?branch_id='.$this->branchOne->id)
+            ->assertOk()
+            ->assertJsonPath('finance.receivables', '25000.00')
+            ->assertJsonPath('order_count', 4)
+            ->assertJsonPath('production', [
+                'queued' => 1,
+                'processing' => 1,
+                'completed' => 1,
+                'failed' => 1,
+            ]);
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/dashboard')
+            ->assertOk()
+            ->assertJsonPath('period', 'daily')
+            ->assertJsonPath('finance.gross_revenue', '100000.00')
+            ->assertJsonPath('finance.expenses', '10000.00')
+            ->assertJsonPath('finance.receivables', '25000.00')
+            ->assertJsonPath('order_count', 4)
+            ->assertJsonPath('production', [
+                'queued' => 1,
+                'processing' => 1,
+                'completed' => 1,
+                'failed' => 1,
+            ]);
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/dashboard?period=monthly')
+            ->assertOk()
+            ->assertJsonPath('period', 'monthly')
+            ->assertJsonPath('order_count', 4);
     }
 
     public function test_owner_gross_revenue_report_scopes_by_branch_and_period(): void
@@ -158,11 +272,98 @@ class ReportApiTest extends TestCase
 
     public function test_manager_cannot_read_owner_reports(): void
     {
-        foreach (['gross-revenue', 'base-cost', 'net-profit', 'expenses', 'sparkline'] as $report) {
+        $today = now()->toDateString();
+        $query = "?start_date={$today}&end_date={$today}";
+
+        // Guest assertions must run before actingAs() mutates the in-memory auth guard.
+        foreach (['gross-revenue', 'base-cost', 'net-profit', 'expenses'] as $report) {
+            $this->getJson('/api/v1/reports/'.$report.$query)
+                ->assertUnauthorized();
+        }
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/sparkline')
+            ->assertForbidden();
+
+        $branchlessManager = $this->user('manager', null);
+
+        foreach (['gross-revenue', 'base-cost', 'net-profit', 'expenses'] as $report) {
+            foreach ([$this->cashier, $this->designer, $this->production, $branchlessManager] as $actor) {
+                $this->actingAs($actor)
+                    ->getJson('/api/v1/reports/'.$report.$query)
+                    ->assertForbidden();
+            }
+        }
+    }
+
+    public function test_manager_can_read_own_branch_financial_reports_and_is_denied_cross_branch(): void
+    {
+        $today = now()->toDateString();
+        $range = "start_date={$today}&end_date={$today}";
+
+        $this->actingAs($this->manager)
+            ->getJson("/api/v1/reports/gross-revenue?{$range}")
+            ->assertOk()
+            ->assertJsonPath('grand_total', '100000.00');
+
+        $this->actingAs($this->manager)
+            ->getJson("/api/v1/reports/base-cost?{$range}")
+            ->assertOk()
+            ->assertJsonPath('total_hpp', '80000.00');
+
+        $this->actingAs($this->manager)
+            ->getJson("/api/v1/reports/net-profit?{$range}")
+            ->assertOk()
+            ->assertJsonPath('net_profit', '10000.00');
+
+        $this->actingAs($this->manager)
+            ->getJson("/api/v1/reports/expenses?{$range}")
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '10000.00');
+
+        foreach (['gross-revenue', 'base-cost', 'net-profit', 'expenses'] as $report) {
             $this->actingAs($this->manager)
-                ->getJson('/api/v1/reports/'.$report.'?start_date='.now()->toDateString().'&end_date='.now()->toDateString())
+                ->getJson("/api/v1/reports/{$report}?branch_id={$this->branchOne->id}&{$range}")
+                ->assertOk();
+
+            $this->actingAs($this->manager)
+                ->getJson("/api/v1/reports/{$report}?branch_id=all&{$range}")
+                ->assertForbidden();
+
+            $this->actingAs($this->manager)
+                ->getJson("/api/v1/reports/{$report}?branch_id={$this->branchTwo->id}&{$range}")
                 ->assertForbidden();
         }
+    }
+
+    public function test_financial_reports_support_period_presets_and_validate_date_ranges(): void
+    {
+        foreach (['daily', 'weekly', 'monthly'] as $preset) {
+            $this->actingAs($this->owner)
+                ->getJson("/api/v1/reports/gross-revenue?period={$preset}")
+                ->assertOk()
+                ->assertJsonPath('grand_total', '100000.00');
+
+            $this->actingAs($this->manager)
+                ->getJson("/api/v1/reports/expenses?period={$preset}")
+                ->assertOk()
+                ->assertJsonPath('expenses_total', '10000.00');
+        }
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/reports/gross-revenue?period=yearly')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['period']);
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/gross-revenue?period=custom')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['start_date', 'end_date']);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/reports/net-profit?start_date=2026-11-10&end_date=2026-11-01')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['end_date']);
     }
 
     public function test_owner_net_profit_subtracts_cost_waste_and_expenses(): void
@@ -185,13 +386,110 @@ class ReportApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('total_hpp', '80000.00')
             ->assertJsonPath('invoice_cost_total', '60000.00')
-            ->assertJsonPath('wasted_cost_total', '20000.00');
+            ->assertJsonPath('wasted_cost_total', '20000.00')
+            ->assertJsonPath('wasted_materials.0.material.unit', 'm2');
 
         $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/expenses?branch_id='.$this->branchOne->id.'&start_date='.now()->toDateString().'&end_date='.now()->toDateString())
             ->assertOk()
             ->assertJsonPath('expenses_total', '10000.00')
             ->assertJsonPath('by_category.Supplies', '10000.00');
+    }
+
+    public function test_dated_expenses_with_a_time_component_stay_in_the_daily_report(): void
+    {
+        $expense = Expense::create([
+            'branch_id' => $this->branchOne->id,
+            'incurred_at' => '2026-05-12 17:45:00',
+            'amount' => 17500,
+            'description' => 'Iklan malam',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Marketing',
+            'payment_method' => 'Transfer',
+        ]);
+
+        $response = $this->actingAs($this->owner)
+            ->getJson('/api/v1/reports/expenses?branch_id='.$this->branchOne->id.'&start_date=2026-05-12&end_date=2026-05-12')
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '17500.00')
+            ->assertJsonPath('by_category.Marketing', '17500.00')
+            ->assertJsonPath('by_payment_method.Transfer', '17500.00');
+
+        $this->assertContains($expense->id, collect($response->json('expenses'))->pluck('id')->all());
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/reports/net-profit?branch_id='.$this->branchOne->id.'&start_date=2026-05-12&end_date=2026-05-12')
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '17500.00');
+    }
+
+    public function test_report_values_waste_at_branch_override_cost(): void
+    {
+        MaterialBranchStock::create([
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchOne->id,
+            'current_stock' => 0,
+            'min_stock' => 0,
+            'cost' => 90,
+        ]);
+
+        $response = $this->actingAs($this->owner)
+            ->getJson('/api/v1/reports/base-cost?branch_id='.$this->branchOne->id.'&start_date='.now()->toDateString().'&end_date='.now()->toDateString())
+            ->assertOk()
+            ->assertJsonPath('wasted_materials.0.material.cost', '90.00')
+            ->assertJsonPath('wasted_materials.0.wasted_cost', '180.00');
+
+        $report = $response->json();
+
+        // Waste quantity is 2 in setUp; the global material cost of 10000 must not be used.
+        $this->assertSame(2 * 90.0, (float) $report['total_hpp'] - (float) $report['invoice_cost_total']);
+        $this->assertSame('180.00', $report['wasted_cost_total']);
+    }
+
+    public function test_export_waste_rows_use_the_branch_cost_override(): void
+    {
+        MaterialBranchStock::create([
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchOne->id,
+            'current_stock' => 0,
+            'min_stock' => 0,
+            'cost' => 90,
+        ]);
+
+        $export = app(ExportReport::class);
+        $buildReport = new ReflectionMethod($export, 'buildReport');
+        $buildReport->setAccessible(true);
+        $today = now()->toDateString();
+
+        foreach (['base-cost', 'net-profit'] as $type) {
+            $report = $buildReport->invoke($export, $type, $this->branchOne->id, 'Branch One', $today, $today);
+            $wasteSection = collect($report['sections'])
+                ->first(fn (array $section): bool => $section['title'] === 'Bahan Terbuang');
+
+            $this->assertNotNull($wasteSection);
+            $row = $wasteSection['rows'][0];
+            // Waste quantity is 2 in setUp; the global material cost of 10000 must not be used.
+            $this->assertSame('180.00', (string) end($row));
+        }
+    }
+
+    public function test_owner_reports_tolerate_waste_from_a_soft_deleted_material(): void
+    {
+        $this->material->delete();
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/reports/base-cost?branch_id='.$this->branchOne->id.'&start_date='.now()->toDateString().'&end_date='.now()->toDateString())
+            ->assertOk()
+            ->assertJsonPath('total_hpp', '60000.00')
+            ->assertJsonPath('wasted_cost_total', '0.00')
+            ->assertJsonPath('wasted_materials.0.material', null);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/reports/net-profit?branch_id='.$this->branchOne->id.'&start_date='.now()->toDateString().'&end_date='.now()->toDateString())
+            ->assertOk()
+            ->assertJsonPath('total_hpp', '60000.00')
+            ->assertJsonPath('net_profit', '30000.00')
+            ->assertJsonPath('wasted_materials.0.material', null);
     }
 
     public function test_sparkline_returns_period_shapes(): void
@@ -245,40 +543,120 @@ class ReportApiTest extends TestCase
         $this->assertArrayNotHasKey('grand_total', $response->json('leaders.0'));
     }
 
-    private function branch(string $name): Branch
+    public function test_manager_staff_count_excludes_inactive_users(): void
     {
-        return Branch::create([
-            'name' => $name,
-            'code' => Str::upper(Str::random(6)),
+        User::factory()->create([
+            'role' => 'cashier',
+            'branch_id' => $this->branchOne->id,
+            'is_active' => false,
         ]);
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/dashboard')
+            ->assertOk()
+            ->assertJsonPath('counts.staff', 3);
     }
 
-    private function user(string $role, ?Branch $branch): User
+    public function test_leaderboard_keeps_historical_inactive_designers(): void
     {
-        return User::factory()->create([
-            'role' => $role,
-            'branch_id' => $branch?->id,
-        ]);
+        $this->designer->update(['is_active' => false]);
+
+        $response = $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard')
+            ->assertOk();
+
+        $this->assertContains(
+            $this->designer->id,
+            collect($response->json('leaders'))->pluck('id')->all()
+        );
     }
 
-    private function invoice(Branch $branch, User $designer): Invoice
+    public function test_expenses_report_excludes_voided_rows_from_total_breakdowns_and_list(): void
     {
+        $active = Expense::create([
+            'branch_id' => $this->branchOne->id,
+            'incurred_at' => now()->toDateString(),
+            'amount' => 25000,
+            'description' => 'Iklan transfer',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Marketing',
+            'payment_method' => 'Transfer',
+        ]);
+        $voided = Expense::create([
+            'branch_id' => $this->branchOne->id,
+            'incurred_at' => now()->toDateString(),
+            'amount' => 40000,
+            'description' => 'Salah input',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Rent',
+        ]);
+        $voided->voided_at = now();
+        $voided->voided_by = $this->owner->id;
+        $voided->void_reason = 'Salah input nominal';
+        $voided->save();
+
+        $date = now()->toDateString();
+        $response = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/expenses?branch_id={$this->branchOne->id}&start_date={$date}&end_date={$date}")
+            ->assertOk();
+
+        $response->assertJsonPath('expenses_total', '35000.00')
+            ->assertJsonPath('by_category.Supplies', '10000.00')
+            ->assertJsonPath('by_category.Marketing', '25000.00')
+            ->assertJsonMissingPath('by_category.Rent')
+            ->assertJsonPath('by_payment_method.Cash', '10000.00')
+            ->assertJsonPath('by_payment_method.Transfer', '25000.00');
+
+        $this->assertContains($active->id, collect($response->json('expenses'))->pluck('id')->all());
+        $this->assertNotContains($voided->id, collect($response->json('expenses'))->pluck('id')->all());
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/net-profit?branch_id={$this->branchOne->id}&start_date={$date}&end_date={$date}")
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '35000.00');
+    }
+
+    private function invoice(
+        Branch $branch,
+        User $designer,
+        int $status = 2,
+        int $accountsReceivable = 0,
+    ): Invoice {
         return Invoice::create([
             'invoice_number' => 'INV-'.Str::upper(Str::random(8)),
             'branch_id' => $branch->id,
             'created_date' => now()->toDateString(),
             'customer_id' => $this->customer->id,
             'designer_id' => $designer->id,
-            'status' => 2,
+            'status' => $status,
             'discount' => 0,
-            'dp_amount' => 100000,
-            'accounts_receivable' => 0,
+            'dp_amount' => 100000 - $accountsReceivable,
+            'accounts_receivable' => $accountsReceivable,
             'grand_total' => 100000,
             'total_cost' => 60000,
             'total_profit' => 40000,
             'deadline' => now()->addDay()->toDateString(),
             'pickup_status' => 0,
             'source' => 0,
+        ]);
+    }
+
+    private function order(Invoice $invoice, int $status): void
+    {
+        Order::create([
+            'invoice_id' => $invoice->id,
+            'file_name' => 'job-'.$status.'.pdf',
+            'notes' => 'Order fixture',
+            'area' => 2,
+            'quantity' => 1,
+            'unit_price' => 50000,
+            'subtotal' => 100000,
+            'cost' => 60000,
+            'profit' => 40000,
+            'ordered_at' => now()->toDateString(),
+            'status' => $status,
+            'pickup_status' => 0,
+            'is_manual_price' => false,
         ]);
     }
 

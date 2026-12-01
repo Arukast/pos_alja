@@ -34,6 +34,46 @@ final class OrderPolicy
         return $user->role === 'production' && $this->sameBranch($user, $order);
     }
 
+    public function fail(User $user, Order $order): bool
+    {
+        return $user->role === 'production' && $this->sameBranch($user, $order);
+    }
+
+    public function reopen(User $user, Order $order): bool
+    {
+        return $user->role === 'production' && $this->sameBranch($user, $order);
+    }
+
+    public function updateDesignStatus(User $user, Order $order): bool
+    {
+        if ($user->role === 'owner') {
+            return true;
+        }
+
+        return in_array($user->role, ['manager', 'designer'], true)
+            && $this->sameBranch($user, $order);
+    }
+
+    public function updatePriority(User $user, Order $order): bool
+    {
+        if ($user->role === 'owner') {
+            return true;
+        }
+
+        return in_array($user->role, ['manager', 'designer'], true)
+            && $this->sameBranch($user, $order);
+    }
+
+    public function viewDesignQueue(User $user): bool
+    {
+        if ($user->role === 'owner') {
+            return true;
+        }
+
+        return in_array($user->role, ['manager', 'designer'], true)
+            && $user->branch_id !== null;
+    }
+
     private function sameBranch(User $user, Order $order): bool
     {
         return $user->branch_id !== null

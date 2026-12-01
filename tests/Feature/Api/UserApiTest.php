@@ -8,11 +8,12 @@ use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
 
 class UserApiTest extends TestCase
 {
+    use CreatesBranchesAndUsers;
     use RefreshDatabase;
 
     private Branch $branchOne;
@@ -43,7 +44,7 @@ class UserApiTest extends TestCase
             ->assertJsonFragment(['id' => $otherOwner->id]);
     }
 
-    public function test_manager_sees_only_branch_staff(): void
+    public function test_manager_sees_only_branch_staff_even_when_sorting(): void
     {
         $manager = $this->user('manager', $this->branchOne);
         $cashier = $this->user('cashier', $this->branchOne);
@@ -53,7 +54,9 @@ class UserApiTest extends TestCase
         $otherManager = $this->user('manager', $this->branchOne);
         $owner = $this->user('owner', null);
 
-        $response = $this->actingAs($manager)->getJson('/api/v1/users')->assertOk();
+        $response = $this->actingAs($manager)
+            ->getJson('/api/v1/users?sort=created_at&direction=desc')
+            ->assertOk();
 
         $ids = collect($response->json('data'))->pluck('id')->all();
 
@@ -146,20 +149,59 @@ class UserApiTest extends TestCase
             ->assertJsonFragment(['id' => $deactivated->id]);
     }
 
-    public function test_users_are_paginated_at_fifteen_per_page(): void
+    public function test_users_are_paginated_at_twenty_per_page(): void
     {
         $owner = $this->user('owner', null);
 
-        for ($index = 1; $index <= 16; $index++) {
+        for ($index = 1; $index <= 21; $index++) {
             $this->user('cashier', $this->branchOne, ['name' => "Cashier {$index}"]);
         }
 
         $this->actingAs($owner)
             ->getJson('/api/v1/users')
             ->assertOk()
-            ->assertJsonPath('meta.per_page', 15)
-            ->assertJsonPath('meta.total', 17)
-            ->assertJsonCount(15, 'data');
+            ->assertJsonPath('meta.per_page', 20)
+            ->assertJsonPath('meta.total', 22)
+            ->assertJsonCount(20, 'data');
+    }
+
+    public function test_list_rejects_unknown_sort_column(): void
+    {
+        $owner = $this->user('owner', null);
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/users?sort=not_a_column')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+    }
+
+    public function test_list_rejects_invalid_direction(): void
+    {
+        $owner = $this->user('owner', null);
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/users?sort=name&direction=sideways')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('direction');
+    }
+
+    public function test_list_sorts_by_allowed_column_in_both_directions(): void
+    {
+        $owner = $this->user('owner', null);
+        $this->user('cashier', $this->branchOne, ['name' => 'Aaa Sortable Cashier']);
+        $this->user('cashier', $this->branchOne, ['name' => 'Zzz Sortable Cashier']);
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/users?search=Sortable&sort=name')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.name', 'Aaa Sortable Cashier');
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/users?search=Sortable&sort=name&direction=desc')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.name', 'Zzz Sortable Cashier');
     }
 
     public function test_owner_can_create_update_and_delete_users(): void
@@ -177,7 +219,8 @@ class UserApiTest extends TestCase
                 'branch_id' => $this->branchOne->id,
             ])
             ->assertCreated()
-            ->assertJsonPath('user.username', 'new.cashier');
+            ->assertJsonPath('user.username', 'new.cashier')
+            ->assertJsonPath('user.is_active', true);
 
         $userId = $created->json('user.id');
 
@@ -202,6 +245,74 @@ class UserApiTest extends TestCase
             ->postJson("/api/v1/users/{$userId}/restore")
             ->assertOk()
             ->assertJsonPath('user.deleted_at', null);
+    }
+
+    public function test_user_resource_exposes_active_flag_and_ignores_client_is_active_on_update(): void
+    {
+        $owner = $this->user('owner', null);
+        $inactive = $this->user('cashier', $this->branchOne, ['is_active' => false]);
+
+        $this->actingAs($owner)->getJson('/api/v1/users')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $inactive->id, 'is_active' => false]);
+
+        $this->actingAs($owner)->putJson("/api/v1/users/{$inactive->id}", [
+            'name' => 'Still Inactive',
+            'username' => $inactive->username,
+            'email' => $inactive->email,
+            'role' => 'cashier',
+            'branch_id' => $this->branchOne->id,
+            'is_active' => true,
+        ])->assertOk()->assertJsonPath('user.is_active', false);
+    }
+
+    public function test_restore_sets_user_active(): void
+    {
+        $owner = $this->user('owner', null);
+        $removed = $this->user('cashier', $this->branchOne, ['is_active' => false]);
+        $removed->delete();
+
+        $this->actingAs($owner)->postJson("/api/v1/users/{$removed->id}/restore")
+            ->assertOk()
+            ->assertJsonPath('user.is_active', true);
+    }
+
+    public function test_user_branch_must_not_be_trashed_but_may_be_inactive(): void
+    {
+        $owner = $this->user('owner', null);
+        $inactive = $this->branch('Inactive');
+        $inactive->update(['is_active' => false]);
+
+        $created = $this->actingAs($owner)->postJson('/api/v1/users', [
+            'name' => 'Inactive Branch User',
+            'username' => 'inactive.branch',
+            'email' => 'inactive.branch@example.com',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'role' => 'cashier',
+            'branch_id' => $inactive->id,
+        ])->assertCreated()->assertJsonPath('user.branch.id', $inactive->id)->json('user');
+
+        $trashed = $this->branch('Trashed');
+        $trashed->delete();
+
+        $this->actingAs($owner)->putJson("/api/v1/users/{$created['id']}", [
+            'name' => 'Inactive Branch User',
+            'username' => 'inactive.branch',
+            'email' => 'inactive.branch@example.com',
+            'role' => 'cashier',
+            'branch_id' => $trashed->id,
+        ])->assertStatus(422)->assertJsonValidationErrors('branch_id');
+
+        $this->actingAs($owner)->postJson('/api/v1/users', [
+            'name' => 'Trashed Branch User',
+            'username' => 'trashed.branch',
+            'email' => 'trashed.branch@example.com',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'role' => 'cashier',
+            'branch_id' => $trashed->id,
+        ])->assertStatus(422)->assertJsonValidationErrors('branch_id');
     }
 
     public function test_manager_can_create_branch_staff_but_not_privileged_or_cross_branch_users(): void
@@ -267,6 +378,45 @@ class UserApiTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_manager_cannot_delete_or_restore_own_branch_staff(): void
+    {
+        $manager = $this->user('manager', $this->branchOne);
+        $cashier = $this->user('cashier', $this->branchOne);
+
+        $this->actingAs($manager)
+            ->deleteJson("/api/v1/users/{$cashier->id}")
+            ->assertForbidden();
+
+        $this->assertNotSoftDeleted('users', ['id' => $cashier->id]);
+
+        $cashier->delete();
+
+        $this->actingAs($manager)
+            ->postJson("/api/v1/users/{$cashier->id}/restore")
+            ->assertForbidden();
+
+        $this->assertSoftDeleted('users', ['id' => $cashier->id]);
+    }
+
+    public function test_guest_cannot_delete_user(): void
+    {
+        $cashier = $this->user('cashier', $this->branchOne);
+
+        $this->deleteJson("/api/v1/users/{$cashier->id}")->assertUnauthorized();
+
+        $this->assertNotSoftDeleted('users', ['id' => $cashier->id]);
+    }
+
+    public function test_guest_cannot_restore_user(): void
+    {
+        $cashier = $this->user('cashier', $this->branchOne);
+        $cashier->delete();
+
+        $this->postJson("/api/v1/users/{$cashier->id}/restore")->assertUnauthorized();
+
+        $this->assertSoftDeleted('users', ['id' => $cashier->id]);
+    }
+
     public function test_audit_payload_does_not_include_passwords(): void
     {
         $owner = $this->user('owner', null);
@@ -287,14 +437,6 @@ class UserApiTest extends TestCase
             ->firstOrFail();
 
         $this->assertArrayNotHasKey('password', $log->payload ?? []);
-    }
-
-    private function branch(string $name): Branch
-    {
-        return Branch::create([
-            'name' => $name,
-            'code' => Str::upper(Str::random(6)),
-        ]);
     }
 
     private function user(string $role, ?Branch $branch, array $overrides = []): User

@@ -1,34 +1,90 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 
 import { api } from '../../api/queries';
-import { PageBanner } from '../../components/PageBanner';
+import type { Waste, WasteByUnit } from '../../api/types';
+import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Button } from '../../components/ui/Button';
-import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Pagination } from '../../components/ui/Pagination';
 import { Spinner } from '../../components/ui/Spinner';
 import { StatCard } from '../../components/ui/StatCard';
-import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
 import { apiFetch } from '../../lib/api';
 import { formatDate } from '../../lib/dates';
-import { formatQuantity } from '../../lib/money';
+import { quantityWithUnit, wasteByUnitLabel } from '../../lib/units';
 
 export function ProductionWastePage() {
-    const [page, setPage] = useState(1);
-
-    const listQuery = useQuery({ queryKey: ['waste', 'list', page], queryFn: () => api.waste({ page }) });
+    // Shares ResourceTable's default sort/page cache entry to show the list count in the card header.
+    const list = useQuery({
+        queryKey: ['waste', 'list', '', '', 1],
+        queryFn: () => api.waste({ page: 1 }),
+    });
     const summary = useQuery({
         queryKey: ['production', 'summary'],
-        queryFn: () => apiFetch<{ waste_today: number }>('/production/summary'),
+        queryFn: () => apiFetch<{ waste_today_by_unit: WasteByUnit[] }>('/production/summary'),
     });
+
+    const columns: Array<ResourceColumn<Waste>> = [
+        {
+            header: 'Tanggal',
+            sortKey: 'logged_at',
+            className: 'whitespace-nowrap',
+            cell: (waste) => formatDate(waste.logged_at),
+        },
+        {
+            header: 'Bahan',
+            cell: (waste) => (
+                <>
+                    <span
+                        className="block max-w-[9rem] truncate font-medium sm:max-w-none"
+                        title={waste.material?.name ?? undefined}
+                    >
+                        {waste.material?.name ?? '-'}
+                    </span>
+                    {waste.notes ? (
+                        <p
+                            className="text-light-muted max-w-[9rem] truncate text-xs sm:max-w-[16rem] dark:text-gray-400"
+                            title={waste.notes}
+                        >
+                            {waste.notes}
+                        </p>
+                    ) : null}
+                </>
+            ),
+        },
+        {
+            header: 'Desainer',
+            className: 'hidden sm:table-cell',
+            cell: (waste) => waste.designer?.name ?? '-',
+        },
+        {
+            header: 'Jml',
+            sortKey: 'quantity',
+            className: 'text-right tabular-nums whitespace-normal sm:whitespace-nowrap',
+            cell: (waste) => quantityWithUnit(waste.quantity, waste.material?.unit),
+        },
+        {
+            header: 'Dimensi',
+            sortKey: 'dimensions',
+            className: 'hidden sm:table-cell',
+            cell: (waste) => waste.dimensions ?? '-',
+        },
+    ];
 
     return (
         <div className="space-y-6">
-            <PageBanner
+            <ResourceTable
                 eyebrow="Produksi"
-                title="Riwayat Sisa Bahan"
-                description="Catatan sisa bahan dari antrean produksi."
+                title="Riwayat Bahan Terbuang"
+                heading="Riwayat bahan terbuang"
+                description="Catatan bahan terbuang dari antrean produksi."
+                queryKey={['waste', 'list']}
+                queryFn={({ page, sort, direction }) => api.waste({ page, sort, direction })}
+                columns={columns}
+                cardActions={list.data ? (
+                    <span className="bg-light-surface-2 text-light-muted-strong rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums dark:bg-surface-600 dark:text-gray-300">
+                        {list.data.meta.total} catatan
+                    </span>
+                ) : null}
+                emptyMessage="Belum ada bahan terbuang tercatat."
             />
 
             <div className="grid gap-4 sm:max-w-xs">
@@ -38,7 +94,7 @@ export function ProductionWastePage() {
                     </div>
                 ) : summary.isError ? (
                     <EmptyState
-                        title="Ringkasan sisa bahan gagal dimuat"
+                        title="Ringkasan bahan terbuang gagal dimuat"
                         description="Periksa koneksi lalu coba lagi."
                         action={
                             <Button variant="secondary" onClick={() => summary.refetch()}>
@@ -48,93 +104,11 @@ export function ProductionWastePage() {
                     />
                 ) : (
                     <StatCard
-                        label="Sisa Bahan Hari Ini"
-                        value={summary.data ? String(summary.data.waste_today) : '—'}
+                        label="Bahan Terbuang Hari Ini"
+                        value={summary.data ? wasteByUnitLabel(summary.data.waste_today_by_unit) : '—'}
                     />
                 )}
             </div>
-
-            <Card>
-                <CardHeader>
-                    <h2 className="font-semibold">Riwayat sisa bahan</h2>
-                    {listQuery.data ? (
-                        <span className="bg-light-surface-2 text-light-muted-strong rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums dark:bg-surface-600 dark:text-gray-300">
-                            {listQuery.data.meta.total} catatan
-                        </span>
-                    ) : null}
-                </CardHeader>
-                <CardBody>
-                    {listQuery.isLoading ? (
-                        <div className="flex justify-center py-10">
-                            <Spinner className="text-brand-primary h-6 w-6" />
-                        </div>
-                    ) : listQuery.isError ? (
-                        <EmptyState
-                            title="Riwayat sisa bahan gagal dimuat"
-                            description="Periksa koneksi lalu coba lagi."
-                            action={
-                                <Button variant="secondary" onClick={() => listQuery.refetch()}>
-                                    Coba lagi
-                                </Button>
-                            }
-                        />
-                    ) : (
-                        <>
-                            <Table ariaLabel="Riwayat sisa bahan">
-                                <TableHead>
-                                    <TableRow>
-                                        <TableHeaderCell>Tanggal</TableHeaderCell>
-                                        <TableHeaderCell>Bahan</TableHeaderCell>
-                                        <TableHeaderCell className="hidden sm:table-cell">Desainer</TableHeaderCell>
-                                        <TableHeaderCell className="text-right">Jml</TableHeaderCell>
-                                        <TableHeaderCell className="hidden sm:table-cell">Dimensi</TableHeaderCell>
-                                    </TableRow>
-                                </TableHead>
-                                <TableBody>
-                                    {(listQuery.data?.data ?? []).length === 0 ? (
-                                        <TableEmpty colSpan={5}>Belum ada sisa bahan tercatat.</TableEmpty>
-                                    ) : (
-                                        (listQuery.data?.data ?? []).map((waste) => (
-                                            <TableRow key={waste.id}>
-                                                <TableCell className="whitespace-nowrap">
-                                                    {formatDate(waste.logged_at)}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <span className="font-medium">
-                                                        {waste.material?.name ?? '-'}
-                                                    </span>
-                                                    {waste.notes ? (
-                                                        <p
-                                                            className="text-light-muted max-w-[16rem] truncate text-xs dark:text-gray-400"
-                                                            title={waste.notes}
-                                                        >
-                                                            {waste.notes}
-                                                        </p>
-                                                    ) : null}
-                                                </TableCell>
-                                                <TableCell className="hidden sm:table-cell">{waste.designer?.name ?? '-'}</TableCell>
-                                                <TableCell className="text-right tabular-nums whitespace-nowrap">
-                                                    {formatQuantity(waste.quantity)}
-                                                </TableCell>
-                                                <TableCell className="hidden sm:table-cell">{waste.dimensions ?? '-'}</TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-                            <div className="mt-4">
-                                <Pagination
-                                    page={listQuery.data?.meta.current_page ?? 1}
-                                    lastPage={listQuery.data?.meta.last_page ?? 1}
-                                    total={listQuery.data?.meta.total}
-                                    perPage={listQuery.data?.meta.per_page}
-                                    onPageChange={setPage}
-                                />
-                            </div>
-                        </>
-                    )}
-                </CardBody>
-            </Card>
         </div>
     );
 }

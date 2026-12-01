@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { pageWindow } from './pagination';
+import { clampPage, pageItems, pageWindow } from './pagination';
 
 describe('pageWindow', () => {
     it('returns the visible range on a middle page', () => {
@@ -21,5 +21,26 @@ describe('pageWindow', () => {
 
     it('handles a single-row result', () => {
         expect(pageWindow(1, 10, 1)).toEqual({ from: 1, to: 1 });
+    });
+});
+
+describe('pageItems', () => {
+    it('pageItems shows all numbers for five or fewer pages', () => {
+        expect(pageItems(1, 4)).toEqual([1, 2, 3, 4]);
+    });
+
+    it('pageItems windows around the current page', () => {
+        expect(pageItems(150, 313)).toEqual([1, 'gap', 149, 150, 151, 'gap', 313]);
+    });
+
+    it('pageItems omits gaps when pages are adjacent', () => {
+        expect(pageItems(2, 10)).toEqual([1, 2, 3, 'gap', 10]);
+    });
+});
+
+describe('clampPage', () => {
+    it('clampPage bounds values', () => {
+        expect(clampPage(0, 313)).toBe(1);
+        expect(clampPage(999, 313)).toBe(313);
     });
 });

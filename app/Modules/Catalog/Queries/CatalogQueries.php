@@ -6,13 +6,12 @@ namespace App\Modules\Catalog\Queries;
 
 use App\Models\Attribute;
 use App\Models\AttributeType;
-use App\Models\Machine;
-use App\Models\Pricing;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\StockLedger;
 use App\Models\User;
 use App\Support\BranchScope;
+use App\Support\Sorting;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -20,27 +19,52 @@ use Illuminate\Pagination\LengthAwarePaginator;
 final class CatalogQueries
 {
     /**
+     * @param  array{sort?: mixed, direction?: mixed}  $filters
      * @return Collection<int, ProductCategory>
      */
-    public function categories(): Collection
+    public function categories(array $filters = []): Collection
     {
-        return ProductCategory::query()->with('discountTiers')->orderBy('name')->get();
+        $sort = Sorting::resolve($filters, '', ['name', 'description', 'is_active'], []);
+
+        $query = ProductCategory::query()->withCount('products');
+
+        if ($sort === null) {
+            $query->orderBy('name');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->get();
     }
 
     /**
+     * @param  array{sort?: mixed, direction?: mixed}  $filters
      * @return Collection<int, AttributeType>
      */
-    public function attributeTypes(): Collection
+    public function attributeTypes(array $filters = []): Collection
     {
-        return AttributeType::query()->orderBy('name')->get();
+        $sort = Sorting::resolve($filters, '', ['name', 'slug', 'sort_order', 'is_active'], []);
+
+        $query = AttributeType::query();
+
+        if ($sort === null) {
+            $query->orderBy('sort_order')->orderBy('name');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->get();
     }
 
     /**
+     * @param  array{sort?: mixed, direction?: mixed}  $filters
      * @return Collection<int, Attribute>
      */
-    public function attributes(User $actor, ?string $branchId): Collection
+    public function attributes(User $actor, ?string $branchId, array $filters = []): Collection
     {
-        $query = Attribute::query()->with('branch');
+        $sort = Sorting::resolve($filters, $actor->role, ['name', 'price', 'cost', 'is_active'], []);
+
+        $query = Attribute::query()->with(['branch', 'typeInfo']);
 
         if ($actor->role === 'owner') {
             if ($branchId !== null && $branchId !== '' && $branchId !== 'all') {
@@ -53,15 +77,45 @@ final class CatalogQueries
             });
         }
 
-        return $query->orderBy('name')->get();
+        if ($sort === null) {
+            $query->orderBy('name');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->get();
     }
 
     /**
-     * @param  array{search?: string|null, category_id?: string|null, is_active?: bool|null, include_deleted?: bool}  $filters
+     * @param  array{branch_id?: string|null, search?: string|null, category_id?: string|null, is_active?: bool|null, include_deleted?: bool, per_page?: int, sort?: string|null, direction?: string|null}  $filters
      */
-    public function products(array $filters): LengthAwarePaginator
+    public function products(User $actor, array $filters): LengthAwarePaginator
     {
-        $query = Product::query()->with('category');
+        $sort = Sorting::resolve(
+            $filters,
+            $actor->role,
+            ['name', 'selling_unit', 'is_active', 'price', 'cost', 'created_at'],
+            ['price' => ['production'], 'cost' => ['cashier', 'designer', 'production']]
+        );
+
+        $query = Product::query()->with([
+            'branch',
+            'category',
+            'materials',
+            'attributeTypes',
+            'compatibleAttributes.typeInfo',
+            'quantityDiscounts',
+        ]);
+
+        if ($actor->role === 'owner') {
+            $branchId = $filters['branch_id'] ?? null;
+
+            if (is_string($branchId) && $branchId !== '' && $branchId !== 'all') {
+                $query->where('branch_id', $branchId);
+            }
+        } else {
+            BranchScope::apply($query, $actor);
+        }
 
         if (($filters['include_deleted'] ?? false) === true) {
             $query->withTrashed();
@@ -73,85 +127,45 @@ final class CatalogQueries
             $query->where('is_active', $isActive);
         }
 
-        return $query
-            ->when(
-                $filters['category_id'] ?? null,
-                fn (Builder $query, string $categoryId) => $query->where(
-                    'product_category_id',
-                    $categoryId
-                )
+        $query->when(
+            $filters['category_id'] ?? null,
+            fn (Builder $query, string $categoryId) => $query->where(
+                'product_category_id',
+                $categoryId
             )
-            ->when(
-                $filters['search'] ?? null,
-                fn (Builder $query, string $search) => $query->where(
-                    function (Builder $nested) use ($search): void {
-                        $nested->whereLike('name', "%{$search}%", false)
-                            ->orWhereHas(
-                                'category',
-                                fn (Builder $categoryQuery) => $categoryQuery->whereLike('name', "%{$search}%", false)
-                            );
-                    }
-                )
+        )->when(
+            $filters['search'] ?? null,
+            fn (Builder $query, string $search) => $query->where(
+                function (Builder $nested) use ($search): void {
+                    $nested->whereLike('name', "%{$search}%", false)
+                        ->orWhereHas(
+                            'category',
+                            fn (Builder $categoryQuery) => $categoryQuery->whereLike('name', "%{$search}%", false)
+                        );
+                }
             )
-            ->orderBy('name')
-            ->orderBy('id')
-            ->paginate(10)
-            ->withQueryString();
-    }
+        );
 
-    /**
-     * @param  array{branch_id?: string|null, search?: string|null, include_deleted?: bool}  $filters
-     */
-    public function machines(User $actor, array $filters): LengthAwarePaginator
-    {
-        $query = Machine::query()->with('branch');
-
-        if ($actor->role === 'owner') {
-            $branchId = $filters['branch_id'] ?? null;
-
-            if (is_string($branchId) && $branchId !== '' && $branchId !== 'all') {
-                $query->where('branch_id', $branchId);
-            }
+        if ($sort === null) {
+            $query->orderBy('name')->orderBy('id');
         } else {
-            BranchScope::apply($query, $actor);
+            Sorting::apply($query, $sort);
         }
 
-        if ($filters['include_deleted'] ?? false) {
-            $query->withTrashed();
-        }
-
-        if ($filters['search'] ?? null) {
-            $query->where('name', 'like', '%'.$filters['search'].'%');
-        }
-
-        return $query->orderBy('name')->paginate(15)->withQueryString();
+        return $query->paginate($filters['per_page'] ?? 20)->withQueryString();
     }
 
     /**
-     * @param  array{branch_id?: string|null}  $filters
-     */
-    public function pricing(User $actor, array $filters): LengthAwarePaginator
-    {
-        $query = Pricing::query()->with(['product', 'material', 'branch']);
-
-        if ($actor->role === 'owner') {
-            $branchId = $filters['branch_id'] ?? null;
-
-            if (is_string($branchId) && $branchId !== '' && $branchId !== 'all') {
-                $query->where('branch_id', $branchId);
-            }
-        } else {
-            BranchScope::apply($query, $actor);
-        }
-
-        return $query->orderBy('min_qty')->paginate(20)->withQueryString();
-    }
-
-    /**
-     * @param  array{branch_id?: string|null}  $filters
+     * @param  array{branch_id?: string|null, sort?: string|null, direction?: string|null}  $filters
      */
     public function stockLedgers(User $actor, array $filters): LengthAwarePaginator
     {
+        $sort = Sorting::resolve(
+            $filters,
+            $actor->role,
+            ['logged_at', 'type', 'reason', 'branch_id', 'notes', 'reference_type', 'created_at']
+        );
+
         $query = StockLedger::query()->with(['material', 'branch', 'user']);
 
         if ($actor->role === 'owner') {
@@ -164,6 +178,12 @@ final class CatalogQueries
             BranchScope::apply($query, $actor);
         }
 
-        return $query->orderByDesc('logged_at')->paginate(15)->withQueryString();
+        if ($sort === null) {
+            $query->orderByDesc('logged_at');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->paginate(20)->withQueryString();
     }
 }

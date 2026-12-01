@@ -31,6 +31,20 @@ class Invoice extends Model
         'pickup_status',
         'pickup_date',
         'source',
+        'institution',
+        'cancelled_at',
+        'cancelled_by',
+        'cancel_reason',
+        'follow_up',
+        'follow_up_note',
+    ];
+
+    /**
+     * @var array<string, string>
+     */
+    protected $casts = [
+        'cancelled_at' => 'datetime',
+        'follow_up' => 'boolean',
     ];
 
     /**

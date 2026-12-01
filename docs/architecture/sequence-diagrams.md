@@ -18,9 +18,10 @@ sequenceDiagram
     SPA->>API: POST /api/v1/auth/login
     API->>DB: Find user by username
     API->>API: Bcrypt check and rate limit
-    alt Invalid credentials
-        API-->>SPA: 422 generic failure
+    alt Invalid credentials, inactive user, or non-owner with inactive/trashed/missing branch
+        API-->>SPA: 422 generic auth.failed
     else Valid
+        Note over API: Owners skip the branch check. A non-owner with no branch keeps the previous behavior.
         API-->>SPA: 200 user + session cookie
         SPA->>API: GET /api/v1/auth/me
         API-->>SPA: User, role, branch
@@ -40,23 +41,69 @@ sequenceDiagram
     participant R as Reverb
 
     A->>SPA: Open user management
-    SPA->>API: GET /api/v1/users?branch_id
+    SPA->>API: GET /api/v1/users
     API->>Policy: Authorize viewAny
     Policy-->>API: Owner all, manager own branch staff
     API->>DB: Query users scoped by role and branch
     API-->>SPA: Paginated users
 
-    A->>SPA: Create, update, deactivate, or restore user
-    SPA->>API: POST/PUT/DELETE /api/v1/users
-    API->>Policy: Authorize manage target user
-    alt Manager targets owner/manager or another branch
-        Policy-->>API: Deny
-        API-->>SPA: 403
+    A->>SPA: Create user
+    SPA->>API: POST /api/v1/users
+    alt Manager requests an owner/manager role for a staff target or assigns another branch
+        API-->>SPA: 422 validation
     else Allowed
         API->>DB: BEGIN, write user + audit log, COMMIT
         API-->>SPA: User resource
         API->>R: OrderUpdated on branch/owners
     end
+
+    A->>SPA: Update user or toggle active status
+    alt Update
+        SPA->>API: PUT /api/v1/users/{user}
+    else Toggle status
+        SPA->>API: PATCH /api/v1/users/{user}/status
+    end
+    API->>Policy: Authorize manage target user
+    alt Manager targets a current owner/manager or a cross-branch target
+        Policy-->>API: Deny
+        API-->>SPA: 403
+    else Actor targets self on toggle status
+        API-->>SPA: 422 self-toggle message
+    else Role demotion would remove the last active owner
+        API->>DB: BEGIN; lock active owners
+        API-->>SPA: 422 Pemilik aktif terakhir...
+    else Allowed
+        Note over API,DB: A guarded change that succeeds also locks active owners inside the service transaction before commit.
+        API->>DB: BEGIN, write user + audit log, COMMIT
+        API-->>SPA: User resource
+        API->>R: OrderUpdated on branch/owners
+    end
+
+    Note over A,API: The status route cannot emit the last-owner guard: a sole owner targeting themselves gets the self-toggle 422, and any other target implies a second active owner. The same guard returns 422 on profile deactivation and `DELETE /users/{user}`; role demotion is the guarded branch above. DELETE /users/{user} and restore are owner-only administrative APIs with no SPA action.
+```
+
+### 1.3 Immediate Access Revocation
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant SPA
+    participant API
+    participant MW as EnsureAccountIsActive
+    participant DB
+
+    SPA->>API: Any authenticated /api/v1 request
+    API->>MW: auth:sanctum passed
+    MW->>DB: Read user.is_active and assigned branch
+    alt Inactive user, or non-owner with inactive/trashed/missing branch
+        MW->>MW: Web guard logout, invalidate session, regenerate CSRF token
+        MW-->>SPA: 401 Akun atau cabang Anda tidak aktif. Silakan hubungi pemilik.
+    else Active
+        MW-->>API: Continue
+        API-->>SPA: Normal response
+    end
+
+    Note over SPA,MW: Owners skip the branch check. /broadcasting/auth is outside the active middleware, so a deactivated session can still re-authorize a private channel until its next authenticated /api/v1 request. Open sockets are not revoked, and broadcasts carry no money data.
 ```
 
 ## 2. Catalog
@@ -80,29 +127,168 @@ sequenceDiagram
     API-->>SPA: Product metadata and category
 ```
 
-### 2.2 Product, Category, Material, And Discount Administration
+### 2.2 Product, Category, Attribute, And Material Administration
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor A as Owner
+    actor M as Manager
     participant SPA
     participant API
     participant Policy
     participant DB
     participant R as Reverb
 
-    A->>SPA: Create or edit product, category, finishing/display, discount tier, or material
-    SPA->>API: POST/PUT/DELETE /api/v1/products, /categories, /attributes, /materials
-    API->>Policy: Authorize manage catalog
-    alt Not owner
+    alt Owner
+        A->>SPA: Create or edit product (with inline tiers), category, material, attribute type, or a global/branch attribute option
+        SPA->>API: POST/PUT /api/v1/products with tiers[], /categories, /attribute-types, /attributes, /materials
+        SPA->>API: PATCH /api/v1/materials/{id}/min-stock
+        API->>Policy: Authorize CatalogPolicy::manageCategories, manageProducts, createAttribute/updateAttribute, AttributeTypePolicy::create/update, manageProductQuantityDiscounts, or MaterialPolicy::update/setMinimumStock
+    else Manager
+        M->>SPA: Create/edit an own-branch product, own-branch attribute, branch price, or branch minimum stock
+        SPA->>API: POST/PUT /api/v1/products, POST/PUT /api/v1/attributes, PATCH /api/v1/materials/{id}/branch-price or /min-stock
+        API->>Policy: Authorize CatalogPolicy::manageProducts (own branch), createAttribute/updateAttribute, MaterialPolicy::updateBranchPrice or setMinimumStock for own branch
+    end
+    alt Denied
         Policy-->>API: Deny
         API-->>SPA: 403
     else Allowed
-        API->>DB: BEGIN, validate unit/discount, write catalog row, audit, COMMIT
+        API->>DB: BEGIN, validate (nested tiers, dotted 422 keys), write catalog row or is_active flag, sync tiers (delete omitted, update retained, insert new), audit product writes including tiers, COMMIT
         API-->>SPA: Resource
         API->>R: OrderUpdated
     end
+```
+
+Categories, products, and attributes are retired with `is_active`; category and attribute delete routes return 404. Managers can manage only own-branch attributes and edit only their own branch's minimum stock; global attributes are read-only. Product quantity tiers are global, unique per `(product_id, min_qty)`, Owner-written and Manager-read; the pricing matrix and category tiers are gone, and all prices compute from material and attribute rows plus the tier and reseller discounts. Tiers are now edited inside the product modal; on PUT an absent or empty `tiers` array clears all rows, and the standalone tier pages are gone in favour of redirects to the products pages (the tier REST endpoints remain).
+
+### 2.3 Product Compatibility Write And Read
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Owner
+    actor M as Manager
+    actor D as Designer
+    participant SPA
+    participant API
+    participant Policy
+    participant DB
+    participant R as Reverb
+
+    A->>SPA: Edit product flags, allowed types, compatible attributes, materials, and inline quantity tiers
+    SPA->>API: POST/PUT /api/v1/products with tiers[]
+    API->>Policy: Authorize manageProducts
+    alt Not owner
+        Policy-->>API: Deny
+        API-->>SPA: 403
+    else Owner
+        API->>API: Validate new type IDs active and new attributes active, in an active allowed type
+        Note over API: IDs already mapped to the product remain valid when inactive; uses_attributes=false keeps the pivots
+        API->>DB: BEGIN, update product, sync material_product, attribute_type_product, attribute_product and quantityDiscounts (delete before update/insert), PUT records audit before/after including tiers (POST create records a flat snapshot with tiers), COMMIT
+        API-->>SPA: ProductResource with flags, ID arrays, display-only name arrays, and tiers for Owner/Manager/Designer only
+        API->>R: OrderUpdated
+        Note over SPA: Product create/update also invalidates ['quote-options']
+    end
+
+    M->>SPA: Open read-only /manager/products and click Lihat
+    SPA->>API: GET /api/v1/products
+    API->>DB: Eager-load category, materials, attributeTypes, compatibleAttributes.typeInfo, quantityDiscounts
+    API-->>SPA: Semua bahan/Semua tipe/Semua atribut or names from the resource arrays, plus tiers; every modal field disabled
+
+    D->>SPA: Open designer quote options
+    SPA->>API: GET /api/v1/quotes/options
+    API->>DB: Eager-load the same product relations (tiers gated by role)
+    API-->>SPA: Product flags, ID arrays, name arrays for filtering; API still enforces compatibility
+```
+
+On both read paths, an empty type or attribute mapping means all active types/attributes. Every `ProductResource` producer must eager-load both pivots; a missing load produces empty arrays and silently means all, and a missing `quantityDiscounts` load would make an edit form silently delete all tiers. The display-only name arrays are not authoritative for writes or quote filtering. Cashier and Production receive no `tiers` key.
+
+### 2.4 Manager Product Write (Own Branch)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor M as Manager
+    participant SPA
+    participant API
+    participant Policy
+    participant DB
+    participant R as Reverb
+
+    M->>SPA: Create or edit an own-branch product (with inline tiers)
+    SPA->>API: POST /api/v1/products or PUT /api/v1/products/{product}
+    API->>Policy: Authorize CatalogPolicy::manageProducts (own-branch product, or null on create)
+    alt Branchless manager, other-branch product, or other branch_id
+        Policy-->>API: Deny
+        API-->>SPA: 403
+    else Own branch
+        API->>API: BranchScope::writeBranchId forces the actor's branch; validate composition and tiers
+        API->>DB: BEGIN, create/update product with branch_id, sync pivots and tiers, audit CREATE/UPDATE, COMMIT
+        API-->>SPA: ProductResource with branch_id and branch_name
+        API->>R: OrderUpdated
+    end
+
+    Note over M,API: Product delete/restore and all copy actions remain Owner-only. An owner must supply branch_id on create and may target any branch.
+```
+
+### 2.5 Owner Copy Flows
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Owner
+    participant SPA
+    participant API
+    participant Policy
+    participant DB
+    participant R as Reverb
+
+    O->>SPA: Copy a product, attribute, or material to another branch
+    SPA->>API: POST /api/v1/products/{id}/copy {branch_id}, /attributes/{id}/copy {branch_id}, or /materials/{id}/copy {branch_id, source_branch_id}
+    API->>Policy: Authorize CatalogPolicy::copy or MaterialPolicy::copy (owner only)
+    alt Not owner, missing/unknown branch, or material source equals target
+        API-->>SPA: 403 or 422
+    else Owner
+        API->>DB: BEGIN, create the new product/attribute row in the target branch (pivots, tiers, money copied) or resolve the source branch's effective material money
+        API->>DB: For a material, create the target stock row with zero stock or update an existing row while preserving current_stock and min_stock; set is_active true
+        API->>DB: Audit one CREATE (with source_id and before/after) and COMMIT
+        API-->>SPA: 201 ProductResource / AttributeResource / MaterialResource
+        API->>R: OrderUpdated on the target branch
+    end
+
+    Note over SPA: Copy modals hide the source branch; there is no unique(name, branch_id) index, so the server accepts a same-branch copy. With one branch the modal has no options and submit is disabled.
+```
+
+### 2.6 Quote Money Resolution (Branch Override)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor D as Designer
+    participant SPA
+    participant API
+    participant PriceCalc as QuotePricingService
+    participant Pricing as MaterialPricing
+    participant DB
+
+    D->>SPA: Build a quote line with a product, material, quantity, attributes
+    SPA->>API: POST /api/v1/quotes {product_id, material_id, branch_id derived from actor, ...}
+    API->>PriceCalc: calculate()
+    PriceCalc->>DB: Find the active product row for the quote branch (products.branch_id)
+    loop Each material (line material and attribute-linked material)
+        PriceCalc->>Pricing: effective(material_id, branch_id)
+        Pricing->>DB: Read material_branch_stock.price/cost for that branch
+        alt Override field present (row may be inactive)
+            Pricing-->>PriceCalc: Branch price/cost
+        else No row or null field
+            Pricing->>DB: Read global materials.price/cost
+            Pricing-->>PriceCalc: Global price/cost
+        end
+    end
+    PriceCalc->>PriceCalc: Add product base price/cost, apply reseller, charge multiplier, and tier
+    PriceCalc-->>API: Two-decimal money strings; no client price trusted
+    API-->>SPA: Quote
 ```
 
 ## 3. Sales And Orders
@@ -119,28 +305,33 @@ sequenceDiagram
     participant DB
     participant R as Reverb
 
-    D->>SPA: Search customer, then choose product, material, finishing, display, specs
-    SPA->>API: GET /api/v1/customers?search
-    API-->>SPA: Matching customers
-    opt New customer
-        SPA->>API: POST /api/v1/customers
-        API-->>SPA: Created customer
+    D->>SPA: Search customer, then choose product, material, one attribute per active type, specs
+    SPA->>API: GET /api/v1/customers?search&page
+    API-->>SPA: Paginated matching customers with institutions[]
+    opt Add or edit a customer
+        D->>SPA: Open shared /customers management page
+        SPA->>API: POST /api/v1/customers or PUT /api/v1/customers/{id}
+        API-->>SPA: Saved customer; return to the order flow
     end
+    SPA->>SPA: Choose institution in the “Institusi pesanan” select from the customer's labels
     SPA->>API: GET /api/v1/quotes/options
     API-->>SPA: Branch catalog, no cost/profit for designer
     SPA->>API: POST /api/v1/quotes
-    API->>PriceCalc: Material + finishing/display price, customer type, branch reseller discount, category discount
+    API->>PriceCalc: Enforce active types and one attribute per type; material + selected attribute price, customer type, branch reseller discount
     PriceCalc-->>API: Unit price, area, subtotal
     API-->>SPA: Quote
-    SPA->>API: POST /api/v1/invoices
+    SPA->>API: POST /api/v1/invoices (institution = chosen customer label)
     API->>DB: BEGIN, lock branch for numbering, recompute every line
-    API->>DB: Create invoice, orders, order_attributes, status logs, audit
+    API->>API: Validate institution against customer.institutions; default to first label when omitted
+    API->>DB: Create invoice (institution snapshot), orders (with selected_attributes), status logs, audit
     API->>DB: COMMIT
     API-->>SPA: 201 invoice
     API->>R: OrderUpdated on branch/owners
-    SPA->>API: GET /api/v1/invoices/{id}/print
-    API-->>SPA: Invoice print data with money
+    SPA->>API: GET /api/v1/invoices/{id}/ticket
+    API-->>SPA: Money-free production ticket data
 ```
+
+The institution shown on the invoice comes from the `invoices.institution` snapshot, never from the customer's live labels, so a later `PUT /api/v1/customers/{customer}` does not change past invoices. A label outside the customer's `institutions` list is rejected with 422 on `institution` before the invoice transaction commits.
 
 ### 3.2 Update Order Before Production
 
@@ -158,12 +349,15 @@ sequenceDiagram
     SPA->>API: GET /api/v1/invoices/{id}
     API-->>SPA: Invoice, orders, payments
     D->>SPA: Add, remove, or change items
-    SPA->>API: PUT /api/v1/invoices/{id}
+    SPA->>API: PUT /api/v1/invoices/{id}/items
     API->>Policy: Authorize update (designer, same branch)
     API->>DB: BEGIN, lock invoice and orders
+    API->>DB: Derive invoice-wide inactive attribute allowance from the locked orders
     API->>DB: Require every order status = 0 and invoice status 0 or 1
     alt Any order in production or invoice fully paid
         API-->>SPA: 409 cannot change
+    else Any order uses a manual price
+        API-->>SPA: 409 manual lines are not repriced
     else New total below total paid
         API-->>SPA: 422 would create a negative receivable
     else Editable
@@ -187,19 +381,130 @@ sequenceDiagram
     participant DB
     participant R as Reverb
 
-    D->>SPA: Set design status
-    SPA->>API: PATCH /api/v1/orders/{id}/design-status
-    API->>Policy: Authorize designer, or owner/manager override
-    API->>DB: Validate transition (pending -> in_design -> approved)
-    alt Designer attempts backward transition or invalid status
+    D->>SPA: Set design status or request a design revision
+    SPA->>API: PATCH /api/v1/orders/{id}/design-status (status 0/1/2, optional note)
+    API->>Policy: updateDesignStatus: owner all, manager/designer own branch
+    API->>DB: BEGIN, lock order
+    alt requires_design = false
+        API-->>SPA: 422 Pesanan ini tidak memerlukan desain.
+    else Designer moves more than one step forward or backward outside 2 -> 1
         API-->>SPA: 422
+    else Backward move without a note of 3-255 characters
+        API-->>SPA: 422 on note
     else Valid
-        API->>DB: BEGIN, update design_status, approver, timestamp
-        API->>DB: Insert status and audit logs, COMMIT
+        API->>DB: Set design_status; set design_approved_at on 2, clear it when leaving 2
+        API->>DB: Insert DESIGN_STATUS audit row (before, after, note), COMMIT
         API-->>SPA: Order
         API->>R: OrderUpdated
     end
 ```
+
+Production start later requires `design_status = 2` when the order requires design. No `design_approved_by` column and no `order_status_logs` row are written; the acting user is only in the audit row. `GET /api/v1/design/queue` lists design-required orders at status `0` and `1` by default, ordered by `priority DESC`, `deadline ASC` (nulls last), then `ordered_at`.
+
+### 3.4 No-Material Quote And Invoice Create
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor D as Designer
+    participant SPA
+    participant API
+    participant PriceCalc
+    participant DB
+    participant R as Reverb
+
+    D->>SPA: Choose a product with requires_material=false
+    SPA->>SPA: Hide the Bahan select; attribute selects follow uses_attributes and the product mappings
+    SPA->>API: POST /api/v1/quotes {product_id, material_id: null, quantity, selected_attributes?}
+    API->>DB: QuoteRequest: material_id nullable; reject a material for a no-material product
+    alt Material required but absent, or supplied for a no-material product
+        API-->>SPA: 422 material_id
+    else Attributes supplied for uses_attributes=false product
+        API-->>SPA: 422 selected_attributes
+    else Valid
+        API->>API: Skip MaterialAvailability because material_id is null
+        API->>PriceCalc: CalculateQuote enforces product/material/type/attribute capability and one attribute per type
+        PriceCalc->>DB: Load product, material price/cost, active attributes, branch reseller percent, product tiers
+        PriceCalc-->>API: base = material + attribute prices; Reseller base discount; charge multiplier (`max(area * quantity, 1)` for `m2`, minimum 1 m²; `quantity` otherwise); highest eligible tier
+        API-->>SPA: Quote with unit_price, area, quantity, subtotal; no cost/profit, no pricing identity
+    end
+
+    SPA->>API: POST /api/v1/invoices {items:[{product_id, material_id, quantity, selected_attributes?}]}
+    API->>DB: BEGIN, lock branch numbering, check each product/material/attribute capability
+    alt Null material on a material-required product, or incompatible mapped material
+        API-->>SPA: 422 items.{index}.material_id
+    else Capability attribute violation
+        API-->>SPA: 422 items.{index}.selected_attributes
+    else Valid
+        API->>API: Skip availability for null material; active product, quantity, branch and customer type still apply
+        API->>PriceCalc: QuotePricingService::calculate() once per line
+        API->>DB: Write invoice and orders with product_id, material_id, customer_type, reseller/tier percents, discount_amount, money snapshots, and selected_attributes; status logs, audit, COMMIT
+        API-->>SPA: 201 invoice
+        API->>R: OrderUpdated
+    end
+```
+
+A null material skips only stock availability. Active product, positive quantity, branch reseller percent, tier eligibility, one-attribute-per-type, and catalog checks still apply, and all money is recomputed by `QuotePricingService` on the server and snapshotted per order line.
+
+### 3.5 Invoice Edit Grandfather Decision
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor D as Designer
+    participant SPA
+    participant API
+    participant DB
+    participant R as Reverb
+
+    D->>SPA: Open an unpaid, pre-production invoice and change items
+    SPA->>API: PUT /api/v1/invoices/{id}/items with each item's id, product_id, material_id, and selected_attributes
+    API->>DB: BEGIN, lock invoice and existing orders
+    API->>DB: Derive inactive material/attribute allowances from the locked orders
+    loop Each submitted line
+        API->>API: Compare locked product_id, material_id, and normalized selected_attributes set
+        alt Whole line unchanged
+            Note over API: Grandfathered; skip product capability checks and keep the allowances
+        else New line or any signature part changed
+            API->>API: Enforce product requirement, material compatibility, allowed types, compatible attributes, uses_attributes
+            alt Incompatible
+                API-->>SPA: 422 items.{index}.product_id, items.{index}.material_id, or items.{index}.selected_attributes
+            end
+        end
+    end
+    API->>PriceCalc: Recompute each changed line and snapshot its discount/money values
+    API->>DB: Recalculate totals and receivable; preserve payments; audit before/after; COMMIT
+    API-->>SPA: Updated invoice
+    API->>R: OrderUpdated
+```
+
+The signature is the order's own `product_id` + `material_id` + the lowercased, de-duplicated, sorted `selected_attributes` set, all derived from locked orders. No client flag, reordered list, or changed identity widens it; a new line that reuses an old product/material pair is still enforced. Production no longer depends on a pricing row: it reads `order.material` from this snapshot.
+
+### 3.6 Set Order Priority
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Owner, Manager, or Designer
+    participant SPA
+    participant API
+    participant Policy
+    participant DB
+    participant R as Reverb
+
+    U->>SPA: Change the priority of one order
+    SPA->>API: PATCH /api/v1/orders/{id}/priority (integer 1-5)
+    API->>Policy: updatePriority: owner any branch, manager/designer own branch
+    alt Priority outside 1-5, or role/branch not allowed
+        API-->>SPA: 422 or 403
+    else Valid
+        API->>DB: BEGIN, lock order, set orders.priority, COMMIT
+        API-->>SPA: Order
+        API->>R: OrderUpdated
+    end
+```
+
+Priority is also set per line by `items.{index}.priority` on invoice create and item updates. Both queues sort by `priority DESC`, `deadline ASC` (nulls last), then the creation/order timestamp, so a higher priority moves the order to the front.
 
 ## 4. Payments And Pickup
 
@@ -271,21 +576,77 @@ sequenceDiagram
     participant DB
     participant R as Reverb
 
-    C->>SPA: Mark invoice as picked up
-    SPA->>API: POST /api/v1/invoices/{id}/pickup
+    C->>SPA: Mark invoice as picked up, optionally choose the pickup moment
+    SPA->>API: POST /api/v1/invoices/{id}/pickup (optional pickup_date datetime)
     API->>Policy: Authorize cashier, same branch
     API->>DB: BEGIN, lock invoice
-    API->>DB: Require status = 2 and pickup_status = 0
-    alt Not paid or already picked up
+    alt pickup_date is in the future
+        API-->>SPA: 422
+    else Invoice cancelled, not paid, or already picked up
         API-->>SPA: 422
     else Valid
-        API->>DB: Update invoice pickup status/date
-        API->>DB: Update all related orders pickup status/date
-        API->>DB: Insert audit log, COMMIT
+        API->>DB: Set invoice pickup_status = 1 and pickup_date (custom value or now)
+        API->>DB: Set the same pickup_status/pickup_date on every related order
+        API->>DB: Insert PICKUP audit row with before/after and order ids, COMMIT
         API-->>SPA: Invoice
         API->>R: OrderUpdated
     end
 ```
+
+The stored value is a full timestamp, not a date only. Per-item pickup is out of scope: every order on the invoice is marked picked up even when an order has not completed production.
+
+### 4.4 Cancel Invoice (Phase 1)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Owner or Manager
+    participant SPA
+    participant API
+    participant Policy
+    participant DB
+    participant R as Reverb
+
+    O->>SPA: Cancel an invoice and enter a reason
+    SPA->>API: POST /api/v1/invoices/{id}/cancel (reason 3-255)
+    API->>Policy: cancel: owner any branch, manager own branch
+    API->>DB: BEGIN, lock invoice and its orders
+    alt Already cancelled, invoice status not 0, a payment exists, or any order status not 0
+        API-->>SPA: 422
+    else Valid
+        API->>DB: Invoice status = 3, cancelled_at, cancelled_by, cancel_reason
+        API->>DB: Every order status = 4
+        API->>DB: Insert CANCEL_INVOICE audit row with before/after, COMMIT
+        API-->>SPA: Invoice
+        API->>R: OrderUpdated
+    end
+```
+
+A cancelled invoice rejects down payments, settlements, pickup, and item edits with 422, disappears from the production and design queues, and is excluded from revenue, receivable, dashboard, and report aggregations. Refunds for a down-paid or paid invoice are Phase 2 and are not implemented; a customer who cannot be reached is flagged instead (4.5), not cancelled.
+
+### 4.5 Follow-Up Flag
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Owner or Manager
+    participant SPA
+    participant API
+    participant Policy
+    participant DB
+    participant R as Reverb
+
+    O->>SPA: Flag or unflag an invoice for customer follow-up
+    SPA->>API: PATCH /api/v1/invoices/{id}/follow-up (follow_up, optional follow_up_note)
+    API->>Policy: followUp: owner any branch, manager own branch
+    API->>DB: BEGIN, lock invoice
+    API->>DB: Set follow_up and follow_up_note (cleared when the flag is off)
+    API->>DB: Insert FOLLOW_UP audit row with before/after, COMMIT
+    API-->>SPA: Invoice
+    API->>R: OrderUpdated
+```
+
+The flag changes no money, order status, or production state. `GET /api/v1/invoices?follow_up=1` filters flagged invoices and `InvoiceResource` returns both fields.
 
 ## 5. Inventory
 
@@ -306,13 +667,14 @@ sequenceDiagram
     API->>Policy: Authorize owner/manager, branch scope
     API->>DB: Look up purchase by resolved branch + idempotency_key
     alt Key already exists
-        API-->>SPA: 200 stored purchase, no write
+        API-->>SPA: 200 stored purchase, no write (no cost write)
     else New key
         API->>DB: BEGIN
         API->>DB: Create purchase and purchase items
         loop Each item
             API->>DB: Lock branch stock, increment current_stock
             API->>DB: Insert stock ledger type purchase
+            API->>DB: Update branch material_branch_stock.cost from positive unit_cost (last positive wins; global materials.cost unchanged)
         end
         API->>DB: Insert audit log, COMMIT
         API-->>SPA: Purchase 201
@@ -382,13 +744,13 @@ sequenceDiagram
 
     P->>SPA: Open the production queue and choose a job
     SPA->>API: GET /api/v1/waste/options
-    API-->>SPA: Branch materials and designers, no machines
+    API-->>SPA: Branch materials with units and branch designers
     P->>SPA: Submit failed print from the queue row
     SPA->>API: POST /api/v1/waste
-    API->>DB: Require order (status 0/1, same branch); designer optional; machine ignored
+    API->>DB: Require order in status 0, 1, or 3 and the same branch; designer optional
     API->>DB: Require material branch stock
     API->>DB: BEGIN, applyMovement locks stock, create waste, ledger type waste with order reference and actor, COMMIT
-    API-->>SPA: Waste record, no machine
+    API-->>SPA: Waste record with material unit
     API->>R: OrderUpdated
 ```
 
@@ -405,13 +767,24 @@ sequenceDiagram
     participant Policy
     participant DB
 
-    A->>SPA: Open production queue and choose a status filter
-    SPA->>API: GET /api/v1/production/queue?status&branch_id
+    A->>SPA: Open the production queue tab (Siap Produksi or Menunggu)
+    SPA->>API: GET /api/v1/production/queue?branch_id&status&search&blocked
     API->>Policy: Authorize viewQueue
     Policy-->>API: All roles, owner all branches, others own branch
-    API->>DB: Query filtered queue, sort deadline ASC, priority DESC, created_at ASC
-    API-->>SPA: Queue resource, no money for production
+    API->>DB: Query status 0, 1, 3 rows; exclude cancelled invoices and orders
+    alt blocked omitted or 0
+        API->>DB: Actionable rows only: invoice status 1/2 and design approved when required
+    else blocked = 1
+        API->>DB: Gated rows only: invoice status 0 or design not approved
+    end
+    opt status or search filter
+        API->>DB: Apply status 0/1/3 (422 otherwise) and search invoice number, file, or order UUID
+    end
+    API->>DB: Order by priority DESC, deadline ASC (nulls last), created_at ASC, id
+    API-->>SPA: Rows with is_actionable, blocked_reasons, has_waste, priority, design_status; no money
 ```
+
+`GET /api/v1/production/summary` applies the same split and returns `queued` (actionable), `waiting_payment`, `waiting_design`, `processing`, `completed_today`, `failed`, and `waste_today_by_unit`. Showing a waiting row never allows a write: the server gates every production transition on invoice status `1`/`2` and, for start, on design approval.
 
 ### 6.2 Start, Usage, And Complete Production
 
@@ -431,7 +804,7 @@ sequenceDiagram
     API->>Policy: Authorize production, same branch
     API->>DB: BEGIN, lock order, require status 0
     API->>Inventory: Record order-linked usage
-    Inventory->>DB: Lock stock, decrement, ledger type usage with order reference
+    Inventory->>DB: Lock stock; deduct area * quantity for m2 (422 when area <= 0), otherwise quantity; ledger type usage with order reference
     API->>DB: Set status 1, operator, status log, audit, COMMIT
     API-->>SPA: Order
     API->>R: OrderUpdated
@@ -444,7 +817,50 @@ sequenceDiagram
     API->>R: OrderUpdated
 ```
 
-### 6.3 Realtime Invalidation
+### 6.3 Fail And Reopen Production
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor P as Production
+    participant SPA
+    participant API
+    participant Policy
+    participant Inventory
+    participant DB
+    participant R as Reverb
+
+    P->>SPA: Mark a processing job as failed and enter a note
+    SPA->>API: POST /api/v1/orders/{id}/fail {note}
+    API->>Policy: Authorize production, same branch
+    API->>DB: BEGIN, lock order, require status 1 and note 3-255
+    alt Wrong status or invalid note
+        API-->>SPA: 422
+    else Valid
+        API->>DB: Sum usage minus usage_reversal per material and branch
+        loop Each material with positive net usage
+            API->>Inventory: Apply usage_reversal for the net quantity
+            Inventory->>DB: Lock stock, add net usage, ledger type usage_reversal with order reference and actor
+        end
+        API->>DB: Set status 3, keep operator, status log with the note, COMMIT
+        API-->>SPA: Order
+        API->>R: OrderUpdated
+    end
+
+    P->>SPA: Reopen a failed job
+    SPA->>API: POST /api/v1/orders/{id}/reopen
+    API->>Policy: Authorize production, same branch
+    API->>DB: BEGIN, lock order, require status 3
+    alt Not status 3
+        API-->>SPA: 422
+    else Valid
+        API->>DB: Set status 0, clear operator, status log "Production reopened", COMMIT
+        API-->>SPA: Order
+        API->>R: OrderUpdated
+    end
+```
+
+### 6.4 Realtime Invalidation
 
 ```mermaid
 sequenceDiagram
@@ -461,6 +877,85 @@ sequenceDiagram
     R-->>SPA: Private branch/owner channel event
     SPA->>API: Refetch affected queries
 ```
+
+### 6.5 No-Material Production Start
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor P as Production
+    participant SPA
+    participant API
+    participant Inventory
+    participant DB
+    participant R as Reverb
+
+    P->>SPA: Start a queued order whose stored material is null
+    SPA->>API: POST /api/v1/orders/{id}/start
+    API->>DB: BEGIN, lock order, eager-load order.material and order.product, require status 0
+    alt orders.material_id is null but the product requires material, or the material is soft-deleted
+        API-->>SPA: 422 material "Bahan untuk pesanan ini tidak ditemukan."
+    else Product allows no material
+        API->>DB: Set status 1 and operator, write status log "Production started"
+        Note over API,Inventory: No m2 area guard (no material unit), no stock deduction, no usage ledger
+        API->>DB: Audit ORDER_START with material_usage=[]
+        API->>DB: COMMIT
+        API-->>SPA: Order with status 1
+        API->>R: OrderUpdated
+    end
+```
+
+No new permission or route is introduced: this is the existing start action with the C1 guard. The material and its unit come from the order snapshot (`orders.material_id`, eager-loaded as `order.material`), never from a pricing row. Fail, complete, and reopen use the existing paths; waste remains material-only, so a no-material order produces no waste row unless a material is supplied later.
+
+### 6.6 Attribute Material Consumption And Reversal
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor P as Production
+    participant SPA
+    participant API
+    participant Usage as ProductionMaterialUsage
+    participant Inventory
+    participant DB
+    participant R as Reverb
+
+    P->>SPA: Start a queued order saved with selected_attributes and attribute_quantities
+    SPA->>API: POST /api/v1/orders/{id}/start
+    API->>DB: BEGIN, lock order, require status 0
+    API->>Usage: usageLines(order, branch)
+    Usage->>DB: Load the order material by unit; load selected attributes withTrashed() and their linked materials
+    Usage->>Usage: One line per attribute at its count (default 1); aggregate with the order material per (branch, material); sort by material id
+    alt A linked material is soft-deleted, inactive, branch-inactive, or has no branch-stock row
+        Usage-->>API: 422 attributes "Bahan atribut pada pesanan ini tidak tersedia."
+        API-->>SPA: 422; status, stock, and ledgers unchanged
+    else Every linked material is available
+        Usage-->>API: Aggregated usage lines
+        API->>DB: Set status 1, operator, status log
+        loop Each aggregated line
+            API->>Inventory: deductStockOnPrint(material, quantity, branch, order, actor)
+            Inventory->>DB: Lock stock; usage ledger with the order reference
+        end
+        API->>DB: Audit ORDER_START with the aggregated material_usage entries, COMMIT
+        API-->>SPA: Order status 1
+        API->>R: OrderUpdated
+    end
+
+    P->>SPA: Mark the processing job failed with a note
+    SPA->>API: POST /api/v1/orders/{id}/fail {note}
+    API->>DB: BEGIN, lock order, require status 1 and note 3-255
+    API->>DB: Sum usage minus usage_reversal per material and branch, now including attribute lines
+    loop Each material with positive net usage
+        API->>Inventory: Apply usage_reversal for the net quantity
+        Inventory->>DB: Lock stock, add net usage, usage_reversal ledger with the order reference
+    end
+    API->>DB: Set status 3, keep the operator, status log with the note, COMMIT
+    API-->>SPA: Order status 3
+    API->>R: OrderUpdated
+    Note over P,API: Reopen (3 -> 0) clears the operator; the next start recomputes and deducts the same aggregated lines again.
+```
+
+The count map is set by the Designer (`Jumlah <name>` inputs for linked attributes) and persisted on the order, but no new production write permission is introduced. Attribute-linked quantities are consumed as-is rather than multiplied by `m2` area, and two attributes that share a material produce one ledger and one audit entry because the lines are aggregated before deduction.
 
 ## 7. Reporting And System
 
@@ -483,7 +978,7 @@ sequenceDiagram
     API-->>SPA: Role-shaped totals, ledgers, margin
 ```
 
-### 7.2 Export Report
+### 7.2 Export Report (PB-09, implemented)
 
 ```mermaid
 sequenceDiagram
@@ -493,17 +988,15 @@ sequenceDiagram
     participant API
     participant Policy
     participant DB
-    participant FS as Storage
-    participant R as Reverb
+    participant Exp as Excel/PDF Exporter
 
-    A->>SPA: Choose report, period, branch, format
-    SPA->>API: GET /api/v1/reports/export?format=xlsx|pdf&filters
-    API->>Policy: Authorize owner/manager, branch scope
+    A->>SPA: Choose report, period, branch (owner), format (xlsx|pdf)
+    SPA->>API: GET /api/v1/reports/{type}/export?format=xlsx|pdf&filters
+    API->>Policy: Authorize viewFinancialReports and branch scope
     API->>DB: Query summary and detail rows
-    API->>FS: Generate and store XLSX/PDF
-    API->>DB: Insert audit log
-    API-->>SPA: Download path
-    API->>R: OrderUpdated optional
+    API->>DB: AuditLogger::record(EXPORT) before streaming
+    API->>Exp: Build streaming XLSX (OpenSpout) or A4 PDF (Dompdf)
+    API-->>SPA: Binary download with Content-Disposition filename
 ```
 
 ### 7.3 Audit Log Write And Read
@@ -525,7 +1018,7 @@ sequenceDiagram
     API-->>SPA: Paginated logs and detail
 ```
 
-### 7.4 Manual And Scheduled Backup
+### 7.4 Manual Backup (PB-10, implemented)
 
 ```mermaid
 sequenceDiagram
@@ -535,20 +1028,194 @@ sequenceDiagram
     participant API
     participant Policy
     participant DB
-    participant FS as External Storage
-    participant SCH as Scheduler
+    participant Q as Queue
+    participant W as Worker
+    participant L as Local Disk
+    participant R2 as R2/S3
+    participant PG as pg_dump
 
-    alt Manual
-        O->>SPA: Run backup
-        SPA->>API: POST /api/v1/backups
-        API->>Policy: Authorize owner
-    else Scheduled
-        SCH->>API: Trigger scheduled backup
+    O->>SPA: Jalankan Backup
+    SPA->>API: POST /api/v1/backups (no body)
+    API->>Policy: Authorize create (owner)
+    API->>DB: Any manual queued/running younger than 30 minutes?
+    alt Recent manual run
+        API-->>SPA: 409 Backup manual sedang berjalan.
+    else No recent manual run
+        API->>DB: Load backup_settings
+        alt remote_enabled and not configured
+            API-->>SPA: 422 Backup remote belum dikonfigurasi. (no row)
+        else remote disabled
+            API->>DB: Create backups row trigger=manual, destination=local, status=queued
+        else remote enabled and configured
+            API->>DB: Create backups row trigger=manual, destination=both, status=queued
+        end
+        API->>Q: Dispatch RunBackup(backup id)
+        alt Dispatch throws
+            API->>DB: Mark failed, meta cleanup targets, BACKUP audit
+            API-->>SPA: 500 Backup gagal dimulai.
+        else Dispatched
+            API-->>SPA: 202 Backup dimulai. + BackupResource
+        end
     end
-    API->>DB: Dump schema and data
-    API->>FS: Store encrypted backup
-    API->>DB: Insert backup audit log
-    API-->>SPA: Success or failure
+    SPA->>API: GET /backups every 5 s while any active row is <= 2 min old
+    W->>DB: Mark running, started_at, filename
+    W->>PG: pg_dump --format=custom --compress=9 (PGPASSWORD in env)
+    alt local or both
+        PG-->>L: Write YYYY/MM/DD/pos_alja_*.dump
+    end
+    alt remote or both
+        PG-->>W: Write temp dump (remote only) or reuse the local file
+        W->>R2: Upload to <prefix>/YYYY/MM/DD/<file>.dump
+        W->>W: Delete the temp dump
+    end
+    W->>L: Prune local GFS (newest overall, pinned exempt)
+    W->>R2: Prune remote GFS (newest overall, pinned exempt)
+    W->>DB: Final status success/partial/failed, size, paths, meta, finished_at
+    W->>DB: One BACKUP audit row (manual actor)
+```
+
+### 7.5 Scheduled Local Backup (PB-10, implemented)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant SCH as Scheduler
+    participant CMD as backup:tick
+    participant DB
+    participant Q as Queue
+    participant W as Worker
+    participant L as Local Disk
+    participant PG as pg_dump
+
+    SCH->>CMD: Every minute, withoutOverlapping(5)
+    CMD->>DB: Load backup_settings
+    alt local disabled, before local_time, or last_local_date is today
+        CMD-->>SCH: Skip
+    else Due
+        CMD->>DB: Create backups row trigger=scheduled, destination=local, status=queued
+        CMD->>Q: Dispatch RunBackup
+        opt Dispatch throws
+            CMD->>DB: Mark failed + BACKUP audit (system actor)
+        end
+        CMD->>DB: Set last_local_date = today (also on dispatch failure)
+    end
+    W->>PG: pg_dump
+    PG-->>L: Write local dump
+    W->>L: Prune local GFS
+    W->>DB: Final status + BACKUP audit (system actor)
+```
+
+### 7.6 Scheduled Remote Backup (PB-10, implemented)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant SCH as Scheduler
+    participant CMD as backup:tick
+    participant DB
+    participant Q as Queue
+    participant W as Worker
+    participant R2 as R2/S3
+    participant PG as pg_dump
+
+    SCH->>CMD: Every minute, withoutOverlapping(5)
+    CMD->>DB: Load backup_settings
+    alt remote disabled, before remote_time, or last_remote_date is today
+        CMD-->>SCH: Skip
+    else Due
+        CMD->>DB: Create backups row trigger=scheduled, destination=remote, status=queued
+        CMD->>Q: Dispatch RunBackup
+        CMD->>DB: Set last_remote_date = today
+    end
+    W->>PG: pg_dump to storage/app/backup-tmp
+    W->>R2: Upload YYYY/MM/DD/<file>.dump
+    W->>W: Delete the temp dump
+    alt Upload or dump fails
+        W->>DB: status=failed, error
+    else Upload succeeds
+        W->>R2: Prune remote GFS
+        W->>DB: status=success
+    end
+    W->>DB: BACKUP audit (system actor)
+```
+
+### 7.7 Backup Download (PB-10, implemented)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Owner
+    participant SPA
+    participant API
+    participant Policy
+    participant DB
+    participant L as Local Disk
+    participant R2 as R2/S3
+
+    O->>SPA: Unduh
+    SPA->>API: GET /api/v1/backups/{id}/download
+    API->>Policy: Authorize download (owner)
+    API->>DB: Load backup row
+    alt local_path set and file exists
+        API->>L: Resolve local file
+    else remote_path set and file exists
+        API->>R2: Resolve remote file
+    else Neither file exists
+        API-->>SPA: 410 Berkas backup tidak ditemukan.
+    end
+    API->>DB: DOWNLOAD audit (backup id, filename, source) before streaming
+    API-->>SPA: Streamed file named filename
+```
+
+### 7.8 Backup Pin And Unpin (PB-10, implemented)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Owner
+    participant SPA
+    participant API
+    participant DB
+
+    O->>SPA: Sematkan or Lepas
+    SPA->>API: PATCH /api/v1/backups/{id}/pin {pinned}
+    API->>DB: Authorize update (owner), validate pinned boolean
+    API->>DB: BEGIN, lock backup row
+    API->>DB: Snapshot is_pinned before, save new value
+    API->>DB: PIN or UNPIN audit with before/after, COMMIT
+    API-->>SPA: 200 backup
+    Note over DB: Pinned filenames are exempt from the next retention run; the file still counts toward usage.
+```
+
+### 7.9 Backup Settings (PB-10, implemented)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Owner
+    participant SPA
+    participant API
+    participant Policy
+    participant DB
+
+    O->>SPA: Open /owner/backups
+    SPA->>API: GET /api/v1/backup-settings
+    API->>Policy: Authorize view (owner)
+    API->>DB: BackupSetting::current() (create defaults on first access)
+    API-->>SPA: settings + usage/quota/remote_configured/pinned_count
+
+    O->>SPA: Change enable flags, times, retention and save
+    SPA->>API: PUT /api/v1/backup-settings (all 12 fields)
+    API->>Policy: Authorize update (owner)
+    API->>API: Validate H:i times and 7-90 / 4-52 / 6-24 / 1-10 windows
+    alt Invalid
+        API-->>SPA: 422
+    else Valid
+        API->>DB: BEGIN, lock the singleton row
+        API->>DB: Snapshot before, update, UPDATE audit with before/after, COMMIT
+        API-->>SPA: 200 settings
+    end
+    Note over DB: backup:tick reads the row on its next minute, so no scheduler restart is needed.
 ```
 
 ## 8. Authorization Rules
@@ -559,6 +1226,7 @@ Every request shown above:
 2. Is scoped to the actor's branch unless the actor is the owner.
 3. Returns 403 for another branch and 422 for invalid business input.
 4. Omits price, cost, profit, discount, receivable, and payment fields from production responses.
-5. Denies invoice and receipt print to production; production uses the queue only.
+5. Denies the 80 mm receipt to production because it contains money; the money-free production ticket is available to every authenticated role.
 6. Uses private Reverb channels for branch events; the owner channel is separate.
 7. Runs multi-table mutations inside one database transaction with `lockForUpdate()` on invoices, orders, and stock rows.
+8. Follows `docs/requirements/access-matrix.md` for design status, design queue, priority, cancellation, follow-up, and expenses: designer and production are denied expense writes, a cashier creates in their own branch with `payment_method = Cash`, a manager creates and voids in their own branch, and the owner creates and voids in any branch.

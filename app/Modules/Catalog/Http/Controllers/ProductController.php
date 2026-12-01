@@ -7,10 +7,12 @@ namespace App\Modules\Catalog\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\User;
+use App\Modules\Catalog\Actions\CopyProduct;
 use App\Modules\Catalog\Actions\CreateProduct;
 use App\Modules\Catalog\Actions\DeleteProduct;
 use App\Modules\Catalog\Actions\RestoreProduct;
 use App\Modules\Catalog\Actions\UpdateProduct;
+use App\Modules\Catalog\Http\Requests\CopyProductRequest;
 use App\Modules\Catalog\Http\Requests\StoreProductRequest;
 use App\Modules\Catalog\Http\Requests\UpdateProductRequest;
 use App\Modules\Catalog\Http\Resources\ProductResource;
@@ -27,7 +29,17 @@ final class ProductController extends Controller
     {
         Gate::authorize('viewProducts', Product::class);
 
+        $validated = $request->validate([
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+        $perPage = (int) ($validated['per_page'] ?? 20);
+
         $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
         $search = trim($request->string('search')->toString());
         $categoryId = $request->query('category_id');
         $rawIsActive = $request->query('is_active');
@@ -36,15 +48,18 @@ final class ProductController extends Controller
             '0', 'false' => false,
             default => null,
         };
-        $includeDeleted = $actor instanceof User
-            && $actor->role === 'owner'
+        $includeDeleted = $actor->role === 'owner'
             && $request->boolean('include_deleted');
 
-        return ProductResource::collection($queries->products([
+        return ProductResource::collection($queries->products($actor, [
+            'branch_id' => $actor->role === 'owner' ? $request->query('branch_id') : null,
             'search' => $search === '' ? null : $search,
             'category_id' => is_string($categoryId) && trim($categoryId) !== '' ? trim($categoryId) : null,
             'is_active' => $isActive,
             'include_deleted' => $includeDeleted,
+            'per_page' => $perPage,
+            'sort' => $request->query('sort'),
+            'direction' => $request->query('direction'),
         ]));
     }
 
@@ -83,7 +98,7 @@ final class ProductController extends Controller
 
     public function destroy(Request $request, Product $product, DeleteProduct $action): Response
     {
-        Gate::authorize('manageProducts', Product::class);
+        Gate::authorize('deleteProduct', Product::class);
 
         $actor = $request->user();
 
@@ -96,9 +111,27 @@ final class ProductController extends Controller
         return response()->noContent();
     }
 
+    public function copy(
+        CopyProductRequest $request,
+        Product $product,
+        CopyProduct $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $copy = $action->execute($product, (string) $request->validated('branch_id'), $actor);
+
+        return response()->json([
+            'product' => new ProductResource($copy),
+        ], 201);
+    }
+
     public function restore(Request $request, string $product, RestoreProduct $action): JsonResponse
     {
-        Gate::authorize('manageProducts', Product::class);
+        Gate::authorize('restoreProduct', Product::class);
 
         $actor = $request->user();
 

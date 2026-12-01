@@ -23,11 +23,26 @@ final class OrderResource extends JsonResource
 
         return [
             'id' => $this->id,
-            'pricing_id' => $this->pricing_id,
+            'product_id' => $this->product_id,
+            'product' => $this->when($this->relationLoaded('product'),
+                fn (): ?string => $this->product?->name),
+            'material_id' => $this->material_id,
+            'material' => $this->when($this->relationLoaded('material'),
+                fn (): ?string => $this->material?->name),
+            'customer_type' => $this->customer_type,
+            'quantity_discount_percent' => $this->when(
+                $showSell,
+                fn (): string => Decimal::money($this->quantity_discount_percent)
+            ),
+            'discount_amount' => $this->when($showSell, fn (): string => Decimal::money($this->discount_amount)),
             'file_name' => $this->file_name,
             'notes' => $this->notes,
             'area' => $this->area,
+            'width' => $this->width,
+            'length' => $this->length,
             'quantity' => $this->quantity,
+            'selected_attributes' => $this->selected_attributes ?? [],
+            'attribute_quantities' => $this->attribute_quantities ?? [],
             'unit_price' => $this->when($showSell, fn (): string => Decimal::money($this->unit_price)),
             'subtotal' => $this->when($showSell, fn (): string => Decimal::money($this->subtotal)),
             'cost' => $this->when($showCost, fn (): string => Decimal::money($this->cost)),
@@ -35,6 +50,10 @@ final class OrderResource extends JsonResource
             'ordered_at' => $this->ordered_at,
             'status' => $this->status,
             'pickup_status' => $this->pickup_status,
+            'requires_design' => (bool) $this->requires_design,
+            'design_status' => (int) $this->design_status,
+            'design_approved_at' => $this->design_approved_at,
+            'priority' => (int) $this->priority,
             'is_manual_price' => (bool) $this->is_manual_price,
         ];
     }

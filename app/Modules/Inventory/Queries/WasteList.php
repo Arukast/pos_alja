@@ -8,11 +8,15 @@ use App\Models\Material;
 use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Support\BranchScope;
+use App\Support\Sorting;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 final class WasteList
 {
+    /**
+     * @param  array{sort?: string|null, direction?: string|null}  $filters
+     */
     public function paginate(User $actor, array $filters = []): LengthAwarePaginator
     {
         $query = WastedMaterial::query()
@@ -20,7 +24,19 @@ final class WasteList
 
         BranchScope::apply($query, $actor);
 
-        return $query->orderByDesc('logged_at')->paginate(15)->withQueryString();
+        $sort = Sorting::resolve(
+            $filters,
+            $actor->role,
+            ['logged_at', 'material_id', 'designer_id', 'operator_id', 'quantity', 'dimensions', 'created_at']
+        );
+
+        if ($sort === null) {
+            $query->orderByDesc('logged_at');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->paginate(20)->withQueryString();
     }
 
     /**
@@ -45,6 +61,7 @@ final class WasteList
                 'id' => $material->id,
                 'name' => $material->name,
                 'type' => $material->type,
+                'unit' => $material->unit,
                 'dimensions' => $material->dimensions,
             ])
             ->values()
@@ -52,6 +69,7 @@ final class WasteList
 
         $designers = User::query()
             ->where('role', 'designer')
+            ->where('is_active', true)
             ->where('branch_id', $branchId)
             ->orderBy('name')
             ->get(['id', 'name'])

@@ -1,24 +1,26 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Database\Seeders;
 
 use App\Models\Attribute;
-use App\Models\AttributePricing;
+use App\Models\AttributeType;
 use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Invoice;
-use App\Models\Machine;
-use App\Models\MachinePricing;
 use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\Order;
 use App\Models\Payment;
-use App\Models\Pricing;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductQuantityDiscount;
 use App\Models\User;
+use App\Services\QuotePricingService;
+use App\Support\AttributeTypeBackfill;
+use App\Support\Decimal;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Str;
 
 class DatabaseSeeder extends Seeder
 {
@@ -31,7 +33,7 @@ class DatabaseSeeder extends Seeder
                 'Which seeder type would you like to run?',
                 [
                     'minimal' => 'Minimal (1 user per role, 1 branch)',
-                    'huge' => 'Huge Dataset (3 branches, larger team, 5000+ invoices/payments/expenses/waste logs)',
+                    'huge' => 'Huge Dataset (3 branches, larger team, 1,000+ invoices/payments/expenses/waste logs)',
                     'original' => 'Original Standard (Jakarta & Bandung, 1 user per role, some demo data)',
                 ],
                 'minimal'
@@ -39,7 +41,7 @@ class DatabaseSeeder extends Seeder
         }
 
         if ($type === 'huge') {
-            $this->call(HugeDatasetSeeder::class);
+            HugeDatasetSeeder::fromEnvironment()->run();
         } elseif ($type === 'original') {
             $this->seedOriginal();
         } else {
@@ -49,315 +51,294 @@ class DatabaseSeeder extends Seeder
 
     public function seedOriginal(): void
     {
-        // 1. Branches
-        $branchMain = Branch::create([
-            'name' => 'Main Branch (Jakarta)',
-            'address' => 'Jl. Sudirman No. 1, Jakarta',
-            'phone' => '021-123456',
-        ]);
+        $referenceDay = now();
 
-        $branchSub = Branch::create([
-            'name' => 'Sub Branch (Bandung)',
-            'address' => 'Jl. Dago No. 10, Bandung',
-            'phone' => '022-654321',
-        ]);
+        // 1. Branches
+        $branchModels = [];
+        foreach (PrintShopCatalog::branches() as $code => $branch) {
+            $branchModels[$code] = Branch::firstOrCreate(
+                ['code' => $code],
+                [
+                    'name' => $branch['name'],
+                    'address' => $branch['address'],
+                    'phone' => $branch['phone'],
+                    'reseller_discount_percent' => $branch['reseller_discount_percent'],
+                ]
+            );
+        }
+        $branchMain = $branchModels['JKT'];
 
         // 2. Users (Staff)
-        $roles = [
-            ['name' => 'Owner Account', 'email' => 'owner@example.com', 'username' => 'owner', 'role' => 'owner', 'branch_id' => null],
-            ['name' => 'Manager Account', 'email' => 'manager@example.com', 'username' => 'manager', 'role' => 'manager', 'branch_id' => $branchMain->id],
-            ['name' => 'Cashier Account', 'email' => 'cashier@example.com', 'username' => 'cashier', 'role' => 'cashier', 'branch_id' => $branchMain->id],
-            ['name' => 'Designer Account', 'email' => 'designer@example.com', 'username' => 'designer', 'role' => 'designer', 'branch_id' => $branchMain->id],
-            ['name' => 'Production Account', 'email' => 'production@example.com', 'username' => 'production', 'role' => 'production', 'branch_id' => $branchMain->id],
-        ];
-
-        foreach ($roles as $roleData) {
-            User::create([
-                'name' => $roleData['name'],
-                'email' => $roleData['email'],
-                'username' => $roleData['username'],
-                'role' => $roleData['role'],
-                'branch_id' => $roleData['branch_id'],
-                'password' => bcrypt('password123'),
-            ]);
+        foreach (PrintShopCatalog::users() as $user) {
+            User::firstOrCreate(
+                ['email' => $user['email']],
+                [
+                    'name' => $user['name'],
+                    'username' => $user['username'],
+                    'role' => $user['role'],
+                    'branch_id' => $user['branch_code'] === null ? null : $branchModels[$user['branch_code']]->id,
+                    'password' => bcrypt('password123'),
+                ]
+            );
         }
 
         // 3a. Product Categories
-        $categoriesMap = [
-            'Merchandise' => ProductCategory::create(['name' => 'Merchandise', 'calculation_archetype' => 'per_piece']),
-            'Jasa Desain' => ProductCategory::create(['name' => 'Jasa Desain', 'calculation_archetype' => 'per_piece']),
-            'Display' => ProductCategory::create(['name' => 'Display', 'calculation_archetype' => 'per_piece']),
-            'Print Kertas' => ProductCategory::create(['name' => 'Print Kertas', 'calculation_archetype' => 'per_piece']),
-            'Large Format' => ProductCategory::create(['name' => 'Large Format', 'calculation_archetype' => 'surface_area']),
-            'ID Card' => ProductCategory::create(['name' => 'ID Card', 'calculation_archetype' => 'per_piece']),
-            'Stempel' => ProductCategory::create(['name' => 'Stempel', 'calculation_archetype' => 'per_piece']),
-            'Kartu Nama' => ProductCategory::create(['name' => 'Kartu Nama', 'calculation_archetype' => 'per_piece']),
-            'Produk Jadi' => ProductCategory::create(['name' => 'Produk Jadi', 'calculation_archetype' => 'per_piece']),
-            'NOTA' => ProductCategory::create(['name' => 'NOTA', 'calculation_archetype' => 'per_piece']),
-            'DTF Large Format' => ProductCategory::create(['name' => 'DTF Large Format', 'calculation_archetype' => 'surface_area']),
-        ];
+        $categoriesMap = [];
+        foreach (PrintShopCatalog::categories() as $key => $category) {
+            $categoriesMap[$key] = ProductCategory::firstOrCreate(
+                ['name' => $category['name']],
+                ['calculation_archetype' => $category['calculation_archetype']]
+            );
+        }
 
         // 3. Products
-        $products = [
-            ['name' => 'Merchandise', 'pricing_type' => 'unit', 'product_category_id' => $categoriesMap['Merchandise']->id],
-            ['name' => 'Jasa Desain', 'pricing_type' => 'unit', 'product_category_id' => $categoriesMap['Jasa Desain']->id],
-            ['name' => 'Display', 'pricing_type' => 'unit', 'product_category_id' => $categoriesMap['Display']->id],
-            ['name' => 'Print Kertas', 'pricing_type' => 'unit', 'product_category_id' => $categoriesMap['Print Kertas']->id],
-            ['name' => 'Large Format', 'pricing_type' => 'area', 'product_category_id' => $categoriesMap['Large Format']->id],
-            ['name' => 'ID Card', 'pricing_type' => 'unit', 'product_category_id' => $categoriesMap['ID Card']->id],
-            ['name' => 'Stempel', 'pricing_type' => 'unit', 'product_category_id' => $categoriesMap['Stempel']->id],
-            ['name' => 'Kartu Nama', 'pricing_type' => 'unit', 'product_category_id' => $categoriesMap['Kartu Nama']->id],
-            ['name' => 'Produk Jadi', 'pricing_type' => 'unit', 'product_category_id' => $categoriesMap['Produk Jadi']->id],
-            ['name' => 'NOTA', 'pricing_type' => 'unit', 'product_category_id' => $categoriesMap['NOTA']->id],
-            ['name' => 'DTF Large Format', 'pricing_type' => 'unit', 'product_category_id' => $categoriesMap['DTF Large Format']->id],
-        ];
-
+        $catalogProducts = PrintShopCatalog::products();
         $productModels = [];
-        foreach ($products as $p) {
-            $productModels[$p['name']] = Product::create($p);
+        foreach ($catalogProducts as $product) {
+            $productModels[$product['name']] = Product::firstOrCreate(
+                ['name' => $product['name']],
+                [
+                    'branch_id' => $branchMain->id,
+                    'selling_unit' => $product['selling_unit'],
+                    'product_category_id' => $categoriesMap[$product['category']]->id,
+                    'price' => $product['price'],
+                    'cost' => $product['cost'],
+                    'requires_material' => $product['requires_material'],
+                    'requires_design' => PrintShopCatalog::productRequiresDesign($product),
+                    'uses_attributes' => $product['uses_attributes'],
+                ]
+            );
         }
 
-        // 4. Materials
-        $materials = [
-            ['name' => 'Flexi China 280g', 'product_category_id' => $categoriesMap['Large Format']->id, 'type' => 'Outdoor', 'dimensions' => '3.2m', 'cost' => 8000, 'price' => 15000],
-            ['name' => 'Flexi Korea 440g', 'product_category_id' => $categoriesMap['Large Format']->id, 'type' => 'Outdoor', 'dimensions' => '3.2m', 'cost' => 15000, 'price' => 30000],
-            ['name' => 'Art Paper 260g A3+', 'product_category_id' => $categoriesMap['Print Kertas']->id, 'type' => 'Kertas', 'dimensions' => '32x48cm', 'cost' => 1200, 'price' => 3500],
-            ['name' => 'HVS 80g A4', 'product_category_id' => $categoriesMap['Print Kertas']->id, 'type' => 'Kertas', 'dimensions' => '21x29.7cm', 'cost' => 150, 'price' => 500],
-        ];
-
-        $stocksMap = [
-            'Flexi China 280g' => ['current' => 500, 'min' => 50],
-            'Flexi Korea 440g' => ['current' => 300, 'min' => 30],
-            'Art Paper 260g A3+' => ['current' => 1000, 'min' => 100],
-            'HVS 80g A4' => ['current' => 5000, 'min' => 500],
-        ];
-
+        // 4. Materials and their stock in every branch
         $materialModels = [];
-        foreach ($materials as $m) {
-            $mat = Material::create($m);
-            $materialModels[$m['name']] = $mat;
+        foreach (PrintShopCatalog::materials() as $material) {
+            $mat = Material::firstOrCreate(
+                ['name' => $material['name']],
+                [
+                    'product_category_id' => $categoriesMap[$material['category']]->id,
+                    'type' => $material['type'],
+                    'dimensions' => $material['dimensions'],
+                    'unit' => $material['unit'],
+                    'cost' => $material['cost'],
+                    'price' => $material['price'],
+                ]
+            );
+            $materialModels[$material['name']] = $mat;
 
-            MaterialBranchStock::create([
-                'id' => (string) Str::uuid(),
-                'material_id' => $mat->id,
-                'branch_id' => $branchMain->id,
-                'current_stock' => $stocksMap[$m['name']]['current'],
-                'min_stock' => $stocksMap[$m['name']]['min'],
-            ]);
+            foreach ($branchModels as $branch) {
+                MaterialBranchStock::firstOrCreate(
+                    ['material_id' => $mat->id, 'branch_id' => $branch->id],
+                    [
+                        'current_stock' => $material['current_stock'],
+                        'min_stock' => $material['min_stock'],
+                    ]
+                );
+            }
         }
 
-        // 5. Machines
-        $machines = [
-            ['name' => 'Konica Minolta C1085', 'branch_id' => $branchMain->id],
-            ['name' => 'Challenger FY-3208R', 'branch_id' => $branchMain->id],
-        ];
-
-        $machineModels = [];
-        foreach ($machines as $mac) {
-            $machineModels[$mac['name']] = Machine::create($mac);
+        // Each product carries only the materials named by the catalog.
+        foreach ($catalogProducts as $product) {
+            $materialIds = array_map(
+                static fn (string $name): string => $materialModels[$name]->id,
+                $product['materials']
+            );
+            $productModels[$product['name']]->materials()->sync($materialIds);
         }
 
-        // 6. Attributes (Finishing, Cuts, Displays)
-        $attributes = [
-            ['name' => 'Laminating Glossy', 'type' => 'finishing', 'branch_id' => $branchMain->id],
-            ['name' => 'Laminating Doff', 'type' => 'finishing', 'branch_id' => $branchMain->id],
-            ['name' => 'Mata Ayam (Eyelets)', 'type' => 'finishing', 'branch_id' => $branchMain->id],
-            ['name' => 'Half Cut (Stiker)', 'type' => 'cut', 'branch_id' => $branchMain->id],
-            ['name' => 'Die Cut (Stiker)', 'type' => 'cut', 'branch_id' => $branchMain->id],
-            ['name' => 'X-Banner Stand', 'type' => 'display', 'branch_id' => $branchMain->id],
-        ];
+        // 5. Attributes (Finishing, Cuts, Displays)
+        AttributeTypeBackfill::run();
 
         $attributeModels = [];
-        foreach ($attributes as $a) {
-            $attributeModels[$a['name']] = Attribute::create($a);
+        foreach (PrintShopCatalog::attributes() as $attribute) {
+            $attributeModels[$attribute['name']] = Attribute::firstOrCreate(
+                ['branch_id' => $branchMain->id, 'name' => $attribute['name']],
+                [
+                    'type' => $attribute['type'],
+                    'price' => $attribute['price'],
+                    'cost' => $attribute['cost'],
+                    'material_id' => $attribute['material'] === null
+                        ? null
+                        : $materialModels[$attribute['material']]->id,
+                ]
+            );
         }
 
-        // 7. Customers
-        $customerReguler = Customer::create([
-            'name' => 'Budi Santoso',
-            'phone' => '081234567890',
-            'address' => 'Jl. Merdeka No. 5, Jakarta',
-            'email' => 'budi@example.com',
-            'type' => 'Reguler',
-        ]);
+        $attributeIds = collect($attributeModels)->pluck('id')->values()->all();
+        $attributeTypeIds = AttributeType::query()
+            ->whereIn('slug', collect($attributeModels)->pluck('type')->unique()->values()->all())
+            ->pluck('id')
+            ->values()
+            ->all();
 
-        $customerMitra = Customer::create([
-            'name' => 'Alja Print Shop Partner',
-            'phone' => '089876543210',
-            'address' => 'Jl. Gatot Subroto No. 50, Bandung',
-            'email' => 'partner@example.com',
-            'type' => 'Mitra',
-        ]);
+        foreach ($productModels as $productModel) {
+            if (! $productModel->uses_attributes) {
+                continue;
+            }
 
-        // 8. Pricing
-        // Large Format (Pricing type = area)
-        $p1 = Pricing::create([
-            'branch_id' => $branchMain->id,
-            'product_id' => $productModels['Large Format']->id,
-            'material_id' => $materialModels['Flexi China 280g']->id,
-            'price' => 20000,
-            'cost' => 10000,
-            'profit' => 10000,
-            'min_qty' => 1,
-            'customer_type' => 'Reguler',
-        ]);
+            $productModel->attributeTypes()->sync($attributeTypeIds);
+            $productModel->compatibleAttributes()->sync($attributeIds);
+        }
 
-        // Machine pricing modifier
-        MachinePricing::create([
-            'branch_id' => $branchMain->id,
-            'pricing_id' => $p1->id,
-            'machine_id' => $machineModels['Challenger FY-3208R']->id,
-            'price' => 0,
-            'cost' => 0,
-            'profit' => 0,
-        ]);
+        // 6. Customers
+        $customerModels = [];
+        foreach (PrintShopCatalog::customers() as $customer) {
+            $customerModels[$customer['name']] = Customer::firstOrCreate(
+                ['phone' => $customer['phone']],
+                [
+                    'name' => $customer['name'],
+                    'address' => $customer['address'],
+                    'email' => $customer['email'],
+                    'type' => $customer['type'],
+                    'institutions' => $customer['institutions'],
+                    'institution' => $customer['institution'],
+                ]
+            );
+        }
 
-        // Attribute pricing modifier
-        AttributePricing::create([
-            'branch_id' => $branchMain->id,
-            'pricing_id' => $p1->id,
-            'attribute_id' => $attributeModels['Mata Ayam (Eyelets)']->id,
-            'price' => 0,
-            'cost' => 0,
-            'profit' => 0,
-        ]);
+        // 7. Product quantity tiers
+        foreach (PrintShopCatalog::quantityDiscounts() as $tier) {
+            ProductQuantityDiscount::firstOrCreate(
+                [
+                    'product_id' => $productModels[$tier['product']]->id,
+                    'min_qty' => $tier['min_qty'],
+                ],
+                ['discount_percent' => $tier['discount_percent']]
+            );
+        }
 
-        // Large Format Bulk Discount (Tiered)
-        $p2 = Pricing::create([
-            'branch_id' => $branchMain->id,
-            'product_id' => $productModels['Large Format']->id,
-            'material_id' => $materialModels['Flexi China 280g']->id,
-            'price' => 15000, // Discounted from 20000 to 15000 for 100+ meters
-            'cost' => 10000,
-            'profit' => 5000,
-            'min_qty' => 100,
-            'customer_type' => 'Reguler',
-        ]);
-
-        MachinePricing::create([
-            'branch_id' => $branchMain->id,
-            'pricing_id' => $p2->id,
-            'machine_id' => $machineModels['Challenger FY-3208R']->id,
-            'price' => 0,
-            'cost' => 0,
-            'profit' => 0,
-        ]);
-
-        AttributePricing::create([
-            'branch_id' => $branchMain->id,
-            'pricing_id' => $p2->id,
-            'attribute_id' => $attributeModels['Mata Ayam (Eyelets)']->id,
-            'price' => 0,
-            'cost' => 0,
-            'profit' => 0,
-        ]);
-
-        // Print Kertas (A3+ Art Paper)
-        $p3 = Pricing::create([
-            'branch_id' => $branchMain->id,
-            'product_id' => $productModels['Print Kertas']->id,
-            'material_id' => $materialModels['Art Paper 260g A3+']->id,
-            'price' => 5000,
-            'cost' => 2000,
-            'profit' => 3000,
-            'min_qty' => 1,
-            'customer_type' => 'Reguler',
-        ]);
-
-        MachinePricing::create([
-            'branch_id' => $branchMain->id,
-            'pricing_id' => $p3->id,
-            'machine_id' => $machineModels['Konica Minolta C1085']->id,
-            'price' => 0,
-            'cost' => 0,
-            'profit' => 0,
-        ]);
-
-        AttributePricing::create([
-            'branch_id' => $branchMain->id,
-            'pricing_id' => $p3->id,
-            'attribute_id' => $attributeModels['Laminating Glossy']->id,
-            'price' => 0,
-            'cost' => 0,
-            'profit' => 0,
-        ]);
-
-        // Print Kertas Bulk Discount (Tiered)
-        $p4 = Pricing::create([
-            'branch_id' => $branchMain->id,
-            'product_id' => $productModels['Print Kertas']->id,
-            'material_id' => $materialModels['Art Paper 260g A3+']->id,
-            'price' => 4000, // Discounted for 100+ sheets
-            'cost' => 2000,
-            'profit' => 2000,
-            'min_qty' => 100,
-            'customer_type' => 'Reguler',
-        ]);
-
-        MachinePricing::create([
-            'branch_id' => $branchMain->id,
-            'pricing_id' => $p4->id,
-            'machine_id' => $machineModels['Konica Minolta C1085']->id,
-            'price' => 0,
-            'cost' => 0,
-            'profit' => 0,
-        ]);
-
-        AttributePricing::create([
-            'branch_id' => $branchMain->id,
-            'pricing_id' => $p4->id,
-            'attribute_id' => $attributeModels['Laminating Glossy']->id,
-            'price' => 0,
-            'cost' => 0,
-            'profit' => 0,
-        ]);
-
-        // 9. Sample Transactions
+        // 8. Sample Transactions
         $designerUser = User::where('role', 'designer')->first();
         $cashierUser = User::where('role', 'cashier')->first();
+        $pricing = new QuotePricingService;
 
-        // Sample Completed Invoice
-        $invoice1 = Invoice::create([
-            'invoice_number' => 'INV-MN-'.date('Ymd').'-0001',
-            'branch_id' => $branchMain->id,
-            'created_date' => now()->toIso8601String(),
-            'customer_id' => $customerReguler->id,
-            'designer_id' => $designerUser->id,
-            'status' => 2, // Lunas
-            'discount' => 0,
-            'dp_amount' => 0,
-            'accounts_receivable' => 0,
-            'grand_total' => 100000,
-            'total_cost' => 50000,
-            'total_profit' => 50000,
-            'deadline' => now()->addDay()->toIso8601String(),
-            'pickup_status' => 1,
-            'pickup_date' => now()->toIso8601String(),
-        ]);
+        $samples = [
+            [
+                'invoice_number' => 'INV-MN-'.$referenceDay->format('Ymd').'-0001',
+                'customer' => $customerModels['Sekolah Cendekia'],
+                'status' => 2,
+                'product' => 'Spanduk Flexi China 280g',
+                'material' => 'Flexi China 280g',
+                'customer_type' => 'Reguler',
+                'quantity' => 1,
+                'width' => 2.5,
+                'length' => 2.0,
+                'selected_attributes' => [$attributeModels['Laminating Glossy']->id],
+                'attribute_quantities' => [$attributeModels['Laminating Glossy']->id => 2],
+                'file_name' => 'spanduk_toko.pdf',
+            ],
+            [
+                'invoice_number' => 'INV-MN-'.$referenceDay->format('Ymd').'-0002',
+                'customer' => $customerModels['PT Nusantara Jaya'],
+                'status' => 1,
+                'product' => 'Kartu Nama 4x6 Full Colour',
+                'material' => 'Art Paper 260g A3+',
+                'customer_type' => 'Reseller',
+                'quantity' => 200,
+                'width' => null,
+                'length' => null,
+                'selected_attributes' => [],
+                'attribute_quantities' => [],
+                'file_name' => 'kartu_nama_nusantara.pdf',
+            ],
+        ];
 
-        $pricingLargeFormat = Pricing::where('product_id', $productModels['Large Format']->id)->first();
-        Order::create([
-            'invoice_id' => $invoice1->id,
-            'pricing_id' => $pricingLargeFormat->id,
-            'file_name' => 'spanduk_toko.pdf',
-            'area' => 5.0, // 5 sqm
-            'quantity' => 1,
-            'unit_price' => 20000,
-            'subtotal' => 100000,
-            'cost' => 50000,
-            'profit' => 50000,
-            'ordered_at' => now()->toIso8601String(),
-            'status' => 2, // Telah Beres
-        ]);
+        foreach ($samples as $index => $sample) {
+            $quote = $pricing->calculate([
+                'product_id' => $productModels[$sample['product']]->id,
+                'material_id' => $materialModels[$sample['material']]->id,
+                'branch_id' => $branchMain->id,
+                'customer_type' => $sample['customer_type'],
+                'quantity' => $sample['quantity'],
+                'width' => $sample['width'] ?? 0,
+                'length' => $sample['length'] ?? 0,
+                'selected_attributes' => $sample['selected_attributes'],
+                'attribute_quantities' => $sample['attribute_quantities'],
+            ]);
 
-        Payment::create([
-            'branch_id' => $branchMain->id,
-            'invoice_id' => $invoice1->id,
-            'user_id' => $cashierUser->id,
-            'amount' => 100000,
-            'payment_method' => 'Cash',
-            'type' => 'settlement',
-            'cashier_name' => $cashierUser->name,
-        ]);
+            $dpAmount = $sample['status'] === 1
+                ? Decimal::money(round((float) $quote['subtotal'] * 0.25, 2))
+                : '0.00';
+            $receivable = $sample['status'] === 1
+                ? Decimal::money((float) $quote['subtotal'] - (float) $dpAmount)
+                : '0.00';
+
+            $invoice = Invoice::firstOrCreate(
+                ['invoice_number' => $sample['invoice_number']],
+                [
+                    'branch_id' => $branchMain->id,
+                    'created_date' => $referenceDay->toDateString(),
+                    'payment_date' => $sample['status'] === 2 ? $referenceDay->toDateString() : null,
+                    'dp_date' => $sample['status'] === 1 ? $referenceDay->toDateString() : null,
+                    'customer_id' => $sample['customer']->id,
+                    'designer_id' => $designerUser->id,
+                    'status' => $sample['status'],
+                    'discount' => 0,
+                    'dp_amount' => $dpAmount,
+                    'accounts_receivable' => $receivable,
+                    'grand_total' => $quote['subtotal'],
+                    'total_cost' => $quote['cost'],
+                    'total_profit' => $quote['profit'],
+                    'deadline' => $referenceDay->copy()->addDay()->toDateString(),
+                    'pickup_status' => $sample['status'] === 2 ? 1 : 0,
+                    'pickup_date' => $sample['status'] === 2 ? $referenceDay->toDateString() : null,
+                    'institution' => $sample['customer']->institution,
+                ]
+            );
+
+            Order::firstOrCreate(
+                ['invoice_id' => $invoice->id, 'file_name' => $sample['file_name']],
+                [
+                    'product_id' => $productModels[$sample['product']]->id,
+                    'material_id' => $materialModels[$sample['material']]->id,
+                    'customer_type' => $sample['customer_type'],
+                    'reseller_discount_percent' => $quote['reseller_discount_percent'],
+                    'quantity_discount_percent' => $quote['quantity_discount_percent'],
+                    'discount_amount' => $quote['discount_amount'],
+                    'area' => $quote['area'],
+                    'width' => $sample['width'],
+                    'length' => $sample['length'],
+                    'selected_attributes' => $sample['selected_attributes'],
+                    'attribute_quantities' => $sample['attribute_quantities'],
+                    'quantity' => $sample['quantity'],
+                    'unit_price' => $quote['unit_price'],
+                    'subtotal' => $quote['subtotal'],
+                    'cost' => $quote['cost'],
+                    'profit' => $quote['profit'],
+                    'ordered_at' => $referenceDay->toDateString(),
+                    'status' => 2,
+                    'requires_design' => $productModels[$sample['product']]->requires_design,
+                    'design_status' => 2,
+                    'design_approved_at' => $productModels[$sample['product']]->requires_design ? $referenceDay : null,
+                    'priority' => (($index * 3) % 5) + 1,
+                ]
+            );
+
+            if ($sample['status'] === 1) {
+                Payment::firstOrCreate(
+                    ['invoice_id' => $invoice->id, 'type' => 'down_payment'],
+                    [
+                        'branch_id' => $branchMain->id,
+                        'user_id' => $cashierUser->id,
+                        'amount' => $dpAmount,
+                        'payment_method' => 'Cash',
+                        'cashier_name' => $cashierUser->name,
+                    ]
+                );
+            }
+
+            if ($sample['status'] === 2) {
+                Payment::firstOrCreate(
+                    ['invoice_id' => $invoice->id, 'type' => 'settlement'],
+                    [
+                        'branch_id' => $branchMain->id,
+                        'user_id' => $cashierUser->id,
+                        'amount' => $quote['subtotal'],
+                        'payment_method' => 'Cash',
+                        'cashier_name' => $cashierUser->name,
+                    ]
+                );
+            }
+        }
     }
 }

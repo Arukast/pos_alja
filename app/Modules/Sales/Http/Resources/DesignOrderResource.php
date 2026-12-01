@@ -1,0 +1,34 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\Sales\Http\Resources;
+
+use App\Models\Order;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/** @mixin Order */
+final class DesignOrderResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'invoice_number' => $this->invoice?->invoice_number,
+            'customer_name' => $this->invoice?->customer?->name,
+            'product_name' => $this->product?->name,
+            'file_name' => $this->file_name,
+            'notes' => $this->notes,
+            'area' => $this->area,
+            'quantity' => $this->quantity,
+            'ordered_at' => $this->ordered_at,
+            'deadline' => $this->invoice?->deadline,
+            'priority' => $this->priority,
+            'design_status' => $this->design_status,
+        ];
+    }
+}

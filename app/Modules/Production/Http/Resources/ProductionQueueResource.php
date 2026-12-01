@@ -16,6 +16,10 @@ final class ProductionQueueResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $invoiceStatus = $this->invoice?->status;
+        $waitingPayment = $invoiceStatus === 0;
+        $waitingDesign = (bool) $this->requires_design && $this->design_status !== 2;
+
         return [
             'id' => $this->id,
             'file_name' => $this->file_name,
@@ -25,6 +29,15 @@ final class ProductionQueueResource extends JsonResource
             'ordered_at' => $this->ordered_at,
             'status' => $this->status,
             'pickup_status' => $this->pickup_status,
+            'priority' => (int) $this->priority,
+            'requires_design' => (bool) $this->requires_design,
+            'design_status' => (int) $this->design_status,
+            'is_actionable' => in_array($invoiceStatus, [1, 2], true) && ! $waitingDesign,
+            'blocked_reasons' => array_values(array_filter([
+                $waitingPayment ? 'payment' : null,
+                $waitingDesign ? 'design' : null,
+            ])),
+            'has_waste' => (bool) ($this->wasted_materials_exists ?? $this->wastedMaterials()->exists()),
             'invoice' => $this->invoice ? [
                 'id' => $this->invoice->id,
                 'invoice_number' => $this->invoice->invoice_number,

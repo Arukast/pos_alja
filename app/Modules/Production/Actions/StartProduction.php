@@ -7,20 +7,28 @@ namespace App\Modules\Production\Actions;
 use App\Models\Order;
 use App\Models\OrderStatusLog;
 use App\Models\User;
+use App\Modules\Production\Support\ProductionEligibility;
+use App\Services\AuditLogger;
 use App\Services\InventoryService;
+use App\Services\ProductionMaterialUsage;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class StartProduction
 {
-    public function __construct(private readonly InventoryService $inventory) {}
+    public function __construct(
+        private readonly InventoryService $inventory,
+        private readonly AuditLogger $audit,
+        private readonly ProductionMaterialUsage $materialUsage,
+        private readonly ProductionEligibility $eligibility,
+    ) {}
 
     public function execute(Order $order, User $operator): Order
     {
         $updated = DB::transaction(function () use ($order, $operator): Order {
             $locked = Order::query()
-                ->with(['invoice', 'pricing.product.category'])
+                ->with(['invoice', 'material', 'product'])
                 ->whereKey($order->id)
                 ->lockForUpdate()
                 ->firstOrFail();
@@ -31,30 +39,67 @@ final class StartProduction
                 ]);
             }
 
+            $this->eligibility->assertInvoiceAllowsWrite($locked);
+
+            if ($locked->requires_design && (int) $locked->design_status !== 2) {
+                throw ValidationException::withMessages([
+                    'design_status' => 'Desain belum disetujui customer.',
+                ]);
+            }
+
+            $statusBefore = $locked->status;
+            $operatorBefore = $locked->operator_id;
+
+            $material = $locked->material;
+
+            // A null material is valid only for a no-material product or a legacy order
+            // with no product identity; a soft-deleted material stays rejected.
+            if ($material === null && (
+                $locked->material_id !== null
+                || ($locked->product !== null && $locked->product->requires_material === true)
+            )) {
+                throw ValidationException::withMessages([
+                    'material' => 'Bahan untuk pesanan ini tidak ditemukan.',
+                ]);
+            }
+
+            $unit = $material?->unit;
+            $area = (float) $locked->area;
+
+            if ($unit === 'm2' && $area <= 0) {
+                throw ValidationException::withMessages([
+                    'area' => 'Luas pesanan harus lebih dari 0 untuk bahan bersatuan m².',
+                ]);
+            }
+
+            $branchId = $operator->branch_id ?? $locked->invoice?->branch_id;
+            $usageLines = $branchId !== null
+                ? $this->materialUsage->usageLines($locked, $branchId)
+                : [];
+
             $locked->status = 1;
             $locked->operator_id = $operator->id;
             $locked->save();
 
-            $pricing = $locked->pricing;
+            $materialUsage = [];
 
-            if ($pricing !== null) {
-                $archetype = $pricing->product?->category?->calculation_archetype;
-                // shortcut: orders store area but not length, so linear jobs fall back to quantity.
-                $quantity = $archetype === 'surface_area'
-                    ? (float) $locked->area * (float) $locked->quantity
-                    : (float) $locked->quantity;
+            foreach ($usageLines as $line) {
+                $usageLedger = $this->inventory->deductStockOnPrint(
+                    $line['material_id'],
+                    $line['quantity'],
+                    $branchId,
+                    $locked->id,
+                    $operator,
+                );
 
-                $branchId = $operator->branch_id ?? $locked->invoice?->branch_id;
-
-                if ($branchId !== null) {
-                    $this->inventory->deductStockOnPrint(
-                        $pricing->material_id,
-                        $quantity,
-                        $branchId,
-                        $locked->id,
-                        $operator,
-                    );
-                }
+                $materialUsage[] = [
+                    'material_id' => $line['material_id'],
+                    'quantity' => round($line['quantity'], 2),
+                    'stock_before' => (float) $usageLedger->initial_stock,
+                    'stock_after' => (float) $usageLedger->remaining_stock,
+                    'ledger_id' => $usageLedger->id,
+                    'direction' => 'usage',
+                ];
             }
 
             OrderStatusLog::create([
@@ -65,11 +110,25 @@ final class StartProduction
                 'notes' => 'Production started',
             ]);
 
+            $this->audit->record(
+                $operator,
+                'ORDER_START',
+                'Memulai produksi pesanan '.$locked->file_name,
+                $locked,
+                [
+                    'status_before' => $statusBefore,
+                    'status_after' => $locked->status,
+                    'operator_before' => $operatorBefore,
+                    'operator_after' => $locked->operator_id,
+                    'material_usage' => $materialUsage,
+                ],
+            );
+
             return $locked;
         });
 
         SafeBroadcast::orderUpdated($updated->invoice->branch_id, $operator);
 
-        return $updated->load(['invoice.customer', 'invoice.designer', 'operator', 'pricing']);
+        return $updated->load(['invoice.customer', 'invoice.designer', 'operator', 'material']);
     }
 }

@@ -1,6 +1,9 @@
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import type { ReactNode, ThHTMLAttributes } from 'react';
 
 import { cn } from '../../lib/cn';
+import { ariaSort, type TableSort } from '../../lib/sorting';
+import { Button } from './Button';
 
 export function Table({
     className,
@@ -12,7 +15,12 @@ export function Table({
     ariaLabel?: string;
 }) {
     return (
-        <div className="overflow-x-auto">
+        <div
+            role="region"
+            aria-label={ariaLabel}
+            tabIndex={0}
+            className="focus:outline-brand-fill overflow-x-auto focus:outline-2 focus:outline-offset-2"
+        >
             <table
                 aria-label={ariaLabel}
                 className={cn('w-full min-w-full text-left text-sm tabular-nums', className)}
@@ -59,8 +67,46 @@ export function TableHeaderCell({
     );
 }
 
-export function TableCell({ className, children }: { className?: string; children: ReactNode }) {
-    return <td className={cn('px-2 py-2 align-middle sm:px-3', className)}>{children}</td>;
+export function SortableHeader({
+    label,
+    sortKey,
+    current,
+    onSort,
+    className,
+}: {
+    label: string;
+    sortKey: string;
+    current: TableSort | null;
+    onSort: (key: string) => void;
+    className?: string;
+}) {
+    const direction = ariaSort(current, sortKey);
+    const Icon = direction === 'ascending' ? ArrowUp : direction === 'descending' ? ArrowDown : ArrowUpDown;
+
+    return (
+        <TableHeaderCell className={className} aria-sort={direction}>
+            <Button type="button" variant="ghost" size="sm" className="uppercase max-lg:gap-1 max-lg:px-1" aria-label={`Urutkan ${label}`} onClick={() => onSort(sortKey)}>
+                {label}
+                <Icon className="h-3.5 w-3.5 max-sm:hidden" aria-hidden="true" />
+            </Button>
+        </TableHeaderCell>
+    );
+}
+
+export function TableCell({
+    className,
+    children,
+    colSpan,
+}: {
+    className?: string;
+    children: ReactNode;
+    colSpan?: number;
+}) {
+    return (
+        <td colSpan={colSpan} className={cn('px-2 py-2 align-middle sm:px-3', className)}>
+            {children}
+        </td>
+    );
 }
 
 export function TableEmpty({ colSpan, children }: { colSpan: number; children: ReactNode }) {

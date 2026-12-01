@@ -21,26 +21,43 @@ final class MaterialResource extends JsonResource
     {
         $stocks = $this->branchStocks;
         $actor = $request->user();
+        $resolvedBranchId = $this->resource->getAttribute('resolved_stock_branch_id');
+        $branchFilter = $actor instanceof User
+            ? ($actor->role === 'owner'
+                ? (is_string($resolvedBranchId) && $resolvedBranchId !== 'all' ? $resolvedBranchId : null)
+                : $actor->branch_id)
+            : null;
 
-        if ($actor instanceof User && $actor->role !== 'owner') {
+        if ($actor instanceof User && ($branchFilter !== null || $actor->role !== 'owner')) {
             $stocks = $stocks
-                ->filter(fn (MaterialBranchStock $stock): bool => $stock->branch_id === $actor->branch_id)
+                ->filter(fn (MaterialBranchStock $stock): bool => $stock->branch_id === $branchFilter)
                 ->values();
         }
 
         $single = $stocks->count() === 1 ? $stocks->first() : null;
-        $resolvedBranchId = $this->resource->getAttribute('resolved_stock_branch_id');
+        $useBranchMoney = $actor instanceof User
+            && ($actor->role !== 'owner' || (is_string($resolvedBranchId) && $resolvedBranchId !== 'all'));
+
+        $price = $useBranchMoney && $single !== null && $single->price !== null
+            ? Decimal::money($single->price)
+            : Decimal::money($this->price);
+        $cost = $useBranchMoney && $single !== null && $single->cost !== null
+            ? Decimal::money($single->cost)
+            : Decimal::money($this->cost);
 
         return [
             'id' => $this->id,
             'name' => $this->name,
             'type' => $this->type,
             'dimensions' => $this->dimensions,
-            'cost' => Decimal::money($this->cost),
-            'price' => Decimal::money($this->price),
+            'unit' => $this->unit,
+            'cost' => $cost,
+            'price' => $price,
+            'is_active' => (bool) $this->is_active,
             'category' => $this->category ? [
                 'id' => $this->category->id,
                 'name' => $this->category->name,
+                'is_active' => (bool) $this->category->is_active,
             ] : null,
             'current_stock' => $single?->current_stock,
             'min_stock' => $single?->min_stock,
@@ -52,6 +69,9 @@ final class MaterialResource extends JsonResource
                 'branch_name' => $stock->branch->name,
                 'current_stock' => $stock->current_stock,
                 'min_stock' => $stock->min_stock,
+                'price' => $stock->price !== null ? Decimal::money($stock->price) : null,
+                'cost' => $stock->cost !== null ? Decimal::money($stock->cost) : null,
+                'is_active' => (bool) $stock->is_active,
                 'is_low_stock' => (float) $stock->current_stock <= (float) $stock->min_stock,
             ])->values(),
         ];

@@ -7,17 +7,18 @@ namespace App\Modules\Sales\Queries;
 use App\Models\Invoice;
 use App\Models\User;
 use App\Support\BranchScope;
+use App\Support\Sorting;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 final class InvoiceList
 {
     /**
-     * @param  array{branch_id?: string|null, status?: int|null, pickup_status?: int|null, search?: string|null}  $filters
+     * @param  array{branch_id?: string|null, status?: int|null, pickup_status?: int|null, unpaid?: bool|null, follow_up?: bool|null, search?: string|null, sort?: string|null, direction?: string|null}  $filters
      */
     public function paginate(User $actor, array $filters): LengthAwarePaginator
     {
-        $query = Invoice::query()->with(['customer', 'designer', 'branch']);
+        $query = Invoice::query()->with(['customer', 'designer', 'branch', 'orders']);
 
         if ($actor->role === 'owner') {
             $branchId = $filters['branch_id'] ?? null;
@@ -37,6 +38,15 @@ final class InvoiceList
             $query->where('pickup_status', $filters['pickup_status']);
         }
 
+        // `unpaid` and `status` are applied together, so a conflicting pair intersects to no rows.
+        if ($filters['unpaid'] ?? false) {
+            $query->whereIn('status', [0, 1]);
+        }
+
+        if ($filters['follow_up'] ?? false) {
+            $query->where('follow_up', true);
+        }
+
         if ($filters['search'] ?? null) {
             $search = $filters['search'];
 
@@ -49,10 +59,40 @@ final class InvoiceList
             });
         }
 
-        return $query
-            ->orderByDesc('created_date')
-            ->orderByDesc('created_at')
-            ->paginate(15)
-            ->withQueryString();
+        $sort = Sorting::resolve(
+            $filters,
+            $actor->role,
+            [
+                'invoice_number', 'created_date', 'deadline', 'pickup_date',
+                'status', 'pickup_status', 'source', 'branch_id', 'customer_id', 'designer_id',
+                'discount', 'dp_amount', 'accounts_receivable', 'grand_total', 'total_cost', 'total_profit',
+                'created_at', 'priority',
+            ],
+            [
+                'discount' => ['production'],
+                'dp_amount' => ['production'],
+                'accounts_receivable' => ['production'],
+                'grand_total' => ['production'],
+                'total_cost' => ['cashier', 'designer', 'production'],
+                'total_profit' => ['cashier', 'designer', 'production'],
+            ]
+        );
+
+        if ($sort !== null && $sort['column'] === 'priority') {
+            $direction = $sort['direction'];
+
+            $query->orderByRaw(
+                'coalesce((select max(orders.priority) from orders where orders.invoice_id = invoices.id), 1) '.$direction
+            )
+                ->orderBy('created_date', $direction)
+                ->orderBy('created_at', $direction)
+                ->orderBy('id', $direction);
+        } elseif ($sort === null) {
+            $query->orderByDesc('created_date')->orderByDesc('created_at');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->paginate(20)->withQueryString();
     }
 }

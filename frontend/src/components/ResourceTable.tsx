@@ -1,19 +1,22 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 
 import type { Paginated } from '../api/types';
+import { listCardTitle } from '../lib/labels';
+import { nextSort, queryKeySignature, type TableQueryParams, type TableSort } from '../lib/sorting';
 import { PageBanner } from './PageBanner';
 import { Button } from './ui/Button';
-import { Card, CardBody } from './ui/Card';
+import { Card, CardBody, CardHeader } from './ui/Card';
 import { EmptyState } from './ui/EmptyState';
 import { Pagination } from './ui/Pagination';
-import { Spinner } from './ui/Spinner';
-import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from './ui/Table';
+import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from './ui/Table';
 
 export interface ResourceColumn<T> {
     header: string;
     cell: (row: T) => ReactNode;
     className?: string;
+    sortKey?: string;
 }
 
 export function ResourceTable<T extends { id: string }>({
@@ -23,37 +26,86 @@ export function ResourceTable<T extends { id: string }>({
     queryKey,
     queryFn,
     columns,
-    actions,
+    cardActions,
+    heading,
+    showSummary = true,
     emptyMessage = 'Belum ada data.',
+    expandedRow,
+    initialSort = null,
+    rowClassName,
+    actions,
+    cardBreakpoint = 'sm',
+    panelId,
+    panelLabelledBy,
 }: {
     title: string;
     description?: string;
     eyebrow?: string;
     queryKey: readonly unknown[];
-    queryFn: (page: number) => Promise<Paginated<T>>;
+    queryFn: (params: TableQueryParams) => Promise<Paginated<T>>;
     columns: ResourceColumn<T>[];
-    actions?: ReactNode;
+    cardActions?: ReactNode;
+    heading?: string;
+    showSummary?: boolean;
     emptyMessage?: string;
+    expandedRow?: (row: T) => ReactNode;
+    initialSort?: TableSort | null;
+    rowClassName?: (row: T) => string | undefined;
+    /** Row actions: a trailing column from sm up, and inside the first cell on phones. */
+    actions?: (row: T) => ReactNode;
+    /** Switch from inline card rows to table columns at `sm` (default) or `lg`. */
+    cardBreakpoint?: 'sm' | 'lg';
+    panelId?: string;
+    panelLabelledBy?: string;
 }) {
     const [page, setPage] = useState(1);
+    const [sort, setSort] = useState<TableSort | null>(initialSort ?? null);
+    const [expanded, setExpanded] = useState<string | null>(null);
+    const keySignature = queryKeySignature(queryKey);
+
+    // Filter changes must reset pagination and sort; the wrapper owns both states.
+    useEffect(() => {
+        // eslint-disable-next-line react/set-state-in-effect
+        setPage(1);
+        setSort(initialSort ?? null);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [keySignature]);
+
+    const columnCount = columns.length + (expandedRow ? 1 : 0) + (actions ? 1 : 0);
+    const cardBreakpointClass = cardBreakpoint === 'lg' ? 'lg' : 'sm';
     const query = useQuery({
-        queryKey: [...queryKey, page],
-        queryFn: () => queryFn(page),
+        queryKey: [...queryKey, sort?.sort ?? '', sort?.direction ?? '', page],
+        queryFn: () => queryFn({ page, sort: sort?.sort, direction: sort?.direction }),
     });
 
     return (
         <div className="space-y-6">
-            <PageBanner eyebrow={eyebrow} title={title} description={description} actions={actions} />
+            <PageBanner eyebrow={eyebrow} title={title} description={description} />
 
             <Card>
+                {cardActions ? (
+                    <CardHeader>
+                        <h2 className="font-semibold">{heading ?? listCardTitle(title)}</h2>
+                        <div className="ml-auto flex flex-wrap items-center gap-2">{cardActions}</div>
+                    </CardHeader>
+                ) : null}
                 <CardBody>
+                    <div
+                        role={panelId ? 'tabpanel' : undefined}
+                        id={panelId}
+                        aria-labelledby={panelLabelledBy}
+                    >
                     {query.isLoading ? (
-                        <div className="flex justify-center py-10">
-                            <Spinner className="text-brand-primary h-6 w-6" />
+                        <div role="status" aria-busy="true" aria-label="Memuat data" className="space-y-2 py-2">
+                            <div className="bg-light-surface-2 dark:bg-surface-600 h-9 animate-pulse rounded-lg" />
+                            {Array.from({ length: 5 }).map((_, index) => (
+                                <div
+                                    key={index}
+                                    className="bg-light-surface-2 dark:bg-surface-600 h-10 animate-pulse rounded-lg"
+                                />
+                            ))}
                         </div>
-                    ) : null}
-
-                    {query.isError ? (
+                    ) : query.isError ? (
                         <EmptyState
                             title="Data gagal dimuat"
                             description="Periksa koneksi lalu coba lagi."
@@ -63,33 +115,105 @@ export function ResourceTable<T extends { id: string }>({
                                 </Button>
                             }
                         />
-                    ) : null}
-
-                    {query.data ? (
+                    ) : query.data ? (
                         <>
                             <Table ariaLabel={title}>
                                 <TableHead>
                                     <TableRow>
-                                        {columns.map((column) => (
+                                        {columns.map((column) => column.sortKey ? (
+                                            <SortableHeader
+                                                key={column.header}
+                                                label={column.header}
+                                                sortKey={column.sortKey}
+                                                current={sort}
+                                                onSort={(key) => setSort((current) => nextSort(current, key))}
+                                                className={column.className}
+                                            />
+                                        ) : (
                                             <TableHeaderCell key={column.header} className={column.className}>
                                                 {column.header}
                                             </TableHeaderCell>
                                         ))}
+                                        {actions ? (
+                                            <TableHeaderCell
+                                                className={`hidden border-l border-light-border dark:border-surface-300 ${cardBreakpointClass}:table-cell`}
+                                            >
+                                                Aksi
+                                            </TableHeaderCell>
+                                        ) : null}
+                                        {expandedRow ? (
+                                            <TableHeaderCell className="text-right">
+                                                <span className="sr-only">Rincian</span>
+                                            </TableHeaderCell>
+                                        ) : null}
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
                                     {query.data.data.length === 0 ? (
-                                        <TableEmpty colSpan={columns.length}>{emptyMessage}</TableEmpty>
+                                        <TableEmpty colSpan={columnCount}>{emptyMessage}</TableEmpty>
                                     ) : (
-                                        query.data.data.map((row) => (
-                                            <TableRow key={row.id}>
-                                                {columns.map((column) => (
-                                                    <TableCell key={column.header} className={column.className}>
-                                                        {column.cell(row)}
-                                                    </TableCell>
-                                                ))}
-                                            </TableRow>
-                                        ))
+                                        query.data.data.map((row) => {
+                                            const isExpanded = expanded === row.id;
+                                            const actionNode = actions?.(row);
+
+                                            return (
+                                                <Fragment key={row.id}>
+                                                    <TableRow className={rowClassName?.(row)}>
+                                                        {columns.map((column, index) => (
+                                                            <TableCell key={column.header} className={column.className}>
+                                                                {column.cell(row)}
+                                                                {actionNode && index === 0 ? (
+                                                                    <div
+                                                                        className={`mt-3 flex flex-wrap items-center gap-2 ${cardBreakpointClass}:hidden`}
+                                                                    >
+                                                                        {actionNode}
+                                                                    </div>
+                                                                ) : null}
+                                                            </TableCell>
+                                                        ))}
+                                                        {actions ? (
+                                                            <TableCell
+                                                                className={`hidden border-l border-light-border dark:border-surface-300 ${cardBreakpointClass}:table-cell`}
+                                                            >
+                                                                <div className="flex flex-wrap items-center gap-2">
+                                                                    {actionNode}
+                                                                </div>
+                                                            </TableCell>
+                                                        ) : null}
+                                                        {expandedRow ? (
+                                                            <TableCell className="text-right">
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    aria-expanded={isExpanded}
+                                                                    aria-label={
+                                                                        isExpanded
+                                                                            ? 'Sembunyikan rincian'
+                                                                            : 'Tampilkan rincian'
+                                                                    }
+                                                                    onClick={() =>
+                                                                        setExpanded(isExpanded ? null : row.id)
+                                                                    }
+                                                                >
+                                                                    {isExpanded ? (
+                                                                        <ChevronDown className="h-4 w-4" />
+                                                                    ) : (
+                                                                        <ChevronRight className="h-4 w-4" />
+                                                                    )}
+                                                                </Button>
+                                                            </TableCell>
+                                                        ) : null}
+                                                    </TableRow>
+                                                    {expandedRow && isExpanded ? (
+                                                        <tr className="bg-light-surface-2/40 dark:bg-surface-600/30">
+                                                            <TableCell colSpan={columnCount}>
+                                                                {expandedRow ? expandedRow(row) : null}
+                                                            </TableCell>
+                                                        </tr>
+                                                    ) : null}
+                                                </Fragment>
+                                            );
+                                        })
                                     )}
                                 </TableBody>
                             </Table>
@@ -98,10 +222,12 @@ export function ResourceTable<T extends { id: string }>({
                                 lastPage={query.data.meta.last_page}
                                 total={query.data.meta.total}
                                 perPage={query.data.meta.per_page}
+                                showSummary={showSummary}
                                 onPageChange={setPage}
                             />
                         </>
                     ) : null}
+                    </div>
                 </CardBody>
             </Card>
 

@@ -15,6 +15,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $branch_id
  * @property string|float $current_stock
  * @property string|float $min_stock
+ * @property string|null $price
+ * @property string|null $cost
  * @property-read Material $material
  * @property-read Branch $branch
  */
@@ -29,6 +31,18 @@ class MaterialBranchStock extends Model
         'branch_id',
         'current_stock',
         'min_stock',
+        'price',
+        'cost',
+        'is_active',
+    ];
+
+    /**
+     * @var array<string, string>
+     */
+    protected $casts = [
+        'is_active' => 'boolean',
+        'price' => 'decimal:2',
+        'cost' => 'decimal:2',
     ];
 
     /**

@@ -1,0 +1,448 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+
+import { api } from '../../api/queries';
+import type { Invoice } from '../../api/types';
+import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
+import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge, PriorityBadge } from '../../components/StatusBadge';
+import { Badge } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
+import { Checkbox } from '../../components/ui/Checkbox';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { Input } from '../../components/ui/Input';
+import { Modal } from '../../components/ui/Modal';
+import { Select } from '../../components/ui/Select';
+import { Spinner } from '../../components/ui/Spinner';
+import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
+import { formatDate } from '../../lib/dates';
+import { errorMessage } from '../../lib/errors';
+import { priorityLabel } from '../../lib/labels';
+import { formatMoney, formatQuantity } from '../../lib/money';
+import { CancelInvoiceDialog } from './CancelInvoiceDialog';
+import { FollowUpDialog } from './FollowUpDialog';
+
+const priorityValues = [1, 2, 3, 4, 5];
+
+/**
+ * The server accepts cancellation only while the invoice is unpaid and every order is
+ * still queued. The list renders the same rule so an impossible action is never shown.
+ */
+export function cancelEligibility(invoice: Invoice): { allowed: boolean; reason: string | null } {
+    if (invoice.status === 3) {
+        return { allowed: false, reason: 'Invoice sudah dibatalkan.' };
+    }
+
+    if (invoice.status !== 0) {
+        return { allowed: false, reason: 'Hanya invoice yang belum dibayar dapat dibatalkan.' };
+    }
+
+    if ((invoice.orders ?? []).some((order) => order.status !== 0)) {
+        return {
+            allowed: false,
+            reason: 'Semua pesanan harus masih menunggu produksi.',
+        };
+    }
+
+    return { allowed: true, reason: null };
+}
+
+export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?: string }) {
+    const queryClient = useQueryClient();
+    const [search, setSearch] = useState('');
+    const [statusFilter, setStatusFilter] = useState('');
+    const [unpaidOnly, setUnpaidOnly] = useState(false);
+    const [followUpOnly, setFollowUpOnly] = useState(false);
+    const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(
+        initialDetailInvoiceId ?? null
+    );
+    const [cancelTarget, setCancelTarget] = useState<Invoice | null>(null);
+    const [followUpTarget, setFollowUpTarget] = useState<Invoice | null>(null);
+    const [priorityNotice, setPriorityNotice] = useState<string | null>(null);
+
+    const trimmedSearch = search.trim();
+    const parsedStatus = statusFilter === '' ? undefined : Number(statusFilter);
+
+    const refresh = () => {
+        void queryClient.invalidateQueries({ queryKey: ['invoices'] });
+        void queryClient.invalidateQueries({ queryKey: ['invoice'] });
+        void queryClient.invalidateQueries({ queryKey: ['orders'] });
+        void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    };
+
+    const updatePriority = useMutation({
+        mutationFn: ({ orderId, priority }: { orderId: string; priority: number }) =>
+            api.updateOrderPriority(orderId, { priority }),
+        onSuccess: () => {
+            setPriorityNotice(null);
+            refresh();
+        },
+        onError: (error) => setPriorityNotice(errorMessage(error)),
+    });
+
+    const priorityOf = (invoice: Invoice): number | null => {
+        const orders = invoice.orders ?? [];
+
+        return orders.length === 0 ? null : Math.max(...orders.map((order) => order.priority));
+    };
+
+    const renderActions = (invoice: Invoice) => {
+        const eligibility = cancelEligibility(invoice);
+
+        return (
+            <>
+                <Button size="sm" onClick={() => setSelectedInvoiceId(invoice.id)}>
+                    Detail
+                </Button>
+                <button
+                    type="button"
+                    className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                    onClick={() => setFollowUpTarget(invoice)}
+                >
+                    Tindak Lanjut
+                </button>
+                {eligibility.allowed ? (
+                    <Button
+                        size="sm"
+                        variant="danger-outline"
+                        onClick={() => setCancelTarget(invoice)}
+                    >
+                        Batalkan
+                    </Button>
+                ) : (
+                    <Badge
+                        tone="neutral"
+                        title={eligibility.reason ?? undefined}
+                        ariaLabel={`Terkunci: ${eligibility.reason ?? ''}`}
+                    >
+                        Terkunci
+                    </Badge>
+                )}
+            </>
+        );
+    };
+
+    const columns: Array<ResourceColumn<Invoice>> = [
+        {
+            header: 'Invoice',
+            sortKey: 'invoice_number',
+            cell: (invoice) => (
+                <>
+                    <button
+                        type="button"
+                        className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-left font-medium whitespace-nowrap hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                        onClick={() => setSelectedInvoiceId(invoice.id)}
+                    >
+                        {invoice.invoice_number}
+                    </button>
+                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                        {invoice.customer?.name ?? '-'}
+                    </span>
+                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                        Desainer: {invoice.designer?.name ?? '-'}
+                    </span>
+                    <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
+                        <InvoiceStatusBadge status={invoice.status} />
+                        <PickupStatusBadge status={invoice.pickup_status} />
+                        {priorityOf(invoice) === null ? null : (
+                            <PriorityBadge priority={priorityOf(invoice) ?? 0} />
+                        )}
+                    </span>
+                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap lg:hidden">
+                        Total: {formatMoney(invoice.grand_total)}
+                    </span>
+                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                        Tindak lanjut: {invoice.follow_up ? 'Ya' : 'Tidak'}
+                    </span>
+                </>
+            ),
+        },
+        {
+            header: 'Pelanggan',
+            className: 'hidden lg:table-cell',
+            cell: (invoice) => invoice.customer?.name ?? '-',
+        },
+        {
+            header: 'Desainer',
+            className: 'hidden lg:table-cell',
+            cell: (invoice) => invoice.designer?.name ?? '-',
+        },
+        {
+            header: 'Status',
+            sortKey: 'status',
+            className: 'hidden lg:table-cell',
+            cell: (invoice) => <InvoiceStatusBadge status={invoice.status} />,
+        },
+        {
+            header: 'Prioritas',
+            sortKey: 'priority',
+            className: 'hidden whitespace-nowrap lg:table-cell',
+            cell: (invoice) => {
+                const priority = priorityOf(invoice);
+
+                return priority === null ? '-' : <PriorityBadge priority={priority} />;
+            },
+        },
+        {
+            header: 'Pengambilan',
+            sortKey: 'pickup_status',
+            className: 'hidden lg:table-cell',
+            cell: (invoice) => <PickupStatusBadge status={invoice.pickup_status} />,
+        },
+        {
+            header: 'Tindak Lanjut',
+            className: 'hidden lg:table-cell',
+            cell: (invoice) =>
+                invoice.follow_up ? (
+                    <Badge tone="warning">Ya</Badge>
+                ) : (
+                    <span className="text-light-muted dark:text-gray-400">Tidak</span>
+                ),
+        },
+        {
+            header: 'Total',
+            sortKey: 'grand_total',
+            className: 'hidden text-right whitespace-nowrap tabular-nums lg:table-cell',
+            cell: (invoice) => formatMoney(invoice.grand_total),
+        },
+    ];
+
+    const detailQuery = useQuery({
+        queryKey: ['invoice', 'detail', selectedInvoiceId],
+        queryFn: () => api.invoice(selectedInvoiceId ?? ''),
+        enabled: selectedInvoiceId !== null,
+    });
+
+    const detail = detailQuery.data?.invoice;
+
+    return (
+        <div className="space-y-6">
+            <ResourceTable
+                eyebrow="Manajemen"
+                title="Pesanan"
+                heading="Daftar pesanan"
+                description="Semua invoice cabang dengan pembatalan, tindak lanjut, dan prioritas."
+                queryKey={[
+                    'orders',
+                    'list',
+                    trimmedSearch,
+                    statusFilter,
+                    unpaidOnly ? '1' : '0',
+                    followUpOnly ? '1' : '0',
+                ]}
+                queryFn={({ page, sort, direction }) =>
+                    api.invoices({
+                        page,
+                        sort,
+                        direction,
+                        search: trimmedSearch === '' ? undefined : trimmedSearch,
+                        status: parsedStatus,
+                        unpaid: unpaidOnly ? 1 : undefined,
+                        follow_up: followUpOnly ? 1 : undefined,
+                    })
+                }
+                columns={columns}
+                actions={renderActions}
+                cardBreakpoint="lg"
+                initialSort={{ sort: 'priority', direction: 'desc' }}
+                cardActions={
+                    <div className="w-full space-y-3">
+                        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
+                            <Input
+                                label="Cari invoice atau pelanggan"
+                                placeholder="Nomor invoice, nama, atau telepon..."
+                                value={search}
+                                onChange={(event) => setSearch(event.target.value)}
+                            />
+                            <Select
+                                label="Status pembayaran"
+                                value={statusFilter}
+                                onChange={(event) => setStatusFilter(event.target.value)}
+                            >
+                                <option value="">Semua status</option>
+                                <option value="0">Belum Dibayar</option>
+                                <option value="1">DP</option>
+                                <option value="2">Lunas</option>
+                                <option value="3">Dibatalkan</option>
+                            </Select>
+                        </div>
+                        <div className="flex flex-wrap gap-x-6">
+                            <Checkbox
+                                label="Belum lunas"
+                                checked={unpaidOnly}
+                                onChange={(event) => setUnpaidOnly(event.target.checked)}
+                            />
+                            <Checkbox
+                                label="Tindak lanjut saja"
+                                checked={followUpOnly}
+                                onChange={(event) => setFollowUpOnly(event.target.checked)}
+                            />
+                        </div>
+                    </div>
+                }
+                emptyMessage="Belum ada pesanan yang cocok."
+            />
+
+            <Modal
+                open={selectedInvoiceId !== null}
+                onClose={() => setSelectedInvoiceId(null)}
+                size="lg"
+                title={detail ? `Detail ${detail.invoice_number}` : 'Detail Pesanan'}
+                description={detail?.customer?.name ?? undefined}
+                footer={
+                    <Button variant="secondary" onClick={() => setSelectedInvoiceId(null)}>
+                        Tutup
+                    </Button>
+                }
+            >
+                {detailQuery.isLoading ? (
+                    <div role="status" className="flex justify-center py-8">
+                        <Spinner className="text-brand-primary h-6 w-6" />
+                    </div>
+                ) : detailQuery.isError || !detail ? (
+                    <EmptyState
+                        title="Detail invoice gagal dimuat"
+                        description="Periksa koneksi lalu coba lagi."
+                        action={
+                            <Button variant="secondary" size="sm" onClick={() => detailQuery.refetch()}>
+                                Coba lagi
+                            </Button>
+                        }
+                    />
+                ) : (
+                    <div className="space-y-4">
+                        {priorityNotice ? (
+                            <p
+                                role="alert"
+                                className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                            >
+                                {priorityNotice}
+                            </p>
+                        ) : null}
+
+                        <dl className="border-light-border bg-light-surface-2 dark:border-surface-300 dark:bg-surface-600 grid gap-3 rounded-xl border px-4 py-3 text-sm sm:grid-cols-2">
+                            <div>
+                                <dt className="text-light-muted text-xs dark:text-gray-400">Pelanggan</dt>
+                                <dd className="font-medium">
+                                    {detail.customer?.name ?? '-'}{' '}
+                                    {detail.customer?.phone ? `(${detail.customer.phone})` : ''}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-light-muted text-xs dark:text-gray-400">Desainer</dt>
+                                <dd className="font-medium">{detail.designer?.name ?? '-'}</dd>
+                            </div>
+                            <div>
+                                <dt className="text-light-muted text-xs dark:text-gray-400">Tenggat</dt>
+                                <dd className="font-medium">{formatDate(detail.deadline ?? '-')}</dd>
+                            </div>
+                            <div>
+                                <dt className="text-light-muted text-xs dark:text-gray-400">Status</dt>
+                                <dd className="mt-0.5 flex flex-wrap gap-2">
+                                    <InvoiceStatusBadge status={detail.status} />
+                                    <PickupStatusBadge status={detail.pickup_status} />
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-light-muted text-xs dark:text-gray-400">
+                                    Tindak lanjut
+                                </dt>
+                                <dd className="font-medium">
+                                    {detail.follow_up ? 'Ya' : 'Tidak'}
+                                    {detail.follow_up_note ? ` — ${detail.follow_up_note}` : ''}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-light-muted text-xs dark:text-gray-400">Total</dt>
+                                <dd className="font-semibold tabular-nums">
+                                    {formatMoney(detail.grand_total)}
+                                </dd>
+                            </div>
+                        </dl>
+
+                        {/* The shared Table sets min-w-full; the important flag lets the scroll region keep columns readable. */}
+                        <Table ariaLabel="Item pesanan" className="min-w-[40rem]!">
+                            <TableHead>
+                                <TableRow>
+                                    <TableHeaderCell>Item</TableHeaderCell>
+                                    <TableHeaderCell>Status</TableHeaderCell>
+                                    <TableHeaderCell>Prioritas</TableHeaderCell>
+                                    <TableHeaderCell className="text-right">Jml</TableHeaderCell>
+                                    <TableHeaderCell className="text-right">Harga satuan</TableHeaderCell>
+                                    <TableHeaderCell className="text-right">Subtotal</TableHeaderCell>
+                                </TableRow>
+                            </TableHead>
+                            <TableBody>
+                                {(detail.orders ?? []).length === 0 ? (
+                                    <TableEmpty colSpan={6}>Belum ada item.</TableEmpty>
+                                ) : (
+                                    (detail.orders ?? []).map((order) => (
+                                        <TableRow key={order.id}>
+                                            <TableCell className="[overflow-wrap:anywhere]">
+                                                <p className="font-medium">{order.file_name ?? 'Item'}</p>
+                                                {order.product || order.material ? (
+                                                    <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                        {[order.product, order.material]
+                                                            .filter(Boolean)
+                                                            .join(' · ')}
+                                                    </p>
+                                                ) : null}
+                                            </TableCell>
+                                            <TableCell>
+                                                <OrderStatusBadge status={order.status} />
+                                            </TableCell>
+                                            <TableCell>
+                                                <Select
+                                                    label="Prioritas"
+                                                    value={String(order.priority)}
+                                                    onChange={(event) =>
+                                                        updatePriority.mutate({
+                                                            orderId: order.id,
+                                                            priority: Number(event.target.value),
+                                                        })
+                                                    }
+                                                >
+                                                    {priorityValues.map((value) => (
+                                                        <option key={value} value={value}>
+                                                            {value} {priorityLabel(value)}
+                                                        </option>
+                                                    ))}
+                                                </Select>
+                                            </TableCell>
+                                            <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                                {formatQuantity(order.quantity)}
+                                            </TableCell>
+                                            <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                                {order.unit_price != null
+                                                    ? formatMoney(order.unit_price)
+                                                    : '-'}
+                                            </TableCell>
+                                            <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                                {order.subtotal != null
+                                                    ? formatMoney(order.subtotal)
+                                                    : '-'}
+                                            </TableCell>
+                                        </TableRow>
+                                    ))
+                                )}
+                            </TableBody>
+                        </Table>
+                    </div>
+                )}
+            </Modal>
+
+            {cancelTarget ? (
+                <CancelInvoiceDialog
+                    invoice={cancelTarget}
+                    onClose={() => setCancelTarget(null)}
+                />
+            ) : null}
+
+            {followUpTarget ? (
+                <FollowUpDialog
+                    invoice={followUpTarget}
+                    onClose={() => setFollowUpTarget(null)}
+                />
+            ) : null}
+        </div>
+    );
+}

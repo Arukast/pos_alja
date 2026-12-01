@@ -8,7 +8,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Expense;
 use App\Models\User;
 use App\Modules\Sales\Actions\RecordExpense;
+use App\Modules\Sales\Actions\VoidExpense;
 use App\Modules\Sales\Http\Requests\StoreExpenseRequest;
+use App\Modules\Sales\Http\Requests\VoidExpenseRequest;
 use App\Modules\Sales\Http\Resources\ExpenseResource;
 use App\Modules\Sales\Queries\ExpenseList;
 use Illuminate\Http\JsonResponse;
@@ -36,6 +38,8 @@ final class ExpenseController extends Controller
             'branch_id' => is_string($branchId) ? $branchId : null,
             'from' => is_string($from) ? $from : null,
             'to' => is_string($to) ? $to : null,
+            'sort' => $request->query('sort'),
+            'direction' => $request->query('direction'),
         ]));
     }
 
@@ -54,5 +58,23 @@ final class ExpenseController extends Controller
         return response()->json([
             'expense' => new ExpenseResource($expense),
         ], 201);
+    }
+
+    public function void(
+        VoidExpenseRequest $request,
+        Expense $expense,
+        VoidExpense $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $voided = $action->execute($expense, (string) $request->validated('reason'), $actor);
+
+        return response()->json([
+            'expense' => new ExpenseResource($voided),
+        ], 200);
     }
 }

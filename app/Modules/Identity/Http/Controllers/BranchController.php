@@ -24,12 +24,20 @@ final class BranchController extends Controller
     {
         Gate::authorize('viewAny', Branch::class);
 
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
         $search = trim($request->string('search')->toString());
 
         return BranchResource::collection(
             $branches->paginate(
                 $search === '' ? null : $search,
-                $request->boolean('include_deleted')
+                $request->boolean('include_deleted'),
+                $actor->role,
+                $request->only(['sort', 'direction'])
             )
         );
     }

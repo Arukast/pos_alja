@@ -5,17 +5,28 @@ declare(strict_types=1);
 namespace App\Modules\Sales\Actions;
 
 use App\Models\Invoice;
+use App\Models\Order;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Support\SafeBroadcast;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class MarkInvoicePickedUp
 {
-    public function execute(Invoice $invoice, User $actor): Invoice
+    public function __construct(private readonly AuditLogger $audit) {}
+
+    public function execute(Invoice $invoice, User $actor, ?string $pickup_date = null): Invoice
     {
-        $updated = DB::transaction(function () use ($invoice): Invoice {
+        $updated = DB::transaction(function () use ($invoice, $actor, $pickup_date): Invoice {
             $locked = Invoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status === 3) {
+                throw ValidationException::withMessages([
+                    'invoice' => 'Invoice sudah dibatalkan.',
+                ]);
+            }
 
             if ($locked->status !== 2) {
                 throw ValidationException::withMessages([
@@ -23,9 +34,47 @@ final class MarkInvoicePickedUp
                 ]);
             }
 
+            if ($locked->pickup_status !== 0) {
+                throw ValidationException::withMessages([
+                    'invoice' => 'Invoice sudah ditandai diambil.',
+                ]);
+            }
+
+            $pickupStatusBefore = $locked->pickup_status;
+            $pickupDateBefore = $locked->pickup_date;
+            $resolved = Carbon::parse($pickup_date ?? now());
+
             $locked->pickup_status = 1;
-            $locked->pickup_date = $locked->pickup_date ?: now()->toDateString();
+            $locked->pickup_date = $resolved->toDateTimeString();
             $locked->save();
+
+            // Re-read the stored timestamp so the audit and orders share the database value.
+            $locked->refresh();
+            $pickupAt = $locked->pickup_date;
+
+            $orders = $locked->orders()->lockForUpdate()->get();
+
+            foreach ($orders as $order) {
+                /** @var Order $order */
+                $order->pickup_status = 1;
+                $order->pickup_date = $pickupAt;
+                $order->save();
+            }
+
+            $this->audit->record(
+                $actor,
+                'PICKUP',
+                'Menandai invoice '.$locked->invoice_number.' sudah diambil',
+                $locked,
+                [
+                    'pickup_status_before' => $pickupStatusBefore,
+                    'pickup_status_after' => $locked->pickup_status,
+                    'pickup_date_before' => $pickupDateBefore,
+                    'pickup_date' => $pickupAt,
+                    'order_ids' => $orders->pluck('id')->all(),
+                ],
+                $locked->branch_id,
+            );
 
             return $locked;
         });

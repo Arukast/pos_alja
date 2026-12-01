@@ -1,119 +1,299 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link } from 'react-router';
 
 import { api } from '../../api/queries';
-import { PageBanner } from '../../components/PageBanner';
+import type { Invoice } from '../../api/types';
+import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
+import { PickupStatusBadge } from '../../components/StatusBadge';
 import { Button } from '../../components/ui/Button';
-import { Card, CardBody } from '../../components/ui/Card';
-import { EmptyState } from '../../components/ui/EmptyState';
-import { Pagination } from '../../components/ui/Pagination';
-import { Spinner } from '../../components/ui/Spinner';
-import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
-import { Toast } from '../../components/ui/Toast';
+import { Input } from '../../components/ui/Input';
+import { Modal } from '../../components/ui/Modal';
+import { Select } from '../../components/ui/Select';
+import { Toast, type ToastTone } from '../../components/ui/Toast';
+import { formatDate, formatDateTime } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { formatMoney } from '../../lib/money';
 
-export function CashierPickupPage() {
-    const queryClient = useQueryClient();
-    const [page, setPage] = useState(1);
-    const [notice, setNotice] = useState<string | null>(null);
+function toDateTimeLocal(date: Date): string {
+    const pad = (value: number) => String(value).padStart(2, '0');
 
-    const query = useQuery({
-        queryKey: ['cashier', 'pickup', page],
-        queryFn: () => api.invoices({ page, status: 2, pickup_status: 0 }),
-    });
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+        date.getHours()
+    )}:${pad(date.getMinutes())}`;
+}
+
+/** Value for a datetime-local input, defaulting the pickup moment to now. */
+export function defaultPickupAt(): string {
+    return toDateTimeLocal(new Date());
+}
+
+/** Empty means "let the server stamp now"; otherwise send an unambiguous ISO timestamp. */
+export function buildPickupPayload(value: string): { pickup_date: string } | undefined {
+    if (value.trim() === '') {
+        return undefined;
+    }
+
+    return { pickup_date: new Date(value).toISOString() };
+}
+
+export function isPickupInFuture(value: string): boolean {
+    if (value.trim() === '') {
+        return false;
+    }
+
+    return new Date(value).getTime() > Date.now();
+}
+
+/**
+ * State notifikasi toast beserta tingkat nadanya.
+ */
+interface NoticeState {
+    message: string;
+    tone: ToastTone;
+}
+
+/**
+ * Halaman antrean pengambilan pesanan lunas untuk peran kasir (FR21).
+ *
+ * Kasir dapat mencari invoice lunas, memeriksa status pengambilan, mencetak nota,
+ * serta menandai pesanan sebagai sudah diambil melalui dialog konfirmasi tanpa mengubah item pesanan.
+ */
+export function CashierPickupPage({
+    initialPickupStatus = 0,
+}: {
+    initialPickupStatus?: 0 | 1;
+} = {}) {
+    const queryClient = useQueryClient();
+    const [search, setSearch] = useState('');
+    const [pickupStatus, setPickupStatus] = useState<0 | 1>(initialPickupStatus);
+    const [confirmTarget, setConfirmTarget] = useState<Invoice | null>(null);
+    const [pickupAt, setPickupAt] = useState(defaultPickupAt);
+    const [notice, setNotice] = useState<NoticeState | null>(null);
+
+    const trimmedSearch = search.trim();
+
+    const openConfirm = (invoice: Invoice) => {
+        setPickupAt(defaultPickupAt());
+        setConfirmTarget(invoice);
+    };
 
     const pickup = useMutation({
-        mutationFn: (invoiceId: string) => api.pickup(invoiceId),
-        onSuccess: () => {
+        mutationFn: ({ id, pickupAt: value }: { id: string; pickupAt: string }) =>
+            api.pickup(id, buildPickupPayload(value)),
+        onSuccess: (response) => {
             void queryClient.invalidateQueries({ queryKey: ['cashier', 'pickup'] });
             void queryClient.invalidateQueries({ queryKey: ['cashier', 'invoices'] });
+            void queryClient.invalidateQueries({ queryKey: ['designer', 'invoices'] });
             void queryClient.invalidateQueries({ queryKey: ['invoices'] });
             void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-            setNotice('Pesanan ditandai sudah diambil.');
+            setConfirmTarget(null);
+            setNotice({
+                message: `Pesanan ${response.invoice.invoice_number} ditandai sudah diambil pada ${formatDateTime(
+                    response.invoice.pickup_date ?? ''
+                )}.`,
+                tone: 'success',
+            });
         },
-        onError: (error) => setNotice(errorMessage(error)),
+        onError: (error) => {
+            setConfirmTarget(null);
+            setNotice({ message: errorMessage(error), tone: 'error' });
+        },
     });
 
-    const invoices = query.data?.data ?? [];
+    const columns: Array<ResourceColumn<Invoice>> = [
+        {
+            header: 'Invoice',
+            sortKey: 'invoice_number',
+            className: 'font-medium whitespace-nowrap',
+            cell: (invoice) => (
+                <>
+                    {invoice.invoice_number}
+                    <span className="mt-1 block sm:hidden">
+                        <PickupStatusBadge status={invoice.pickup_status} />
+                    </span>
+                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap sm:hidden">
+                        {pickupStatus === 1
+                            ? `Diambil: ${formatDateTime(invoice.pickup_date ?? '')}`
+                            : `Tenggat: ${formatDate(invoice.deadline ?? '-')}`}
+                    </span>
+                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap sm:hidden">
+                        Dibayar: {formatMoney(invoice.grand_total)}
+                    </span>
+                </>
+            ),
+        },
+        {
+            header: 'Pelanggan',
+            className: 'hidden sm:table-cell',
+            cell: (invoice) => (
+                <>
+                    <p>{invoice.customer?.name ?? '-'}</p>
+                    {invoice.customer?.phone ? (
+                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                            {invoice.customer.phone}
+                        </p>
+                    ) : null}
+                </>
+            ),
+        },
+        {
+            header: pickupStatus === 1 ? 'Diambil' : 'Tenggat',
+            sortKey: pickupStatus === 1 ? 'pickup_date' : 'deadline',
+            className: 'hidden md:table-cell',
+            cell: (invoice) =>
+                pickupStatus === 1
+                    ? formatDateTime(invoice.pickup_date ?? '')
+                    : formatDate(invoice.deadline ?? '-'),
+        },
+        {
+            header: 'Status',
+            sortKey: 'pickup_status',
+            className: 'hidden sm:table-cell',
+            cell: (invoice) => <PickupStatusBadge status={invoice.pickup_status} />,
+        },
+        {
+            header: 'Dibayar',
+            sortKey: 'grand_total',
+            className: 'hidden text-right whitespace-nowrap tabular-nums xl:table-cell',
+            cell: (invoice) => formatMoney(invoice.grand_total),
+        },
+    ];
 
     return (
         <div className="space-y-6">
-            <PageBanner
+            <ResourceTable
                 eyebrow="Kasir"
                 title="Antrean Pengambilan"
-                description="Pesanan lunas yang menunggu pengambilan pelanggan."
-            />
-            <Card>
-                <CardBody>
-                    {query.isLoading ? (
-                        <div className="flex justify-center py-10">
-                            <Spinner className="text-brand-primary h-6 w-6" />
-                        </div>
-                    ) : query.isError ? (
-                        <EmptyState
-                            title="Antrean pengambilan gagal dimuat"
-                            description="Periksa koneksi lalu coba lagi."
-                            action={
-                                <Button variant="secondary" onClick={() => query.refetch()}>
-                                    Coba lagi
-                                </Button>
-                            }
+                description="Pesanan lunas yang menunggu pengambilan atau sudah diambil pelanggan."
+                queryKey={['cashier', 'pickup', pickupStatus, trimmedSearch]}
+                queryFn={({ page, sort, direction }) =>
+                    api.invoices({
+                        page,
+                        sort,
+                        direction,
+                        status: 2,
+                        pickup_status: pickupStatus,
+                        search: trimmedSearch === '' ? undefined : trimmedSearch,
+                    })
+                }
+                columns={columns}
+                actions={(invoice) => (
+                    <>
+                        {invoice.pickup_status === 0 ? (
+                            <Button
+                                size="sm"
+                                loading={pickup.isPending && pickup.variables?.id === invoice.id}
+                                onClick={() => openConfirm(invoice)}
+                            >
+                                Tandai diambil
+                            </Button>
+                        ) : null}
+                        <Link
+                            className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                            to={`/orders/${invoice.id}/receipt`}
+                        >
+                            Nota
+                        </Link>
+                    </>
+                )}
+                cardActions={
+                    <div className="grid w-full gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
+                        <Input
+                            label="Cari invoice atau pelanggan"
+                            placeholder="Nomor invoice, nama, atau telepon..."
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
                         />
-                    ) : (
-                        <>
-                            <Table>
-                                <TableHead>
-                                    <TableRow>
-                                        <TableHeaderCell>Invoice</TableHeaderCell>
-                                        <TableHeaderCell className="hidden sm:table-cell">Pelanggan</TableHeaderCell>
-                                        <TableHeaderCell className="text-right">Dibayar</TableHeaderCell>
-                                        <TableHeaderCell className="bg-light-surface border-light-border lg:sticky lg:right-0 border-l dark:border-surface-300 dark:bg-surface-700">
-                                            Aksi
-                                        </TableHeaderCell>
-                                    </TableRow>
-                                </TableHead>
-                                <TableBody>
-                                    {invoices.length === 0 ? (
-                                        <TableEmpty colSpan={4}>Belum ada pesanan menunggu pengambilan.</TableEmpty>
-                                    ) : (
-                                        invoices.map((invoice) => (
-                                            <TableRow key={invoice.id}>
-                                                <TableCell>{invoice.invoice_number}</TableCell>
-                                                <TableCell className="hidden sm:table-cell">
-                                                    {invoice.customer?.name ?? '-'}
-                                                </TableCell>
-                                                <TableCell className="text-right tabular-nums whitespace-nowrap">
-                                                    {formatMoney(invoice.grand_total)}
-                                                </TableCell>
-                                                <TableCell className="bg-light-surface border-light-border lg:sticky lg:right-0 border-l dark:border-surface-300 dark:bg-surface-700">
-                                                    <Button
-                                                        size="sm"
-                                                        loading={pickup.isPending}
-                                                        onClick={() => pickup.mutate(invoice.id)}
-                                                    >
-                                                        Tandai diambil
-                                                    </Button>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-                            <div className="mt-4">
-                                <Pagination
-                                    page={query.data?.meta.current_page ?? 1}
-                                    lastPage={query.data?.meta.last_page ?? 1}
-                                    total={query.data?.meta.total}
-                                    perPage={query.data?.meta.per_page}
-                                    onPageChange={setPage}
-                                />
+                        <Select
+                            label="Status pengambilan"
+                            value={String(pickupStatus)}
+                            onChange={(event) => setPickupStatus(event.target.value === '1' ? 1 : 0)}
+                        >
+                            <option value="0">Belum Diambil</option>
+                            <option value="1">Sudah Diambil</option>
+                        </Select>
+                    </div>
+                }
+                emptyMessage={
+                    pickupStatus === 1
+                        ? 'Belum ada riwayat pesanan yang sudah diambil.'
+                        : 'Belum ada pesanan menunggu pengambilan.'
+                }
+            />
+
+            <Modal
+                open={confirmTarget !== null}
+                onClose={() => setConfirmTarget(null)}
+                size="sm"
+                title="Konfirmasi Pengambilan"
+                description={confirmTarget?.invoice_number}
+                footer={
+                    <>
+                        <Button variant="secondary" onClick={() => setConfirmTarget(null)}>
+                            Batal
+                        </Button>
+                        <Button
+                            loading={pickup.isPending}
+                            onClick={() => {
+                                if (!confirmTarget) {
+                                    return;
+                                }
+
+                                if (isPickupInFuture(pickupAt)) {
+                                    setNotice({
+                                        message: 'Waktu pengambilan tidak boleh di masa depan.',
+                                        tone: 'error',
+                                    });
+
+                                    return;
+                                }
+
+                                pickup.mutate({ id: confirmTarget.id, pickupAt });
+                            }}
+                        >
+                            Konfirmasi Diambil
+                        </Button>
+                    </>
+                }
+            >
+                {confirmTarget ? (
+                    <div className="space-y-4">
+                        <dl className="border-light-border bg-light-surface-2 dark:border-surface-300 dark:bg-surface-600 space-y-2 rounded-xl border px-4 py-3 text-sm">
+                            <div className="flex justify-between gap-4">
+                                <dt className="text-light-muted-strong dark:text-gray-400">Pelanggan</dt>
+                                <dd className="text-right font-medium">
+                                    {confirmTarget.customer?.name ?? '-'}
+                                </dd>
                             </div>
-                        </>
-                    )}
-                </CardBody>
-            </Card>
-            {notice ? <Toast message={notice} onClose={() => setNotice(null)} /> : null}
+                            {confirmTarget.customer?.phone ? (
+                                <div className="flex justify-between gap-4">
+                                    <dt className="text-light-muted-strong dark:text-gray-400">Telepon</dt>
+                                    <dd className="text-right">{confirmTarget.customer.phone}</dd>
+                                </div>
+                            ) : null}
+                            <div className="flex justify-between gap-4">
+                                <dt className="text-light-muted-strong dark:text-gray-400">Total Lunas</dt>
+                                <dd className="text-right font-semibold tabular-nums">
+                                    {formatMoney(confirmTarget.grand_total)}
+                                </dd>
+                            </div>
+                        </dl>
+                        <Input
+                            label="Waktu pengambilan"
+                            type="datetime-local"
+                            max={defaultPickupAt()}
+                            hint="Kosongkan untuk memakai waktu saat ini."
+                            value={pickupAt}
+                            onChange={(event) => setPickupAt(event.target.value)}
+                        />
+                    </div>
+                ) : null}
+            </Modal>
+
+            {notice ? (
+                <Toast message={notice.message} tone={notice.tone} onClose={() => setNotice(null)} />
+            ) : null}
         </div>
     );
 }

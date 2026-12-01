@@ -10,6 +10,7 @@ use App\Modules\Identity\Http\Requests\StoreUserRequest;
 use App\Modules\Identity\Http\Requests\UpdateUserRequest;
 use App\Modules\Identity\Http\Resources\UserResource;
 use App\Services\UserService;
+use App\Support\Sorting;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -31,7 +32,13 @@ final class UserController extends Controller
 
         $search = trim($request->string('search')->toString());
 
-        $users = User::query()
+        $sort = Sorting::resolve(
+            $request->only(['sort', 'direction']),
+            $actor->role,
+            ['name', 'username', 'email', 'role', 'is_active', 'branch_id', 'created_at']
+        );
+
+        $query = User::query()
             ->with('branch')
             ->when($actor->role === 'manager', function (Builder $query) use ($actor): void {
                 $query->where('branch_id', $actor->branch_id)
@@ -50,12 +57,15 @@ final class UserController extends Controller
             ->when(
                 $request->filled('role'),
                 fn (Builder $query) => $query->where('role', $request->string('role')->toString())
-            )
-            ->orderBy('name')
-            ->paginate(15)
-            ->withQueryString();
+            );
 
-        return UserResource::collection($users);
+        if ($sort === null) {
+            $query->orderBy('name');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return UserResource::collection($query->paginate(20)->withQueryString());
     }
 
     public function show(User $user): JsonResponse
@@ -96,6 +106,23 @@ final class UserController extends Controller
         }
 
         $updated = $service->updateUser($user, $request->validated(), $actor);
+
+        return response()->json([
+            'user' => new UserResource($updated->loadMissing('branch')),
+        ]);
+    }
+
+    public function status(User $user, UserService $service): JsonResponse
+    {
+        Gate::authorize('update', $user);
+
+        $actor = request()->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $updated = $service->toggleUserStatus($user, $actor);
 
         return response()->json([
             'user' => new UserResource($updated->loadMissing('branch')),

@@ -11,11 +11,12 @@ use App\Models\MaterialBranchStock;
 use App\Models\ProductCategory;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Str;
 use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
 
 class MaterialAdjustmentApiTest extends TestCase
 {
+    use CreatesBranchesAndUsers;
     use RefreshDatabase;
 
     private Branch $branchOne;
@@ -559,22 +560,6 @@ class MaterialAdjustmentApiTest extends TestCase
             ->where('material_id', $this->materialA->id)
             ->where('branch_id', $this->branchOne->id)
             ->update(['current_stock' => $value]);
-    }
-
-    private function branch(string $name): Branch
-    {
-        return Branch::create([
-            'name' => $name,
-            'code' => Str::upper(Str::random(6)),
-        ]);
-    }
-
-    private function user(string $role, ?Branch $branch): User
-    {
-        return User::factory()->create([
-            'role' => $role,
-            'branch_id' => $branch?->id,
-        ]);
     }
 
     private function stock(Material $material, Branch $branch, float $current, float $minimum): MaterialBranchStock

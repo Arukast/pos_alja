@@ -4,15 +4,19 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\Expense;
 use App\Models\User;
+use App\Modules\Sales\Queries\ExpenseList;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
+use Tests\Traits\CreatesBranchesAndUsers;
 
 class ExpenseApiTest extends TestCase
 {
+    use CreatesBranchesAndUsers;
     use RefreshDatabase;
 
     private Branch $branchOne;
@@ -46,7 +50,7 @@ class ExpenseApiTest extends TestCase
     public function test_cashier_sees_only_own_branch_expenses(): void
     {
         $response = $this->actingAs($this->cashier)
-            ->getJson('/api/v1/expenses')
+            ->getJson('/api/v1/expenses?sort=incurred_at&direction=desc')
             ->assertOk();
 
         $descriptions = collect($response->json('data'))->pluck('description')->all();
@@ -102,7 +106,6 @@ class ExpenseApiTest extends TestCase
         $this->actingAs($this->cashier)
             ->postJson('/api/v1/expenses', [
                 'amount' => 12500,
-                'type' => 'laba',
                 'incurred_at' => now()->toDateString(),
                 'description' => 'Cleaning supplies',
                 'category' => 'Supplies',
@@ -118,14 +121,80 @@ class ExpenseApiTest extends TestCase
         ]);
     }
 
-    public function test_non_cashier_cannot_record_an_expense(): void
+    public function test_cashier_expense_writes_create_audit_with_money_string(): void
     {
-        foreach ([$this->owner, $this->manager, $this->production] as $user) {
+        $date = now()->toDateString();
+
+        $response = $this->actingAs($this->cashier)
+            ->postJson('/api/v1/expenses', [
+                'amount' => 25000,
+                'incurred_at' => $date,
+                'description' => 'Cleaning supplies',
+                'category' => 'Supplies',
+            ])
+            ->assertCreated();
+
+        $expenseId = (string) $response->json('expense.id');
+
+        $log = ActivityLog::query()
+            ->where('action', 'CREATE')
+            ->where('model_type', Expense::class)
+            ->where('model_id', $expenseId)
+            ->firstOrFail();
+
+        $this->assertSame($this->cashier->id, $log->user_id);
+        $this->assertSame($this->cashier->username, $log->username);
+        $this->assertSame('cashier', $log->role);
+        $this->assertSame($this->branchOne->id, $log->branch_id);
+
+        $this->assertSame('25000.00', $log->payload['amount']);
+        $this->assertSame('Cash', $log->payload['payment_method']);
+        $this->assertSame('Supplies', $log->payload['category']);
+        $this->assertSame($date, $log->payload['incurred_at']);
+        $this->assertSame('Cleaning supplies', $log->payload['description']);
+
+        $this->assertSame(1, ActivityLog::query()
+            ->where('model_type', Expense::class)
+            ->where('model_id', $expenseId)
+            ->count());
+    }
+
+    public function test_unauthorized_and_invalid_expense_writes_do_not_write_audit(): void
+    {
+        $date = now()->toDateString();
+
+        $this->postJson('/api/v1/expenses', [
+            'amount' => 10000,
+            'incurred_at' => $date,
+        ])->assertUnauthorized();
+
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/expenses', [
+                'amount' => 10000,
+                'incurred_at' => $date,
+            ])
+            ->assertUnprocessable();
+
+        $this->actingAs($this->cashier)
+            ->postJson('/api/v1/expenses', [
+                'amount' => 0,
+                'incurred_at' => $date,
+            ])
+            ->assertUnprocessable();
+
+        $this->assertDatabaseCount('activity_logs', 0);
+    }
+
+    public function test_production_and_designer_cannot_record_an_expense(): void
+    {
+        $designer = $this->user('designer', $this->branchOne);
+
+        foreach ([$this->production, $designer] as $user) {
             $this->actingAs($user)
                 ->postJson('/api/v1/expenses', [
                     'amount' => 10000,
-                    'type' => 'laba',
                     'incurred_at' => now()->toDateString(),
+                    'category' => 'Supplies',
                 ])
                 ->assertForbidden();
         }
@@ -136,27 +205,126 @@ class ExpenseApiTest extends TestCase
         $this->actingAs($this->cashier)
             ->postJson('/api/v1/expenses', [
                 'amount' => 0,
-                'type' => 'laba',
                 'incurred_at' => now()->toDateString(),
             ])
             ->assertStatus(422)
             ->assertJsonValidationErrors('amount');
     }
 
-    private function branch(string $name): Branch
+    public function test_expense_list_rejects_unknown_sort_column(): void
     {
-        return Branch::create([
-            'name' => $name,
-            'code' => Str::upper(Str::random(6)),
-        ]);
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?sort=not_a_column')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
     }
 
-    private function user(string $role, ?Branch $branch): User
+    public function test_expense_list_rejects_invalid_direction(): void
     {
-        return User::factory()->create([
-            'role' => $role,
-            'branch_id' => $branch?->id,
-        ]);
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?sort=description&direction=sideways')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('direction');
+    }
+
+    public function test_expense_list_sorts_by_allowed_column_in_both_directions(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?sort=description')
+            ->assertOk()
+            ->assertJsonPath('data.0.description', 'Ink');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?sort=description&direction=desc')
+            ->assertOk()
+            ->assertJsonPath('data.0.description', 'Paper');
+    }
+
+    public function test_expense_amount_sort_is_restricted_for_roles_that_cannot_see_it(): void
+    {
+        try {
+            app(ExpenseList::class)->paginate($this->production, ['sort' => 'amount']);
+            $this->fail('A production user must not be able to sort by expense amount.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('sort', $exception->errors());
+        }
+
+        $this->actingAs($this->cashier)
+            ->getJson('/api/v1/expenses?sort=amount')
+            ->assertOk();
+    }
+
+    public function test_expense_list_is_paginated_at_twenty_per_page(): void
+    {
+        for ($index = 1; $index <= 21; $index++) {
+            $this->expense($this->branchOne, sprintf('Expense %02d', $index), 10000, now()->toDateString());
+        }
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?branch_id='.$this->branchOne->id)
+            ->assertOk()
+            ->assertJsonPath('meta.per_page', 20)
+            ->assertJsonPath('meta.total', 22)
+            ->assertJsonCount(20, 'data');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?branch_id='.$this->branchOne->id.'&page=2')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+    }
+
+    public function test_voided_expense_remains_in_the_list(): void
+    {
+        $expense = $this->expense($this->branchOne, 'Voided', 25000, now()->toDateString());
+        $expense->voided_at = now();
+        $expense->save();
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?branch_id='.$this->branchOne->id)
+            ->assertOk()
+            ->assertJsonFragment(['id' => $expense->id, 'description' => 'Voided']);
+    }
+
+    public function test_expense_resource_has_payment_method_and_void_fields_without_type(): void
+    {
+        $response = $this->actingAs($this->cashier)
+            ->postJson('/api/v1/expenses', [
+                'amount' => 12500,
+                'incurred_at' => now()->toDateString(),
+                'category' => 'Salary',
+                'payment_method' => 'Cash',
+            ])
+            ->assertCreated();
+
+        $this->assertArrayNotHasKey('type', $response->json('expense'));
+        $this->assertSame('Cash', $response->json('expense.payment_method'));
+        $this->assertNull($response->json('expense.voided_at'));
+        $this->assertNull($response->json('expense.void_reason'));
+    }
+
+    public function test_expense_list_rejects_type_sort_and_allows_payment_method_sort(): void
+    {
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/expenses?sort=type')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('sort');
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/expenses?sort=payment_method&direction=asc')
+            ->assertOk();
+    }
+
+    public function test_incurred_at_is_returned_as_date_only(): void
+    {
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/expenses', [
+                'amount' => 10000,
+                'incurred_at' => '2026-05-12 17:45:00',
+                'category' => 'Rent',
+                'branch_id' => $this->branchOne->id,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('expense.incurred_at', '2026-05-12');
     }
 
     private function expense(Branch $branch, string $description, int $amount, string $date): Expense
@@ -167,7 +335,6 @@ class ExpenseApiTest extends TestCase
             'amount' => $amount,
             'description' => $description,
             'cashier_name' => 'Cashier Account',
-            'type' => 'laba',
             'category' => 'Supplies',
         ]);
     }

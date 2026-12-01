@@ -61,6 +61,49 @@ export function formatDate(value: string | Date): string {
     }).format(date);
 }
 
+function parseDateTime(value: string): Date | null {
+    // Read the wall clock as-is: backend timestamps may carry a Z offset, and shifting them would invent a timezone.
+    const match = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(value);
+
+    if (!match) {
+        return null;
+    }
+
+    return new Date(
+        Number(match[1]),
+        Number(match[2]) - 1,
+        Number(match[3]),
+        Number(match[4] ?? 0),
+        Number(match[5] ?? 0)
+    );
+}
+
+export function formatDateTime(value: string | Date): string {
+    const date = typeof value === 'string' ? parseDateTime(value) : value;
+
+    if (!date || Number.isNaN(date.getTime())) {
+        return '-';
+    }
+
+    return new Intl.DateTimeFormat('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    }).format(date);
+}
+
+export function toInputDate(value: string | null | undefined): string {
+    if (!value) {
+        return '';
+    }
+
+    const date = parseDate(value);
+
+    return date ? toIsoDate(date) : '';
+}
+
 export function todayIso(): string {
     return toIsoDate(new Date());
 }

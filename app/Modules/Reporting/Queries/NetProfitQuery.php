@@ -8,6 +8,7 @@ use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\WastedMaterial;
+use App\Support\MaterialPricing;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -28,6 +29,7 @@ final class NetProfitQuery
 
         $invoiceQuery = Invoice::query()
             ->with(['customer', 'branch'])
+            ->whereIn('status', [0, 1, 2])
             ->whereBetween('created_date', [$startDate, $endDate]);
 
         $this->scopeBranch($invoiceQuery, $branchId);
@@ -44,12 +46,16 @@ final class NetProfitQuery
 
         $wastedMaterials = $wasteQuery->orderByDesc('logged_at')->get();
         $wasteCost = $wastedMaterials->sum(
-            fn (WastedMaterial $waste): float => (float) $waste->quantity * (float) $waste->material->cost
+            fn (WastedMaterial $waste): float => $waste->material === null
+                ? 0.0
+                : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id)['cost']
         );
 
         $expenseQuery = Expense::query()
+            ->notVoided()
             ->with('branch')
-            ->whereBetween('incurred_at', [$startDate, $endDate]);
+            ->whereDate('incurred_at', '>=', $startDate)
+            ->whereDate('incurred_at', '<=', $endDate);
 
         $this->scopeBranch($expenseQuery, $branchId);
 

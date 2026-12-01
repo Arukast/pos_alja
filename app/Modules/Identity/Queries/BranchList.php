@@ -5,23 +5,43 @@ declare(strict_types=1);
 namespace App\Modules\Identity\Queries;
 
 use App\Models\Branch;
+use App\Support\Sorting;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 final class BranchList
 {
-    public function paginate(?string $search, bool $includeDeleted): LengthAwarePaginator
-    {
-        return Branch::query()
+    /**
+     * @param  array<string, mixed>  $sortFilters
+     */
+    public function paginate(
+        ?string $search,
+        bool $includeDeleted,
+        string $role,
+        array $sortFilters
+    ): LengthAwarePaginator {
+        $sort = Sorting::resolve(
+            $sortFilters,
+            $role,
+            ['name', 'code', 'address', 'phone', 'is_active', 'reseller_discount_percent', 'created_at'],
+            ['reseller_discount_percent' => ['manager', 'cashier', 'designer', 'production']]
+        );
+
+        $query = Branch::query()
             ->when($includeDeleted, fn (Builder $query) => $query->withTrashed())
             ->when($search, function (Builder $query, string $term): void {
                 $query->where(function (Builder $query) use ($term): void {
                     $query->where('name', 'like', "%{$term}%")
                         ->orWhere('code', 'like', "%{$term}%");
                 });
-            })
-            ->orderBy('name')
-            ->paginate(15)
-            ->withQueryString();
+            });
+
+        if ($sort === null) {
+            $query->orderBy('name');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->paginate(20)->withQueryString();
     }
 }

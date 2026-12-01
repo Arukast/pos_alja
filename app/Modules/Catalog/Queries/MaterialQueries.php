@@ -6,6 +6,7 @@ namespace App\Modules\Catalog\Queries;
 
 use App\Models\Material;
 use App\Models\User;
+use App\Support\Sorting;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -13,10 +14,17 @@ use Illuminate\Pagination\LengthAwarePaginator;
 final class MaterialQueries
 {
     /**
-     * @param  array{branch_id?: string|null, search?: string|null, include_deleted?: bool, low_stock?: bool}  $filters
+     * @param  array{branch_id?: string|null, search?: string|null, include_deleted?: bool, low_stock?: bool, sort?: string|null, direction?: string|null}  $filters
      */
     public function paginate(User $actor, array $filters): LengthAwarePaginator
     {
+        $sort = Sorting::resolve(
+            $filters,
+            $actor->role,
+            ['name', 'type', 'dimensions', 'unit', 'is_active', 'cost', 'price', 'created_at'],
+            ['cost' => ['production'], 'price' => ['production']]
+        );
+
         $branchId = $actor->role === 'owner'
             ? ($filters['branch_id'] ?? 'all')
             : $actor->branch_id;
@@ -64,12 +72,38 @@ final class MaterialQueries
             );
         }
 
-        $materials = $query->orderBy('name')->paginate(20)->withQueryString();
+        if ($sort === null) {
+            $query->orderBy('name');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        $materials = $query->paginate(20)->withQueryString();
 
         foreach ($materials->items() as $material) {
             $material->setAttribute('resolved_stock_branch_id', $resolvedBranchId ?? 'all');
         }
 
         return $materials;
+    }
+
+    /**
+     * Counts globally active materials available to the actor's resolved branch.
+     */
+    public function availableCount(User $actor, ?string $requestedBranchId = null): int
+    {
+        $branchId = $actor->role === 'owner' ? $requestedBranchId : $actor->branch_id;
+
+        $resolvedBranchId = is_string($branchId) && $branchId !== '' && $branchId !== 'all'
+            ? $branchId
+            : null;
+
+        if ($actor->role !== 'owner' && $resolvedBranchId === null) {
+            return 0;
+        }
+
+        $query = Material::query()->availableInBranch($resolvedBranchId);
+
+        return $query->count();
     }
 }
