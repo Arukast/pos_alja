@@ -7,7 +7,7 @@
 
 ## Summary
 
-Sprint Review 1 Sales acceptance, superseded in part by the customer-management change (2026-11-27): Pesanan Baru is search-first and customers are managed on one shared `/customers` page (owner/manager/designer write, cashier read-only). A customer carries one or more institution labels and the chosen label is snapshotted on the invoice; institution is required while phone, email, and address remain optional. Designer item configuration follows Product -> Material -> Finishing -> Display. Cashiers record petty-cash expenses only; the money-free production ticket and the 80 mm payment receipt are the print outputs, and the A4 PDF format belongs to report export (FR24).
+Sprint Review 1 Sales acceptance, superseded in part by the customer-management change (2026-11-27): Pesanan Baru is search-first and customers are managed on one shared `/customers` page (owner/manager/designer write, cashier read-only). A customer carries one or more institution labels and the chosen label is snapshotted on the invoice; institution is required while phone, email, and address remain optional. Designer item configuration follows Product -> Material -> Finishing -> Display. Cashiers record operational expenses in any category with `payment_method = Cash`; the money-free production ticket and the 80 mm payment receipt are the print outputs, and the A4 PDF format belongs to report export (FR24).
 
 | ID | Module | Roles |
 | :--- | :--- | :--- |
@@ -24,7 +24,7 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
 | FR11 | Pembayaran | Kasir |
 | FR12 | Pembayaran | Kasir |
 | FR13 | Pembayaran | Kasir, Owner, Branch Manager, Designer |
-| FR14 | Pengeluaran | Owner, Branch Manager |
+| FR14 | Pengeluaran | Owner, Branch Manager, Kasir |
 | FR15 | Inventaris | Owner, Branch Manager |
 | FR16 | Inventaris | Produksi |
 | FR17 | Inventaris | Owner, Branch Manager, Produksi |
@@ -226,15 +226,17 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
 - **Traceability:** NFR4, PB-04.
 
 ### FR14 Record operational expenses
-- **Requirement:** Owner, Branch Manager, and Cashier SHALL record branch operational expenses. A cashier SHALL create only the `Petty Cash` category.
-- **Status:** Built (2026-11-30).
+- **Requirement:** Owner, Branch Manager, and Cashier SHALL record branch operational expenses. Every non-voided row is an operating expense; there is no capital/operating split. A cashier is limited to `payment_method = Cash` (sent or defaulted) and may use any category.
+- **Status:** Built (2026-11-30; accounting fixes 2026-12-01).
 - **Acceptance criteria:**
-  - Fields: amount, type (`modal` or `laba`), incurred date, category, description.
-  - Categories are a fixed list (`App\Support\ExpenseCategory`): `Petty Cash`, `Salary`, `Supplies`, `Maintenance`, `Utilities`, `Office`, `Other`. Any value outside the list returns 422. The SPA displays these as `Kas Kecil`, `Gaji`, `Perlengkapan`, `Perawatan`, `Listrik & Air`, `Operasional Kantor`, `Lainnya` without changing the stored or transported value.
-  - A cashier must send `category = Petty Cash`; any other value returns 422. Owner and Branch Manager may send any listed category and an omitted category is stored as `Office`.
+  - Fields: amount, incurred date, category, payment method, description. `expenses.type` is removed; an extra `type` key on a request is ignored. `payment_method` is `Cash`, `Transfer`, or `QRIS`, defaulting to `Cash`. A cashier sending anything other than `Cash` returns 422; owner and manager may send any of the three.
+  - Categories are a fixed list (`App\Support\ExpenseCategory`): `Salary`, `Supplies`, `Maintenance`, `Utilities`, `Office`, `Rent`, `Transport`, `Marketing`, `Other`. `Petty Cash` is not a category. Any value outside the list returns 422. The SPA displays these as `Gaji`, `Perlengkapan`, `Perawatan`, `Listrik & Air`, `Operasional Kantor`, `Sewa`, `Transport`, `Pemasaran`, `Lainnya` without changing the stored or transported value.
+  - An owner or manager may omit `category` (stored as `Office`); a cashier must send a category.
   - An owner must send `branch_id`; a manager or cashier writes to their own branch and an explicit other branch returns 403. A branchless manager or cashier is denied.
-  - The expense stores the actor's name snapshot in `expenses.cashier_name` and returns it as `cashier_name`; there is no `recorded_by_name` column.
-  - The write is audited and broadcasts `OrderUpdated`.
+  - The expense stores the actor's name snapshot in `expenses.cashier_name` and returns it as `cashier_name`; there is no `recorded_by_name` or `expenses.user_id` column.
+  - An owner may void an expense in any branch and a manager in their own branch; designer, cashier, and production are denied with 403. `POST /api/v1/expenses/{expense}/void` requires a trimmed `reason` of 3-255 characters; a second void returns 422 `Pengeluaran sudah dibatalkan.`. The action locks the row inside a transaction, writes a `VOID_EXPENSE` audit row with before/after snapshots, and broadcasts `OrderUpdated` after commit. The create is audited as `CREATE` and broadcasts `OrderUpdated` as before.
+  - A voided row stays in `GET /expenses` with a `Dibatalkan` badge and is excluded from net profit, the expenses report (total, `by_category`, `by_payment_method`, list), the dashboard expense slices and `stats.expenses_today`, and both exports.
+  - Expenses are recognized on a cash basis at `incurred_at` (date-only). There is no accrual, payable, prepaid, or period close; voiding a past-period expense changes that period's totals, with the audit trail as the control.
 - **Traceability:** NFR3, PB-04.
 
 ---
@@ -484,3 +486,4 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
 | 2026-11-28 | Pembelian material cost | FR15 fresh purchases write each line's positive `unit_cost` to the purchasing branch's `material_branch_stock.cost` override in the purchase transaction (last positive line wins, zero skipped, replay writes no cost; global `materials.cost` stays unchanged as the fallback); FR6 Owner/Manager Bahan & Stok show the non-blocking cost note and Manager gains a read-only `Harga` column from the existing `price`, with no new API field or money exposure for other roles. The earlier operating-expense separation decision in `docs/requirements/sprint-review-2.md` is superseded. |
 | 2026-11-28 | Branch-scoped catalog | FR6 products carry `branch_id` (Owner writes any branch, Manager creates/edits own branch, delete/restore and all copies Owner-only); material money is resolved from per-branch `material_branch_stock.price`/`cost` with global fallback; new branch-price and copy endpoints with audit on every write; FR8 customer create warns on a suspected duplicate name/phone. The B4 pricing-table drop is deliberately not reversed by restoring those tables. |
 | 2026-11-30 | Operations completion | FR8/FR13 drop the A4 customer invoice print (the money-free production ticket and the 80 mm receipt remain; A4 is report export only); FR10 implemented with `design_status`/`design_approved_at`, customer approval, designer forward-plus-revision transitions, owner/manager override, `DESIGN_STATUS` audit, and `GET /design/queue`; FR14 opens expense creation to Owner/Manager/Cashier with a fixed category list and Petty Cash-only cashiers; FR19 priority `0`-`5` with `priority DESC, deadline ASC (nulls last), created_at` ordering, an actionable/waiting split, `waiting_payment`/`waiting_design` summary counts, and cancelled rows excluded; FR20 adds the DP gate on every production write and the design gate on start; FR21 propagates pickup to every order and accepts an optional datetime; FR27 adds Phase 1 invoice cancellation (invoice status `3`, order status `4`, no refunds yet) and FR28 the follow-up flag. |
+| 2026-12-01 | Expense accounting fixes | FR14 drops `expenses.type` and the capital/operating split, replaces `Petty Cash` with a nine-category English list, adds a separate `payment_method` (`Cash` default, cashier `Cash` only), and adds an audited branch-scoped void path whose rows stay in the history list but leave every aggregate; reports gain `by_payment_method` and exports a `Metode` column and summary; expenses are recorded cash-basis at `incurred_at`. |
