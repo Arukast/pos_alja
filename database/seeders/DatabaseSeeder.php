@@ -310,7 +310,7 @@ class DatabaseSeeder extends Seeder
                     'requires_design' => $productModels[$sample['product']]->requires_design,
                     'design_status' => 2,
                     'design_approved_at' => $productModels[$sample['product']]->requires_design ? $referenceDay : null,
-                    'priority' => ($index * 3) % 6,
+                    'priority' => (($index * 3) % 5) + 1,
                 ]
             );
 

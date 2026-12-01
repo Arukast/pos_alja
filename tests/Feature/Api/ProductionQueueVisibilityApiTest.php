@@ -287,7 +287,7 @@ class ProductionQueueVisibilityApiTest extends TestCase
             'is_manual_price' => false,
             'requires_design' => $requiresDesign,
             'design_status' => $designStatus,
-            'priority' => 0,
+            'priority' => 1,
         ]);
     }
 }

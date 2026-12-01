@@ -214,7 +214,7 @@ final class UpdateInvoiceItems
                     'design_approved_at' => $unchanged ? $existingOrder->design_approved_at : null,
                     'priority' => array_key_exists('priority', $item)
                         ? (int) $item['priority']
-                        : ($unchanged ? (int) $existingOrder->priority : 0),
+                        : ($unchanged ? (int) $existingOrder->priority : 1),
                 ];
                 $subtotal += (float) $quote['subtotal'];
                 $totalCost += (float) $quote['cost'];

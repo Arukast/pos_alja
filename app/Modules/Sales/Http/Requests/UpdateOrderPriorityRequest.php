@@ -19,7 +19,7 @@ final class UpdateOrderPriorityRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'priority' => ['required', 'integer', 'min:0', 'max:5'],
+            'priority' => ['required', 'integer', 'min:1', 'max:5'],
         ];
     }
 }
