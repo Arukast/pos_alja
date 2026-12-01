@@ -14,9 +14,10 @@ import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
-import { formatDate } from '../../lib/dates';
+import { formatDate, formatDateTime } from '../../lib/dates';
 import { paymentMethodLabel, paymentTypeLabel } from '../../lib/labels';
 import { formatMoney, formatQuantity, quantityDiscountLabel } from '../../lib/money';
+import { latestPayment, receiptTotals, sortedPayments } from '../../lib/receipt';
 import { selectedAttributeNames } from './attributeOptions';
 import { designSummary } from './designSummary';
 import { editEligibility } from './editEligibility';
@@ -199,6 +200,9 @@ export function DesignerOrdersPage() {
     const handleStatusChange = (value: string) => setStatusFilter(value);
 
     const detail = detailQuery.data?.invoice;
+    const totals = detail ? receiptTotals(detail) : null;
+    const payments = detail ? sortedPayments(detail) : [];
+    const payment = detail ? latestPayment(detail) : null;
 
     return (
         <div className="space-y-6">
@@ -316,31 +320,25 @@ export function DesignerOrdersPage() {
                                     {detail.source === 1 ? 'Online' : 'Offline'}
                                 </dd>
                             </div>
-                            <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Status</dt>
-                                <dd className="mt-0.5 flex flex-wrap gap-2">
-                                    <InvoiceStatusBadge status={detail.status} />
-                                    <PickupStatusBadge status={detail.pickup_status} />
-                                </dd>
-                            </div>
                         </dl>
 
-                        {/* The shared Table sets min-w-full; the important flag lets the scroll region keep columns readable. */}
-                        <Table ariaLabel="Item pesanan" className="min-w-[36rem]!">
+                        <Table ariaLabel="Item pesanan">
                             <TableHead>
                                 <TableRow>
                                     <TableHeaderCell>Item</TableHeaderCell>
-                                    <TableHeaderCell>Status</TableHeaderCell>
                                     <TableHeaderCell className="text-right">Jml</TableHeaderCell>
-                                    <TableHeaderCell className="text-right">Harga satuan</TableHeaderCell>
                                     <TableHeaderCell className="text-right">Subtotal</TableHeaderCell>
                                 </TableRow>
                             </TableHead>
                             <TableBody>
                                 {(detail.orders ?? []).length === 0 ? (
-                                    <TableEmpty colSpan={5}>Belum ada item.</TableEmpty>
+                                    <TableEmpty colSpan={3}>Belum ada item.</TableEmpty>
                                 ) : (
                                     (detail.orders ?? []).map((order) => {
+                                        const primary = order.file_name ?? order.product ?? 'Item';
+                                        const secondary = [order.product, order.material]
+                                            .filter((value) => value && value !== primary)
+                                            .join(' · ');
                                         const dimensions = order.length != null && order.width != null
                                             ? `${formatQuantity(order.length)} x ${formatQuantity(order.width)}`
                                             : formatQuantity(order.area);
@@ -352,10 +350,18 @@ export function DesignerOrdersPage() {
                                         return (
                                             <TableRow key={order.id}>
                                                 <TableCell className="[overflow-wrap:anywhere]">
-                                                    <p className="font-medium">{order.file_name ?? 'Item'}</p>
-                                                    {order.product || order.material ? (
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <span className="font-medium">{primary}</span>
+                                                        <OrderStatusBadge status={order.status} />
+                                                    </div>
+                                                    {order.unit_price != null ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                            {[order.product, order.material].filter(Boolean).join(' · ')}
+                                                            {`${formatQuantity(order.quantity)} x ${formatMoney(order.unit_price)}`}
+                                                        </p>
+                                                    ) : null}
+                                                    {secondary ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {secondary}
                                                         </p>
                                                     ) : null}
                                                     {quantityDiscountLabel(order.quantity_discount_percent) ? (
@@ -377,14 +383,8 @@ export function DesignerOrdersPage() {
                                                         </p>
                                                     ) : null}
                                                 </TableCell>
-                                                <TableCell>
-                                                    <OrderStatusBadge status={order.status} />
-                                                </TableCell>
                                                 <TableCell className="text-right whitespace-nowrap tabular-nums">
                                                     {formatQuantity(order.quantity)}
-                                                </TableCell>
-                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                    {order.unit_price != null ? formatMoney(order.unit_price) : '-'}
                                                 </TableCell>
                                                 <TableCell className="text-right whitespace-nowrap tabular-nums">
                                                     {order.subtotal != null ? formatMoney(order.subtotal) : '-'}
@@ -396,52 +396,54 @@ export function DesignerOrdersPage() {
                             </TableBody>
                         </Table>
 
-                        <Table ariaLabel="Pembayaran">
-                            <TableHead>
-                                <TableRow>
-                                    <TableHeaderCell>Jumlah</TableHeaderCell>
-                                    <TableHeaderCell>Metode</TableHeaderCell>
-                                    <TableHeaderCell>Jenis</TableHeaderCell>
-                                    <TableHeaderCell>Kasir</TableHeaderCell>
-                                    <TableHeaderCell>Waktu</TableHeaderCell>
-                                </TableRow>
-                            </TableHead>
-                            <TableBody>
-                                {(detail.payments ?? []).length === 0 ? (
-                                    <TableEmpty colSpan={5}>Belum ada pembayaran.</TableEmpty>
-                                ) : (
-                                    (detail.payments ?? []).map((payment) => (
-                                        <TableRow key={payment.id}>
-                                            <TableCell className="whitespace-nowrap tabular-nums">
-                                                {formatMoney(payment.amount)}
-                                            </TableCell>
-                                            <TableCell>{paymentMethodLabel(payment.payment_method || '-')}</TableCell>
-                                            <TableCell>{paymentTypeLabel(payment.type)}</TableCell>
-                                            <TableCell>{payment.cashier_name || '-'}</TableCell>
-                                            <TableCell className="whitespace-nowrap">
-                                                {payment.created_at ? formatDate(payment.created_at) : '-'}
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
-                                )}
-                            </TableBody>
-                        </Table>
+                        <div className="border-light-border dark:border-surface-300 space-y-0.5 border-t pt-3 text-sm">
+                            {totals ? (
+                                <>
+                                    {([
+                                        ['Harga Jual', totals.hargaJual],
+                                        ['Diskon', totals.diskon],
+                                        ['Total', totals.total],
+                                        ['DP', totals.dp],
+                                        ['Sisa', totals.sisa],
+                                    ] as const).map(([label, value]) => (
+                                        <p key={label} className="flex justify-between gap-2">
+                                            <span>{label}</span>
+                                            <span className="text-right font-semibold whitespace-nowrap tabular-nums">{value}</span>
+                                        </p>
+                                    ))}
+                                </>
+                            ) : null}
+                        </div>
 
-                        <div className="border-light-border dark:border-surface-300 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                                <span className="text-light-muted-strong dark:text-gray-400">
-                                    Diskon: {formatMoney(detail.discount)}
-                                </span>
-                                <span className="text-light-muted-strong dark:text-gray-400">
-                                    DP: {formatMoney(detail.dp_amount)}
-                                </span>
-                                <span className="text-light-muted-strong dark:text-gray-400">
-                                    Sisa tagihan: {formatMoney(detail.accounts_receivable)}
-                                </span>
-                            </div>
-                            <span className="text-base font-bold tabular-nums">
-                                Total: {formatMoney(detail.grand_total)}
-                            </span>
+                        <div className="border-light-border dark:border-surface-300 space-y-2 border-t pt-3 text-sm">
+                            {payments.length === 0 ? (
+                                <p>Belum ada pembayaran.</p>
+                            ) : (
+                                <>
+                                    {payment ? (
+                                        <p className="text-light-muted-strong dark:text-gray-400">
+                                            {`Pembayaran: ${paymentMethodLabel(payment.payment_method)} · ${paymentTypeLabel(payment.type)} · ${formatMoney(payment.amount)} · ${payment.cashier_name || '-'} · ${payment.created_at ? formatDateTime(payment.created_at) : '-'}`}
+                                        </p>
+                                    ) : null}
+                                    {payments.length > 1 ? (
+                                        <details className="border-light-border dark:border-surface-300 rounded-lg border px-3 py-2">
+                                            <summary className="cursor-pointer font-medium">Riwayat pembayaran ({payments.length})</summary>
+                                            <ul className="text-light-muted-strong mt-2 space-y-1 dark:text-gray-400">
+                                                {payments.filter((item) => item.id !== payment?.id).map((item) => (
+                                                    <li key={item.id}>
+                                                        {`${paymentMethodLabel(item.payment_method)} · ${paymentTypeLabel(item.type)} · ${formatMoney(item.amount)} · ${item.cashier_name || '-'} · ${item.created_at ? formatDateTime(item.created_at) : '-'}`}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </details>
+                                    ) : null}
+                                </>
+                            )}
+                        </div>
+
+                        <div className="border-light-border dark:border-surface-300 flex flex-wrap items-center gap-2 border-t pt-3">
+                            <InvoiceStatusBadge status={detail.status} />
+                            <PickupStatusBadge status={detail.pickup_status} />
                         </div>
                     </div>
                 )}
