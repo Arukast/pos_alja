@@ -30,6 +30,9 @@ export function CashierExpensesPage() {
                         {expenseCategoryLabel(expense.category)}
                     </span>
                     <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                        {paymentMethodLabel(expense.payment_method)}
+                    </span>
+                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
                         {expense.description ?? '-'}
                     </span>
                 </>
