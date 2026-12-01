@@ -17,14 +17,20 @@ const tones: Record<BadgeTone, string> = {
 export function Badge({
     tone = 'neutral',
     className,
+    title,
+    ariaLabel,
     children,
 }: {
     tone?: BadgeTone;
     className?: string;
+    title?: string;
+    ariaLabel?: string;
     children: ReactNode;
 }) {
     return (
         <span
+            title={title}
+            aria-label={ariaLabel}
             className={cn(
                 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold',
                 tones[tone],

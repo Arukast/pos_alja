@@ -8,6 +8,8 @@ import {
     paymentTypeLabel,
     ledgerTypeLabel,
     listCardTitle,
+    priorityLabel,
+    priorityTone,
     roleLabel,
     roleTone,
     usernameLabel,
@@ -115,12 +117,32 @@ describe('paymentTypeLabel', () => {
 
 describe('expenseTypeLabel', () => {
     it('labels every stored expense type', () => {
-        expect(expenseTypeLabel('laba')).toBe('Laba');
+        expect(expenseTypeLabel('laba')).toBe('Operasional');
         expect(expenseTypeLabel('modal')).toBe('Modal');
     });
 
     it('falls back to the input for an unknown type', () => {
         expect(expenseTypeLabel('operational')).toBe('operational');
+    });
+});
+
+describe('priorityLabel', () => {
+    it('maps the stored 0-5 priority to Indonesian bands', () => {
+        expect(priorityLabel(0)).toBe('Normal');
+        expect(priorityLabel(1)).toBe('Rendah');
+        expect(priorityLabel(2)).toBe('Rendah');
+        expect(priorityLabel(3)).toBe('Sedang');
+        expect(priorityLabel(4)).toBe('Tinggi');
+        expect(priorityLabel(5)).toBe('Tinggi');
+    });
+});
+
+describe('priorityTone', () => {
+    it('maps each priority band to a badge tone', () => {
+        expect(priorityTone(0)).toBe('neutral');
+        expect(priorityTone(2)).toBe('info');
+        expect(priorityTone(3)).toBe('warning');
+        expect(priorityTone(5)).toBe('danger');
     });
 });
 
