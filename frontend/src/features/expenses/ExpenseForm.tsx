@@ -1,0 +1,151 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState, type FormEvent } from 'react';
+
+import { api } from '../../api/queries';
+import type { Expense } from '../../api/types';
+import { Button } from '../../components/ui/Button';
+import { Input } from '../../components/ui/Input';
+import { Select } from '../../components/ui/Select';
+import { todayIso } from '../../lib/dates';
+import { errorMessage, mapApiErrors } from '../../lib/errors';
+import { expenseTypeLabel } from '../../lib/labels';
+
+/** Mirrors App\Support\ExpenseCategory::VALUES so the server never rejects an offered option. */
+export const EXPENSE_CATEGORIES = [
+    'Petty Cash',
+    'Salary',
+    'Supplies',
+    'Maintenance',
+    'Utilities',
+    'Office',
+    'Other',
+] as const;
+
+/** Cashiers may only record petty cash; the server enforces the same restriction. */
+export const PETTY_CASH_CATEGORIES: readonly string[] = ['Petty Cash'];
+
+export interface ExpenseFormProps {
+    categories: readonly string[];
+    branches?: ReadonlyArray<{ id: string; name: string }>;
+    defaultBranchId?: string;
+    onSaved?: (expense: Expense) => void;
+}
+
+export function ExpenseForm({ categories, branches, defaultBranchId, onSaved }: ExpenseFormProps) {
+    const queryClient = useQueryClient();
+    const [form, setForm] = useState({
+        amount: '',
+        type: 'laba',
+        category: categories[0] ?? 'Petty Cash',
+        description: '',
+        incurred_at: todayIso(),
+        branch_id: defaultBranchId ?? '',
+    });
+    const [errors, setErrors] = useState<Record<string, string>>({});
+
+    const create = useMutation({
+        mutationFn: () =>
+            api.createExpense({
+                amount: Number(form.amount),
+                type: form.type,
+                category: form.category,
+                description: form.description,
+                incurred_at: form.incurred_at,
+                ...(branches ? { branch_id: form.branch_id } : {}),
+            }),
+        onSuccess: (response) => {
+            void queryClient.invalidateQueries({ queryKey: ['expenses'] });
+            void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            void queryClient.invalidateQueries({ queryKey: ['report', 'expenses'] });
+            setForm((current) => ({ ...current, amount: '', description: '' }));
+            setErrors({});
+            onSaved?.(response.expense);
+        },
+        onError: (error) => {
+            setErrors(mapApiErrors(error));
+        },
+    });
+
+    const submit = (event: FormEvent) => {
+        event.preventDefault();
+        create.mutate();
+    };
+
+    return (
+        <form className="w-full space-y-3" onSubmit={submit}>
+            <div className="grid gap-3 sm:grid-cols-2">
+                <Input
+                    label="Jumlah"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={form.amount}
+                    error={errors.amount}
+                    onChange={(event) => setForm({ ...form, amount: event.target.value })}
+                />
+                <Select
+                    label="Tipe"
+                    value={form.type}
+                    onChange={(event) => setForm({ ...form, type: event.target.value })}
+                >
+                    <option value="laba">{expenseTypeLabel('laba')}</option>
+                    <option value="modal">{expenseTypeLabel('modal')}</option>
+                </Select>
+                <Select
+                    label="Kategori"
+                    required
+                    value={form.category}
+                    error={errors.category}
+                    onChange={(event) => setForm({ ...form, category: event.target.value })}
+                >
+                    {categories.map((category) => (
+                        <option key={category} value={category}>
+                            {category}
+                        </option>
+                    ))}
+                </Select>
+                <Input
+                    label="Tanggal"
+                    type="date"
+                    required
+                    value={form.incurred_at}
+                    error={errors.incurred_at}
+                    onChange={(event) => setForm({ ...form, incurred_at: event.target.value })}
+                />
+                {branches ? (
+                    <Select
+                        label="Cabang pengeluaran"
+                        required
+                        value={form.branch_id}
+                        error={errors.branch_id}
+                        onChange={(event) => setForm({ ...form, branch_id: event.target.value })}
+                    >
+                        <option value="">Pilih cabang</option>
+                        {branches.map((branch) => (
+                            <option key={branch.id} value={branch.id}>
+                                {branch.name}
+                            </option>
+                        ))}
+                    </Select>
+                ) : null}
+                <div className="sm:col-span-2">
+                    <Input
+                        label="Deskripsi"
+                        value={form.description}
+                        error={errors.description}
+                        onChange={(event) => setForm({ ...form, description: event.target.value })}
+                    />
+                </div>
+            </div>
+            {create.isError ? (
+                <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                    {errorMessage(create.error)}
+                </p>
+            ) : null}
+            <Button type="submit" loading={create.isPending}>
+                Catat Pengeluaran
+            </Button>
+        </form>
+    );
+}

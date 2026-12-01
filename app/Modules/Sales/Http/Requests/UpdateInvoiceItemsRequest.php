@@ -62,6 +62,7 @@ final class UpdateInvoiceItemsRequest extends FormRequest
             'items.*.selected_attributes.*' => ['uuid', 'distinct', 'exists:attributes,id'],
             'items.*.attribute_quantities' => ['nullable', 'array'],
             'items.*.attribute_quantities.*' => ['integer:strict', 'min:1', 'max:1000'],
+            'items.*.priority' => ['sometimes', 'integer', 'min:0', 'max:5'],
         ];
     }
 

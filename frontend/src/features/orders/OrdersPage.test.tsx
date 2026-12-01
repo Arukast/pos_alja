@@ -1,0 +1,173 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, it } from 'vitest';
+
+import type { Invoice, Order } from '../../api/types';
+import { AuthProvider } from '../../auth/AuthProvider';
+import { buildFollowUpPayload, FollowUpDialog } from './FollowUpDialog';
+import { cancelEligibility, OrdersPage } from './OrdersPage';
+
+const order = (overrides: Partial<Order> = {}): Order => ({
+    id: 'order-1',
+    product_id: 'p-banner',
+    material_id: 'm-flexy',
+    product: 'Spanduk Flexy',
+    material: 'Flexy',
+    customer_type: 'Reguler',
+    discount_amount: '0.00',
+    file_name: 'spanduk_toko.pdf',
+    notes: null,
+    area: '2.00',
+    width: '2',
+    length: '1',
+    quantity: '1',
+    selected_attributes: [],
+    ordered_at: '2026-11-30',
+    status: 0,
+    pickup_status: 0,
+    requires_design: false,
+    design_status: 2,
+    design_approved_at: null,
+    priority: 0,
+    is_manual_price: false,
+    ...overrides,
+});
+
+const invoice = (overrides: Partial<Invoice> = {}): Invoice => ({
+    id: 'inv-1',
+    invoice_number: 'INV-001',
+    branch: null,
+    customer: { id: 'cust-1', name: 'Toko Sinar', phone: null },
+    designer: null,
+    created_date: '2026-11-30',
+    deadline: null,
+    status: 0,
+    pickup_status: 0,
+    pickup_date: null,
+    follow_up: false,
+    follow_up_note: null,
+    cancelled_at: null,
+    cancel_reason: null,
+    source: 0,
+    discount: '0.00',
+    dp_amount: '0.00',
+    accounts_receivable: '100000.00',
+    grand_total: '100000.00',
+    orders: [order()],
+    ...overrides,
+});
+
+const listKey = ['orders', 'list', '', '', '0', '0', '', '', 1] as const;
+
+function renderOrdersPage(current: Invoice, detailInvoiceId?: string): string {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(listKey, {
+        data: [current],
+        links: { first: null, last: null, prev: null, next: null },
+        meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
+    });
+
+    if (detailInvoiceId) {
+        queryClient.setQueryData(['invoice', 'detail', detailInvoiceId], { invoice: current });
+    }
+
+    return renderToStaticMarkup(
+        <QueryClientProvider client={queryClient}>
+            <AuthProvider>
+                <MemoryRouter>
+                    <OrdersPage initialDetailInvoiceId={detailInvoiceId} />
+                </MemoryRouter>
+            </AuthProvider>
+        </QueryClientProvider>
+    );
+}
+
+describe('OrdersPage cancel action', () => {
+    it('offers cancellation for an unpaid invoice whose orders all wait in the queue', () => {
+        const html = renderOrdersPage(invoice());
+
+        expect(cancelEligibility(invoice())).toEqual({ allowed: true, reason: null });
+        expect(html).toContain('>Batalkan<');
+    });
+
+    it('hides the cancel action and explains why when an order already entered production', () => {
+        const blocked = invoice({ orders: [order({ status: 1 })] });
+        const html = renderOrdersPage(blocked);
+
+        expect(cancelEligibility(blocked)).toEqual({
+            allowed: false,
+            reason: 'Semua pesanan harus masih menunggu produksi.',
+        });
+        expect(html).not.toContain('>Batalkan<');
+        expect(html).toContain('>Terkunci<');
+        expect(html).toContain('title="Semua pesanan harus masih menunggu produksi."');
+    });
+
+    it('hides the cancel action for a paid invoice with a blocking explanation', () => {
+        const paid = invoice({ status: 1 });
+        const html = renderOrdersPage(paid);
+
+        expect(cancelEligibility(paid)).toEqual({
+            allowed: false,
+            reason: 'Hanya invoice yang belum dibayar dapat dibatalkan.',
+        });
+        expect(html).not.toContain('>Batalkan<');
+        expect(html).toContain('>Terkunci<');
+        expect(html).toContain('title="Hanya invoice yang belum dibayar dapat dibatalkan."');
+    });
+});
+
+describe('OrdersPage follow-up toggle', () => {
+    it('sends the flag with a trimmed optional note and omits a blank note', () => {
+        expect(buildFollowUpPayload(true, '  Hubungi besok  ')).toEqual({
+            follow_up: true,
+            follow_up_note: 'Hubungi besok',
+        });
+        expect(buildFollowUpPayload(false, '   ')).toEqual({
+            follow_up: false,
+            follow_up_note: undefined,
+        });
+    });
+
+    it('renders the stored follow-up state and note in the dialog', () => {
+        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const html = renderToStaticMarkup(
+            <QueryClientProvider client={queryClient}>
+                <FollowUpDialog
+                    invoice={invoice({ follow_up: true, follow_up_note: 'Hubungi besok' })}
+                    onClose={() => undefined}
+                />
+            </QueryClientProvider>
+        );
+
+        expect(html).toContain('type="checkbox"');
+        expect(html).toContain('checked=""');
+        expect(html).toContain('Hubungi besok');
+    });
+});
+
+describe('OrdersPage order priority', () => {
+    it('renders a 0-5 priority select for every order with the current value selected', () => {
+        const html = renderOrdersPage(
+            invoice({ orders: [order({ priority: 3 })] }),
+            'inv-1'
+        );
+
+        expect(html).toContain('>Prioritas<');
+        expect(html).toMatch(/<option value="3" selected="">3 Sedang<\/option>/);
+        expect(html).toContain('<option value="0">0 Normal</option>');
+        expect(html).toContain('<option value="5">5 Tinggi</option>');
+    });
+});
+
+describe('OrdersPage filters', () => {
+    it('offers unpaid, cancelled (status 3), and follow-up filters', () => {
+        const html = renderOrdersPage(invoice());
+
+        expect(html).toContain('>Belum lunas<');
+        expect(html).toContain('>Tindak lanjut saja<');
+        expect(html).toContain('<option value="3">Dibatalkan</option>');
+        expect(html).toContain('>Status pembayaran<');
+    });
+});

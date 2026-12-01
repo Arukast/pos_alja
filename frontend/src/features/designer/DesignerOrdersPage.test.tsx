@@ -18,6 +18,10 @@ const invoice: Invoice = {
     status: 0,
     pickup_status: 0,
     pickup_date: null,
+    follow_up: false,
+    follow_up_note: null,
+    cancelled_at: null,
+    cancel_reason: null,
     source: 0,
     discount: '0.00',
     dp_amount: '0.00',
@@ -41,15 +45,19 @@ const invoice: Invoice = {
         ordered_at: '2026-11-27',
         status: 0,
         pickup_status: 0,
+        requires_design: false,
+        design_status: 2,
+        design_approved_at: null,
+        priority: 0,
         is_manual_price: false,
     }],
 };
 
-function renderOrdersPage(): string {
+function renderOrdersPage(currentInvoice: Invoice = invoice): string {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(['invoice', 'detail', null], { invoice });
+    queryClient.setQueryData(['invoice', 'detail', null], { invoice: currentInvoice });
     queryClient.setQueryData(['designer', 'invoices', '', '', '', '', 1], {
-        data: [invoice],
+        data: [currentInvoice],
         links: { first: null, last: null, prev: null, next: null },
         meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
     });
@@ -85,5 +93,46 @@ describe('DesignerOrdersPage', () => {
         const html = renderOrdersPage();
 
         expect(html).toMatch(/<table[^>]*aria-label="Item pesanan"[^>]*class="[^"]*min-w-\[36rem\]!/);
+    });
+
+    it('renders a compact lock badge with the reason in the title for a paid invoice', () => {
+        const html = renderOrdersPage({ ...invoice, status: 2 });
+
+        expect(html).toContain('>Terkunci<');
+        expect(html).toContain('title="lunas"');
+        expect(html).toContain('aria-label="Terkunci: lunas"');
+        expect(html).not.toContain('>Edit<');
+        expect(html).not.toContain('Terkunci —');
+    });
+
+    it('shows a compact lock badge with the dibatalkan reason for a cancelled invoice', () => {
+        const html = renderOrdersPage({
+            ...invoice,
+            status: 3,
+            orders: [{ ...(invoice.orders ?? [])[0], status: 4 }],
+        });
+
+        expect(html).toContain('>Terkunci<');
+        expect(html).toContain('title="dibatalkan"');
+        expect(html).toContain('aria-label="Terkunci: dibatalkan"');
+        expect(html).not.toContain('>Edit<');
+    });
+
+    it('shows the invoice design summary and the maximum priority across its orders', () => {
+        const designInvoice: Invoice = {
+            ...invoice,
+            orders: [
+                { ...(invoice.orders ?? [])[0], id: 'order-1', requires_design: true, design_status: 0, priority: 2 },
+                { ...(invoice.orders ?? [])[0], id: 'order-2', requires_design: true, design_status: 2, priority: 5 },
+            ],
+        };
+
+        const html = renderOrdersPage(designInvoice);
+
+        expect(html).toContain('>Desain<');
+        expect(html).toContain('>Prioritas<');
+        expect(html).toContain('>Menunggu Desain<');
+        expect(html).toContain('>Tinggi<');
+        expect(html).toContain('title="Prioritas 5"');
     });
 });

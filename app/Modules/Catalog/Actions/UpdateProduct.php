@@ -22,7 +22,7 @@ final class UpdateProduct
     ) {}
 
     /**
-     * @param  array{name: string, branch_id?: string, product_category_id: string, selling_unit?: string, price?: string, cost?: string, is_active?: bool, requires_material?: bool, uses_attributes?: bool, material_ids?: array<int, string>, attribute_type_ids?: array<int, string>, attribute_ids?: array<int, string>, tiers?: array<int, array{id?: string, min_qty: int, discount_percent: string}>}  $data
+     * @param  array{name: string, branch_id?: string, product_category_id: string, selling_unit?: string, price?: string, cost?: string, is_active?: bool, requires_material?: bool, requires_design?: bool, uses_attributes?: bool, material_ids?: array<int, string>, attribute_type_ids?: array<int, string>, attribute_ids?: array<int, string>, tiers?: array<int, array{id?: string, min_qty: int, discount_percent: string}>}  $data
      */
     public function execute(Product $product, array $data, User $actor): Product
     {
@@ -56,6 +56,9 @@ final class UpdateProduct
                     'requires_material' => array_key_exists('requires_material', $data)
                         ? (bool) $data['requires_material']
                         : (bool) $product->requires_material,
+                    'requires_design' => array_key_exists('requires_design', $data)
+                        ? (bool) $data['requires_design']
+                        : (bool) $product->requires_design,
                     'uses_attributes' => array_key_exists('uses_attributes', $data)
                         ? (bool) $data['uses_attributes']
                         : (bool) $product->uses_attributes,

@@ -11,9 +11,39 @@ import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Toast, type ToastTone } from '../../components/ui/Toast';
-import { formatDate } from '../../lib/dates';
+import { formatDate, formatDateTime } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { formatMoney } from '../../lib/money';
+
+function toDateTimeLocal(date: Date): string {
+    const pad = (value: number) => String(value).padStart(2, '0');
+
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+        date.getHours()
+    )}:${pad(date.getMinutes())}`;
+}
+
+/** Value for a datetime-local input, defaulting the pickup moment to now. */
+export function defaultPickupAt(): string {
+    return toDateTimeLocal(new Date());
+}
+
+/** Empty means "let the server stamp now"; otherwise send an unambiguous ISO timestamp. */
+export function buildPickupPayload(value: string): { pickup_date: string } | undefined {
+    if (value.trim() === '') {
+        return undefined;
+    }
+
+    return { pickup_date: new Date(value).toISOString() };
+}
+
+export function isPickupInFuture(value: string): boolean {
+    if (value.trim() === '') {
+        return false;
+    }
+
+    return new Date(value).getTime() > Date.now();
+}
 
 /**
  * State notifikasi toast beserta tingkat nadanya.
@@ -29,17 +59,28 @@ interface NoticeState {
  * Kasir dapat mencari invoice lunas, memeriksa status pengambilan, mencetak nota,
  * serta menandai pesanan sebagai sudah diambil melalui dialog konfirmasi tanpa mengubah item pesanan.
  */
-export function CashierPickupPage() {
+export function CashierPickupPage({
+    initialPickupStatus = 0,
+}: {
+    initialPickupStatus?: 0 | 1;
+} = {}) {
     const queryClient = useQueryClient();
     const [search, setSearch] = useState('');
-    const [pickupStatus, setPickupStatus] = useState<0 | 1>(0);
+    const [pickupStatus, setPickupStatus] = useState<0 | 1>(initialPickupStatus);
     const [confirmTarget, setConfirmTarget] = useState<Invoice | null>(null);
+    const [pickupAt, setPickupAt] = useState(defaultPickupAt);
     const [notice, setNotice] = useState<NoticeState | null>(null);
 
     const trimmedSearch = search.trim();
 
+    const openConfirm = (invoice: Invoice) => {
+        setPickupAt(defaultPickupAt());
+        setConfirmTarget(invoice);
+    };
+
     const pickup = useMutation({
-        mutationFn: (invoiceId: string) => api.pickup(invoiceId),
+        mutationFn: ({ id, pickupAt: value }: { id: string; pickupAt: string }) =>
+            api.pickup(id, buildPickupPayload(value)),
         onSuccess: (response) => {
             void queryClient.invalidateQueries({ queryKey: ['cashier', 'pickup'] });
             void queryClient.invalidateQueries({ queryKey: ['cashier', 'invoices'] });
@@ -48,7 +89,9 @@ export function CashierPickupPage() {
             void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             setConfirmTarget(null);
             setNotice({
-                message: `Pesanan ${response.invoice.invoice_number} ditandai sudah diambil.`,
+                message: `Pesanan ${response.invoice.invoice_number} ditandai sudah diambil pada ${formatDateTime(
+                    response.invoice.pickup_date ?? ''
+                )}.`,
                 tone: 'success',
             });
         },
@@ -62,8 +105,23 @@ export function CashierPickupPage() {
         {
             header: 'Invoice',
             sortKey: 'invoice_number',
-            className: 'font-medium',
-            cell: (invoice) => invoice.invoice_number,
+            className: 'font-medium whitespace-nowrap',
+            cell: (invoice) => (
+                <>
+                    {invoice.invoice_number}
+                    <span className="mt-1 block sm:hidden">
+                        <PickupStatusBadge status={invoice.pickup_status} />
+                    </span>
+                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap sm:hidden">
+                        {pickupStatus === 1
+                            ? `Diambil: ${formatDateTime(invoice.pickup_date ?? '')}`
+                            : `Tenggat: ${formatDate(invoice.deadline ?? '-')}`}
+                    </span>
+                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap sm:hidden">
+                        Dibayar: {formatMoney(invoice.grand_total)}
+                    </span>
+                </>
+            ),
         },
         {
             header: 'Pelanggan',
@@ -84,46 +142,21 @@ export function CashierPickupPage() {
             sortKey: pickupStatus === 1 ? 'pickup_date' : 'deadline',
             className: 'hidden md:table-cell',
             cell: (invoice) =>
-                formatDate(
-                    pickupStatus === 1
-                        ? (invoice.pickup_date ?? '-')
-                        : (invoice.deadline ?? '-')
-                ),
+                pickupStatus === 1
+                    ? formatDateTime(invoice.pickup_date ?? '')
+                    : formatDate(invoice.deadline ?? '-'),
         },
         {
             header: 'Status',
             sortKey: 'pickup_status',
+            className: 'hidden sm:table-cell',
             cell: (invoice) => <PickupStatusBadge status={invoice.pickup_status} />,
         },
         {
             header: 'Dibayar',
             sortKey: 'grand_total',
-            className: 'text-right whitespace-nowrap tabular-nums',
+            className: 'hidden text-right whitespace-nowrap tabular-nums xl:table-cell',
             cell: (invoice) => formatMoney(invoice.grand_total),
-        },
-        {
-            header: 'Aksi',
-            className:
-                'bg-light-surface border-light-border dark:border-surface-300 dark:bg-surface-700 border-l lg:sticky lg:right-0',
-            cell: (invoice) => (
-                <div className="flex flex-wrap items-center gap-3">
-                    {invoice.pickup_status === 0 ? (
-                        <Button
-                            size="sm"
-                            loading={pickup.isPending && pickup.variables === invoice.id}
-                            onClick={() => setConfirmTarget(invoice)}
-                        >
-                            Tandai diambil
-                        </Button>
-                    ) : null}
-                    <Link
-                        className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                        to={`/orders/${invoice.id}/receipt`}
-                    >
-                        Nota
-                    </Link>
-                </div>
-            ),
         },
     ];
 
@@ -145,6 +178,25 @@ export function CashierPickupPage() {
                     })
                 }
                 columns={columns}
+                actions={(invoice) => (
+                    <>
+                        {invoice.pickup_status === 0 ? (
+                            <Button
+                                size="sm"
+                                loading={pickup.isPending && pickup.variables?.id === invoice.id}
+                                onClick={() => openConfirm(invoice)}
+                            >
+                                Tandai diambil
+                            </Button>
+                        ) : null}
+                        <Link
+                            className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                            to={`/orders/${invoice.id}/receipt`}
+                        >
+                            Nota
+                        </Link>
+                    </>
+                )}
                 cardActions={
                     <div className="grid w-full gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
                         <Input
@@ -184,9 +236,20 @@ export function CashierPickupPage() {
                         <Button
                             loading={pickup.isPending}
                             onClick={() => {
-                                if (confirmTarget) {
-                                    pickup.mutate(confirmTarget.id);
+                                if (!confirmTarget) {
+                                    return;
                                 }
+
+                                if (isPickupInFuture(pickupAt)) {
+                                    setNotice({
+                                        message: 'Waktu pengambilan tidak boleh di masa depan.',
+                                        tone: 'error',
+                                    });
+
+                                    return;
+                                }
+
+                                pickup.mutate({ id: confirmTarget.id, pickupAt });
                             }}
                         >
                             Konfirmasi Diambil
@@ -195,26 +258,36 @@ export function CashierPickupPage() {
                 }
             >
                 {confirmTarget ? (
-                    <dl className="border-light-border bg-light-surface-2 dark:border-surface-300 dark:bg-surface-600 space-y-2 rounded-xl border px-4 py-3 text-sm">
-                        <div className="flex justify-between gap-4">
-                            <dt className="text-light-muted-strong dark:text-gray-400">Pelanggan</dt>
-                            <dd className="text-right font-medium">
-                                {confirmTarget.customer?.name ?? '-'}
-                            </dd>
-                        </div>
-                        {confirmTarget.customer?.phone ? (
+                    <div className="space-y-4">
+                        <dl className="border-light-border bg-light-surface-2 dark:border-surface-300 dark:bg-surface-600 space-y-2 rounded-xl border px-4 py-3 text-sm">
                             <div className="flex justify-between gap-4">
-                                <dt className="text-light-muted-strong dark:text-gray-400">Telepon</dt>
-                                <dd className="text-right">{confirmTarget.customer.phone}</dd>
+                                <dt className="text-light-muted-strong dark:text-gray-400">Pelanggan</dt>
+                                <dd className="text-right font-medium">
+                                    {confirmTarget.customer?.name ?? '-'}
+                                </dd>
                             </div>
-                        ) : null}
-                        <div className="flex justify-between gap-4">
-                            <dt className="text-light-muted-strong dark:text-gray-400">Total Lunas</dt>
-                            <dd className="text-right font-semibold tabular-nums">
-                                {formatMoney(confirmTarget.grand_total)}
-                            </dd>
-                        </div>
-                    </dl>
+                            {confirmTarget.customer?.phone ? (
+                                <div className="flex justify-between gap-4">
+                                    <dt className="text-light-muted-strong dark:text-gray-400">Telepon</dt>
+                                    <dd className="text-right">{confirmTarget.customer.phone}</dd>
+                                </div>
+                            ) : null}
+                            <div className="flex justify-between gap-4">
+                                <dt className="text-light-muted-strong dark:text-gray-400">Total Lunas</dt>
+                                <dd className="text-right font-semibold tabular-nums">
+                                    {formatMoney(confirmTarget.grand_total)}
+                                </dd>
+                            </div>
+                        </dl>
+                        <Input
+                            label="Waktu pengambilan"
+                            type="datetime-local"
+                            max={defaultPickupAt()}
+                            hint="Kosongkan untuk memakai waktu saat ini."
+                            value={pickupAt}
+                            onChange={(event) => setPickupAt(event.target.value)}
+                        />
+                    </div>
                 ) : null}
             </Modal>
 

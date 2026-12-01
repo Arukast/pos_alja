@@ -55,8 +55,9 @@ const attributeTypes: Record<string, string> = {
     display: 'Display',
 };
 
+// erd.md: `modal` is capital/drawer float, `laba` is the operating expense label.
 const expenseTypes: Record<string, string> = {
-    laba: 'Laba',
+    laba: 'Operasional',
     modal: 'Modal',
 };
 
@@ -106,6 +107,30 @@ export function attributeTypeLabel(type: string): string {
 
 export function expenseTypeLabel(type: string): string {
     return expenseTypes[type] ?? type;
+}
+
+export function priorityLabel(priority: number): string {
+    if (priority <= 0) {
+        return 'Normal';
+    }
+
+    if (priority <= 2) {
+        return 'Rendah';
+    }
+
+    return priority === 3 ? 'Sedang' : 'Tinggi';
+}
+
+export function priorityTone(priority: number): BadgeTone {
+    if (priority <= 0) {
+        return 'neutral';
+    }
+
+    if (priority <= 2) {
+        return 'info';
+    }
+
+    return priority === 3 ? 'warning' : 'danger';
 }
 
 export function listCardTitle(title: string): string {

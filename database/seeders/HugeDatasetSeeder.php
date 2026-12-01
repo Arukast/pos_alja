@@ -148,6 +148,7 @@ class HugeDatasetSeeder extends Seeder
                         'price' => $product['price'],
                         'cost' => $product['cost'],
                         'requires_material' => $product['requires_material'],
+                        'requires_design' => PrintShopCatalog::productRequiresDesign($product),
                         'uses_attributes' => $product['uses_attributes'],
                     ]
                 );
@@ -518,6 +519,13 @@ class HugeDatasetSeeder extends Seeder
                                     ? $staff[$code]['production'][$simulation->pickIndex(10)]
                                     : null;
 
+                                $requiresDesign = (bool) $product->requires_design;
+                                $designStatus = ! $requiresDesign
+                                    ? 2
+                                    : ($orderStatus === 0 ? (int) ['0', '1', '2'][($inv + $item) % 3] : 2);
+                                $designApprovedAt = $requiresDesign && $designStatus === 2 ? $createdTime : null;
+                                $priority = ($inv + $item + $day) % 6;
+
                                 $order = Order::firstOrCreate(
                                     [
                                         'invoice_id' => $invoice->id,
@@ -545,6 +553,10 @@ class HugeDatasetSeeder extends Seeder
                                         'status' => $orderStatus,
                                         'pickup_status' => $orderPickupStatus,
                                         'pickup_date' => $orderPickupDate,
+                                        'requires_design' => $requiresDesign,
+                                        'design_status' => $designStatus,
+                                        'design_approved_at' => $designApprovedAt,
+                                        'priority' => $priority,
                                     ]
                                 );
 

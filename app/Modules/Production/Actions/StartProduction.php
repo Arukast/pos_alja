@@ -7,6 +7,7 @@ namespace App\Modules\Production\Actions;
 use App\Models\Order;
 use App\Models\OrderStatusLog;
 use App\Models\User;
+use App\Modules\Production\Support\ProductionEligibility;
 use App\Services\AuditLogger;
 use App\Services\InventoryService;
 use App\Services\ProductionMaterialUsage;
@@ -20,6 +21,7 @@ final class StartProduction
         private readonly InventoryService $inventory,
         private readonly AuditLogger $audit,
         private readonly ProductionMaterialUsage $materialUsage,
+        private readonly ProductionEligibility $eligibility,
     ) {}
 
     public function execute(Order $order, User $operator): Order
@@ -34,6 +36,14 @@ final class StartProduction
             if ($locked->status !== 0) {
                 throw ValidationException::withMessages([
                     'status' => 'Hanya pesanan dalam antrean yang dapat memulai produksi.',
+                ]);
+            }
+
+            $this->eligibility->assertInvoiceAllowsWrite($locked);
+
+            if ($locked->requires_design && (int) $locked->design_status !== 2) {
+                throw ValidationException::withMessages([
+                    'design_status' => 'Desain belum disetujui customer.',
                 ]);
             }
 

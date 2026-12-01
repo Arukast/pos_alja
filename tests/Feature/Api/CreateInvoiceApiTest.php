@@ -1393,6 +1393,146 @@ class CreateInvoiceApiTest extends TestCase
         ]);
     }
 
+    public function test_invoice_creation_snapshots_design_requirement_and_priority(): void
+    {
+        $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item(['priority' => 3])]]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.orders.0.requires_design', true)
+            ->assertJsonPath('invoice.orders.0.design_status', 0)
+            ->assertJsonPath('invoice.orders.0.design_approved_at', null)
+            ->assertJsonPath('invoice.orders.0.priority', 3);
+
+        $noDesignProduct = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Ready Stock Sticker',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->material->product_category_id,
+            'requires_design' => false,
+        ]);
+        $noDesignProduct->materials()->sync([$this->material->id]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item([
+                    'product_id' => $noDesignProduct->id,
+                    'width' => null,
+                    'length' => null,
+                    'priority' => 5,
+                ])],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.orders.0.requires_design', false)
+            ->assertJsonPath('invoice.orders.0.design_status', 2)
+            ->assertJsonPath('invoice.orders.0.design_approved_at', null)
+            ->assertJsonPath('invoice.orders.0.priority', 5);
+
+        $this->assertDatabaseHas('orders', [
+            'invoice_id' => $created->json('invoice.id'),
+            'requires_design' => false,
+            'design_status' => 2,
+            'design_approved_at' => null,
+            'priority' => 5,
+        ]);
+    }
+
+    public function test_invoice_edit_preserves_design_snapshot_and_priority_of_an_unchanged_line(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item(['priority' => 2])]]))
+            ->assertCreated();
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        $approvedAt = now()->subHour()->startOfSecond();
+        Order::query()->whereKey($orderId)->update([
+            'design_status' => 2,
+            'design_approved_at' => $approvedAt,
+            'priority' => 4,
+        ]);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId])],
+            ])
+            ->assertOk();
+
+        $order = Order::query()->findOrFail($orderId);
+
+        $this->assertSame(2, (int) $order->design_status);
+        $this->assertSame($approvedAt->toDateTimeString(), $order->design_approved_at?->toDateTimeString());
+        $this->assertSame(4, (int) $order->priority);
+    }
+
+    public function test_invoice_edit_resets_design_snapshot_for_changed_and_new_lines(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item(['priority' => 2])]]))
+            ->assertCreated();
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        Order::query()->whereKey($orderId)->update([
+            'design_status' => 2,
+            'design_approved_at' => now(),
+            'priority' => 4,
+        ]);
+
+        $designProduct = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Custom Design Banner',
+            'selling_unit' => 'm2',
+            'product_category_id' => $this->material->product_category_id,
+            'requires_design' => true,
+        ]);
+        $designProduct->materials()->sync([$this->material->id]);
+
+        $noDesignProduct = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Ready Stock Sticker',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->material->product_category_id,
+            'requires_design' => false,
+        ]);
+        $noDesignProduct->materials()->sync([$this->material->id]);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId, 'product_id' => $designProduct->id])],
+            ])
+            ->assertOk();
+
+        $changed = Order::query()->findOrFail($orderId);
+
+        $this->assertSame(0, (int) $changed->design_status);
+        $this->assertNull($changed->design_approved_at);
+        $this->assertSame(0, (int) $changed->priority);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [
+                    $this->item(['id' => $orderId, 'product_id' => $designProduct->id]),
+                    $this->item([
+                        'product_id' => $noDesignProduct->id,
+                        'width' => null,
+                        'length' => null,
+                        'priority' => 2,
+                    ]),
+                ],
+            ])
+            ->assertOk();
+
+        $newLine = Order::query()
+            ->where('invoice_id', $invoiceId)
+            ->where('product_id', $noDesignProduct->id)
+            ->firstOrFail();
+
+        $this->assertFalse((bool) $newLine->requires_design);
+        $this->assertSame(2, (int) $newLine->design_status);
+        $this->assertNull($newLine->design_approved_at);
+        $this->assertSame(2, (int) $newLine->priority);
+    }
+
     private function makeAttribute(string $name, string $type): Attribute
     {
         return Attribute::create([

@@ -30,6 +30,7 @@ final class StoreProductRequest extends FormRequest
             'cost' => ['sometimes', 'numeric', 'min:0'],
             'is_active' => ['sometimes', 'boolean'],
             'requires_material' => ['sometimes', 'boolean'],
+            'requires_design' => ['sometimes', 'boolean'],
             'uses_attributes' => ['sometimes', 'boolean'],
             'material_ids' => ['sometimes', 'array'],
             'material_ids.*' => ['uuid', 'distinct', Rule::exists('materials', 'id')->whereNull('deleted_at')],

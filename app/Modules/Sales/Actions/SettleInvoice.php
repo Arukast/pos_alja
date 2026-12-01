@@ -25,6 +25,12 @@ final class SettleInvoice
         $payment = DB::transaction(function () use ($invoice, $data, $cashier): ?Payment {
             $locked = Invoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
 
+            if ($locked->status === 3) {
+                throw ValidationException::withMessages([
+                    'invoice' => 'Invoice sudah dibatalkan.',
+                ]);
+            }
+
             if ($locked->status === 2) {
                 throw ValidationException::withMessages([
                     'amount' => 'Invoice ini sudah lunas.',

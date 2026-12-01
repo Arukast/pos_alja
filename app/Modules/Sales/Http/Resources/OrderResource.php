@@ -50,6 +50,10 @@ final class OrderResource extends JsonResource
             'ordered_at' => $this->ordered_at,
             'status' => $this->status,
             'pickup_status' => $this->pickup_status,
+            'requires_design' => (bool) $this->requires_design,
+            'design_status' => (int) $this->design_status,
+            'design_approved_at' => $this->design_approved_at,
+            'priority' => (int) $this->priority,
             'is_manual_price' => (bool) $this->is_manual_price,
         ];
     }

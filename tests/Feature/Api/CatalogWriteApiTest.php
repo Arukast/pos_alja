@@ -1455,6 +1455,16 @@ class CatalogWriteApiTest extends TestCase
             ->assertJsonValidationErrors('is_active');
 
         $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => 'Invalid Design Flag',
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+                'requires_design' => 'not-a-bool',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('requires_design');
+
+        $this->actingAs($this->owner)
             ->postJson('/api/v1/products', [
                 'name' => 'Invalid Material Mapping',
                 'product_category_id' => $this->category->id,
@@ -2106,6 +2116,93 @@ class CatalogWriteApiTest extends TestCase
         ]);
     }
 
+    public function test_product_requires_design_round_trips_through_create_and_update(): void
+    {
+        $withoutDesign = $this->actingAs($this->owner)
+            ->postJson('/api/v1/products', [
+                'name' => 'Produk Jadi',
+                'branch_id' => $this->branchOne->id,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+                'requires_design' => false,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('product.requires_design', false)
+            ->json('product');
+
+        $this->assertDatabaseHas('products', [
+            'id' => $withoutDesign['id'],
+            'requires_design' => false,
+        ]);
+
+        $withDesign = $this->actingAs($this->owner)
+            ->postJson('/api/v1/products', [
+                'name' => 'Produk Desain',
+                'branch_id' => $this->branchOne->id,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+                'requires_design' => true,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('product.requires_design', true)
+            ->json('product');
+
+        $this->assertDatabaseHas('products', [
+            'id' => $withDesign['id'],
+            'requires_design' => true,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$withoutDesign['id']}", [
+                'name' => 'Produk Jadi',
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+                'requires_design' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('product.requires_design', true);
+
+        $this->assertDatabaseHas('products', [
+            'id' => $withoutDesign['id'],
+            'requires_design' => true,
+        ]);
+    }
+
+    public function test_product_requires_design_defaults_true_and_is_preserved_when_omitted(): void
+    {
+        $created = $this->actingAs($this->owner)
+            ->postJson('/api/v1/products', [
+                'name' => 'Produk Default Desain',
+                'branch_id' => $this->branchOne->id,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('product.requires_design', true)
+            ->json('product');
+
+        $this->assertDatabaseHas('products', [
+            'id' => $created['id'],
+            'requires_design' => true,
+        ]);
+
+        $this->product->update(['requires_design' => false]);
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+            ])
+            ->assertOk()
+            ->assertJsonPath('product.requires_design', false);
+
+        $this->assertDatabaseHas('products', [
+            'id' => $this->product->id,
+            'requires_design' => false,
+        ]);
+    }
+
     public function test_branch_scoping_backfill_repoints_orders_and_copies_composition(): void
     {
         $path = database_path('migrations/2026_11_28_000001_add_branch_id_to_products.php');
@@ -2228,6 +2325,7 @@ class CatalogWriteApiTest extends TestCase
             'cost' => '60000.00',
             'is_active' => true,
             'requires_material' => true,
+            'requires_design' => false,
             'uses_attributes' => true,
         ]);
         $this->product->materials()->attach([$this->material->id]);
@@ -2254,6 +2352,7 @@ class CatalogWriteApiTest extends TestCase
         $this->assertSame('Vinyl Banner', $productCopy['name']);
         $this->assertSame('150000.00', $productCopy['price']);
         $this->assertSame('60000.00', $productCopy['cost']);
+        $this->assertFalse($productCopy['requires_design']);
         $this->assertSame([$this->material->id], $productCopy['material_ids']);
         $this->assertSame([$type->id], $productCopy['attribute_type_ids']);
         $this->assertSame([$attribute->id], $productCopy['attribute_ids']);

@@ -106,9 +106,10 @@ Rules:
 
 ### 3.1 Status Codes
 
-- `invoices.status`: 0 Unpaid, 1 Down Payment, 2 Paid.
+- `invoices.status`: 0 Unpaid, 1 Down Payment, 2 Paid, 3 Cancelled.
 - `invoices.pickup_status`: 0 Not Picked Up, 1 Picked Up.
-- `orders.status`: 0 Pending, 1 Processing, 2 Completed, 3 Failed.
+- `orders.status`: 0 Pending, 1 Processing, 2 Completed, 3 Failed, 4 Cancelled (terminal).
+- `orders.design_status`: 0 Pending, 1 In Design, 2 Approved by customer.
 
 ### 3.2 Keys And Portability
 

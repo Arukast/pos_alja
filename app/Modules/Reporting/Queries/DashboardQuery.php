@@ -228,6 +228,7 @@ final class DashboardQuery
         $todayQuery = Invoice::query()
             ->where('branch_id', $branchId)
             ->where('designer_id', $actor->id)
+            ->whereIn('status', [0, 1, 2])
             ->whereDate('created_date', now()->toDateString());
 
         $recent = Invoice::query()
@@ -257,14 +258,40 @@ final class DashboardQuery
 
         $orders = Order::query()->whereHas(
             'invoice',
-            fn ($query) => $query->where('branch_id', $branchId)
+            fn ($query) => $query->where('status', '!=', 3)
         );
+
+        if ($branchId === null) {
+            $orders->whereRaw('1 = 0');
+        } else {
+            $orders->whereHas(
+                'invoice',
+                fn ($query) => $query->where('branch_id', $branchId)
+            );
+        }
+
+        $paidOrders = (clone $orders)
+            ->whereHas('invoice', fn ($query) => $query->whereIn('status', [1, 2]));
 
         return [
             'role' => 'production',
-            'queued' => (clone $orders)->where('status', 0)->count(),
-            'processing' => (clone $orders)->where('status', 1)->count(),
-            'completed_today' => (clone $orders)
+            'queued' => (clone $paidOrders)
+                ->where('status', 0)
+                ->where(function ($query): void {
+                    $query->where('requires_design', false)->orWhere('design_status', 2);
+                })
+                ->count(),
+            'waiting_payment' => (clone $orders)
+                ->where('status', 0)
+                ->whereHas('invoice', fn ($query) => $query->where('status', 0))
+                ->count(),
+            'waiting_design' => (clone $paidOrders)
+                ->where('status', 0)
+                ->where('requires_design', true)
+                ->where('design_status', '!=', 2)
+                ->count(),
+            'processing' => (clone $paidOrders)->where('status', 1)->count(),
+            'completed_today' => (clone $paidOrders)
                 ->where('status', 2)
                 ->whereDate('updated_at', now()->toDateString())
                 ->count(),
@@ -314,6 +341,7 @@ final class DashboardQuery
             ->selectRaw('status, count(*) as total')
             ->whereHas('invoice', function ($query) use ($branchId, $startDate, $endDate): void {
                 $query->whereBetween('created_date', [$startDate, $endDate]);
+                $query->whereIn('status', [1, 2]);
 
                 if ($branchId !== null && $branchId !== '' && $branchId !== 'all') {
                     $query->where('branch_id', $branchId);

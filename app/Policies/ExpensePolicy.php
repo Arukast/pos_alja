@@ -15,6 +15,10 @@ final class ExpensePolicy
 
     public function create(User $user): bool
     {
-        return $user->role === 'cashier' && $user->branch_id !== null;
+        if ($user->role === 'owner') {
+            return true;
+        }
+
+        return in_array($user->role, ['manager', 'cashier'], true) && $user->branch_id !== null;
     }
 }

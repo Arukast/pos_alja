@@ -27,6 +27,7 @@ final class LeaderboardQuery
 
         $invoices = Invoice::query()
             ->where('branch_id', $actor->branch_id)
+            ->whereIn('status', [0, 1, 2])
             ->whereBetween('created_date', [$start, $end])
             ->get(['designer_id', 'grand_total']);
 

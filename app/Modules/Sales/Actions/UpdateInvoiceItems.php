@@ -11,6 +11,7 @@ use App\Models\Invoice;
 use App\Models\Material;
 use App\Models\Order;
 use App\Models\OrderStatusLog;
+use App\Models\Product;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\MaterialAvailability;
@@ -65,6 +66,12 @@ final class UpdateInvoiceItems
                 ->unique()
                 ->values()
                 ->all();
+
+            if ($lockedInvoice->status === 3) {
+                throw ValidationException::withMessages([
+                    'invoice' => 'Invoice sudah dibatalkan.',
+                ]);
+            }
 
             if ($lockedInvoice->status === 2 || $existingOrders->contains(
                 static fn (Order $order): bool => $order->status !== 0
@@ -175,6 +182,9 @@ final class UpdateInvoiceItems
                     ]);
                 }
 
+                // The quote already validated the product; only a changed line needs its design flag.
+                $product = $unchanged ? null : Product::query()->findOrFail($item['product_id']);
+
                 $lines[] = [
                     'existing' => $existingOrder,
                     'product_id' => $quote['product_id'],
@@ -195,6 +205,16 @@ final class UpdateInvoiceItems
                     'subtotal' => $quote['subtotal'],
                     'cost' => $quote['cost'],
                     'profit' => $quote['profit'],
+                    'requires_design' => $unchanged
+                        ? (bool) $existingOrder->requires_design
+                        : (bool) $product?->requires_design,
+                    'design_status' => $unchanged
+                        ? (int) $existingOrder->design_status
+                        : ((bool) $product?->requires_design ? 0 : 2),
+                    'design_approved_at' => $unchanged ? $existingOrder->design_approved_at : null,
+                    'priority' => array_key_exists('priority', $item)
+                        ? (int) $item['priority']
+                        : ($unchanged ? (int) $existingOrder->priority : 0),
                 ];
                 $subtotal += (float) $quote['subtotal'];
                 $totalCost += (float) $quote['cost'];

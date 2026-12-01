@@ -104,6 +104,7 @@ class DatabaseSeeder extends Seeder
                     'price' => $product['price'],
                     'cost' => $product['cost'],
                     'requires_material' => $product['requires_material'],
+                    'requires_design' => PrintShopCatalog::productRequiresDesign($product),
                     'uses_attributes' => $product['uses_attributes'],
                 ]
             );
@@ -242,7 +243,7 @@ class DatabaseSeeder extends Seeder
             ],
         ];
 
-        foreach ($samples as $sample) {
+        foreach ($samples as $index => $sample) {
             $quote = $pricing->calculate([
                 'product_id' => $productModels[$sample['product']]->id,
                 'material_id' => $materialModels[$sample['material']]->id,
@@ -306,6 +307,10 @@ class DatabaseSeeder extends Seeder
                     'profit' => $quote['profit'],
                     'ordered_at' => $referenceDay->toDateString(),
                     'status' => 2,
+                    'requires_design' => $productModels[$sample['product']]->requires_design,
+                    'design_status' => 2,
+                    'design_approved_at' => $productModels[$sample['product']]->requires_design ? $referenceDay : null,
+                    'priority' => ($index * 3) % 6,
                 ]
             );
 

@@ -21,8 +21,10 @@ use App\Modules\Reporting\Http\Controllers\AuditController;
 use App\Modules\Reporting\Http\Controllers\DashboardController;
 use App\Modules\Reporting\Http\Controllers\ReportController;
 use App\Modules\Sales\Http\Controllers\CustomerController;
+use App\Modules\Sales\Http\Controllers\DesignController;
 use App\Modules\Sales\Http\Controllers\ExpenseController;
 use App\Modules\Sales\Http\Controllers\InvoiceController;
+use App\Modules\Sales\Http\Controllers\OrderController;
 use App\Modules\Sales\Http\Controllers\PaymentController;
 use App\Modules\Sales\Http\Controllers\QuoteController;
 use App\Modules\Sales\Http\Controllers\QuoteOptionsController;
@@ -114,6 +116,11 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/invoices/{invoice}/down-payments', [PaymentController::class, 'downPayment']);
         Route::post('/invoices/{invoice}/settlements', [PaymentController::class, 'settle']);
         Route::post('/invoices/{invoice}/pickup', [PaymentController::class, 'pickup']);
+        Route::post('/invoices/{invoice}/cancel', [InvoiceController::class, 'cancel']);
+        Route::patch('/invoices/{invoice}/follow-up', [InvoiceController::class, 'followUp']);
+        Route::patch('/orders/{order}/design-status', [DesignController::class, 'updateStatus']);
+        Route::patch('/orders/{order}/priority', [OrderController::class, 'updatePriority']);
+        Route::get('/design/queue', [DesignController::class, 'queue']);
         Route::get('/expenses', [ExpenseController::class, 'index']);
         Route::post('/expenses', [ExpenseController::class, 'store']);
 

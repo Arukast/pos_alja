@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Quote } from './queries';
-import type { MaterialStock, Order, Product } from './types';
+import type { DesignQueueItem, MaterialStock, Order, Product } from './types';
 import { CUSTOMER_INSTITUTIONS } from './types';
 
 describe('CUSTOMER_INSTITUTIONS', () => {
@@ -55,11 +55,34 @@ describe('quantity discount contract', () => {
             ordered_at: '2026-11-27',
             status: 0,
             pickup_status: 0,
+            requires_design: false,
+            design_status: 2,
+            design_approved_at: null,
+            priority: 0,
             is_manual_price: false,
         } satisfies Order;
 
         expect(order.quantity_discount_percent).toBe('5.00');
         expect(order.discount_amount).toBe('125000.00');
+    });
+
+    it('types the design queue row fields', () => {
+        const item = {
+            id: 'order-1',
+            invoice_number: 'INV-001',
+            customer_name: 'Budi',
+            product_name: 'Banner Vinyl',
+            file_name: null,
+            notes: null,
+            area: '6.00',
+            quantity: '10',
+            ordered_at: '2026-11-27',
+            deadline: '2026-12-01',
+            priority: 1,
+            design_status: 0,
+        } satisfies DesignQueueItem;
+
+        expect(item.design_status).toBe(0);
     });
 });
 
@@ -76,6 +99,7 @@ describe('branch-scoped catalog contract', () => {
         materials: [],
         material_ids: [],
         requires_material: false,
+        requires_design: false,
         uses_attributes: false,
         attribute_types: [],
         attribute_type_ids: [],

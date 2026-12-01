@@ -10,6 +10,27 @@ namespace Database\Seeders;
 final class PrintShopCatalog
 {
     /**
+     * Finished goods that ship without artwork, so production never waits on design.
+     *
+     * @var list<string>
+     */
+    public const NO_DESIGN_PRODUCTS = [
+        'NOTA Buku',
+        'Map Folder',
+        'Stempel Kayu',
+        'Stempel Flash',
+        'Display Rack',
+    ];
+
+    /**
+     * @param  array{name: string}  $product
+     */
+    public static function productRequiresDesign(array $product): bool
+    {
+        return ! in_array($product['name'], self::NO_DESIGN_PRODUCTS, true);
+    }
+
+    /**
      * @return array<string, array{name: string, calculation_archetype: string}>
      */
     public static function categories(): array

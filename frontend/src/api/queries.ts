@@ -10,6 +10,7 @@ import type {
     Category,
     Customer,
     DashboardPayload,
+    DesignQueueItem,
     Expense,
     ExpenseReport,
     GrossRevenueReport,
@@ -18,6 +19,7 @@ import type {
     Material,
     MaterialPage,
     NetProfitReport,
+    Order,
     Paginated,
     Payment,
     Product,
@@ -138,6 +140,9 @@ export const api = {
     productionQueue: (params: QueryParams = {}) =>
         apiFetch<Paginated<ProductionQueueItem>>(`/production/queue${queryString(params)}`),
 
+    designQueue: (params: QueryParams = {}) =>
+        apiFetch<Paginated<DesignQueueItem>>(`/design/queue${queryString(params)}`),
+
     waste: (params: QueryParams = {}) =>
         apiFetch<Paginated<Waste>>(`/waste${queryString(params)}`),
 
@@ -225,8 +230,17 @@ export const api = {
             data
         ),
 
-    pickup: (invoiceId: string) =>
-        mutate<{ invoice: Invoice }>(`/invoices/${invoiceId}/pickup`, 'POST'),
+    pickup: (invoiceId: string, data?: MutationBody) =>
+        mutate<{ invoice: Invoice }>(`/invoices/${invoiceId}/pickup`, 'POST', data),
+
+    cancelInvoice: (invoiceId: string, data: { reason: string }) =>
+        mutate<{ invoice: Invoice }>(`/invoices/${invoiceId}/cancel`, 'POST', data),
+
+    followUpInvoice: (
+        invoiceId: string,
+        data: { follow_up: boolean; follow_up_note?: string }
+    ) =>
+        mutate<{ invoice: Invoice }>(`/invoices/${invoiceId}/follow-up`, 'PATCH', data),
 
     createExpense: (data: MutationBody) =>
         mutate<{ expense: Expense }>('/expenses', 'POST', data),
@@ -260,6 +274,12 @@ export const api = {
 
     reopenOrder: (orderId: string) =>
         mutate<{ order: ProductionQueueItem }>(`/orders/${orderId}/reopen`, 'POST'),
+
+    updateDesignStatus: (orderId: string, data: { status: number; note?: string }) =>
+        mutate<{ order: Order }>(`/orders/${orderId}/design-status`, 'PATCH', data),
+
+    updateOrderPriority: (orderId: string, data: { priority: number }) =>
+        mutate<{ order: Order }>(`/orders/${orderId}/priority`, 'PATCH', data),
 
     wasteOptions: () =>
         apiFetch<{

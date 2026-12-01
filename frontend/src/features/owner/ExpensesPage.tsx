@@ -16,6 +16,7 @@ import { useBranches } from '../../hooks/useBranches';
 import { useReportExport } from '../../hooks/useReportExport';
 import { formatDate, todayIso } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
+import { EXPENSE_CATEGORIES, ExpenseForm } from '../expenses/ExpenseForm';
 
 export function ExpensesPage() {
     const today = todayIso();
@@ -48,7 +49,7 @@ export function ExpensesPage() {
     return (
         <div className="space-y-6">
             <PageBanner
-                eyebrow={isOwner ? 'Analitik Pemilik' : 'Analitik Cabang'}
+                eyebrow={isOwner ? 'Manajemen' : 'Analitik Cabang'}
                 title="Rincian Pengeluaran"
                 description="Biaya operasional cabang berdasarkan kategori dan periode."
             />
@@ -62,6 +63,18 @@ export function ExpensesPage() {
                 onApply={(next) => setApplied(next ?? draft)}
                 onExport={(format) => void exportReport(format, reportParams)}
             />
+
+            <Card>
+                <CardHeader>
+                    <h2 className="font-semibold">Catat Pengeluaran</h2>
+                </CardHeader>
+                <CardBody>
+                    <ExpenseForm
+                        categories={EXPENSE_CATEGORIES}
+                        branches={isOwner ? (branchesQuery.data?.data ?? []) : undefined}
+                    />
+                </CardBody>
+            </Card>
 
             {query.isLoading ? (
                 <Card>

@@ -109,6 +109,7 @@ export interface Product {
     materials: Array<{ id: string; name: string }>;
     material_ids: string[];
     requires_material: boolean;
+    requires_design: boolean;
     uses_attributes: boolean;
     attribute_types: Array<{ id: string; name: string }>;
     attribute_type_ids: string[];
@@ -232,6 +233,10 @@ export interface Order {
     ordered_at: string;
     status: number;
     pickup_status: number;
+    requires_design: boolean;
+    design_status: number;
+    design_approved_at: string | null;
+    priority: number;
     is_manual_price: boolean;
 }
 
@@ -263,6 +268,10 @@ export interface Invoice {
     status: number;
     pickup_status: number;
     pickup_date: string | null;
+    follow_up: boolean;
+    follow_up_note: string | null;
+    cancelled_at: string | null;
+    cancel_reason: string | null;
     source: number;
     discount: string;
     dp_amount: string;
@@ -295,6 +304,11 @@ export interface ProductionQueueItem {
     ordered_at: string;
     status: number;
     pickup_status: number;
+    priority: number;
+    is_actionable: boolean;
+    blocked_reasons: Array<'payment' | 'design'>;
+    requires_design: boolean;
+    design_status: number;
     has_waste: boolean;
     invoice: {
         id: string;
@@ -305,6 +319,21 @@ export interface ProductionQueueItem {
         designer: { id: string; name: string } | null;
     } | null;
     operator: { id: string; name: string } | null;
+}
+
+export interface DesignQueueItem {
+    id: string;
+    invoice_number: string | null;
+    customer_name: string | null;
+    product_name: string | null;
+    file_name: string | null;
+    notes: string | null;
+    area: string;
+    quantity: string;
+    ordered_at: string;
+    deadline: string | null;
+    priority: number;
+    design_status: number;
 }
 
 export interface Waste {
