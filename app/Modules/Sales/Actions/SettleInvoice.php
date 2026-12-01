@@ -18,7 +18,7 @@ final class SettleInvoice
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
-     * @param  array{discount?: numeric|null, payment_method: string, cash_received: numeric}  $data
+     * @param  array{discount?: numeric|null, payment_method: string, cash_received?: numeric}  $data
      */
     public function execute(Invoice $invoice, array $data, User $cashier): ?Payment
     {
