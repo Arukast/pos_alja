@@ -10,7 +10,6 @@ import { Button } from './ui/Button';
 import { Card, CardBody, CardHeader } from './ui/Card';
 import { EmptyState } from './ui/EmptyState';
 import { Pagination } from './ui/Pagination';
-import { Spinner } from './ui/Spinner';
 import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from './ui/Table';
 
 export interface ResourceColumn<T> {
@@ -33,6 +32,11 @@ export function ResourceTable<T extends { id: string }>({
     emptyMessage = 'Belum ada data.',
     expandedRow,
     initialSort = null,
+    rowClassName,
+    actions,
+    cardBreakpoint = 'sm',
+    panelId,
+    panelLabelledBy,
 }: {
     title: string;
     description?: string;
@@ -46,6 +50,13 @@ export function ResourceTable<T extends { id: string }>({
     emptyMessage?: string;
     expandedRow?: (row: T) => ReactNode;
     initialSort?: TableSort | null;
+    rowClassName?: (row: T) => string | undefined;
+    /** Row actions: a trailing column from sm up, and inside the first cell on phones. */
+    actions?: (row: T) => ReactNode;
+    /** Switch from inline card rows to table columns at `sm` (default) or `lg`. */
+    cardBreakpoint?: 'sm' | 'lg';
+    panelId?: string;
+    panelLabelledBy?: string;
 }) {
     const [page, setPage] = useState(1);
     const [sort, setSort] = useState<TableSort | null>(initialSort ?? null);
@@ -59,7 +70,8 @@ export function ResourceTable<T extends { id: string }>({
         setSort(null);
     }, [keySignature]);
 
-    const columnCount = columns.length + (expandedRow ? 1 : 0);
+    const columnCount = columns.length + (expandedRow ? 1 : 0) + (actions ? 1 : 0);
+    const cardBreakpointClass = cardBreakpoint === 'lg' ? 'lg' : 'sm';
     const query = useQuery({
         queryKey: [...queryKey, sort?.sort ?? '', sort?.direction ?? '', page],
         queryFn: () => queryFn({ page, sort: sort?.sort, direction: sort?.direction }),
@@ -77,9 +89,20 @@ export function ResourceTable<T extends { id: string }>({
                     </CardHeader>
                 ) : null}
                 <CardBody>
+                    <div
+                        role={panelId ? 'tabpanel' : undefined}
+                        id={panelId}
+                        aria-labelledby={panelLabelledBy}
+                    >
                     {query.isLoading ? (
-                        <div className="flex justify-center py-10">
-                            <Spinner className="text-brand-primary h-6 w-6" />
+                        <div role="status" aria-busy="true" aria-label="Memuat data" className="space-y-2 py-2">
+                            <div className="bg-light-surface-2 dark:bg-surface-600 h-9 animate-pulse rounded-lg" />
+                            {Array.from({ length: 5 }).map((_, index) => (
+                                <div
+                                    key={index}
+                                    className="bg-light-surface-2 dark:bg-surface-600 h-10 animate-pulse rounded-lg"
+                                />
+                            ))}
                         </div>
                     ) : query.isError ? (
                         <EmptyState
@@ -110,6 +133,13 @@ export function ResourceTable<T extends { id: string }>({
                                                 {column.header}
                                             </TableHeaderCell>
                                         ))}
+                                        {actions ? (
+                                            <TableHeaderCell
+                                                className={`hidden border-l border-light-border dark:border-surface-300 ${cardBreakpointClass}:table-cell`}
+                                            >
+                                                Aksi
+                                            </TableHeaderCell>
+                                        ) : null}
                                         {expandedRow ? (
                                             <TableHeaderCell className="text-right">
                                                 <span className="sr-only">Rincian</span>
@@ -123,15 +153,32 @@ export function ResourceTable<T extends { id: string }>({
                                     ) : (
                                         query.data.data.map((row) => {
                                             const isExpanded = expanded === row.id;
+                                            const actionNode = actions?.(row);
 
                                             return (
                                                 <Fragment key={row.id}>
-                                                    <TableRow>
-                                                        {columns.map((column) => (
+                                                    <TableRow className={rowClassName?.(row)}>
+                                                        {columns.map((column, index) => (
                                                             <TableCell key={column.header} className={column.className}>
                                                                 {column.cell(row)}
+                                                                {actionNode && index === 0 ? (
+                                                                    <div
+                                                                        className={`mt-3 flex flex-wrap items-center gap-2 ${cardBreakpointClass}:hidden`}
+                                                                    >
+                                                                        {actionNode}
+                                                                    </div>
+                                                                ) : null}
                                                             </TableCell>
                                                         ))}
+                                                        {actions ? (
+                                                            <TableCell
+                                                                className={`hidden border-l border-light-border dark:border-surface-300 ${cardBreakpointClass}:table-cell`}
+                                                            >
+                                                                <div className="flex flex-wrap items-center gap-2">
+                                                                    {actionNode}
+                                                                </div>
+                                                            </TableCell>
+                                                        ) : null}
                                                         {expandedRow ? (
                                                             <TableCell className="text-right">
                                                                 <Button
@@ -179,6 +226,7 @@ export function ResourceTable<T extends { id: string }>({
                             />
                         </>
                     ) : null}
+                    </div>
                 </CardBody>
             </Card>
 

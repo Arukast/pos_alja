@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 
 import { api } from '../../api/queries';
 import type { ProductionQueueItem } from '../../api/types';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
-import { OrderStatusBadge } from '../../components/StatusBadge';
+import { OrderStatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -22,15 +22,28 @@ import { needsWasteReminder } from './wasteReminder';
 
 interface ProductionSummary {
     queued: number;
+    waiting_payment: number;
+    waiting_design: number;
     processing: number;
     completed_today: number;
     failed: number;
 }
 
-const actionColumnClass =
-    'bg-light-surface border-light-border max-lg:sticky max-lg:right-0 max-lg:shadow-[-8px_0_12px_-10px_rgb(0_0_0/0.35)] border-l dark:border-surface-300 dark:bg-surface-700';
+export type ProductionQueueTab = 'ready' | 'waiting';
 
-export function ProductionQueuePage() {
+export function productionQueueFilters(
+    tab: ProductionQueueTab,
+    status: string,
+    search: string
+): { status: string | undefined; search: string | undefined; blocked?: number } {
+    return {
+        status: status || undefined,
+        search: search || undefined,
+        blocked: tab === 'waiting' ? 1 : undefined,
+    };
+}
+
+export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: ProductionQueueTab } = {}) {
     const queryClient = useQueryClient();
     const [notice, setNotice] = useState<{
         message: string;
@@ -38,23 +51,42 @@ export function ProductionQueuePage() {
     } | null>(null);
     const [wasteOrder, setWasteOrder] = useState<ProductionQueueItem | null>(null);
     const [failOrder, setFailOrder] = useState<ProductionQueueItem | null>(null);
+    const [tab, setTab] = useState<ProductionQueueTab>(initialTab);
     const [statusFilter, setStatusFilter] = useState('');
     const [search, setSearch] = useState('');
     const trimmedSearch = search.trim();
+    const filters = productionQueueFilters(tab, statusFilter, trimmedSearch);
+    const queueKey = ['production', 'queue', tab, statusFilter, trimmedSearch];
+    const panelId = 'production-queue-panel';
+    const tabIds: Record<ProductionQueueTab, string> = {
+        ready: 'production-tab-ready',
+        waiting: 'production-tab-waiting',
+    };
+
+    const handleTabKeyDown = (
+        event: KeyboardEvent<HTMLButtonElement>,
+        current: ProductionQueueTab
+    ) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+            return;
+        }
+
+        event.preventDefault();
+        const next =
+            event.key === 'Home'
+                ? 'ready'
+                : event.key === 'End'
+                  ? 'waiting'
+                  : current === 'ready'
+                    ? 'waiting'
+                    : 'ready';
+        setTab(next);
+        document.getElementById(tabIds[next])?.focus();
+    };
 
     const summary = useQuery({
         queryKey: ['production', 'summary'],
         queryFn: () => apiFetch<ProductionSummary>('/production/summary'),
-    });
-    // Shares ResourceTable's default sort/page cache entry to show the list count in the card header.
-    const list = useQuery({
-        queryKey: ['production', 'queue', statusFilter, trimmedSearch, '', '', 1],
-        queryFn: () =>
-            api.productionQueue({
-                page: 1,
-                status: statusFilter || undefined,
-                search: trimmedSearch || undefined,
-            }),
     });
 
     const refresh = () => {
@@ -89,6 +121,69 @@ export function ProductionQueuePage() {
         onError: (error) => setNotice({ message: errorMessage(error), tone: 'error' }),
     });
 
+    const renderActions = (order: ProductionQueueItem) => {
+        if (!order.is_actionable) {
+            return null;
+        }
+
+        const invoiceNumber = order.invoice?.invoice_number ?? '-';
+        const itemLabel = order.file_name ? `${invoiceNumber} ${order.file_name}` : invoiceNumber;
+
+        return (
+            <>
+                {order.status === 0 ? (
+                    <Button
+                        size="sm"
+                        aria-label={`Mulai ${itemLabel}`}
+                        loading={start.isPending && start.variables === order.id}
+                        onClick={() => start.mutate(order.id)}
+                    >
+                        Mulai
+                    </Button>
+                ) : null}
+                {order.status === 1 ? (
+                    <Button
+                        size="sm"
+                        aria-label={`Selesaikan ${itemLabel}`}
+                        loading={complete.isPending && complete.variables === order.id}
+                        onClick={() => complete.mutate(order.id)}
+                    >
+                        Selesaikan
+                    </Button>
+                ) : null}
+                {order.status === 1 ? (
+                    <Button
+                        size="sm"
+                        variant="danger-outline"
+                        aria-label={`Gagal ${itemLabel}`}
+                        onClick={() => setFailOrder(order)}
+                    >
+                        Gagal
+                    </Button>
+                ) : null}
+                {order.status === 3 ? (
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={`Proses Ulang ${itemLabel}`}
+                        loading={reopen.isPending && reopen.variables === order.id}
+                        onClick={() => reopen.mutate(order.id)}
+                    >
+                        Proses Ulang
+                    </Button>
+                ) : null}
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-label={`Bahan Terbuang ${itemLabel}`}
+                    onClick={() => setWasteOrder(order)}
+                >
+                    Bahan Terbuang
+                </Button>
+            </>
+        );
+    };
+
     const columns: Array<ResourceColumn<ProductionQueueItem>> = [
         {
             header: 'Invoice',
@@ -96,20 +191,36 @@ export function ProductionQueuePage() {
             cell: (order) => (
                 <>
                     {order.invoice?.invoice_number ?? '-'}
+                    {order.blocked_reasons.includes('payment') ? (
+                        <span className="mt-1 block">
+                            <Badge tone="warning">Menunggu pembayaran</Badge>
+                        </span>
+                    ) : null}
+                    {order.blocked_reasons.includes('design') ? (
+                        <span className="mt-1 block">
+                            <Badge tone="info">Menunggu desain</Badge>
+                        </span>
+                    ) : null}
                     {needsWasteReminder(order) ? (
                         <span className="mt-1 block">
                             <Badge tone="warning">Belum ada bahan terbuang</Badge>
                         </span>
                     ) : null}
-                    <span className="mt-1 block sm:hidden">
+                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                        {order.invoice?.customer?.name ?? '-'}
+                    </span>
+                    <span className="mt-1 block lg:hidden">
                         <OrderStatusBadge status={order.status} />
                     </span>
                     {order.file_name ? (
-                        <span className="text-light-muted mt-1 block text-xs break-words sm:hidden">
+                        <span className="text-light-muted mt-1 block text-xs break-words lg:hidden">
                             {order.file_name}
                         </span>
                     ) : null}
-                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap sm:hidden">
+                    <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
+                        <PriorityBadge priority={order.priority} />
+                    </span>
+                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap lg:hidden">
                         Tenggat:{' '}
                         {order.invoice?.deadline ? formatDate(order.invoice.deadline) : '-'}
                     </span>
@@ -118,13 +229,13 @@ export function ProductionQueuePage() {
         },
         {
             header: 'Pelanggan',
-            className: 'hidden lg:table-cell',
+            className: 'hidden 2xl:table-cell',
             cell: (order) => order.invoice?.customer?.name ?? '-',
         },
         {
             header: 'Item',
             sortKey: 'file_name',
-            className: 'hidden sm:table-cell',
+            className: 'hidden xl:table-cell',
             cell: (order) => (
                 <span
                     className="block max-w-[8rem] truncate lg:max-w-none"
@@ -141,95 +252,38 @@ export function ProductionQueuePage() {
             cell: (order) => order.quantity,
         },
         {
+            header: 'Prioritas',
+            sortKey: 'priority',
+            className: 'hidden whitespace-nowrap lg:table-cell',
+            cell: (order) => <PriorityBadge priority={order.priority} />,
+        },
+        {
             header: 'Area',
             sortKey: 'area',
-            className: 'hidden tabular-nums whitespace-nowrap lg:table-cell',
+            className: 'hidden tabular-nums whitespace-nowrap 2xl:table-cell',
             cell: (order) => (Number(order.area) > 0 ? `${formatQuantity(order.area)} m²` : '-'),
         },
         {
             header: 'Operator',
-            className: 'hidden lg:table-cell',
+            className: 'hidden 2xl:table-cell',
             cell: (order) => order.operator?.name ?? '-',
         },
         {
             header: 'Diterima',
             sortKey: 'ordered_at',
-            className: 'hidden whitespace-nowrap xl:table-cell',
+            className: 'hidden whitespace-nowrap 2xl:table-cell',
             cell: (order) => formatDate(order.ordered_at),
         },
         {
             header: 'Tenggat',
-            className: 'hidden whitespace-nowrap sm:table-cell',
+            className: 'hidden whitespace-nowrap lg:table-cell',
             cell: (order) => (order.invoice?.deadline ? formatDate(order.invoice.deadline) : '-'),
         },
         {
             header: 'Status',
             sortKey: 'status',
-            className: 'hidden sm:table-cell',
+            className: 'hidden lg:table-cell',
             cell: (order) => <OrderStatusBadge status={order.status} />,
-        },
-        {
-            header: 'Aksi',
-            className: actionColumnClass,
-            cell: (order) => {
-                const invoiceNumber = order.invoice?.invoice_number ?? '-';
-                const itemLabel = order.file_name ? `${invoiceNumber} ${order.file_name}` : invoiceNumber;
-
-                return (
-                    <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:gap-2">
-                        {order.status === 0 ? (
-                            <Button
-                                size="sm"
-                                aria-label={`Mulai ${itemLabel}`}
-                                loading={start.isPending && start.variables === order.id}
-                                onClick={() => start.mutate(order.id)}
-                            >
-                                Mulai
-                            </Button>
-                        ) : null}
-                        {order.status === 1 ? (
-                            <Button
-                                size="sm"
-                                variant="secondary"
-                                aria-label={`Selesaikan ${itemLabel}`}
-                                loading={complete.isPending && complete.variables === order.id}
-                                onClick={() => complete.mutate(order.id)}
-                            >
-                                Selesaikan
-                            </Button>
-                        ) : null}
-                        {order.status === 1 ? (
-                            <Button
-                                size="sm"
-                                variant="danger"
-                                aria-label={`Gagal ${itemLabel}`}
-                                onClick={() => setFailOrder(order)}
-                            >
-                                Gagal
-                            </Button>
-                        ) : null}
-                        {order.status === 3 ? (
-                            <Button
-                                size="sm"
-                                variant="secondary"
-                                aria-label={`Proses Ulang ${itemLabel}`}
-                                loading={reopen.isPending && reopen.variables === order.id}
-                                onClick={() => reopen.mutate(order.id)}
-                            >
-                                Proses Ulang
-                            </Button>
-                        ) : null}
-                        <Button
-                            size="sm"
-                            variant="secondary"
-                            aria-label={`Bahan Terbuang ${itemLabel}`}
-                            onClick={() => setWasteOrder(order)}
-                        >
-                            Bahan Terbuang
-                        </Button>
-                    </div>
-                );
-            },
         },
     ];
 
@@ -240,19 +294,54 @@ export function ProductionQueuePage() {
                 title="Antrean Cetak"
                 heading="Pekerjaan aktif"
                 description="Antrean pekerjaan cetak diurutkan berdasarkan waktu masuk."
-                queryKey={['production', 'queue', statusFilter, trimmedSearch]}
+                queryKey={queueKey}
                 queryFn={({ page, sort, direction }) =>
                     api.productionQueue({
                         page,
                         sort,
                         direction,
-                        status: statusFilter || undefined,
-                        search: trimmedSearch || undefined,
+                        ...filters,
                     })
                 }
                 columns={columns}
+                actions={renderActions}
+                cardBreakpoint="lg"
+                panelId={panelId}
+                panelLabelledBy={tabIds[tab]}
+                rowClassName={(order) => (order.is_actionable ? undefined : 'opacity-60')}
                 cardActions={
                     <>
+                        <div className="flex w-full flex-wrap gap-2" role="tablist" aria-label="Antrean produksi">
+                            <Button
+                                id={tabIds.ready}
+                                role="tab"
+                                size="sm"
+                                aria-selected={tab === 'ready'}
+                                aria-controls={panelId}
+                                tabIndex={tab === 'ready' ? 0 : -1}
+                                variant={tab === 'ready' ? 'primary' : 'secondary'}
+                                onKeyDown={(event) => handleTabKeyDown(event, 'ready')}
+                                onClick={() => setTab('ready')}
+                            >
+                                Siap Produksi{summary.isSuccess ? ` (${summary.data.queued})` : ''}
+                            </Button>
+                            <Button
+                                id={tabIds.waiting}
+                                role="tab"
+                                size="sm"
+                                aria-selected={tab === 'waiting'}
+                                aria-controls={panelId}
+                                tabIndex={tab === 'waiting' ? 0 : -1}
+                                variant={tab === 'waiting' ? 'primary' : 'secondary'}
+                                onKeyDown={(event) => handleTabKeyDown(event, 'waiting')}
+                                onClick={() => setTab('waiting')}
+                            >
+                                Menunggu
+                                {summary.isSuccess
+                                    ? ` (${summary.data.waiting_payment + summary.data.waiting_design})`
+                                    : ''}
+                            </Button>
+                        </div>
                         <div className="grid w-full gap-3 sm:grid-cols-2">
                             <Select
                                 label="Status antrean"
@@ -271,17 +360,14 @@ export function ProductionQueuePage() {
                                 onChange={(event) => setSearch(event.target.value)}
                             />
                         </div>
-                        {list.data ? (
-                            <span className="bg-light-surface-2 text-light-muted-strong rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums dark:bg-surface-600 dark:text-gray-300">
-                                {list.data.meta.total} pekerjaan
-                            </span>
-                        ) : null}
                     </>
                 }
                 emptyMessage={
                     statusFilter !== '' || trimmedSearch !== ''
                         ? 'Belum ada pekerjaan yang cocok.'
-                        : 'Belum ada pekerjaan dalam antrean.'
+                        : tab === 'waiting'
+                          ? 'Belum ada pekerjaan yang menunggu.'
+                          : 'Belum ada pekerjaan dalam antrean.'
                 }
             />
 
@@ -296,11 +382,13 @@ export function ProductionQueuePage() {
                     }
                 />
             ) : (
-                <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+                <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
                     <StatCard label="Antrean" value={summary.isSuccess ? String(summary.data.queued) : '—'} />
                     <StatCard label="Sedang Cetak" value={summary.isSuccess ? String(summary.data.processing) : '—'} />
                     <StatCard label="Selesai Hari Ini" value={summary.isSuccess ? String(summary.data.completed_today) : '—'} />
                     <StatCard label="Gagal" value={summary.isSuccess ? String(summary.data.failed) : '—'} />
+                    <StatCard label="Menunggu Pembayaran" value={summary.isSuccess ? String(summary.data.waiting_payment) : '—'} />
+                    <StatCard label="Menunggu Desain" value={summary.isSuccess ? String(summary.data.waiting_design) : '—'} />
                 </div>
             )}
 
