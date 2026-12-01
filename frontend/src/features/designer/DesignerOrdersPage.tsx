@@ -156,6 +156,7 @@ export function DesignerOrdersPage() {
         },
         {
             header: 'Prioritas',
+            sortKey: 'priority',
             className: 'hidden whitespace-nowrap lg:table-cell',
             cell: (invoice) => {
                 const priority = priorityOf(invoice);
@@ -219,6 +220,7 @@ export function DesignerOrdersPage() {
                 columns={columns}
                 actions={renderActions}
                 cardBreakpoint="lg"
+                initialSort={{ sort: 'priority', direction: 'desc' }}
                 cardActions={
                     <>
                         <div className="grid w-full gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">

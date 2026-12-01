@@ -49,7 +49,7 @@ function editableItem(order: Order): EditableOrderItem {
         width,
         length,
         selected_attributes: order.selected_attributes ?? [],
-        priority: order.priority ?? 0,
+        priority: order.priority ?? 1,
     };
 }
 

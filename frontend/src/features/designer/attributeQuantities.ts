@@ -32,7 +32,7 @@ export interface DraftItemState {
     priority: number;
 }
 
-export const PRIORITY_OPTIONS = [0, 1, 2, 3, 4, 5];
+export const PRIORITY_OPTIONS = [1, 2, 3, 4, 5];
 
 export const emptyItem: DraftItemState = {
     product_id: '',
@@ -44,7 +44,7 @@ export const emptyItem: DraftItemState = {
     length: 1,
     file_name: '',
     notes: '',
-    priority: 0,
+    priority: 1,
 };
 
 /** Input number menghasilkan string; API menolak string numerik, jadi jumlah dinormalisasi ke integer 1..1000. */

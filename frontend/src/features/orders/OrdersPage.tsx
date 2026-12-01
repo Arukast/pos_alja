@@ -21,7 +21,7 @@ import { formatMoney, formatQuantity } from '../../lib/money';
 import { CancelInvoiceDialog } from './CancelInvoiceDialog';
 import { FollowUpDialog } from './FollowUpDialog';
 
-const priorityValues = [0, 1, 2, 3, 4, 5];
+const priorityValues = [1, 2, 3, 4, 5];
 
 /**
  * The server accepts cancellation only while the invoice is unpaid and every order is
@@ -174,6 +174,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
         },
         {
             header: 'Prioritas',
+            sortKey: 'priority',
             className: 'hidden whitespace-nowrap lg:table-cell',
             cell: (invoice) => {
                 const priority = priorityOf(invoice);
@@ -242,6 +243,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                 columns={columns}
                 actions={renderActions}
                 cardBreakpoint="lg"
+                initialSort={{ sort: 'priority', direction: 'desc' }}
                 cardActions={
                     <div className="w-full space-y-3">
                         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">

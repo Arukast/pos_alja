@@ -1228,7 +1228,7 @@ class SeedersTest extends TestCase
 
         foreach ($orders as $order) {
             $this->assertContains($order->design_status, [0, 1, 2], "{$context}: design_status out of range");
-            $this->assertContains($order->priority, range(0, 5), "{$context}: priority out of range");
+            $this->assertContains($order->priority, range(1, 5), "{$context}: priority out of range");
 
             if (! $order->requires_design) {
                 $this->assertSame(2, $order->design_status, "{$context}: no-design order must be approved");

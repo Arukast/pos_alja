@@ -20,7 +20,7 @@ class OperationsBackfillTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * @return array{products: object, orders: object, invoices: object}
+     * @return array{products: object, orders: object, invoices: object, priority: object}
      */
     private function migrations(): array
     {
@@ -34,6 +34,9 @@ class OperationsBackfillTest extends TestCase
             'invoices' => require database_path(
                 'migrations/2026_11_30_000003_add_cancellation_and_follow_up_to_invoices_table.php'
             ),
+            'priority' => require database_path(
+                'migrations/2026_12_01_000001_normalize_order_priority_scale.php'
+            ),
         ];
     }
 
@@ -41,6 +44,7 @@ class OperationsBackfillTest extends TestCase
     {
         $migrations = $this->migrations();
 
+        $migrations['priority']->down();
         $migrations['invoices']->down();
         $migrations['orders']->down();
         $migrations['products']->down();
@@ -144,6 +148,7 @@ class OperationsBackfillTest extends TestCase
         $migrations['products']->up();
         $migrations['orders']->up();
         $migrations['invoices']->up();
+        $migrations['priority']->up();
 
         // The invoices foreign key rebuild must not cascade-delete its children.
         $this->assertSame(4, DB::table('orders')->count());
@@ -166,14 +171,14 @@ class OperationsBackfillTest extends TestCase
                 $order->design_approved_at,
                 "status {$status} design_approved_at"
             );
-            $this->assertSame(0, (int) $order->priority);
+            $this->assertSame(1, (int) $order->priority);
         }
 
         $pending = DB::table('orders')->where('id', $orderIds[0])->first();
         $this->assertSame(1, (int) $pending->requires_design);
         $this->assertSame(0, (int) $pending->design_status);
         $this->assertNull($pending->design_approved_at);
-        $this->assertSame(0, (int) $pending->priority);
+        $this->assertSame(1, (int) $pending->priority);
 
         $invoice = DB::table('invoices')->where('id', $invoiceId)->first();
         $this->assertSame(1, (int) $invoice->status);
@@ -184,6 +189,64 @@ class OperationsBackfillTest extends TestCase
         $this->assertNull($invoice->cancelled_by);
         $this->assertNull($invoice->cancel_reason);
         $this->assertNull($invoice->follow_up_note);
+    }
+
+    public function test_priority_scale_migration_maps_zero_to_one_and_rolls_back_default_only(): void
+    {
+        $migration = $this->migrations()['priority'];
+        $migration->down();
+
+        Branch::create(['name' => 'Priority Scale Branch']);
+        $customer = Customer::create(['name' => 'Priority Scale Customer']);
+        $invoiceId = (string) Str::uuid();
+
+        DB::table('invoices')->insert([
+            'id' => $invoiceId,
+            'invoice_number' => 'INV-PRIORITY-SCALE',
+            'created_date' => '2026-12-01 08:00:00',
+            'customer_id' => $customer->id,
+            'status' => 1,
+            'pickup_status' => 0,
+            'created_at' => '2026-12-01 08:00:00',
+            'updated_at' => '2026-12-01 08:00:00',
+        ]);
+
+        $insertOrder = function (?int $priority = null) use ($invoiceId): string {
+            $id = (string) Str::uuid();
+            $row = [
+                'id' => $id,
+                'invoice_id' => $invoiceId,
+                'ordered_at' => '2026-12-01 09:00:00',
+                'status' => 0,
+                'created_at' => '2026-12-01 09:00:00',
+                'updated_at' => '2026-12-01 09:00:00',
+            ];
+
+            if ($priority !== null) {
+                $row['priority'] = $priority;
+            }
+
+            DB::table('orders')->insert($row);
+
+            return $id;
+        };
+
+        $legacyId = $insertOrder(0);
+        $highId = $insertOrder(5);
+
+        $migration->up();
+
+        $this->assertSame(1, (int) DB::table('orders')->where('id', $legacyId)->value('priority'));
+        $this->assertSame(5, (int) DB::table('orders')->where('id', $highId)->value('priority'));
+
+        $defaultId = $insertOrder();
+        $this->assertSame(1, (int) DB::table('orders')->where('id', $defaultId)->value('priority'));
+
+        $migration->down();
+
+        $rolledBackId = $insertOrder();
+        $this->assertSame(0, (int) DB::table('orders')->where('id', $rolledBackId)->value('priority'));
+        $this->assertSame(1, (int) DB::table('orders')->where('id', $legacyId)->value('priority'));
     }
 
     public function test_models_expose_the_new_attributes(): void

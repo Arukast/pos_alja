@@ -493,9 +493,9 @@ sequenceDiagram
     participant R as Reverb
 
     U->>SPA: Change the priority of one order
-    SPA->>API: PATCH /api/v1/orders/{id}/priority (priority 0-5)
+    SPA->>API: PATCH /api/v1/orders/{id}/priority (integer 1-5)
     API->>Policy: updatePriority: owner any branch, manager/designer own branch
-    alt Priority outside 0-5, or role/branch not allowed
+    alt Priority outside 1-5, or role/branch not allowed
         API-->>SPA: 422 or 403
     else Valid
         API->>DB: BEGIN, lock order, set orders.priority, COMMIT
