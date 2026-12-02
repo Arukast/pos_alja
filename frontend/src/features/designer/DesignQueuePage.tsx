@@ -32,7 +32,7 @@ function invalidateDesignQueries(queryClient: QueryClient) {
 
 function itemLabel(item: DesignQueueItem): string {
     const invoiceNumber = item.invoice_number ?? '-';
-    const detail = item.file_name ?? item.product_name ?? '';
+    const detail = item.product_name ?? item.file_name ?? '';
 
     return detail ? `${invoiceNumber} ${detail}` : invoiceNumber;
 }
@@ -130,6 +130,7 @@ export function DesignQueuePage() {
     const [notice, setNotice] = useState<NoticeState | null>(null);
     const [revision, setRevision] = useState<DesignQueueItem | null>(null);
     const [releaseTarget, setReleaseTarget] = useState<DesignQueueItem | null>(null);
+    const [releaseDialogOpen, setReleaseDialogOpen] = useState(false);
     const trimmedSearch = search.trim();
     const isDesigner = user?.role === 'designer';
 
@@ -177,6 +178,7 @@ export function DesignQueuePage() {
             void queryClient.invalidateQueries({ queryKey: ['design'] });
             setNotice({ message: errorMessage(error), tone: 'error' });
         },
+        onSettled: () => setReleaseTarget(null),
     });
 
     const renderActions = (item: DesignQueueItem) => {
@@ -193,7 +195,8 @@ export function DesignQueuePage() {
                 ) : null}
                 {isDesigner &&
                 !lockedByOther &&
-                (item.design_status === 0 || (item.design_status === 1 && !isClaimant)) ? (
+                !isClaimant &&
+                (item.design_status === 0 || item.design_status === 1) ? (
                     <Button
                         size="sm"
                         aria-label={`Ambil desain ${itemLabel(item)}`}
@@ -240,7 +243,10 @@ export function DesignQueuePage() {
                         variant="danger-outline"
                         aria-label={`Lepas ${itemLabel(item)}`}
                         loading={release.isPending && releaseTarget?.id === item.id}
-                        onClick={() => setReleaseTarget(item)}
+                        onClick={() => {
+                            setReleaseTarget(item);
+                            setReleaseDialogOpen(true);
+                        }}
                     >
                         Lepas
                     </Button>
@@ -403,11 +409,11 @@ export function DesignQueuePage() {
             />
 
             <ConfirmDialog
-                open={releaseTarget !== null}
-                onClose={() => setReleaseTarget(null)}
+                open={releaseDialogOpen}
+                onClose={() => setReleaseDialogOpen(false)}
                 onConfirm={() => {
                     const item = releaseTarget;
-                    setReleaseTarget(null);
+                    setReleaseDialogOpen(false);
                     if (item) {
                         release.mutate(item.id);
                     }
