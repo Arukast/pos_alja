@@ -1,4 +1,5 @@
 import type { Invoice, Order, Payment } from '../api/types';
+import { formatDateTime } from './dates';
 import { paymentMethodLabel } from './labels';
 import { formatMoney, formatQuantity } from './money';
 
@@ -67,15 +68,94 @@ export function tenderedAndChange(invoice: Invoice): {
     };
 }
 
-export function itemDimensionLabel(order: Order): string {
-    const hasWidth = typeof order.width === 'string' && order.width.trim() !== '';
-    const hasLength = typeof order.length === 'string' && order.length.trim() !== '';
-
-    if (hasWidth && hasLength) {
-        return `${formatQuantity(order.width)} x ${formatQuantity(order.length)} m`;
+function positiveDimension(value: string | null | undefined): number | null {
+    if (typeof value !== 'string' || value.trim() === '') {
+        return null;
     }
 
-    return `${formatQuantity(order.area)} m2`;
+    const numeric = Number(value);
+
+    return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+}
+
+function dimensionParts(order: Order): { width: number | null; length: number | null; area: number | null } {
+    const width = positiveDimension(order.width);
+    const length = positiveDimension(order.length);
+
+    return {
+        width,
+        length,
+        area: width !== null && length !== null ? null : positiveDimension(order.area),
+    };
+}
+
+export function compactDimensionLabel(order: Order): string {
+    const { width, length, area } = dimensionParts(order);
+
+    if (width !== null && length !== null) {
+        return `${formatQuantity(width)} x ${formatQuantity(length)} m`;
+    }
+
+    return area !== null ? `${formatQuantity(area)} m2` : '';
+}
+
+export function modalDimensionLabel(order: Order): string {
+    const { width, length, area } = dimensionParts(order);
+
+    if (width !== null && length !== null) {
+        return `Lebar ${formatQuantity(width)} m x Panjang ${formatQuantity(length)} m`;
+    }
+
+    return area !== null ? `Luas ${formatQuantity(area)} m2` : '';
+}
+
+export function specLine(order: Order, includeDimension = true): string {
+    const parts = [order.material];
+
+    if (includeDimension) {
+        parts.push(compactDimensionLabel(order));
+    }
+
+    parts.push(...(order.attribute_names ?? []));
+
+    return parts.filter((part): part is string => typeof part === 'string' && part.trim() !== '').join(' | ');
+}
+
+export function billingLine(order: Order): string | null {
+    if (!order.unit_price?.trim() || !order.subtotal?.trim()) {
+        return null;
+    }
+
+    const quantity = formatQuantity(order.quantity);
+    const area = Number(order.area);
+
+    if (Number.isFinite(area) && area > 0) {
+        return `${quantity} pcs (${formatQuantity(area * Number(order.quantity))} m²) x ${formatMoney(order.unit_price)}`;
+    }
+
+    const sellingUnit = order.selling_unit?.trim() ? order.selling_unit : 'pcs';
+
+    return `${quantity} ${sellingUnit} x ${formatMoney(order.unit_price)}`;
+}
+
+export function showInputter(invoice: Invoice, payment: Payment | null): boolean {
+    const creatorId = invoice.designer?.id;
+
+    if (!creatorId) {
+        return false;
+    }
+
+    const cashierId = payment?.cashier_id;
+
+    return !cashierId || cashierId !== creatorId;
+}
+
+export function sameFormattedTime(first: string, second: string): boolean {
+    return formatDateTime(first) === formatDateTime(second);
+}
+
+export function pelunasanAmount(invoice: Invoice): string {
+    return formatMoney(Number(invoice.grand_total) - Number(invoice.dp_amount));
 }
 
 export function receiptStatusLabel(status: number): string {
