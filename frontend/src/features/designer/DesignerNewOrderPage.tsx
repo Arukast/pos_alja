@@ -511,6 +511,8 @@ export function DesignerNewOrderPage() {
                                         {requiresMaterial ? (
                                             <Select
                                                 label="Bahan"
+                                                hint={!item.product_id ? 'Pilih produk terlebih dahulu.' : undefined}
+                                                disabled={!item.product_id}
                                                 value={item.material_id}
                                                 onChange={(event) =>
                                                     updateDraftItem({ material_id: event.target.value })
@@ -538,6 +540,7 @@ export function DesignerNewOrderPage() {
                                                 <Fragment key={type.slug}>
                                                     <Select
                                                         label={type.name}
+                                                        disabled={!item.product_id}
                                                         value={selectedId}
                                                         onChange={(event) => {
                                                             const nextQuantities = { ...item.attribute_quantities };
