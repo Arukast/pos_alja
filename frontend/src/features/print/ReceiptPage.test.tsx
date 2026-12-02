@@ -69,6 +69,27 @@ const baseInvoice: Invoice = {
     payments: [],
 };
 
+const pricedOrder: Order = {
+    ...baseOrder,
+    product: 'Spanduk Flexi China 280g',
+    material: 'Flexi China 280g',
+    width: '2.5',
+    length: '2',
+    area: '5.00',
+    quantity: '1',
+    unit_price: '226000.00',
+    subtotal: '1130000.00',
+    notes: 'Cetak dua sisi',
+    selected_attributes: ['attr-laminating'],
+    attribute_names: ['Laminating Glossy'],
+    attribute_quantities: { 'attr-laminating': 2 },
+    pricing_breakdown: {
+        base_amount: '200000.00',
+        attributes: [{ id: 'attr-laminating', name: 'Laminating Glossy', quantity: 2, amount: '930000.00' }],
+        line_total: '1130000.00',
+    },
+};
+
 function renderReceipt(overrides: Partial<Invoice> = {}): string {
     const currentInvoice: Invoice = { ...baseInvoice, ...overrides };
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -93,6 +114,71 @@ describe('ReceiptPage', () => {
         expect(html).toContain('alt="Alja Digital Printing"');
         expect(html).toContain('Tgl. Pesan:');
         expect(html).not.toContain('Alja Digital Printing</span>');
+    });
+
+    it('prints base and attribute rows before notes and billing', () => {
+        const html = renderReceipt({ orders: [pricedOrder] });
+
+        expect(html).toContain('Spanduk Flexi China 280g');
+        expect(html).toContain('Flexi China 280g | 2,5 x 2 m');
+        expect(html).toContain('Harga dasar (produk + bahan)');
+        expect(html).toContain('Rp 200.000');
+        expect(html).toContain('Laminating Glossy x 2');
+        expect(html).toContain('Rp 930.000');
+        expect(html).toContain('Catatan: Cetak dua sisi');
+        expect(html).toContain('1 pcs (5 m²) x Rp 226.000');
+        expect(html.indexOf('Harga dasar (produk + bahan)')).toBeLessThan(html.indexOf('Laminating Glossy x 2'));
+        expect(html.indexOf('Laminating Glossy x 2')).toBeLessThan(html.indexOf('Catatan: Cetak dua sisi'));
+        expect(html.indexOf('Catatan: Cetak dua sisi')).toBeLessThan(html.indexOf('1 pcs (5 m²) x Rp 226.000'));
+    });
+
+    it('replaces the unpriced attribute line when priced rows exist', () => {
+        const html = renderReceipt({ orders: [pricedOrder] });
+
+        expect(html.match(/Laminating Glossy/g)).toHaveLength(1);
+        expect(html).not.toContain('<p>Laminating Glossy x 2</p>');
+    });
+
+    it('keeps the unpriced attribute line and prints no base row without priced attributes', () => {
+        const unpriced = renderReceipt({ orders: [{ ...pricedOrder, pricing_breakdown: null }] });
+        expect(unpriced).toContain('<p>Laminating Glossy x 2</p>');
+        expect(unpriced).not.toContain('Harga dasar (produk + bahan)');
+
+        const empty = renderReceipt({
+            orders: [{
+                ...pricedOrder,
+                pricing_breakdown: { base_amount: '200000.00', attributes: [], line_total: '1130000.00' },
+            }],
+        });
+        expect(empty).not.toContain('Harga dasar (produk + bahan)');
+    });
+
+    it('right-aligns priced rows inside the 80mm column', () => {
+        const html = renderReceipt({ orders: [pricedOrder] });
+
+        expect(html).toContain('w-[80mm]');
+        expect(html).toMatch(/class="flex justify-between gap-2 tabular-nums"><span>Harga dasar \(produk \+ bahan\)<\/span><span class="text-right whitespace-nowrap">Rp 200\.000<\/span>/);
+        expect(html).toMatch(/class="flex justify-between gap-2 tabular-nums"><span>Laminating Glossy x 2<\/span><span class="text-right whitespace-nowrap">Rp 930\.000<\/span>/);
+    });
+
+    it('formats priced amounts from the backend strings', () => {
+        const html = renderReceipt({
+            orders: [{
+                ...pricedOrder,
+                pricing_breakdown: {
+                    ...pricedOrder.pricing_breakdown!,
+                    attributes: [{
+                        id: 'attr-laminating',
+                        name: 'Laminating Glossy',
+                        quantity: 2,
+                        amount: '930000.55',
+                    }],
+                },
+            }],
+        });
+
+        expect(html).toContain('Rp 930.000,55');
+        expect(html).toContain('Rp 1.130.000');
     });
 
     it('prints a product-first line and pcs billing for produk jadi', () => {
@@ -121,14 +207,17 @@ describe('ReceiptPage', () => {
         expect(html).toContain('2 x 1 m');
     });
 
-    it('prints one pipe-separated spec line and the area billing line', () => {
+    it('prints material and dimensions on one line and attributes on the next', () => {
         const html = renderReceipt({ orders: [{
             ...baseOrder, material: 'Vinyl 440g', width: '3', length: '2',
             quantity: '2', area: '6.00', unit_price: '20000.00', subtotal: '240000.00',
             selling_unit: 'm2', attribute_names: ['Laminating Glossy'], file_name: 'desain.pdf',
         }] });
 
-        expect(html).toContain('Vinyl 440g | 3 x 2 m | Laminating Glossy');
+        expect(html).toContain('<p>Vinyl 440g | 3 x 2 m</p>');
+        expect(html).toContain('<p>Laminating Glossy</p>');
+        expect(html).not.toContain('Vinyl 440g | 3 x 2 m | Laminating Glossy');
+        expect(html.indexOf('Vinyl 440g | 3 x 2 m')).toBeLessThan(html.indexOf('Laminating Glossy'));
         expect(html).toContain('2 pcs (12 m²) x Rp 20.000');
         expect(html).toMatch(/2 pcs \(12 m²\) x Rp 20\.000<\/span><span[^>]*>Rp 240\.000<\/span>/);
         expect(html).not.toContain('desain.pdf');
@@ -143,6 +232,21 @@ describe('ReceiptPage', () => {
         }] });
         expect(zero).not.toContain('0 m2');
         expect(zero).not.toContain('0 x 0 m');
+    });
+
+    it('prints counted attributes on their own pipe-separated line', () => {
+        const html = renderReceipt({ orders: [{
+            ...baseOrder, product: 'Baliho Vinyl', material: 'Vinyl 440g', width: '3', length: '2',
+            quantity: '1', area: '6.00', unit_price: '157500.00', subtotal: '157500.00',
+            selling_unit: 'm2',
+            attribute_names: ['Laminating Glossy', 'Mata Ayam'],
+            selected_attributes: ['a1', 'a2'],
+            attribute_quantities: { a1: 1, a2: 4 },
+        }] });
+
+        expect(html).toContain('<p class="font-semibold">Baliho Vinyl</p>');
+        expect(html).toMatch(/<p>Vinyl 440g \| 3 x 2 m<\/p><p>Laminating Glossy \| Mata Ayam x 4<\/p>/);
+        expect(html).toContain('1 pcs (6 m²) x Rp 157.500');
     });
 
     it('prints TOTAL always and Harga Jual/Diskon only with a discount', () => {

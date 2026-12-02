@@ -157,14 +157,21 @@ The design source is light-only. Dark mode is a required variant of the same sys
 - Receipt: 80 mm wide, `@page size: 80mm auto`, about 72 mm content width (80 mm minus 4 mm padding per side).
 - Paper is always white, including print output where the dark backdrop is dropped. The on-screen backdrop is
   `brand-dark`; `@media print` forces it white.
-- The nota opens with `Tgl. Pesan`, then `Invoice` and `Pelanggan`. Each item prints one pipe-separated spec
-  line, `material | dimensions | finishing`, where dimensions are `width x length m` for positive values,
-  `area m2` otherwise, and absent for zero dimensions: no file name and no `0 m2` ever print. The billing line
+- The nota opens with `Tgl. Pesan`, then `Invoice` and `Pelanggan`. Each item prints bahan plus dimensions on
+  one line, `material | width x length m` (or `area m2`), and attributes on the next pipe-separated line:
+  no file name and no `0 m2` ever print, and a quantity above 1 prints as `Name x N`. The billing line
   reads `qty pcs (area × qty m²) x unit_price` for area lines and `qty {selling_unit || pcs} x unit_price` for
   unit lines, beside a right-aligned `formatMoney(subtotal)`; a missing `unit_price`/`subtotal` prints no
   invented billing line. Attribute names come from server-resolved `attribute_names`, and notes print last as
   `Catatan: ...`. The design queue, designer detail view, order lists, and production ticket also lead with
   the product name and show the file name only as muted optional secondary text.
+- When the receipt carries `pricing_breakdown.attributes`, the nota and both detail modals add two-column rows:
+  `Harga dasar (produk + bahan)` immediately followed by one row per attribute (`Name x N` for counts
+  above 1). Labels sit left and `formatMoney` amounts right in `tabular-nums` `text-right whitespace-nowrap`
+  spans; the rows precede `Catatan` and the billing line, and the unpriced attribute line is suppressed.
+  The same rows render in the two detail modals after the dimensions line with material-only spec text.
+  Without priced rows the existing unpriced line remains. The 80 mm column keeps these rows inside its
+  width with no horizontal overflow at 390, 768, or 1440 px.
 - Totals print in a fixed order: `Harga Jual` (`grand_total + discount`) and `Diskon` only when the discount is
   positive, `TOTAL` (`grand_total`) always, `DP` (only when positive), `Pelunasan` (`grand_total - dp_amount`,
   display-only) when settled with a DP, and `Sisa` when the receivable remains. The old `Dibayar`/`Sisa Tagihan`

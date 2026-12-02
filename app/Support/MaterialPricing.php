@@ -14,9 +14,10 @@ final class MaterialPricing
      *
      * @return array{price: float, cost: float}
      */
-    public static function effective(string $materialId, ?string $branchId): array
+    public static function effective(string $materialId, ?string $branchId, bool $includeTrashed = false): array
     {
-        $material = Material::findOrFail($materialId);
+        $query = $includeTrashed ? Material::withTrashed() : Material::query();
+        $material = $query->findOrFail($materialId);
 
         $price = (float) $material->price;
         $cost = (float) $material->cost;

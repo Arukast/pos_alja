@@ -113,6 +113,63 @@ export function modalDimensionLabel(order: Order): string {
     return area !== null ? `Luas ${formatQuantity(area)} m2` : '';
 }
 
+export const BASE_PRICE_LABEL = 'Harga dasar (produk + bahan)';
+
+export function basePriceRow(order: Order): { label: string; amount: string } | null {
+    const breakdown = order.pricing_breakdown;
+
+    if (! breakdown || breakdown.attributes.length === 0) {
+        return null;
+    }
+
+    return { label: BASE_PRICE_LABEL, amount: formatMoney(breakdown.base_amount) };
+}
+
+export function attributePriceRows(order: Order): Array<{ label: string; amount: string }> {
+    const breakdown = order.pricing_breakdown;
+
+    if (! breakdown || breakdown.attributes.length === 0) {
+        return [];
+    }
+
+    return breakdown.attributes.map((entry) => ({
+        label: entry.quantity > 1 ? `${entry.name} x ${formatQuantity(entry.quantity)}` : entry.name,
+        amount: formatMoney(entry.amount),
+    }));
+}
+
+export function attributeLabelsWithCounts(
+    names: string[],
+    selectedIds: string[],
+    quantities: Record<string, number>
+): string[] {
+    if (names.length !== selectedIds.length) {
+        return names;
+    }
+
+    return names.map((name, index) => {
+        const count = quantities[selectedIds[index]];
+
+        return typeof count === 'number' && Number.isFinite(count) && count > 1
+            ? `${name} x ${formatQuantity(count)}`
+            : name;
+    });
+}
+
+export function materialLine(order: Order, includeMaterial = true): string {
+    return [includeMaterial ? order.material : null, compactDimensionLabel(order)]
+        .filter((part): part is string => typeof part === 'string' && part.trim() !== '')
+        .join(' | ');
+}
+
+export function attributeLine(order: Order): string {
+    return attributeLabelsWithCounts(
+        order.attribute_names ?? [],
+        order.selected_attributes ?? [],
+        order.attribute_quantities ?? {}
+    ).join(' | ');
+}
+
 export function specLine(order: Order, includeDimension = true, includeMaterial = true): string {
     const parts = includeMaterial ? [order.material] : [];
 
@@ -120,7 +177,11 @@ export function specLine(order: Order, includeDimension = true, includeMaterial 
         parts.push(compactDimensionLabel(order));
     }
 
-    parts.push(...(order.attribute_names ?? []));
+    parts.push(...attributeLabelsWithCounts(
+        order.attribute_names ?? [],
+        order.selected_attributes ?? [],
+        order.attribute_quantities ?? {}
+    ));
 
     return parts.filter((part): part is string => typeof part === 'string' && part.trim() !== '').join(' | ');
 }

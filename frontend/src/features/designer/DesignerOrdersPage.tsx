@@ -18,6 +18,9 @@ import { formatDate, formatDateTime } from '../../lib/dates';
 import { paymentMethodLabel, paymentTypeLabel } from '../../lib/labels';
 import { formatMoney, formatQuantity, quantityDiscountLabel } from '../../lib/money';
 import {
+    attributeLabelsWithCounts,
+    attributePriceRows,
+    basePriceRow,
     latestPayment,
     modalDimensionLabel,
     pelunasanAmount,
@@ -344,11 +347,22 @@ export function DesignerOrdersPage() {
                                 ) : (
                                     (detail.orders ?? []).map((order) => {
                                         const primary = order.product ?? 'Item';
-                                        const attributes = selectedAttributeNames(
+                                        const baseRow = basePriceRow(order);
+                                        const attributeRows = attributePriceRows(order);
+                                        const attributeNames = selectedAttributeNames(
                                             optionsQuery.data?.attributes ?? [],
                                             order.selected_attributes ?? []
                                         );
-                                        const spec = [order.material, ...attributes]
+                                        const spec = [
+                                            order.material,
+                                            ...(attributeRows.length > 0
+                                                ? []
+                                                : attributeLabelsWithCounts(
+                                                    attributeNames,
+                                                    order.selected_attributes ?? [],
+                                                    order.attribute_quantities ?? {}
+                                                )),
+                                        ]
                                             .filter(Boolean)
                                             .join(' | ');
                                         const dimensions = modalDimensionLabel(order);
@@ -380,6 +394,21 @@ export function DesignerOrdersPage() {
                                                             {dimensions}
                                                         </p>
                                                     ) : null}
+                                                    {baseRow ? (
+                                                        <p className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400">
+                                                            <span>{baseRow.label}</span>
+                                                            <span className="text-right whitespace-nowrap">{baseRow.amount}</span>
+                                                        </p>
+                                                    ) : null}
+                                                    {attributeRows.map((row, index) => (
+                                                        <p
+                                                            key={`${row.label}-${index}`}
+                                                            className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"
+                                                        >
+                                                            <span>{row.label}</span>
+                                                            <span className="text-right whitespace-nowrap">{row.amount}</span>
+                                                        </p>
+                                                    ))}
                                                     {order.requires_design && order.designer?.name ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
                                                             Desainer: {order.designer.name}

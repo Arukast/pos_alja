@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
-import type { Attribute, Invoice, Payment } from '../../api/types';
+import type { Attribute, Invoice, Order, Payment } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { formatDateTime } from '../../lib/dates';
 import { DesignerOrdersPage } from './DesignerOrdersPage';
@@ -55,6 +55,37 @@ const invoice: Invoice = {
         priority: 1,
         is_manual_price: false,
     }],
+};
+
+const laminatingAttribute: Attribute = {
+    id: 'attr-laminating',
+    name: 'Laminating Glossy',
+    type: 'finishing',
+    type_name: 'Finishing',
+    price: '930.00',
+    is_active: true,
+    branch_id: null,
+    branch: null,
+    material_id: null,
+};
+
+const pricedOrder: Order = {
+    ...(invoice.orders ?? [])[0],
+    width: '2.5',
+    length: '2',
+    area: '5.00',
+    selected_attributes: [laminatingAttribute.id],
+    attribute_quantities: { [laminatingAttribute.id]: 2 },
+    pricing_breakdown: {
+        base_amount: '200000.00',
+        attributes: [{
+            id: laminatingAttribute.id,
+            name: 'Laminating Glossy',
+            quantity: 2,
+            amount: '930000.00',
+        }],
+        line_total: '1130000.00',
+    },
 };
 
 const singlePayment: Payment = {
@@ -354,6 +385,85 @@ describe('DesignerOrdersPage', () => {
         expect(table.indexOf('Spanduk Flexy')).toBeLessThan(table.indexOf('spanduk_toko.pdf'));
         expect(table.indexOf('spanduk_toko.pdf')).toBeLessThan(table.indexOf('Flexy | Hijau'));
         expect(table.lastIndexOf('Catatan: Cetak dua sisi')).toBeGreaterThan(table.indexOf('Desainer: Rani'));
+    });
+
+    it('prints attribute counts above one in the item spec line', () => {
+        const attributes: Attribute[] = [
+            {
+                id: 'attr-1',
+                name: 'Hijau',
+                type: 'color',
+                type_name: 'Warna',
+                price: '0.00',
+                is_active: true,
+                branch_id: null,
+                branch: null,
+                material_id: null,
+            },
+            {
+                id: 'attr-2',
+                name: 'Mata Ayam',
+                type: 'finishing',
+                type_name: 'Finishing',
+                price: '0.00',
+                is_active: true,
+                branch_id: null,
+                branch: null,
+                material_id: null,
+            },
+        ];
+        const counted: Invoice = {
+            ...invoice,
+            orders: [{
+                ...(invoice.orders ?? [])[0],
+                selected_attributes: ['attr-1', 'attr-2'],
+                attribute_quantities: { 'attr-1': 1, 'attr-2': 4 },
+            }],
+        };
+
+        const table = itemTable(renderOrdersPage(counted, attributes));
+
+        expect(table).toContain('Flexy | Hijau | Mata Ayam x 4');
+        expect(table).not.toContain('Hijau x 1');
+    });
+
+    it('prints base and attribute rows after dimensions in the designer modal', () => {
+        const table = itemTable(renderOrdersPage({ ...invoice, orders: [pricedOrder] }, [laminatingAttribute]));
+
+        expect(table).toContain('Lebar 2,5 m x Panjang 2 m');
+        expect(table).toContain('Harga dasar (produk + bahan)');
+        expect(table).toContain('Rp 200.000');
+        expect(table).toContain('Laminating Glossy x 2');
+        expect(table).toContain('Rp 930.000');
+        expect(table.indexOf('Lebar 2,5 m x Panjang 2 m')).toBeLessThan(table.indexOf('Harga dasar (produk + bahan)'));
+        expect(table.indexOf('Harga dasar (produk + bahan)')).toBeLessThan(table.indexOf('Laminating Glossy x 2'));
+    });
+
+    it('does not repeat priced attribute names in the designer spec line', () => {
+        const table = itemTable(renderOrdersPage({ ...invoice, orders: [pricedOrder] }, [laminatingAttribute]));
+
+        expect(table.match(/Laminating Glossy/g)).toHaveLength(1);
+        expect(table).toContain('>Flexy</p>');
+        expect(table).not.toContain('Flexy | Laminating Glossy');
+    });
+
+    it('keeps the existing spec line and prints no priced rows without attributes', () => {
+        for (const value of [null, { base_amount: '200000.00', attributes: [], line_total: '1130000.00' }]) {
+            const table = itemTable(renderOrdersPage(
+                { ...invoice, orders: [{ ...pricedOrder, pricing_breakdown: value }] },
+                [laminatingAttribute]
+            ));
+
+            expect(table).toContain('Flexy | Laminating Glossy');
+            expect(table).not.toContain('Harga dasar (produk + bahan)');
+        }
+    });
+
+    it('right-aligns priced designer modal rows', () => {
+        const html = renderOrdersPage({ ...invoice, orders: [pricedOrder] }, [laminatingAttribute]);
+
+        expect(html).toMatch(/class="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"><span>Harga dasar \(produk \+ bahan\)<\/span><span class="text-right whitespace-nowrap">Rp 200\.000<\/span>/);
+        expect(html).toMatch(/class="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"><span>Laminating Glossy x 2<\/span><span class="text-right whitespace-nowrap">Rp 930\.000<\/span>/);
     });
 
     it('hides Desainer when the order does not require design', () => {

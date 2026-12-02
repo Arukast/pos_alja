@@ -209,6 +209,12 @@ export interface Purchase {
     created_at: string;
 }
 
+export interface OrderPricingBreakdown {
+    base_amount: string;
+    attributes: Array<{ id: string; name: string; quantity: number; amount: string }>;
+    line_total: string;
+}
+
 export interface Order {
     id: string;
     product_id: string | null;
@@ -228,6 +234,7 @@ export interface Order {
     selected_attributes: string[];
     attribute_names?: string[];
     attribute_quantities?: Record<string, number>;
+    pricing_breakdown?: OrderPricingBreakdown | null;
     unit_price?: string;
     subtotal?: string;
     cost?: string;

@@ -50,6 +50,10 @@ final class OrderResource extends JsonResource
                 array_key_exists('attribute_names', $this->getAttributes()),
                 fn (): array => $this->attribute_names ?? []
             ),
+            'pricing_breakdown' => $this->when(
+                array_key_exists('pricing_breakdown', $this->getAttributes()) && $showSell,
+                fn () => $this->getAttributes()['pricing_breakdown'] ?? null
+            ),
             'attribute_quantities' => $this->attribute_quantities ?? [],
             'unit_price' => $this->when($showSell, fn (): string => Decimal::money($this->unit_price)),
             'subtotal' => $this->when($showSell, fn (): string => Decimal::money($this->subtotal)),
