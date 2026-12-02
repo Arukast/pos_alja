@@ -2,18 +2,21 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router';
 
 import { api } from '../../api/queries';
-import { PrintHeader } from '../../components/PrintHeader';
 import { Button } from '../../components/ui/Button';
 import { Spinner } from '../../components/ui/Spinner';
 import { formatDateTime } from '../../lib/dates';
 import { paymentMethodLabel, paymentTypeLabel } from '../../lib/labels';
-import { formatMoney, formatQuantity } from '../../lib/money';
+import { formatMoney } from '../../lib/money';
 import {
+    billingLine,
     downPaymentLabel,
-    itemDimensionLabel,
     latestPayment,
+    pelunasanAmount,
     receiptStatusLabel,
     receiptTotals,
+    sameFormattedTime,
+    showInputter,
+    specLine,
     tenderedAndChange,
 } from '../../lib/receipt';
 
@@ -60,7 +63,11 @@ export function ReceiptPage() {
             <article className="mx-auto w-[80mm] break-words bg-white p-4 text-[11px] leading-snug text-black shadow-2xl print:shadow-none">
                 <style>{`@media print { .no-print { display: none !important; } @page { size: 80mm auto; margin: 0; } }`}</style>
                 <header className="text-center">
-                    <PrintHeader className="justify-center" />
+                    <img
+                        src="/images/logo-alja-print.png"
+                        alt="Alja Digital Printing"
+                        className="mx-auto w-[55mm]"
+                    />
                     {invoice.branch?.name ? <p className="mt-1">{invoice.branch.name}</p> : null}
                     {invoice.branch?.address ? <p>{invoice.branch.address}</p> : null}
                     {invoice.branch?.phone ? <p>{invoice.branch.phone}</p> : null}
@@ -68,7 +75,7 @@ export function ReceiptPage() {
 
                 <div className="my-2 border-y border-dashed border-black py-1.5">
                     <p>Invoice: {invoice.invoice_number}</p>
-                    <p>Tanggal: {formatDateTime(invoice.created_date)}</p>
+                    <p>Tgl. Pesan: {formatDateTime(invoice.created_date)}</p>
                     <p>Pelanggan: {invoice.customer?.name ?? '-'}</p>
                 </div>
 
@@ -80,25 +87,19 @@ export function ReceiptPage() {
                         <ul className="space-y-2">
                             {orders.map((order) => {
                                 const primary = order.product ?? order.material ?? 'Item';
+                                const spec = specLine(order, true);
+                                const billing = billingLine(order);
 
                                 return (
                                     <li key={order.id} className="break-words">
                                         <p className="font-semibold">{primary}</p>
-                                        {order.material && order.material !== primary ? (
-                                            <p>{order.material}</p>
-                                        ) : null}
-                                        <p>{itemDimensionLabel(order)}</p>
-                                        {order.attribute_names && order.attribute_names.length > 0 ? (
-                                            <p>{order.attribute_names.join(', ')}</p>
-                                        ) : null}
+                                        {spec ? <p>{spec}</p> : null}
                                         {order.notes ? <p>Catatan: {order.notes}</p> : null}
-                                        {order.unit_price != null && order.subtotal != null ? (
+                                        {billing !== null ? (
                                             <p className="flex justify-between gap-2 tabular-nums">
-                                                <span>
-                                                    {formatQuantity(order.quantity)} x {formatMoney(order.unit_price)}
-                                                </span>
+                                                <span>{billing}</span>
                                                 <span className="text-right whitespace-nowrap">
-                                                    {formatMoney(order.subtotal)}
+                                                    {formatMoney(order.subtotal ?? '0')}
                                                 </span>
                                             </p>
                                         ) : null}
@@ -110,10 +111,12 @@ export function ReceiptPage() {
                 </section>
 
                 <div className="mt-2 space-y-0.5 border-t border-dashed border-black pt-2">
-                    <p className="flex justify-between gap-2">
-                        <span>Harga Jual</span>
-                        <span className="text-right whitespace-nowrap tabular-nums">{totals.hargaJual}</span>
-                    </p>
+                    {Number(invoice.discount) > 0 ? (
+                        <p className="flex justify-between gap-2">
+                            <span>Harga Jual</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">{totals.hargaJual}</span>
+                        </p>
+                    ) : null}
                     {Number(invoice.discount) > 0 ? (
                         <p className="flex justify-between gap-2">
                             <span>Diskon</span>
@@ -121,13 +124,21 @@ export function ReceiptPage() {
                         </p>
                     ) : null}
                     <p className="flex justify-between gap-2">
-                        <span>Total</span>
+                        <span>TOTAL</span>
                         <span className="text-right whitespace-nowrap tabular-nums">{totals.total}</span>
                     </p>
                     {Number(invoice.dp_amount) > 0 ? (
                         <p className="flex justify-between gap-2">
                             <span>{downPaymentLabel(invoice)}</span>
                             <span className="text-right whitespace-nowrap tabular-nums">{totals.dp}</span>
+                        </p>
+                    ) : null}
+                    {Number(invoice.dp_amount) > 0 && Number(invoice.accounts_receivable) === 0 ? (
+                        <p className="flex justify-between gap-2">
+                            <span>Pelunasan</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">
+                                {pelunasanAmount(invoice)}
+                            </span>
                         </p>
                     ) : null}
                     {Number(invoice.accounts_receivable) > 0 ? (
@@ -148,24 +159,34 @@ export function ReceiptPage() {
                     {payment ? (
                         <>
                             <p>
-                                Pembayaran: {paymentMethodLabel(payment.payment_method)} .{' '}
+                                Pembayaran: {paymentMethodLabel(payment.payment_method)} -{' '}
                                 {paymentTypeLabel(payment.type)}
                             </p>
                             <p>Kasir: {payment.cashier_name}</p>
-                            <p>Waktu: {formatDateTime(payment.created_at)}</p>
+                            {!sameFormattedTime(invoice.created_date, payment.created_at) ? (
+                                <p>Waktu Bayar: {formatDateTime(payment.created_at)}</p>
+                            ) : null}
                         </>
                     ) : (
                         <p>Belum ada pembayaran.</p>
                     )}
-                    {invoice.designer?.name ? <p>Diinput oleh: {invoice.designer.name}</p> : null}
+                    {showInputter(invoice, payment) && invoice.designer?.name ? (
+                        <p>Diinput oleh: {invoice.designer.name}</p>
+                    ) : null}
                 </div>
 
                 <footer className="mt-3 border-t border-dashed border-black pt-2 text-center">
                     <p className="font-semibold">Status: {receiptStatusLabel(invoice.status)}</p>
+                    <div className="mt-1 text-left">
+                        <p className="font-semibold">Syarat &amp; Ketentuan:</p>
+                        <p>1. Pesanan ACC &amp; DP tidak dapat dibatalkan.</p>
+                        <p>2. Kesalahan desain/ketik pada file siap cetak di luar tanggung jawab kami.</p>
+                        <p>3. Toleransi perbedaan warna layar &amp; cetak.</p>
+                        <p>4. Komplain maks. 1x24 jam setelah ambil.</p>
+                        <p>5. Batas simpan barang maks. 30 hari.</p>
+                        <p>6. Wajib tunjukkan nota saat pengambilan.</p>
+                    </div>
                     <p className="mt-1">Terima kasih atas pesanan Anda.</p>
-                    <p>Barang yang sudah dibeli tidak dapat dikembalikan.</p>
-                    <p>DP tidak dapat dikembalikan.</p>
-                    <p>Harap tunjukkan nota ini saat pengambilan.</p>
                 </footer>
             </article>
         </main>
