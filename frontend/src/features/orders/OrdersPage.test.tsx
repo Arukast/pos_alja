@@ -181,3 +181,55 @@ describe('OrdersPage filters', () => {
         expect(html).toContain('>Status pembayaran<');
     });
 });
+
+describe('OrdersPage submitter and item labels', () => {
+    it('labels the invoice submitter as Diinput oleh in the table, mobile line and detail modal', () => {
+        const html = renderOrdersPage(
+            invoice({ designer: { id: 'u-1', name: 'Dewi' } }),
+            'inv-1'
+        );
+
+        expect(html).toContain('>Diinput oleh</th>');
+        expect(html).toContain('Diinput oleh: Dewi');
+        expect(html).toContain('>Diinput oleh</dt>');
+        expect(html).not.toContain('>Desainer</th>');
+        expect(html).not.toContain('Desainer: Dewi');
+        expect(html).not.toContain('>Desainer</dt>');
+    });
+
+    it('shows the product first with material, file name and claimant as muted details', () => {
+        const html = renderOrdersPage(
+            invoice({
+                designer: { id: 'u-1', name: 'Dewi' },
+                orders: [order({
+                    product: 'Spanduk Flexy',
+                    material: 'Flexy',
+                    file_name: 'spanduk_toko.pdf',
+                    designer: { id: 'u-2', name: 'Rani' },
+                })],
+            }),
+            'inv-1'
+        );
+        const table = /<div role="region" aria-label="Item pesanan"[\s\S]*?<\/table>/.exec(html)?.[0] ?? '';
+
+        expect(table).toContain('>Spanduk Flexy</p>');
+        expect(table).toContain('Flexy · spanduk_toko.pdf');
+        expect(table).toContain('Desainer: Rani');
+        expect(table.indexOf('Spanduk Flexy')).toBeLessThan(table.indexOf('spanduk_toko.pdf'));
+        expect(table).not.toContain('Dewi');
+    });
+
+    it('falls back to Item when the order has no product but keeps its file name', () => {
+        const html = renderOrdersPage(
+            invoice({
+                orders: [order({ product: null, material: null, file_name: 'desain_baru.pdf' })],
+            }),
+            'inv-1'
+        );
+        const table = /<div role="region" aria-label="Item pesanan"[\s\S]*?<\/table>/.exec(html)?.[0] ?? '';
+
+        expect(table).toContain('>Item</p>');
+        expect(table).toContain('desain_baru.pdf');
+        expect(table.match(/desain_baru\.pdf/g)).toHaveLength(1);
+    });
+});

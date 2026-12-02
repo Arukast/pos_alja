@@ -307,7 +307,7 @@ export function DesignerOrdersPage() {
                                 </dd>
                             </div>
                             <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Desainer</dt>
+                                <dt className="text-light-muted text-xs dark:text-gray-400">Diinput oleh</dt>
                                 <dd className="font-medium">{detail.designer?.name ?? '-'}</dd>
                             </div>
                             <div>
@@ -335,10 +335,7 @@ export function DesignerOrdersPage() {
                                     <TableEmpty colSpan={3}>Belum ada item.</TableEmpty>
                                 ) : (
                                     (detail.orders ?? []).map((order) => {
-                                        const primary = order.file_name ?? order.product ?? 'Item';
-                                        const secondary = [order.product, order.material]
-                                            .filter((value) => value && value !== primary)
-                                            .join(' · ');
+                                        const primary = order.product ?? 'Item';
                                         const dimensions = order.length != null && order.width != null
                                             ? `${formatQuantity(order.length)} x ${formatQuantity(order.width)}`
                                             : formatQuantity(order.area);
@@ -346,6 +343,9 @@ export function DesignerOrdersPage() {
                                             optionsQuery.data?.attributes ?? [],
                                             order.selected_attributes ?? []
                                         );
+                                        const secondary = [order.material, ...attributeNames, order.file_name]
+                                            .filter(Boolean)
+                                            .join(' · ');
 
                                         return (
                                             <TableRow key={order.id}>
@@ -364,6 +364,11 @@ export function DesignerOrdersPage() {
                                                             {secondary}
                                                         </p>
                                                     ) : null}
+                                                    {order.designer?.name ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            Desainer: {order.designer.name}
+                                                        </p>
+                                                    ) : null}
                                                     {quantityDiscountLabel(order.quantity_discount_percent) ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
                                                             {quantityDiscountLabel(order.quantity_discount_percent)}
@@ -372,11 +377,6 @@ export function DesignerOrdersPage() {
                                                     <p className="text-light-muted-strong text-xs dark:text-gray-400">
                                                         {dimensions}
                                                     </p>
-                                                    {attributeNames.length > 0 ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                            {attributeNames.join(', ')}
-                                                        </p>
-                                                    ) : null}
                                                     {order.notes ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
                                                             {order.notes}

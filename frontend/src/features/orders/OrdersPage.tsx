@@ -138,7 +138,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                         {invoice.customer?.name ?? '-'}
                     </span>
                     <span className="text-light-muted mt-1 block text-xs lg:hidden">
-                        Desainer: {invoice.designer?.name ?? '-'}
+                        Diinput oleh: {invoice.designer?.name ?? '-'}
                     </span>
                     <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
                         <InvoiceStatusBadge status={invoice.status} />
@@ -162,7 +162,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
             cell: (invoice) => invoice.customer?.name ?? '-',
         },
         {
-            header: 'Desainer',
+            header: 'Diinput oleh',
             className: 'hidden lg:table-cell',
             cell: (invoice) => invoice.designer?.name ?? '-',
         },
@@ -328,7 +328,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                 </dd>
                             </div>
                             <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Desainer</dt>
+                                <dt className="text-light-muted text-xs dark:text-gray-400">Diinput oleh</dt>
                                 <dd className="font-medium">{detail.designer?.name ?? '-'}</dd>
                             </div>
                             <div>
@@ -375,54 +375,63 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                 {(detail.orders ?? []).length === 0 ? (
                                     <TableEmpty colSpan={6}>Belum ada item.</TableEmpty>
                                 ) : (
-                                    (detail.orders ?? []).map((order) => (
-                                        <TableRow key={order.id}>
-                                            <TableCell className="[overflow-wrap:anywhere]">
-                                                <p className="font-medium">{order.file_name ?? 'Item'}</p>
-                                                {order.product || order.material ? (
-                                                    <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                        {[order.product, order.material]
-                                                            .filter(Boolean)
-                                                            .join(' · ')}
-                                                    </p>
-                                                ) : null}
-                                            </TableCell>
-                                            <TableCell>
-                                                <OrderStatusBadge status={order.status} />
-                                            </TableCell>
-                                            <TableCell>
-                                                <Select
-                                                    label="Prioritas"
-                                                    value={String(order.priority)}
-                                                    onChange={(event) =>
-                                                        updatePriority.mutate({
-                                                            orderId: order.id,
-                                                            priority: Number(event.target.value),
-                                                        })
-                                                    }
-                                                >
-                                                    {priorityValues.map((value) => (
-                                                        <option key={value} value={value}>
-                                                            {value} {priorityLabel(value)}
-                                                        </option>
-                                                    ))}
-                                                </Select>
-                                            </TableCell>
-                                            <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                {formatQuantity(order.quantity)}
-                                            </TableCell>
-                                            <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                {order.unit_price != null
-                                                    ? formatMoney(order.unit_price)
-                                                    : '-'}
-                                            </TableCell>
-                                            <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                {order.subtotal != null
-                                                    ? formatMoney(order.subtotal)
-                                                    : '-'}
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
+                                    (detail.orders ?? []).map((order) => {
+                                        const secondary = [order.material, order.file_name]
+                                            .filter(Boolean)
+                                            .join(' · ');
+
+                                        return (
+                                            <TableRow key={order.id}>
+                                                <TableCell className="[overflow-wrap:anywhere]">
+                                                    <p className="font-medium">{order.product ?? 'Item'}</p>
+                                                    {secondary ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {secondary}
+                                                        </p>
+                                                    ) : null}
+                                                    {order.designer?.name ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            Desainer: {order.designer.name}
+                                                        </p>
+                                                    ) : null}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <OrderStatusBadge status={order.status} />
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Select
+                                                        label="Prioritas"
+                                                        value={String(order.priority)}
+                                                        onChange={(event) =>
+                                                            updatePriority.mutate({
+                                                                orderId: order.id,
+                                                                priority: Number(event.target.value),
+                                                            })
+                                                        }
+                                                    >
+                                                        {priorityValues.map((value) => (
+                                                            <option key={value} value={value}>
+                                                                {value} {priorityLabel(value)}
+                                                            </option>
+                                                        ))}
+                                                    </Select>
+                                                </TableCell>
+                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                                    {formatQuantity(order.quantity)}
+                                                </TableCell>
+                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                                    {order.unit_price != null
+                                                        ? formatMoney(order.unit_price)
+                                                        : '-'}
+                                                </TableCell>
+                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                                    {order.subtotal != null
+                                                        ? formatMoney(order.subtotal)
+                                                        : '-'}
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })
                                 )}
                             </TableBody>
                         </Table>

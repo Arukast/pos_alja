@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
-import type { Invoice, Payment } from '../../api/types';
+import type { Attribute, Invoice, Payment } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { formatDateTime } from '../../lib/dates';
 import { DesignerOrdersPage } from './DesignerOrdersPage';
@@ -95,9 +95,10 @@ function itemTable(html: string): string {
     return match[0];
 }
 
-function renderOrdersPage(currentInvoice: Invoice = invoice): string {
+function renderOrdersPage(currentInvoice: Invoice = invoice, attributes: Attribute[] = []): string {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     queryClient.setQueryData(['invoice', 'detail', null], { invoice: currentInvoice });
+    queryClient.setQueryData(['quote-options', 'edit'], { attributes });
     queryClient.setQueryData(['designer', 'invoices', '', '', 'priority', 'desc', 1], {
         data: [currentInvoice],
         links: { first: null, last: null, prev: null, next: null },
@@ -210,7 +211,7 @@ describe('DesignerOrdersPage', () => {
         expect(html).toContain('>Pelanggan</dt>');
         expect(html).toContain('Budi');
         expect(html).toContain('(08123456789)');
-        expect(html).toContain('>Desainer</dt>');
+        expect(html).toContain('>Diinput oleh</dt>');
         expect(html).toContain('Dewi');
         expect(html).toContain('>Tenggat</dt>');
         expect(html).toContain('>Sumber</dt>');
@@ -303,5 +304,42 @@ describe('DesignerOrdersPage', () => {
         expect(html).not.toContain('Rp 2.222,22');
         expect(html).not.toContain('>Biaya<');
         expect(html).not.toContain('>Profit<');
+    });
+
+    it('shows the submitter as Diinput oleh and the claimant as Desainer inside the item row', () => {
+        const attribute: Attribute = {
+            id: 'attr-1',
+            name: 'Hijau',
+            type: 'color',
+            type_name: 'Warna',
+            price: '0.00',
+            is_active: true,
+            branch_id: null,
+            branch: null,
+            material_id: null,
+        };
+        const claimed: Invoice = {
+            ...invoice,
+            designer: { id: 'u-1', name: 'Dewi' },
+            orders: [{
+                ...(invoice.orders ?? [])[0],
+                product: 'Spanduk Flexy',
+                material: 'Flexy',
+                file_name: 'spanduk_toko.pdf',
+                selected_attributes: [attribute.id],
+                designer: { id: 'u-2', name: 'Rani' },
+            }],
+        };
+
+        const html = renderOrdersPage(claimed, [attribute]);
+        const table = itemTable(html);
+
+        expect(html).toContain('>Diinput oleh</dt>');
+        expect(html).not.toContain('>Desainer</dt>');
+        expect(table).toContain('>Spanduk Flexy<');
+        expect(table).toContain('Flexy · Hijau · spanduk_toko.pdf');
+        expect(table).toContain('Desainer: Rani');
+        expect(table).not.toContain('Dewi');
+        expect(table.indexOf('Spanduk Flexy')).toBeLessThan(table.indexOf('spanduk_toko.pdf'));
     });
 });

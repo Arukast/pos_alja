@@ -125,7 +125,10 @@ export function TicketPage() {
                                 orders.map((order) => (
                                     <tr key={order.id} className="border-b border-gray-300 align-top">
                                         <td className="break-words py-2 pr-2">
-                                            {order.file_name ?? '-'}
+                                            <p>{order.product ?? order.file_name ?? '-'}</p>
+                                            {order.product && order.file_name ? (
+                                                <p className="text-gray-600">{order.file_name}</p>
+                                            ) : null}
                                         </td>
                                         {showNotes ? (
                                             <td className="break-words py-2 pr-2 text-gray-600">
