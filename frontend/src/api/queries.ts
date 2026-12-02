@@ -281,6 +281,12 @@ export const api = {
     updateDesignStatus: (orderId: string, data: { status: number; note?: string }) =>
         mutate<{ order: Order }>(`/orders/${orderId}/design-status`, 'PATCH', data),
 
+    claimDesign: (orderId: string) =>
+        mutate<{ order: Order }>(`/orders/${orderId}/design-claim`, 'POST'),
+
+    releaseDesign: (orderId: string) =>
+        mutate<{ order: Order }>(`/orders/${orderId}/design-claim`, 'DELETE'),
+
     updateOrderPriority: (orderId: string, data: { priority: number }) =>
         mutate<{ order: Order }>(`/orders/${orderId}/priority`, 'PATCH', data),
 

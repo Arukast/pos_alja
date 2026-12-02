@@ -232,6 +232,8 @@ export interface Order {
     cost?: string;
     profit?: string;
     ordered_at: string;
+    designer_id: string | null;
+    designer?: { id: string; name: string } | null;
     status: number;
     pickup_status: number;
     requires_design: boolean;
@@ -340,6 +342,9 @@ export interface DesignQueueItem {
     priority: number;
     invoice_status: number | null;
     design_status: number;
+    designer?: { id: string; name: string } | null;
+    designer_id: string | null;
+    invoice_designer?: { id: string; name: string } | null;
 }
 
 export interface Waste {

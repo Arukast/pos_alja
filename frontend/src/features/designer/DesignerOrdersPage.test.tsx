@@ -46,6 +46,7 @@ const invoice: Invoice = {
         unit_price: '100000.00',
         subtotal: '100000.00',
         ordered_at: '2026-11-27',
+        designer_id: null,
         status: 0,
         pickup_status: 0,
         requires_design: false,

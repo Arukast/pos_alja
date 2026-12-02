@@ -53,6 +53,7 @@ describe('quantity discount contract', () => {
             selected_attributes: [],
             attribute_quantities: {},
             ordered_at: '2026-11-27',
+            designer_id: null,
             status: 0,
             pickup_status: 0,
             requires_design: false,
@@ -81,6 +82,7 @@ describe('quantity discount contract', () => {
             priority: 1,
             invoice_status: 0,
             design_status: 0,
+            designer_id: null,
         } satisfies DesignQueueItem;
 
         expect(item.design_status).toBe(0);

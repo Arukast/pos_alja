@@ -20,4 +20,13 @@ describe('roleLinks', () => {
             expect(html).toContain(`/${role}/products`);
         }
     });
+
+    it('advertises the design queue to owners and managers', () => {
+        for (const role of ['owner', 'manager']) {
+            const html = linksFor(role);
+
+            expect(html).toContain('href="/designer/designs"');
+            expect(html).toContain('Antrean Desain');
+        }
+    });
 });

@@ -1,11 +1,125 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { DesignQueueItem } from '../../api/types';
-import { AuthProvider } from '../../auth/AuthProvider';
+import { api } from '../../api/queries';
+import type { DesignQueueItem, Order } from '../../api/types';
+import type { AuthUser } from '../../auth/types';
+import { releaseDescription } from './designQueueCopy';
 import { DesignQueuePage } from './DesignQueuePage';
+
+type ButtonProps = { children?: ReactNode; 'aria-label'?: string; onClick?: () => void; [key: string]: unknown };
+type CapturedConfirmProps = {
+    open: boolean;
+    onClose: () => void;
+    onConfirm: () => void;
+    title: string;
+    description?: string;
+    confirmLabel: string;
+};
+type Notice = { message: string; tone: string };
+type MutationConfig = {
+    mutationFn: (variables: unknown) => Promise<unknown>;
+    onSuccess?: (data: unknown, variables: unknown) => void;
+    onError?: (error: unknown, variables: unknown) => void;
+};
+
+const auth: { current: AuthUser | null } = { current: null };
+const buttons: ButtonProps[] = [];
+const confirmProps: CapturedConfirmProps[] = [];
+const mutations: MutationConfig[] = [];
+const notices: Notice[] = [];
+const stateOverrides = new Map<number, unknown>();
+let useStateCalls = 0;
+
+vi.mock('react', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react')>();
+
+    return {
+        ...actual,
+        useState: <T,>(initial: T) => {
+            const index = useStateCalls++;
+            const value = stateOverrides.has(index) ? (stateOverrides.get(index) as T) : initial;
+            const [, setValue] = actual.useState<T>(value);
+
+            return [
+                value,
+                (next: T | ((previous: T) => T)) => {
+                    const resolved = typeof next === 'function'
+                        ? (next as (previous: T) => T)(value)
+                        : next;
+
+                    stateOverrides.set(index, resolved);
+                    if (typeof resolved === 'object' && resolved !== null && 'message' in resolved && 'tone' in resolved) {
+                        notices.push({ message: String(resolved.message), tone: String(resolved.tone) });
+                    }
+
+                    return setValue(resolved);
+                },
+            ];
+        },
+    };
+});
+
+vi.mock('@tanstack/react-query', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@tanstack/react-query')>();
+
+    return {
+        ...actual,
+        useMutation: (config: MutationConfig) => {
+            mutations.push(config);
+            return {
+                mutate: (variables: unknown) => {
+                    void config.mutationFn(variables).then(
+                        (data) => config.onSuccess?.(data, variables),
+                        (error) => config.onError?.(error, variables),
+                    );
+                },
+                isPending: false,
+                variables: undefined,
+            };
+        },
+    };
+});
+
+vi.mock('../../auth/useAuth', () => ({
+    useAuth: () => ({ user: auth.current, loading: false, login: vi.fn(), logout: vi.fn(), refresh: vi.fn() }),
+}));
+
+vi.mock('../../api/queries', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../api/queries')>();
+
+    return {
+        ...actual,
+        api: {
+            ...actual.api,
+            updateDesignStatus: vi.fn().mockResolvedValue({ order: {} }),
+            claimDesign: vi.fn().mockResolvedValue({ order: {} }),
+            releaseDesign: vi.fn().mockResolvedValue({ order: {} }),
+        },
+    };
+});
+
+vi.mock('../../components/ui/Button', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../components/ui/Button')>();
+
+    return {
+        ...actual,
+        Button: (props: ButtonProps) => {
+            buttons.push(props);
+            return (actual.Button as (props: ButtonProps) => ReactNode)(props);
+        },
+    };
+});
+
+vi.mock('../../components/ui/ConfirmDialog', () => ({
+    ConfirmDialog: (props: CapturedConfirmProps) => {
+        confirmProps.push(props);
+        return <div>{props.title}{props.description}</div>;
+    },
+}));
 
 const baseItem: DesignQueueItem = {
     id: 'order-1',
@@ -21,9 +135,13 @@ const baseItem: DesignQueueItem = {
     priority: 3,
     invoice_status: 0,
     design_status: 0,
+    designer_id: null,
+    designer: null,
+    invoice_designer: null,
 };
 
 function renderQueue(items: DesignQueueItem[] = [baseItem]): string {
+    useStateCalls = 0;
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     queryClient.setQueryData(['design', 'queue', '', '', '', '', 1], {
         data: items,
@@ -33,16 +151,55 @@ function renderQueue(items: DesignQueueItem[] = [baseItem]): string {
 
     return renderToStaticMarkup(
         <QueryClientProvider client={queryClient}>
-            <AuthProvider>
-                <MemoryRouter initialEntries={['/designer/designs']}>
-                    <DesignQueuePage />
-                </MemoryRouter>
-            </AuthProvider>
+            <MemoryRouter initialEntries={['/designer/designs']}>
+                <DesignQueuePage />
+            </MemoryRouter>
         </QueryClientProvider>
     );
 }
 
+function designer(id = 'u-1'): AuthUser {
+    return {
+        id,
+        name: 'Dewi',
+        username: 'dewi',
+        email: null,
+        role: 'designer',
+        phone: null,
+        address: null,
+        branch: null,
+    };
+}
+
+function owner(): AuthUser {
+    return { ...designer('u-9'), id: 'u-9', name: 'Pak Budi', username: 'owner', role: 'owner' };
+}
+
+function button(label: string) {
+    const found = buttons.find((props) => props['aria-label'] === label || props.children === label);
+
+    expect(found, `button ${label}`).toBeDefined();
+
+    return found!;
+}
+
 describe('DesignQueuePage', () => {
+    beforeEach(() => {
+        auth.current = null;
+        buttons.length = 0;
+        confirmProps.length = 0;
+        mutations.length = 0;
+        notices.length = 0;
+        stateOverrides.clear();
+        vi.mocked(api.updateDesignStatus).mockReset().mockResolvedValue({ order: {} as Order });
+        vi.mocked(api.claimDesign).mockReset().mockResolvedValue({ order: {} as Order });
+        vi.mocked(api.releaseDesign).mockReset().mockResolvedValue({ order: {} as Order });
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     it('renders the design queue rows with status and priority but no money columns', () => {
         const html = renderQueue();
 
@@ -91,5 +248,216 @@ describe('DesignQueuePage', () => {
         expect(html).toContain('Mulai');
         expect(html).toContain('Setujui');
         expect(html).toContain('Revisi');
+    });
+
+    it('lets a designer claim a waiting row instead of starting it directly', () => {
+        auth.current = designer();
+        const html = renderQueue();
+
+        expect(html).toContain('Ambil Desain');
+        expect(html).not.toContain('>Mulai<');
+
+        button('Ambil desain INV-001 spanduk_toko.pdf').onClick?.();
+        expect(api.claimDesign).toHaveBeenCalledWith('order-1');
+    });
+
+    it('lets a designer adopt an unclaimed in-progress row without offering approval', () => {
+        auth.current = designer();
+        const html = renderQueue([{ ...baseItem, design_status: 1 }]);
+
+        expect(html).toContain('Ambil Desain');
+        expect(html).not.toContain('Setujui');
+
+        button('Ambil desain INV-001 spanduk_toko.pdf').onClick?.();
+        expect(api.claimDesign).toHaveBeenCalledWith('order-1');
+    });
+
+    it('hides designer actions on a row claimed by another designer', () => {
+        auth.current = designer();
+        const html = renderQueue([
+            { ...baseItem, design_status: 1, designer_id: 'u-2', designer: { id: 'u-2', name: 'Sari' } },
+        ]);
+
+        expect(html).toContain('Dikerjakan oleh Sari');
+        expect(html).not.toContain('Setujui');
+        expect(html).not.toContain('Revisi');
+        expect(html).not.toContain('Ambil Desain');
+    });
+
+    it('shows a locked notice when the claimant record is missing', () => {
+        auth.current = designer();
+        const html = renderQueue([{ ...baseItem, design_status: 1, designer_id: 'u-2' }]);
+
+        expect(html).toContain('Dikerjakan oleh');
+        expect(html).not.toContain('Ambil Desain');
+        expect(html).not.toContain('Setujui');
+    });
+
+    it('keeps approval and revision for the claimant designer', () => {
+        auth.current = designer();
+        const claimant = { id: 'u-1', name: 'Dewi' };
+
+        expect(renderQueue([{ ...baseItem, design_status: 1, designer_id: 'u-1', designer: claimant }])).toContain('Setujui');
+        expect(renderQueue([{ ...baseItem, design_status: 2, designer_id: 'u-1', designer: claimant }])).toContain('Revisi');
+    });
+
+    it('offers Lepas to the owner on claimed rows at every design status', () => {
+        auth.current = owner();
+        const claimed = { id: 'u-1', name: 'Dewi' };
+
+        for (const status of [0, 1, 2]) {
+            buttons.length = 0;
+            const html = renderQueue([{ ...baseItem, design_status: status, designer_id: 'u-1', designer: claimed }]);
+
+            expect(html).toContain('Lepas');
+            button('Lepas INV-001 spanduk_toko.pdf').onClick?.();
+            renderQueue([{ ...baseItem, design_status: status, designer_id: 'u-1', designer: claimed }]);
+            confirmProps.at(-1)!.onConfirm();
+            expect(api.releaseDesign).toHaveBeenCalledWith('order-1');
+        }
+    });
+
+    it('offers Lepas even when the claimant user no longer resolves', () => {
+        auth.current = owner();
+        const html = renderQueue([{ ...baseItem, design_status: 1, designer_id: 'u-2' }]);
+
+        expect(html).toContain('Lepas');
+        expect(button('Lepas INV-001 spanduk_toko.pdf')).toBeDefined();
+    });
+
+    it('gates Lepas on designer_id instead of a stale claimant name', () => {
+        auth.current = owner();
+
+        const staleNameRow = renderQueue([
+            { ...baseItem, design_status: 1, designer_id: null, designer: { id: 'u-1', name: 'Dewi' } },
+        ]);
+        expect(staleNameRow).toContain('Setujui');
+        expect(buttons.some((props) => props['aria-label']?.startsWith('Lepas '))).toBe(false);
+
+        buttons.length = 0;
+        const html = renderQueue([
+            { ...baseItem, design_status: 1, designer_id: 'u-deleted', designer: null },
+        ]);
+        expect(html).toContain('Lepas');
+
+        button('Lepas INV-001 spanduk_toko.pdf').onClick?.();
+        renderQueue([{ ...baseItem, design_status: 1, designer_id: 'u-deleted', designer: null }]);
+        confirmProps.at(-1)!.onConfirm();
+        expect(api.releaseDesign).toHaveBeenCalledWith('order-1');
+    });
+
+    it('shows the claimant and the invoice submitter identities', () => {
+        auth.current = owner();
+        const html = renderQueue([
+            {
+                ...baseItem,
+                designer_id: 'u-1',
+                designer: { id: 'u-1', name: 'Dewi' },
+                invoice_designer: { id: 'u-3', name: 'Andi' },
+            },
+        ]);
+
+        expect(html).toContain('>Desainer<');
+        expect(html).toContain('Diinput oleh Andi');
+        expect(html).toContain('Desainer: Dewi');
+        expect(html).toContain('Diinput oleh: Andi');
+        expect(html.indexOf('Spanduk Flexy')).toBeLessThan(html.indexOf('spanduk_toko.pdf', html.indexOf('max-w-[10rem]')));
+    });
+
+    it('describes a named claimant in the release confirmation', () => {
+        expect(releaseDescription({ name: 'Dewi' })).toBe(
+            'Lepas desain dari Dewi? Pesanan kembali ke antrean menunggu desain.'
+        );
+    });
+
+    it('uses a neutral claimant label when the claimant has no name', () => {
+        const expected = 'Lepas desain dari desainer ini? Pesanan kembali ke antrean menunggu desain.';
+
+        expect(releaseDescription(null)).toBe(expected);
+        expect(releaseDescription()).toBe(expected);
+    });
+
+    it('labels a row with the product name when no file is attached', () => {
+        auth.current = designer();
+        renderQueue([{ ...baseItem, file_name: null }]);
+
+        expect(button('Ambil desain INV-001 Spanduk Flexy')).toBeDefined();
+    });
+
+    it('invalidates design queries and reports the error when a claim conflicts', async () => {
+        auth.current = designer();
+        const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+        vi.mocked(api.claimDesign).mockRejectedValueOnce(new Error('Desain sudah diambil.'));
+
+        renderQueue();
+        button('Ambil desain INV-001 spanduk_toko.pdf').onClick?.();
+
+        await vi.waitFor(() => expect(notices.at(-1)?.message).toBe('Desain sudah diambil.'));
+        expect(notices.at(-1)?.tone).toBe('error');
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: ['design'] });
+    });
+
+    it('invalidates design queries when an update or release fails', async () => {
+        auth.current = owner();
+        const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+        vi.mocked(api.updateDesignStatus).mockRejectedValueOnce(new Error('Gagal update'));
+        vi.mocked(api.releaseDesign).mockRejectedValueOnce(new Error('Gagal lepas'));
+        const claimed = [{ ...baseItem, design_status: 0, designer_id: 'u-1', designer: { id: 'u-1', name: 'Dewi' } }];
+
+        renderQueue(claimed);
+        button('Mulai INV-001 spanduk_toko.pdf').onClick?.();
+        await vi.waitFor(() => expect(notices.at(-1)?.message).toBe('Gagal update'));
+
+        button('Lepas INV-001 spanduk_toko.pdf').onClick?.();
+        renderQueue(claimed);
+        confirmProps.at(-1)!.onConfirm();
+        await vi.waitFor(() => expect(notices.at(-1)?.message).toBe('Gagal lepas'));
+
+        expect(invalidate).toHaveBeenCalledTimes(2);
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: ['design'] });
+    });
+
+    it('reports both claim notices from the mutation callbacks', async () => {
+        auth.current = designer();
+
+        renderQueue();
+        button('Ambil desain INV-001 spanduk_toko.pdf').onClick?.();
+        await vi.waitFor(() => expect(notices.at(-1)?.message).toBe(
+            'Desain diambil. Status berubah menjadi Sedang Desain.'
+        ));
+
+        renderQueue([{ ...baseItem, id: 'order-2', invoice_number: 'INV-002', design_status: 1 }]);
+        button('Ambil desain INV-002 spanduk_toko.pdf').onClick?.();
+        await vi.waitFor(() => expect(notices.at(-1)?.message).toBe(
+            'Desain diambil. Pesanan kini terkunci untuk Anda.'
+        ));
+        expect(notices.at(-1)?.tone).toBe('success');
+    });
+
+    it('reports the release notice from the mutation callback', async () => {
+        auth.current = owner();
+
+        renderQueue([{ ...baseItem, designer_id: 'u-1', designer: { id: 'u-1', name: 'Dewi' } }]);
+        button('Lepas INV-001 spanduk_toko.pdf').onClick?.();
+        renderQueue([{ ...baseItem, designer_id: 'u-1', designer: { id: 'u-1', name: 'Dewi' } }]);
+        confirmProps.at(-1)!.onConfirm();
+
+        await vi.waitFor(() => expect(notices.at(-1)?.message).toBe(
+            'Klaim desain dilepas. Pesanan kembali ke antrean.'
+        ));
+        expect(notices.at(-1)?.tone).toBe('success');
+    });
+
+    it('reports both design status notices from the mutation callbacks', async () => {
+        renderQueue([
+            { ...baseItem, design_status: 0 },
+            { ...baseItem, id: 'order-2', invoice_number: 'INV-002', design_status: 1 },
+        ]);
+        button('Mulai INV-001 spanduk_toko.pdf').onClick?.();
+        await vi.waitFor(() => expect(notices.at(-1)?.message).toBe('Desain mulai dikerjakan.'));
+
+        button('Setujui INV-002 spanduk_toko.pdf').onClick?.();
+        await vi.waitFor(() => expect(notices.at(-1)?.message).toBe('Desain disetujui.'));
+        expect(notices.at(-1)?.tone).toBe('success');
     });
 });
