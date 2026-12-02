@@ -18,6 +18,17 @@ export function receiptTotals(invoice: Invoice): {
     };
 }
 
+export function downPaymentLabel(invoice: Invoice): string {
+    const payments = (invoice.payments ?? []).filter((payment) => payment.type === 'down_payment');
+    const first = payments[0];
+
+    if (first && payments.every((payment) => payment.payment_method === first.payment_method)) {
+        return `DP (${paymentMethodLabel(first.payment_method)})`;
+    }
+
+    return 'DP';
+}
+
 export function sortedPayments(invoice: Invoice): Payment[] {
     return [...(invoice.payments ?? [])].sort(
         (a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)
