@@ -334,6 +334,8 @@ describe('DesignerOrdersPage', () => {
                 file_name: 'spanduk_toko.pdf',
                 selected_attributes: [attribute.id],
                 designer: { id: 'u-2', name: 'Rani' },
+                requires_design: true,
+                notes: 'Cetak dua sisi',
             }],
         };
 
@@ -343,9 +345,70 @@ describe('DesignerOrdersPage', () => {
         expect(html).toContain('>Diinput oleh</dt>');
         expect(html).not.toContain('>Desainer</dt>');
         expect(table).toContain('>Spanduk Flexy<');
-        expect(table).toContain('Flexy · Hijau · spanduk_toko.pdf');
+        expect(table).toContain('Flexy | Hijau');
+        expect(table).toContain('spanduk_toko.pdf');
+        expect(table).toContain('Lebar 2 m x Panjang 1 m');
+        expect(table).toContain('Catatan: Cetak dua sisi');
         expect(table).toContain('Desainer: Rani');
         expect(table).not.toContain('Dewi');
         expect(table.indexOf('Spanduk Flexy')).toBeLessThan(table.indexOf('spanduk_toko.pdf'));
+        expect(table.indexOf('spanduk_toko.pdf')).toBeLessThan(table.indexOf('Flexy | Hijau'));
+        expect(table.lastIndexOf('Catatan: Cetak dua sisi')).toBeGreaterThan(table.indexOf('Desainer: Rani'));
+    });
+
+    it('hides Desainer when the order does not require design', () => {
+        const notRequired: Invoice = {
+            ...invoice,
+            orders: [{
+                ...(invoice.orders ?? [])[0],
+                requires_design: false,
+                designer: { id: 'u-2', name: 'Rani' },
+            }],
+        };
+
+        expect(itemTable(renderOrdersPage(notRequired))).not.toContain('Desainer:');
+    });
+
+    it('omits dimension and note lines when the order has none', () => {
+        const bare: Invoice = {
+            ...invoice,
+            orders: [{
+                ...(invoice.orders ?? [])[0],
+                width: null,
+                length: null,
+                area: '0.00',
+                notes: null,
+            }],
+        };
+        const table = itemTable(renderOrdersPage(bare));
+
+        expect(table).not.toContain('Lebar');
+        expect(table).not.toContain('Luas');
+        expect(table).not.toContain('Catatan:');
+    });
+
+    it('inserts Pelunasan after DP only when the invoice is settled with a down payment', () => {
+        const settled = renderOrdersPage({
+            ...invoice,
+            discount: '0.00',
+            grand_total: '100000.00',
+            dp_amount: '20000.00',
+            accounts_receivable: '0.00',
+        });
+
+        expect(settled).toContain('<span>Pelunasan</span>');
+        expect(settled).toContain('Rp 80.000');
+        expect(settled).toContain('<span>DP</span>');
+        expect(settled).toContain('<span>Sisa</span>');
+        expect(settled).toContain('Rp 0');
+
+        const zero = renderOrdersPage({
+            ...invoice,
+            dp_amount: '0.00',
+            accounts_receivable: '0.00',
+        });
+        expect(zero).toContain('<span>DP</span>');
+        expect(zero).toContain('<span>Sisa</span>');
+        expect(zero).not.toContain('<span>Pelunasan</span>');
     });
 });

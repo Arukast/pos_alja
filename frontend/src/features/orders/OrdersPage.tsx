@@ -18,6 +18,12 @@ import { formatDate } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { priorityLabel } from '../../lib/labels';
 import { formatMoney, formatQuantity } from '../../lib/money';
+import {
+    modalDimensionLabel,
+    pelunasanAmount,
+    receiptTotals,
+    specLine,
+} from '../../lib/receipt';
 import { CancelInvoiceDialog } from './CancelInvoiceDialog';
 import { FollowUpDialog } from './FollowUpDialog';
 
@@ -215,6 +221,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
     });
 
     const detail = detailQuery.data?.invoice;
+    const totals = detail ? receiptTotals(detail) : null;
 
     return (
         <div className="space-y-6">
@@ -380,22 +387,36 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                     <TableEmpty colSpan={6}>Belum ada item.</TableEmpty>
                                 ) : (
                                     (detail.orders ?? []).map((order) => {
-                                        const secondary = [order.material, order.file_name]
-                                            .filter(Boolean)
-                                            .join(' · ');
+                                        const spec = specLine(order, false);
+                                        const dimensions = modalDimensionLabel(order);
 
                                         return (
                                             <TableRow key={order.id}>
                                                 <TableCell className="[overflow-wrap:anywhere]">
                                                     <p className="font-medium">{order.product ?? 'Item'}</p>
-                                                    {secondary ? (
+                                                    {order.file_name ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                            {secondary}
+                                                            {order.file_name}
                                                         </p>
                                                     ) : null}
-                                                    {order.designer?.name ? (
+                                                    {spec ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {spec}
+                                                        </p>
+                                                    ) : null}
+                                                    {dimensions ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {dimensions}
+                                                        </p>
+                                                    ) : null}
+                                                    {order.requires_design && order.designer?.name ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
                                                             Desainer: {order.designer.name}
+                                                        </p>
+                                                    ) : null}
+                                                    {order.notes ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            Catatan: {order.notes}
                                                         </p>
                                                     ) : null}
                                                 </TableCell>
@@ -439,6 +460,29 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                 )}
                             </TableBody>
                         </Table>
+
+                        <div className="border-light-border dark:border-surface-300 space-y-0.5 border-t pt-3 text-sm">
+                            {totals ? (
+                                ([
+                                    ['Harga Jual', totals.hargaJual],
+                                    ['Diskon', totals.diskon],
+                                    ['Total', totals.total],
+                                    ['DP', totals.dp],
+                                    ...(Number(detail.dp_amount) > 0
+                                        && Number(detail.accounts_receivable) === 0
+                                        ? [['Pelunasan', pelunasanAmount(detail)] as [string, string]]
+                                        : []),
+                                    ['Sisa', totals.sisa],
+                                ] as Array<[string, string]>).map(([label, value]) => (
+                                    <p key={label} className="flex justify-between gap-2">
+                                        <span>{label}</span>
+                                        <span className="text-right font-semibold whitespace-nowrap tabular-nums">
+                                            {value}
+                                        </span>
+                                    </p>
+                                ))
+                            ) : null}
+                        </div>
                     </div>
                 )}
             </Modal>

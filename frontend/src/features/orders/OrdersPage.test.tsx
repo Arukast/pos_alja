@@ -205,7 +205,7 @@ describe('OrdersPage submitter and item labels', () => {
         expect(html).toContain('>Diinput oleh</th>');
     });
 
-    it('shows the product first with material, file name and claimant as muted details', () => {
+    it('shows the product first with its own file line, spec, dimensions and claimant', () => {
         const html = renderOrdersPage(
             invoice({
                 designer: { id: 'u-1', name: 'Dewi' },
@@ -213,7 +213,9 @@ describe('OrdersPage submitter and item labels', () => {
                     product: 'Spanduk Flexy',
                     material: 'Flexy',
                     file_name: 'spanduk_toko.pdf',
+                    notes: 'Cetak dua sisi',
                     designer: { id: 'u-2', name: 'Rani' },
+                    requires_design: true,
                 })],
             }),
             'inv-1'
@@ -221,10 +223,69 @@ describe('OrdersPage submitter and item labels', () => {
         const table = /<div role="region" aria-label="Item pesanan"[\s\S]*?<\/table>/.exec(html)?.[0] ?? '';
 
         expect(table).toContain('>Spanduk Flexy</p>');
-        expect(table).toContain('Flexy · spanduk_toko.pdf');
+        expect(table).toContain('Flexy');
+        expect(table).toContain('spanduk_toko.pdf');
+        expect(table).not.toContain('Flexy · spanduk_toko.pdf');
+        expect(table).toContain('Lebar 2 m x Panjang 1 m');
+        expect(table).toContain('Catatan: Cetak dua sisi');
         expect(table).toContain('Desainer: Rani');
         expect(table.indexOf('Spanduk Flexy')).toBeLessThan(table.indexOf('spanduk_toko.pdf'));
+        expect(table.indexOf('spanduk_toko.pdf')).toBeLessThan(table.indexOf('>Flexy</p>'));
+        expect(table.lastIndexOf('Catatan: Cetak dua sisi')).toBeGreaterThan(table.indexOf('Desainer: Rani'));
         expect(table).not.toContain('Dewi');
+    });
+
+    it('hides Desainer when the order does not require design', () => {
+        const html = renderOrdersPage(
+            invoice({ orders: [order({ requires_design: false, designer: { id: 'u-2', name: 'Rani' } })] }),
+            'inv-1'
+        );
+        const table = /<div role="region" aria-label="Item pesanan"[\s\S]*?<\/table>/.exec(html)?.[0] ?? '';
+
+        expect(table).not.toContain('Desainer:');
+    });
+
+    it('omits dimension and note lines when the order has none', () => {
+        const html = renderOrdersPage(
+            invoice({
+                orders: [order({ width: null, length: null, area: '0.00', notes: null })],
+            }),
+            'inv-1'
+        );
+        const table = /<div role="region" aria-label="Item pesanan"[\s\S]*?<\/table>/.exec(html)?.[0] ?? '';
+
+        expect(table).not.toContain('Lebar');
+        expect(table).not.toContain('Luas');
+        expect(table).not.toContain('Catatan:');
+    });
+
+    it('shows every totals row with zero DP and Sisa and adds Pelunasan once settled', () => {
+        const zero = renderOrdersPage(
+            invoice({
+                discount: '0.00',
+                dp_amount: '0.00',
+                accounts_receivable: '0.00',
+            }),
+            'inv-1'
+        );
+
+        for (const label of ['Harga Jual', 'Diskon', 'Total', 'DP', 'Sisa']) {
+            expect(zero).toContain(`<span>${label}</span>`);
+        }
+        expect(zero).toMatch(/<span>DP<\/span><span[^>]*>Rp 0<\/span>/);
+        expect(zero).toMatch(/<span>Sisa<\/span><span[^>]*>Rp 0<\/span>/);
+
+        const settled = renderOrdersPage(
+            invoice({
+                discount: '0.00',
+                grand_total: '100000.00',
+                dp_amount: '20000.00',
+                accounts_receivable: '0.00',
+            }),
+            'inv-1'
+        );
+        expect(settled).toContain('<span>Pelunasan</span>');
+        expect(settled).toContain('Rp 80.000');
     });
 
     it('falls back to Item when the order has no product but keeps its file name', () => {
