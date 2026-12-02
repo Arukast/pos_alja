@@ -111,15 +111,26 @@ describe('ReceiptPage', () => {
         expect(html).not.toContain('desain_toko.pdf');
     });
 
+    it('prints material once when it is the item name, keeping its dimensions', () => {
+        const html = renderReceipt({ orders: [{
+            ...baseOrder, product: null, material: 'Flexy', width: '2', length: '1',
+        }] });
+
+        expect(html.match(/Flexy/g)).toHaveLength(1);
+        expect(html).not.toContain('Flexy |');
+        expect(html).toContain('2 x 1 m');
+    });
+
     it('prints one pipe-separated spec line and the area billing line', () => {
         const html = renderReceipt({ orders: [{
             ...baseOrder, material: 'Vinyl 440g', width: '3', length: '2',
-            quantity: '2', area: '6.00', unit_price: '20000.00', subtotal: '40000.00',
+            quantity: '2', area: '6.00', unit_price: '20000.00', subtotal: '240000.00',
             selling_unit: 'm2', attribute_names: ['Laminating Glossy'], file_name: 'desain.pdf',
         }] });
 
         expect(html).toContain('Vinyl 440g | 3 x 2 m | Laminating Glossy');
         expect(html).toContain('2 pcs (12 m²) x Rp 20.000');
+        expect(html).toMatch(/2 pcs \(12 m²\) x Rp 20\.000<\/span><span[^>]*>Rp 240\.000<\/span>/);
         expect(html).not.toContain('desain.pdf');
 
         const unit = renderReceipt({ orders: [{

@@ -171,6 +171,13 @@ describe('specLine', () => {
             .toBe('Vinyl 440g | Laminating Glossy');
         expect(specLine(orderFixture({ material: null, width: null, length: null, area: '0.00' }))).toBe('');
     });
+
+    it('omits the material when the product already names the item', () => {
+        expect(specLine(orderFixture({
+            material: 'Vinyl 440g', width: '3', length: '2',
+            attribute_names: ['Laminating Glossy'],
+        }), true, false)).toBe('3 x 2 m | Laminating Glossy');
+    });
 });
 
 describe('billingLine', () => {

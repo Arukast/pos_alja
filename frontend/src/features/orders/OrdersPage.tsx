@@ -362,12 +362,6 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                     {detail.follow_up_note ? ` — ${detail.follow_up_note}` : ''}
                                 </dd>
                             </div>
-                            <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Total</dt>
-                                <dd className="font-semibold tabular-nums">
-                                    {formatMoney(detail.grand_total)}
-                                </dd>
-                            </div>
                         </dl>
 
                         {/* The shared Table sets min-w-full; the important flag lets the scroll region keep columns readable. */}

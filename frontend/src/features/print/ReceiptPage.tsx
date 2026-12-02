@@ -87,7 +87,7 @@ export function ReceiptPage() {
                         <ul className="space-y-2">
                             {orders.map((order) => {
                                 const primary = order.product ?? order.material ?? 'Item';
-                                const spec = specLine(order, true);
+                                const spec = specLine(order, true, Boolean(order.product));
                                 const billing = billingLine(order);
 
                                 return (

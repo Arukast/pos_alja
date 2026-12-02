@@ -272,6 +272,7 @@ describe('OrdersPage submitter and item labels', () => {
         for (const label of ['Harga Jual', 'Diskon', 'Total', 'DP', 'Sisa']) {
             expect(zero).toContain(`<span>${label}</span>`);
         }
+        expect(zero).not.toContain('>Total</dt>');
         expect(zero).toMatch(/<span>DP<\/span><span[^>]*>Rp 0<\/span>/);
         expect(zero).toMatch(/<span>Sisa<\/span><span[^>]*>Rp 0<\/span>/);
 

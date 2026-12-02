@@ -109,8 +109,8 @@ export function modalDimensionLabel(order: Order): string {
     return area !== null ? `Luas ${formatQuantity(area)} m2` : '';
 }
 
-export function specLine(order: Order, includeDimension = true): string {
-    const parts = [order.material];
+export function specLine(order: Order, includeDimension = true, includeMaterial = true): string {
+    const parts = includeMaterial ? [order.material] : [];
 
     if (includeDimension) {
         parts.push(compactDimensionLabel(order));
