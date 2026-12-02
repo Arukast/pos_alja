@@ -568,7 +568,8 @@ class PaymentApiTest extends TestCase
             ->assertOk()
             ->assertJsonStructure(['invoice' => ['payments' => [['cash_received', 'change_amount']]]])
             ->assertJsonPath('invoice.payments.0.cash_received', null)
-            ->assertJsonPath('invoice.payments.0.change_amount', null);
+            ->assertJsonPath('invoice.payments.0.change_amount', null)
+            ->assertJsonPath('invoice.payments.0.cashier_id', $this->cashier->id);
     }
 
     public function test_first_down_payment_below_seventy_percent_is_rejected(): void

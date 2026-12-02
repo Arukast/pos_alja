@@ -29,6 +29,7 @@ final class PaymentResource extends JsonResource
             'payment_method' => $this->payment_method,
             'type' => $this->type,
             'cashier_name' => $this->cashier_name,
+            'cashier_id' => $this->user_id,
             'created_at' => $this->created_at,
         ];
     }

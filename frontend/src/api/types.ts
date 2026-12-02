@@ -215,6 +215,7 @@ export interface Order {
     product?: string | null;
     material_id: string | null;
     material: string | null;
+    selling_unit?: string | null;
     customer_type: string;
     quantity_discount_percent?: string;
     discount_amount?: string;
@@ -251,6 +252,7 @@ export interface Payment {
     payment_method: string;
     type: string;
     cashier_name: string;
+    cashier_id?: string | null;
     created_at: string;
 }
 

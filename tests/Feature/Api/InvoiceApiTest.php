@@ -707,6 +707,27 @@ class InvoiceApiTest extends TestCase
     }
 
     /**
+     * Memastikan nota mengekspos satuan jual, id kasir, dan desainer pesanan.
+     */
+    public function test_receipt_exposes_selling_unit_cashier_id_and_order_designer(): void
+    {
+        $fixture = $this->catalogFixture($this->branchOne);
+        $order = Order::query()->where('invoice_id', $this->invoiceOne->id)->firstOrFail();
+        $order->update([
+            'product_id' => $fixture['product']->id,
+            'designer_id' => $this->designer->id,
+        ]);
+
+        $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.selling_unit', $fixture['product']->selling_unit)
+            ->assertJsonPath('invoice.orders.0.designer.id', $this->designer->id)
+            ->assertJsonPath('invoice.orders.0.designer.name', $this->designer->name)
+            ->assertJsonPath('invoice.payments.0.cashier_id', $this->cashier->id);
+    }
+
+    /**
      * Memastikan owner dapat membaca detail invoice dari cabang mana pun.
      */
     public function test_owner_can_read_any_branch_invoice(): void
