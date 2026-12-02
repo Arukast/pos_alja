@@ -121,14 +121,17 @@ describe('ReceiptPage', () => {
         expect(html).toContain('2 x 1 m');
     });
 
-    it('prints one pipe-separated spec line and the area billing line', () => {
+    it('prints material and dimensions on one line and attributes on the next', () => {
         const html = renderReceipt({ orders: [{
             ...baseOrder, material: 'Vinyl 440g', width: '3', length: '2',
             quantity: '2', area: '6.00', unit_price: '20000.00', subtotal: '240000.00',
             selling_unit: 'm2', attribute_names: ['Laminating Glossy'], file_name: 'desain.pdf',
         }] });
 
-        expect(html).toContain('Vinyl 440g | 3 x 2 m | Laminating Glossy');
+        expect(html).toContain('<p>Vinyl 440g | 3 x 2 m</p>');
+        expect(html).toContain('<p>Laminating Glossy</p>');
+        expect(html).not.toContain('Vinyl 440g | 3 x 2 m | Laminating Glossy');
+        expect(html.indexOf('Vinyl 440g | 3 x 2 m')).toBeLessThan(html.indexOf('Laminating Glossy'));
         expect(html).toContain('2 pcs (12 m²) x Rp 20.000');
         expect(html).toMatch(/2 pcs \(12 m²\) x Rp 20\.000<\/span><span[^>]*>Rp 240\.000<\/span>/);
         expect(html).not.toContain('desain.pdf');
@@ -143,6 +146,21 @@ describe('ReceiptPage', () => {
         }] });
         expect(zero).not.toContain('0 m2');
         expect(zero).not.toContain('0 x 0 m');
+    });
+
+    it('prints counted attributes on their own pipe-separated line', () => {
+        const html = renderReceipt({ orders: [{
+            ...baseOrder, product: 'Baliho Vinyl', material: 'Vinyl 440g', width: '3', length: '2',
+            quantity: '1', area: '6.00', unit_price: '157500.00', subtotal: '157500.00',
+            selling_unit: 'm2',
+            attribute_names: ['Laminating Glossy', 'Mata Ayam'],
+            selected_attributes: ['a1', 'a2'],
+            attribute_quantities: { a1: 1, a2: 4 },
+        }] });
+
+        expect(html).toContain('<p class="font-semibold">Baliho Vinyl</p>');
+        expect(html).toMatch(/<p>Vinyl 440g \| 3 x 2 m<\/p><p>Laminating Glossy \| Mata Ayam x 4<\/p>/);
+        expect(html).toContain('1 pcs (6 m²) x Rp 157.500');
     });
 
     it('prints TOTAL always and Harga Jual/Diskon only with a discount', () => {

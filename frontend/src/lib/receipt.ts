@@ -131,6 +131,20 @@ export function attributeLabelsWithCounts(
     });
 }
 
+export function materialLine(order: Order, includeMaterial = true): string {
+    return [includeMaterial ? order.material : null, compactDimensionLabel(order)]
+        .filter((part): part is string => typeof part === 'string' && part.trim() !== '')
+        .join(' | ');
+}
+
+export function attributeLine(order: Order): string {
+    return attributeLabelsWithCounts(
+        order.attribute_names ?? [],
+        order.selected_attributes ?? [],
+        order.attribute_quantities ?? {}
+    ).join(' | ');
+}
+
 export function specLine(order: Order, includeDimension = true, includeMaterial = true): string {
     const parts = includeMaterial ? [order.material] : [];
 

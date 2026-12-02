@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { Invoice, Order, Payment } from '../api/types';
 import {
     attributeLabelsWithCounts,
+    attributeLine,
     billingLine,
     compactDimensionLabel,
     downPaymentLabel,
+    materialLine,
     modalDimensionLabel,
     pelunasanAmount,
     receiptTotals,
@@ -226,6 +228,23 @@ describe('attributeLabelsWithCounts', () => {
 
     it('returns plain names when ids do not line up', () => {
         expect(attributeLabelsWithCounts(['Mata Ayam'], ['a1', 'a2'], { a2: 4 })).toEqual(['Mata Ayam']);
+    });
+});
+
+describe('nota item lines', () => {
+    it('puts material and dimensions on one line and omits material when requested', () => {
+        const order = orderFixture({ material: 'Vinyl 440g', width: '3', length: '2' });
+
+        expect(materialLine(order)).toBe('Vinyl 440g | 3 x 2 m');
+        expect(materialLine(order, false)).toBe('3 x 2 m');
+    });
+
+    it('puts attribute names with counts on one pipe-separated line', () => {
+        expect(attributeLine(orderFixture({
+            attribute_names: ['Laminating Glossy', 'Mata Ayam'],
+            selected_attributes: ['a1', 'a2'],
+            attribute_quantities: { a1: 1, a2: 4 },
+        }))).toBe('Laminating Glossy | Mata Ayam x 4');
     });
 });
 

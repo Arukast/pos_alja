@@ -157,10 +157,9 @@ The design source is light-only. Dark mode is a required variant of the same sys
 - Receipt: 80 mm wide, `@page size: 80mm auto`, about 72 mm content width (80 mm minus 4 mm padding per side).
 - Paper is always white, including print output where the dark backdrop is dropped. The on-screen backdrop is
   `brand-dark`; `@media print` forces it white.
-- The nota opens with `Tgl. Pesan`, then `Invoice` and `Pelanggan`. Each item prints one pipe-separated spec
-  line, `material | dimensions | finishing`, where dimensions are `width x length m` for positive values,
-  `area m2` otherwise, and absent for zero dimensions: no file name and no `0 m2` ever print. Each attribute
-  name is its own pipe segment and a quantity above 1 prints as `Name x N`. The billing line
+- The nota opens with `Tgl. Pesan`, then `Invoice` and `Pelanggan`. Each item prints bahan plus dimensions on
+  one line, `material | width x length m` (or `area m2`), and attributes on the next pipe-separated line:
+  no file name and no `0 m2` ever print, and a quantity above 1 prints as `Name x N`. The billing line
   reads `qty pcs (area × qty m²) x unit_price` for area lines and `qty {selling_unit || pcs} x unit_price` for
   unit lines, beside a right-aligned `formatMoney(subtotal)`; a missing `unit_price`/`subtotal` prints no
   invented billing line. Attribute names come from server-resolved `attribute_names`, and notes print last as
