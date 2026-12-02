@@ -361,7 +361,7 @@ export function DesignQueuePage() {
                 eyebrow="Desainer"
                 title="Antrean Desain"
                 heading="Pekerjaan desain"
-                description="Antrean desain cabang Anda diurutkan berdasarkan prioritas dan tenggat."
+                description="Antrean desain diurutkan berdasarkan prioritas dan tenggat."
                 queryKey={['design', 'queue', statusFilter, trimmedSearch]}
                 queryFn={({ page, sort, direction }) =>
                     api.designQueue({
