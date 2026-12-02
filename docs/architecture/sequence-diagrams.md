@@ -541,7 +541,7 @@ sequenceDiagram
     else design_status = 2
         API-->>SPA: 409 Desain sudah disetujui dan tidak dapat diambil.
     else Claimed by the same designer
-        API-->>SPA: 200 unchanged order, no audit row
+        API-->>SPA: 200 unchanged order, no audit row or action-level broadcast (middleware still emits OrderUpdated)
     else Claimed by another designer
         API-->>SPA: 409 Desain sudah diambil oleh {name}.
     else Unclaimed
@@ -649,7 +649,7 @@ sequenceDiagram
 `cash_received` is required and persisted for every method: Cash keeps the tendered value, while
 `Transfer`/`QRIS` store the nominal with `change_amount` `0.00`; a legacy null row still returns null/null.
 The nota prints only the latest payment (greatest `created_at`, `id` tie-break) in its payment block;
-there is no tender row, and `Kembali` appears only when that payment's persisted `change_amount` is
+there is no tender row, and `Kembali` appears only when that payment's derived `change_amount` is
 positive. The DP line uses a shared down-payment method (`DP (QRIS)`, `DP (Tunai)`, `DP (Transfer)`) or
 plain `DP` for mixed methods; `Diskon` is printed only when positive, and item file names are omitted.
 Older DPs are no longer listed in the payment block. Cashier receives per-line `unit_price`/`subtotal` on

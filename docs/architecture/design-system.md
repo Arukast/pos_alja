@@ -167,7 +167,7 @@ The design source is light-only. Dark mode is a required variant of the same sys
   The DP row uses `DP (QRIS)`, `DP (Tunai)`, or `DP (Transfer)` when all down-payment rows share one method,
   otherwise plain `DP`.
 - Below the totals there is no tender row. `Kembali` appears only when the latest payment (greatest `created_at`,
-  `id` tie-break) has a persisted positive `change_amount`; a legacy null cash row or zero change prints no
+  `id` tie-break) has a derived positive `change_amount`; a legacy null cash row or zero change prints no
   `Kembali`. No payments means no row here. The payment block then prints method/type, `Kasir`, and `Waktu`
   from that same payment plus `Diinput oleh` from `invoice.designer.name` when present; it does not list every
   DP or settlement.
@@ -205,7 +205,7 @@ needed to state them honestly:
 - File upload.
 - Attendance and on-shift state.
 - User last-active timestamp.
-- Cash-drawer balance. Cash tendered is now persisted on `payments.cash_received` and printed as `Tunai`/`Kembali` on the nota, but it never appears as a drawer balance.
+- Cash-drawer balance. Cash tendered is persisted on `payments.cash_received`, but the nota prints no tender row: only `Kembali` prints, and only when the latest payment has positive derived change. No drawer balance appears.
 
 Order priority and design status are now implemented (2026-11-30); the invoice print was removed from scope instead, and per-order finishing/display remains future work.
 
