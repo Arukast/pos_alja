@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Invoice, Payment } from '../api/types';
-import { downPaymentLabel, receiptTotals } from './receipt';
+import type { Invoice, Order, Payment } from '../api/types';
+import {
+    billingLine,
+    compactDimensionLabel,
+    downPaymentLabel,
+    modalDimensionLabel,
+    pelunasanAmount,
+    receiptTotals,
+    sameFormattedTime,
+    showInputter,
+    specLine,
+} from './receipt';
 
 function payment(overrides: Partial<Payment> = {}): Payment {
     return {
@@ -14,6 +24,47 @@ function payment(overrides: Partial<Payment> = {}): Payment {
         cashier_name: 'Siti',
         created_at: '2026-11-30T10:00:00',
         ...overrides,
+    };
+}
+
+function orderFixture(overrides: Partial<Order> = {}): Order {
+    return {
+        id: 'order-1',
+        product_id: null,
+        product: null,
+        material_id: null,
+        material: null,
+        customer_type: 'Reguler',
+        quantity_discount_percent: '0.00',
+        discount_amount: '0.00',
+        file_name: null,
+        notes: null,
+        area: '0.00',
+        width: null,
+        length: null,
+        quantity: '1',
+        selected_attributes: [],
+        attribute_names: [],
+        unit_price: '10000.00',
+        subtotal: '10000.00',
+        ordered_at: '2026-11-30 10:00:00',
+        designer_id: null,
+        designer: null,
+        status: 0,
+        pickup_status: 0,
+        requires_design: false,
+        design_status: 0,
+        design_approved_at: null,
+        priority: 0,
+        is_manual_price: false,
+        ...overrides,
+    };
+}
+
+function invoiceWithCreator(id: string, payments: Payment[]): Invoice {
+    return {
+        ...invoice(payments),
+        designer: { id, name: 'Dewi' },
     };
 }
 
@@ -90,5 +141,101 @@ describe('receiptTotals', () => {
             dp: 'Rp 20.000',
             sisa: 'Rp 70.000',
         });
+    });
+});
+
+describe('dimension labels', () => {
+    it('builds the compact nota label from positive dimensions or area', () => {
+        expect(compactDimensionLabel(orderFixture({ width: '3', length: '2', area: '6.00' }))).toBe('3 x 2 m');
+        expect(compactDimensionLabel(orderFixture({ width: null, length: null, area: '1.5' }))).toBe('1,5 m2');
+        expect(compactDimensionLabel(orderFixture({ width: '0', length: '0', area: '0.00' }))).toBe('');
+    });
+
+    it('builds labelled modal dimensions', () => {
+        expect(modalDimensionLabel(orderFixture({ width: '3', length: '2' }))).toBe('Lebar 3 m x Panjang 2 m');
+        expect(modalDimensionLabel(orderFixture({ width: null, length: null, area: '1.5' }))).toBe('Luas 1,5 m2');
+        expect(modalDimensionLabel(orderFixture({ width: null, length: null, area: '0.00' }))).toBe('');
+    });
+
+    it('accepts numeric dimensions returned by sqlite', () => {
+        expect(compactDimensionLabel(orderFixture({
+            width: 2.5 as unknown as string,
+            length: 2 as unknown as string,
+        }))).toBe('2,5 x 2 m');
+        expect(modalDimensionLabel(orderFixture({
+            width: 2.5 as unknown as string,
+            length: 2 as unknown as string,
+        }))).toBe('Lebar 2,5 m x Panjang 2 m');
+        expect(compactDimensionLabel(orderFixture({
+            width: null,
+            length: null,
+            area: 1.5 as unknown as string,
+        }))).toBe('1,5 m2');
+    });
+});
+
+describe('specLine', () => {
+    it('joins material, optional dimension, and attribute names with pipes', () => {
+        expect(specLine(orderFixture({
+            material: 'Vinyl 440g', width: '3', length: '2',
+            attribute_names: ['Laminating Glossy'], file_name: 'desain.pdf',
+        }))).toBe('Vinyl 440g | 3 x 2 m | Laminating Glossy');
+    });
+
+    it('omits the dimension when requested and ignores empty parts', () => {
+        expect(specLine(orderFixture({ material: 'Vinyl 440g', attribute_names: ['Laminating Glossy'] }), false))
+            .toBe('Vinyl 440g | Laminating Glossy');
+        expect(specLine(orderFixture({ material: null, width: null, length: null, area: '0.00' }))).toBe('');
+    });
+
+    it('omits the material when the product already names the item', () => {
+        expect(specLine(orderFixture({
+            material: 'Vinyl 440g', width: '3', length: '2',
+            attribute_names: ['Laminating Glossy'],
+        }), true, false)).toBe('3 x 2 m | Laminating Glossy');
+    });
+});
+
+describe('billingLine', () => {
+    it('prints area pieces in m² and zero-area lines with the selling unit', () => {
+        expect(billingLine(orderFixture({
+            area: '1.5', quantity: '2', unit_price: '20000.00', subtotal: '60000.00', selling_unit: 'm2',
+        }))).toBe('2 pcs (3 m²) x Rp 20.000');
+        expect(billingLine(orderFixture({
+            area: '0.00', quantity: '3', unit_price: '35000.00', subtotal: '105000.00',
+        }))).toBe('3 pcs x Rp 35.000');
+    });
+
+    it('returns null when line money is missing', () => {
+        expect(billingLine(orderFixture({
+            area: '0.00', quantity: '3', unit_price: undefined, subtotal: undefined,
+        }))).toBeNull();
+    });
+});
+
+describe('showInputter', () => {
+    it('hides the inputter when the creator is the cashier', () => {
+        expect(showInputter(invoiceWithCreator('u-1', [payment({ cashier_id: 'u-1' })]),
+            payment({ cashier_id: 'u-1' }))).toBe(false);
+    });
+
+    it('shows the inputter for a different cashier or no payment', () => {
+        expect(showInputter(invoiceWithCreator('u-1', [payment({ cashier_id: 'u-2' })]),
+            payment({ cashier_id: 'u-2' }))).toBe(true);
+        expect(showInputter(invoiceWithCreator('u-1', []), null)).toBe(true);
+        expect(showInputter({ ...invoice(), designer: null }, null)).toBe(false);
+    });
+});
+
+describe('sameFormattedTime', () => {
+    it('compares formatted wall-clock values regardless of Z suffix', () => {
+        expect(sameFormattedTime('2026-11-30 10:00:00', '2026-11-30T10:00:00Z')).toBe(true);
+        expect(sameFormattedTime('2026-11-30 10:00:00', '2026-11-30T11:00:00Z')).toBe(false);
+    });
+});
+
+describe('pelunasanAmount', () => {
+    it('subtracts the down payment from the grand total', () => {
+        expect(pelunasanAmount({ ...invoice(), grand_total: '100000.00', dp_amount: '20000.00' })).toBe('Rp 80.000');
     });
 });

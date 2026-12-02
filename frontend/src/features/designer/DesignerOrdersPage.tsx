@@ -17,7 +17,13 @@ import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, Ta
 import { formatDate, formatDateTime } from '../../lib/dates';
 import { paymentMethodLabel, paymentTypeLabel } from '../../lib/labels';
 import { formatMoney, formatQuantity, quantityDiscountLabel } from '../../lib/money';
-import { latestPayment, receiptTotals, sortedPayments } from '../../lib/receipt';
+import {
+    latestPayment,
+    modalDimensionLabel,
+    pelunasanAmount,
+    receiptTotals,
+    sortedPayments,
+} from '../../lib/receipt';
 import { selectedAttributeNames } from './attributeOptions';
 import { designSummary } from './designSummary';
 import { editEligibility } from './editEligibility';
@@ -338,16 +344,14 @@ export function DesignerOrdersPage() {
                                 ) : (
                                     (detail.orders ?? []).map((order) => {
                                         const primary = order.product ?? 'Item';
-                                        const dimensions = order.length != null && order.width != null
-                                            ? `${formatQuantity(order.length)} x ${formatQuantity(order.width)}`
-                                            : formatQuantity(order.area);
-                                        const attributeNames = selectedAttributeNames(
+                                        const attributes = selectedAttributeNames(
                                             optionsQuery.data?.attributes ?? [],
                                             order.selected_attributes ?? []
                                         );
-                                        const secondary = [order.material, ...attributeNames, order.file_name]
+                                        const spec = [order.material, ...attributes]
                                             .filter(Boolean)
-                                            .join(' · ');
+                                            .join(' | ');
+                                        const dimensions = modalDimensionLabel(order);
 
                                         return (
                                             <TableRow key={order.id}>
@@ -356,17 +360,27 @@ export function DesignerOrdersPage() {
                                                         <span className="font-medium">{primary}</span>
                                                         <OrderStatusBadge status={order.status} />
                                                     </div>
+                                                    {order.file_name ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {order.file_name}
+                                                        </p>
+                                                    ) : null}
                                                     {order.unit_price != null ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
                                                             {`${formatQuantity(order.quantity)} x ${formatMoney(order.unit_price)}`}
                                                         </p>
                                                     ) : null}
-                                                    {secondary ? (
+                                                    {spec ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                            {secondary}
+                                                            {spec}
                                                         </p>
                                                     ) : null}
-                                                    {order.designer?.name ? (
+                                                    {dimensions ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {dimensions}
+                                                        </p>
+                                                    ) : null}
+                                                    {order.requires_design && order.designer?.name ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
                                                             Desainer: {order.designer.name}
                                                         </p>
@@ -376,12 +390,9 @@ export function DesignerOrdersPage() {
                                                             {quantityDiscountLabel(order.quantity_discount_percent)}
                                                         </p>
                                                     ) : null}
-                                                    <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                        {dimensions}
-                                                    </p>
                                                     {order.notes ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                            {order.notes}
+                                                            Catatan: {order.notes}
                                                         </p>
                                                     ) : null}
                                                 </TableCell>
@@ -406,8 +417,12 @@ export function DesignerOrdersPage() {
                                         ['Diskon', totals.diskon],
                                         ['Total', totals.total],
                                         ['DP', totals.dp],
+                                        ...(Number(detail.dp_amount) > 0
+                                            && Number(detail.accounts_receivable) === 0
+                                            ? [['Pelunasan', pelunasanAmount(detail)] as [string, string]]
+                                            : []),
                                         ['Sisa', totals.sisa],
-                                    ] as const).map(([label, value]) => (
+                                    ] as Array<[string, string]>).map(([label, value]) => (
                                         <p key={label} className="flex justify-between gap-2">
                                             <span>{label}</span>
                                             <span className="text-right font-semibold whitespace-nowrap tabular-nums">{value}</span>

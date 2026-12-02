@@ -28,6 +28,8 @@ final class OrderResource extends JsonResource
             'product_id' => $this->product_id,
             'product' => $this->when($this->relationLoaded('product'),
                 fn (): ?string => $this->product?->name),
+            'selling_unit' => $this->when($this->relationLoaded('product'),
+                fn (): ?string => $this->product?->selling_unit),
             'material_id' => $this->material_id,
             'material' => $this->when($this->relationLoaded('material'),
                 fn (): ?string => $this->material?->name),
