@@ -18,6 +18,7 @@ import { formatDate, formatDateTime } from '../../lib/dates';
 import { paymentMethodLabel, paymentTypeLabel } from '../../lib/labels';
 import { formatMoney, formatQuantity, quantityDiscountLabel } from '../../lib/money';
 import {
+    attributeLabelsWithCounts,
     latestPayment,
     modalDimensionLabel,
     pelunasanAmount,
@@ -344,11 +345,18 @@ export function DesignerOrdersPage() {
                                 ) : (
                                     (detail.orders ?? []).map((order) => {
                                         const primary = order.product ?? 'Item';
-                                        const attributes = selectedAttributeNames(
+                                        const attributeNames = selectedAttributeNames(
                                             optionsQuery.data?.attributes ?? [],
                                             order.selected_attributes ?? []
                                         );
-                                        const spec = [order.material, ...attributes]
+                                        const spec = [
+                                            order.material,
+                                            ...attributeLabelsWithCounts(
+                                                attributeNames,
+                                                order.selected_attributes ?? [],
+                                                order.attribute_quantities ?? {}
+                                            ),
+                                        ]
                                             .filter(Boolean)
                                             .join(' | ');
                                         const dimensions = modalDimensionLabel(order);

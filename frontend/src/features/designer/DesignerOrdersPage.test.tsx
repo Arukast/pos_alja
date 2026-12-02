@@ -356,6 +356,46 @@ describe('DesignerOrdersPage', () => {
         expect(table.lastIndexOf('Catatan: Cetak dua sisi')).toBeGreaterThan(table.indexOf('Desainer: Rani'));
     });
 
+    it('prints attribute counts above one in the item spec line', () => {
+        const attributes: Attribute[] = [
+            {
+                id: 'attr-1',
+                name: 'Hijau',
+                type: 'color',
+                type_name: 'Warna',
+                price: '0.00',
+                is_active: true,
+                branch_id: null,
+                branch: null,
+                material_id: null,
+            },
+            {
+                id: 'attr-2',
+                name: 'Mata Ayam',
+                type: 'finishing',
+                type_name: 'Finishing',
+                price: '0.00',
+                is_active: true,
+                branch_id: null,
+                branch: null,
+                material_id: null,
+            },
+        ];
+        const counted: Invoice = {
+            ...invoice,
+            orders: [{
+                ...(invoice.orders ?? [])[0],
+                selected_attributes: ['attr-1', 'attr-2'],
+                attribute_quantities: { 'attr-1': 1, 'attr-2': 4 },
+            }],
+        };
+
+        const table = itemTable(renderOrdersPage(counted, attributes));
+
+        expect(table).toContain('Flexy | Hijau | Mata Ayam x 4');
+        expect(table).not.toContain('Hijau x 1');
+    });
+
     it('hides Desainer when the order does not require design', () => {
         const notRequired: Invoice = {
             ...invoice,
