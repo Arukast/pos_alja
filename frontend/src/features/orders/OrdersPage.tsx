@@ -19,6 +19,8 @@ import { errorMessage } from '../../lib/errors';
 import { priorityLabel } from '../../lib/labels';
 import { formatMoney, formatQuantity } from '../../lib/money';
 import {
+    attributePriceRows,
+    basePriceRow,
     modalDimensionLabel,
     pelunasanAmount,
     receiptTotals,
@@ -381,7 +383,11 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                     <TableEmpty colSpan={6}>Belum ada item.</TableEmpty>
                                 ) : (
                                     (detail.orders ?? []).map((order) => {
-                                        const spec = specLine(order, false);
+                                        const baseRow = basePriceRow(order);
+                                        const attributeRows = attributePriceRows(order);
+                                        const spec = attributeRows.length > 0
+                                            ? (order.material ?? '')
+                                            : specLine(order, false);
                                         const dimensions = modalDimensionLabel(order);
 
                                         return (
@@ -403,6 +409,21 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                                             {dimensions}
                                                         </p>
                                                     ) : null}
+                                                    {baseRow ? (
+                                                        <p className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400">
+                                                            <span>{baseRow.label}</span>
+                                                            <span className="text-right whitespace-nowrap">{baseRow.amount}</span>
+                                                        </p>
+                                                    ) : null}
+                                                    {attributeRows.map((row, index) => (
+                                                        <p
+                                                            key={`${row.label}-${index}`}
+                                                            className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"
+                                                        >
+                                                            <span>{row.label}</span>
+                                                            <span className="text-right whitespace-nowrap">{row.amount}</span>
+                                                        </p>
+                                                    ))}
                                                     {order.requires_design && order.designer?.name ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
                                                             Desainer: {order.designer.name}

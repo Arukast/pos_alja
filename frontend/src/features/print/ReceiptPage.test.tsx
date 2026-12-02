@@ -69,6 +69,27 @@ const baseInvoice: Invoice = {
     payments: [],
 };
 
+const pricedOrder: Order = {
+    ...baseOrder,
+    product: 'Spanduk Flexi China 280g',
+    material: 'Flexi China 280g',
+    width: '2.5',
+    length: '2',
+    area: '5.00',
+    quantity: '1',
+    unit_price: '226000.00',
+    subtotal: '1130000.00',
+    notes: 'Cetak dua sisi',
+    selected_attributes: ['attr-laminating'],
+    attribute_names: ['Laminating Glossy'],
+    attribute_quantities: { 'attr-laminating': 2 },
+    pricing_breakdown: {
+        base_amount: '200000.00',
+        attributes: [{ id: 'attr-laminating', name: 'Laminating Glossy', quantity: 2, amount: '930000.00' }],
+        line_total: '1130000.00',
+    },
+};
+
 function renderReceipt(overrides: Partial<Invoice> = {}): string {
     const currentInvoice: Invoice = { ...baseInvoice, ...overrides };
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -93,6 +114,71 @@ describe('ReceiptPage', () => {
         expect(html).toContain('alt="Alja Digital Printing"');
         expect(html).toContain('Tgl. Pesan:');
         expect(html).not.toContain('Alja Digital Printing</span>');
+    });
+
+    it('prints base and attribute rows before notes and billing', () => {
+        const html = renderReceipt({ orders: [pricedOrder] });
+
+        expect(html).toContain('Spanduk Flexi China 280g');
+        expect(html).toContain('Flexi China 280g | 2,5 x 2 m');
+        expect(html).toContain('Harga dasar (produk + bahan)');
+        expect(html).toContain('Rp 200.000');
+        expect(html).toContain('Laminating Glossy x 2');
+        expect(html).toContain('Rp 930.000');
+        expect(html).toContain('Catatan: Cetak dua sisi');
+        expect(html).toContain('1 pcs (5 m²) x Rp 226.000');
+        expect(html.indexOf('Harga dasar (produk + bahan)')).toBeLessThan(html.indexOf('Laminating Glossy x 2'));
+        expect(html.indexOf('Laminating Glossy x 2')).toBeLessThan(html.indexOf('Catatan: Cetak dua sisi'));
+        expect(html.indexOf('Catatan: Cetak dua sisi')).toBeLessThan(html.indexOf('1 pcs (5 m²) x Rp 226.000'));
+    });
+
+    it('replaces the unpriced attribute line when priced rows exist', () => {
+        const html = renderReceipt({ orders: [pricedOrder] });
+
+        expect(html.match(/Laminating Glossy/g)).toHaveLength(1);
+        expect(html).not.toContain('<p>Laminating Glossy x 2</p>');
+    });
+
+    it('keeps the unpriced attribute line and prints no base row without priced attributes', () => {
+        const unpriced = renderReceipt({ orders: [{ ...pricedOrder, pricing_breakdown: null }] });
+        expect(unpriced).toContain('<p>Laminating Glossy x 2</p>');
+        expect(unpriced).not.toContain('Harga dasar (produk + bahan)');
+
+        const empty = renderReceipt({
+            orders: [{
+                ...pricedOrder,
+                pricing_breakdown: { base_amount: '200000.00', attributes: [], line_total: '1130000.00' },
+            }],
+        });
+        expect(empty).not.toContain('Harga dasar (produk + bahan)');
+    });
+
+    it('right-aligns priced rows inside the 80mm column', () => {
+        const html = renderReceipt({ orders: [pricedOrder] });
+
+        expect(html).toContain('w-[80mm]');
+        expect(html).toMatch(/class="flex justify-between gap-2 tabular-nums"><span>Harga dasar \(produk \+ bahan\)<\/span><span class="text-right whitespace-nowrap">Rp 200\.000<\/span>/);
+        expect(html).toMatch(/class="flex justify-between gap-2 tabular-nums"><span>Laminating Glossy x 2<\/span><span class="text-right whitespace-nowrap">Rp 930\.000<\/span>/);
+    });
+
+    it('formats priced amounts from the backend strings', () => {
+        const html = renderReceipt({
+            orders: [{
+                ...pricedOrder,
+                pricing_breakdown: {
+                    ...pricedOrder.pricing_breakdown!,
+                    attributes: [{
+                        id: 'attr-laminating',
+                        name: 'Laminating Glossy',
+                        quantity: 2,
+                        amount: '930000.55',
+                    }],
+                },
+            }],
+        });
+
+        expect(html).toContain('Rp 930.000,55');
+        expect(html).toContain('Rp 1.130.000');
     });
 
     it('prints a product-first line and pcs billing for produk jadi', () => {

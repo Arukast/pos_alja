@@ -4,6 +4,9 @@ import type { Invoice, Order, Payment } from '../api/types';
 import {
     attributeLabelsWithCounts,
     attributeLine,
+    attributePriceRows,
+    basePriceRow,
+    BASE_PRICE_LABEL,
     billingLine,
     compactDimensionLabel,
     downPaymentLabel,
@@ -48,6 +51,8 @@ function orderFixture(overrides: Partial<Order> = {}): Order {
         quantity: '1',
         selected_attributes: [],
         attribute_names: [],
+        attribute_quantities: {},
+        pricing_breakdown: null,
         unit_price: '10000.00',
         subtotal: '10000.00',
         ordered_at: '2026-11-30 10:00:00',
@@ -245,6 +250,74 @@ describe('nota item lines', () => {
             selected_attributes: ['a1', 'a2'],
             attribute_quantities: { a1: 1, a2: 4 },
         }))).toBe('Laminating Glossy | Mata Ayam x 4');
+    });
+});
+
+describe('priced rows', () => {
+    it('uses the exact base label and the backend amount without recomputing', () => {
+        const order = orderFixture({
+            pricing_breakdown: {
+                base_amount: '200000.00',
+                attributes: [{ id: 'attr-laminating', name: 'Laminating Glossy', quantity: 2, amount: '930000.00' }],
+                line_total: '1130000.00',
+            },
+        });
+
+        expect(basePriceRow(order)).toEqual({ label: BASE_PRICE_LABEL, amount: 'Rp 200.000' });
+        expect(basePriceRow({
+            ...order,
+            pricing_breakdown: { ...order.pricing_breakdown!, base_amount: '999.99' },
+        })).toEqual({ label: BASE_PRICE_LABEL, amount: 'Rp 999,99' });
+    });
+
+    it('keeps count formatting and backend amounts for attribute rows', () => {
+        const order = orderFixture({
+            pricing_breakdown: {
+                base_amount: '200000.00',
+                attributes: [{ id: 'attr-laminating', name: 'Laminating Glossy', quantity: 2, amount: '930000.00' }],
+                line_total: '1130000.00',
+            },
+        });
+
+        expect(attributePriceRows(order)).toEqual([{ label: 'Laminating Glossy x 2', amount: 'Rp 930.000' }]);
+        expect(attributePriceRows({
+            ...order,
+            pricing_breakdown: {
+                ...order.pricing_breakdown!,
+                attributes: [{ id: 'attr-laminating', name: 'Laminating Glossy', quantity: 1, amount: '930000.00' }],
+            },
+        })).toEqual([{ label: 'Laminating Glossy', amount: 'Rp 930.000' }]);
+    });
+
+    it('returns nothing without priced attributes', () => {
+        expect(basePriceRow(orderFixture({ pricing_breakdown: null }))).toBeNull();
+        expect(attributePriceRows(orderFixture({ pricing_breakdown: null }))).toEqual([]);
+        expect(basePriceRow(orderFixture({
+            pricing_breakdown: { base_amount: '10.00', attributes: [], line_total: '10.00' },
+        }))).toBeNull();
+        expect(attributePriceRows(orderFixture({
+            pricing_breakdown: { base_amount: '10.00', attributes: [], line_total: '10.00' },
+        }))).toEqual([]);
+    });
+
+    it('uses each backend entry name, quantity, and amount in order', () => {
+        const order = orderFixture({
+            attribute_names: ['Different Name'],
+            selected_attributes: ['different-id'],
+            pricing_breakdown: {
+                base_amount: '100.00',
+                attributes: [
+                    { id: 'a1', name: 'First', quantity: 1, amount: '10.50' },
+                    { id: 'a2', name: 'Second', quantity: 3, amount: '20.25' },
+                ],
+                line_total: '130.75',
+            },
+        });
+
+        expect(attributePriceRows(order)).toEqual([
+            { label: 'First', amount: 'Rp 10,50' },
+            { label: 'Second x 3', amount: 'Rp 20,25' },
+        ]);
     });
 });
 

@@ -59,6 +59,20 @@ const invoice = (overrides: Partial<Invoice> = {}): Invoice => ({
     ...overrides,
 });
 
+const pricedOrder = order({
+    width: '2.5',
+    length: '2',
+    area: '5.00',
+    selected_attributes: ['attr-laminating'],
+    attribute_names: ['Laminating Glossy'],
+    attribute_quantities: { 'attr-laminating': 2 },
+    pricing_breakdown: {
+        base_amount: '200000.00',
+        attributes: [{ id: 'attr-laminating', name: 'Laminating Glossy', quantity: 2, amount: '930000.00' }],
+        line_total: '1130000.00',
+    },
+});
+
 const listKey = ['orders', 'list', '', '', '0', '0', 'priority', 'desc', 1] as const;
 
 function renderOrdersPage(current: Invoice, detailInvoiceId?: string): string {
@@ -257,6 +271,48 @@ describe('OrdersPage submitter and item labels', () => {
         expect(table).not.toContain('Lebar');
         expect(table).not.toContain('Luas');
         expect(table).not.toContain('Catatan:');
+    });
+
+    it('prints base and attribute rows after dimensions in the detail modal', () => {
+        const html = renderOrdersPage(invoice({ orders: [pricedOrder] }), 'inv-1');
+        const table = /<div role="region" aria-label="Item pesanan"[\s\S]*?<\/table>/.exec(html)?.[0] ?? '';
+
+        expect(table).toContain('Lebar 2,5 m x Panjang 2 m');
+        expect(table).toContain('Harga dasar (produk + bahan)');
+        expect(table).toContain('Rp 200.000');
+        expect(table).toContain('Laminating Glossy x 2');
+        expect(table).toContain('Rp 930.000');
+        expect(table.indexOf('Lebar 2,5 m x Panjang 2 m')).toBeLessThan(table.indexOf('Harga dasar (produk + bahan)'));
+        expect(table.indexOf('Harga dasar (produk + bahan)')).toBeLessThan(table.indexOf('Laminating Glossy x 2'));
+    });
+
+    it('does not repeat priced attribute names in the modal spec line', () => {
+        const html = renderOrdersPage(invoice({ orders: [pricedOrder] }), 'inv-1');
+        const table = /<div role="region" aria-label="Item pesanan"[\s\S]*?<\/table>/.exec(html)?.[0] ?? '';
+
+        expect(table.match(/Laminating Glossy/g)).toHaveLength(1);
+        expect(table).toContain('>Flexy</p>');
+        expect(table).not.toContain('Flexy | Laminating Glossy');
+    });
+
+    it('keeps the existing spec line and prints no priced rows without attributes', () => {
+        for (const value of [null, { base_amount: '200000.00', attributes: [], line_total: '1130000.00' }]) {
+            const html = renderOrdersPage(
+                invoice({ orders: [{ ...pricedOrder, pricing_breakdown: value }] }),
+                'inv-1'
+            );
+            const table = /<div role="region" aria-label="Item pesanan"[\s\S]*?<\/table>/.exec(html)?.[0] ?? '';
+
+            expect(table).toContain('Flexy | Laminating Glossy');
+            expect(table).not.toContain('Harga dasar (produk + bahan)');
+        }
+    });
+
+    it('right-aligns priced modal rows', () => {
+        const html = renderOrdersPage(invoice({ orders: [pricedOrder] }), 'inv-1');
+
+        expect(html).toMatch(/class="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"><span>Harga dasar \(produk \+ bahan\)<\/span><span class="text-right whitespace-nowrap">Rp 200\.000<\/span>/);
+        expect(html).toMatch(/class="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"><span>Laminating Glossy x 2<\/span><span class="text-right whitespace-nowrap">Rp 930\.000<\/span>/);
     });
 
     it('shows every totals row with zero DP and Sisa and adds Pelunasan once settled', () => {

@@ -113,6 +113,31 @@ export function modalDimensionLabel(order: Order): string {
     return area !== null ? `Luas ${formatQuantity(area)} m2` : '';
 }
 
+export const BASE_PRICE_LABEL = 'Harga dasar (produk + bahan)';
+
+export function basePriceRow(order: Order): { label: string; amount: string } | null {
+    const breakdown = order.pricing_breakdown;
+
+    if (! breakdown || breakdown.attributes.length === 0) {
+        return null;
+    }
+
+    return { label: BASE_PRICE_LABEL, amount: formatMoney(breakdown.base_amount) };
+}
+
+export function attributePriceRows(order: Order): Array<{ label: string; amount: string }> {
+    const breakdown = order.pricing_breakdown;
+
+    if (! breakdown || breakdown.attributes.length === 0) {
+        return [];
+    }
+
+    return breakdown.attributes.map((entry) => ({
+        label: entry.quantity > 1 ? `${entry.name} x ${formatQuantity(entry.quantity)}` : entry.name,
+        amount: formatMoney(entry.amount),
+    }));
+}
+
 export function attributeLabelsWithCounts(
     names: string[],
     selectedIds: string[],

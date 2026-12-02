@@ -9,6 +9,8 @@ import { paymentMethodLabel, paymentTypeLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
 import {
     attributeLine,
+    attributePriceRows,
+    basePriceRow,
     billingLine,
     downPaymentLabel,
     latestPayment,
@@ -90,13 +92,30 @@ export function ReceiptPage() {
                                 const primary = order.product ?? order.material ?? 'Item';
                                 const material = materialLine(order, Boolean(order.product));
                                 const attributes = attributeLine(order);
+                                const baseRow = basePriceRow(order);
+                                const attributeRows = attributePriceRows(order);
                                 const billing = billingLine(order);
 
                                 return (
                                     <li key={order.id} className="break-words">
                                         <p className="font-semibold">{primary}</p>
                                         {material ? <p>{material}</p> : null}
-                                        {attributes ? <p>{attributes}</p> : null}
+                                        {baseRow ? (
+                                            <p className="flex justify-between gap-2 tabular-nums">
+                                                <span>{baseRow.label}</span>
+                                                <span className="text-right whitespace-nowrap">{baseRow.amount}</span>
+                                            </p>
+                                        ) : null}
+                                        {attributeRows.map((row, index) => (
+                                            <p
+                                                key={`${row.label}-${index}`}
+                                                className="flex justify-between gap-2 tabular-nums"
+                                            >
+                                                <span>{row.label}</span>
+                                                <span className="text-right whitespace-nowrap">{row.amount}</span>
+                                            </p>
+                                        ))}
+                                        {attributeRows.length === 0 && attributes ? <p>{attributes}</p> : null}
                                         {order.notes ? <p>Catatan: {order.notes}</p> : null}
                                         {billing !== null ? (
                                             <p className="flex justify-between gap-2 tabular-nums">

@@ -18,6 +18,7 @@ use App\Modules\Sales\Http\Requests\UpdateInvoiceItemsRequest;
 use App\Modules\Sales\Http\Resources\InvoiceResource;
 use App\Modules\Sales\Http\Resources\ProductionInvoiceResource;
 use App\Modules\Sales\Queries\InvoiceList;
+use App\Modules\Sales\Queries\OrderPricingBreakdown;
 use App\Support\SelectedAttributeNames;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -163,7 +164,7 @@ final class InvoiceController extends Controller
     /**
      * Menampilkan detail invoice sesuai cakupan cabang dan visibilitas nilai uang per peran.
      */
-    public function show(Request $request, Invoice $invoice): JsonResponse
+    public function show(Request $request, Invoice $invoice, OrderPricingBreakdown $breakdown): JsonResponse
     {
         $actor = $request->user();
 
@@ -193,6 +194,14 @@ final class InvoiceController extends Controller
             ];
 
         $invoice->load($relations);
+
+        if (in_array($actor->role, ['owner', 'manager', 'designer'], true)) {
+            $breakdowns = $breakdown->resolveMany($invoice->orders, (string) $invoice->branch_id);
+
+            foreach ($invoice->orders as $order) {
+                $order->setAttribute('pricing_breakdown', $breakdowns[$order->id] ?? null);
+            }
+        }
 
         $resource = $actor->role === 'production'
             ? new ProductionInvoiceResource($invoice)
@@ -230,7 +239,7 @@ final class InvoiceController extends Controller
     /**
      * Menampilkan data nota pembayaran invoice untuk peran yang berwenang (non-produksi).
      */
-    public function receipt(Request $request, Invoice $invoice): JsonResponse
+    public function receipt(Request $request, Invoice $invoice, OrderPricingBreakdown $breakdown): JsonResponse
     {
         $actor = $request->user();
 
@@ -258,10 +267,12 @@ final class InvoiceController extends Controller
         }
 
         $namesByOrder = SelectedAttributeNames::resolveMany($selectedAttributes);
+        $breakdowns = $breakdown->resolveMany($invoice->orders, (string) $invoice->branch_id);
 
         foreach ($invoice->orders as $order) {
             $order->setAttribute('attribute_names', $namesByOrder[$order->id] ?? []);
             $order->setAttribute('receipt_sell_visibility', true);
+            $order->setAttribute('pricing_breakdown', $breakdowns[$order->id] ?? null);
         }
 
         return response()->json([
