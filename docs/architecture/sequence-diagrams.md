@@ -387,11 +387,21 @@ sequenceDiagram
     API->>DB: BEGIN, lock order
     alt requires_design = false
         API-->>SPA: 422 Pesanan ini tidak memerlukan desain.
+    else Designer actor, order claimed by another designer
+        API-->>SPA: 409 Desain sudah diambil oleh {name}.
+    else Designer actor, unclaimed, not 0 -> 1
+        API-->>SPA: 409 Desain belum diambil. Ambil desain terlebih dahulu.
+    else Designer actor, unclaimed 0 -> 1
+        API->>DB: Set designer_id to actor (implicit claim)
+        API->>DB: Set design_status to 1
+        API->>DB: Insert DESIGN_STATUS audit row (before, after, note), COMMIT
+        API-->>SPA: Order
+        API->>R: OrderUpdated
     else Designer moves more than one step forward or backward outside 2 -> 1
         API-->>SPA: 422
     else Backward move without a note of 3-255 characters
         API-->>SPA: 422 on note
-    else Valid
+    else Valid (claimant, or owner/manager override)
         API->>DB: Set design_status; set design_approved_at on 2, clear it when leaving 2
         API->>DB: Insert DESIGN_STATUS audit row (before, after, note), COMMIT
         API-->>SPA: Order
@@ -399,7 +409,7 @@ sequenceDiagram
     end
 ```
 
-Production start later requires `design_status = 2` when the order requires design. No `design_approved_by` column and no `order_status_logs` row are written; the acting user is only in the audit row. `GET /api/v1/design/queue` lists design-required orders at status `0` and `1` by default, ordered by `priority DESC`, `deadline ASC` (nulls last), then `ordered_at`.
+A designer must be the claimant for every move; owner/manager overrides keep the existing `designer_id`. Production start later requires `design_status = 2` when the order requires design. No `design_approved_by` column and no `order_status_logs` row are written; the acting user is only in the audit row. `GET /api/v1/design/queue` lists design-required orders at status `0` and `1` by default, ordered by `priority DESC`, `deadline ASC` (nulls last), then `ordered_at`, and exposes `designer_id`, `designer`, and `invoice_designer` for the two identities.
 
 ### 3.4 No-Material Quote And Invoice Create
 
@@ -506,6 +516,61 @@ sequenceDiagram
 
 Priority is also set per line by `items.{index}.priority` on invoice create and item updates. Both queues sort by `priority DESC`, `deadline ASC` (nulls last), then the creation/order timestamp, so a higher priority moves the order to the front.
 
+### 3.7 Claim And Release Design
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor D as Designer
+    actor M as Owner or Manager
+    participant SPA
+    participant API
+    participant Policy
+    participant DB as Order row
+    participant A as AuditLogger
+    participant R as Reverb
+
+    Note over D,SPA: Claim (designer, own branch, unclaimed status 0 or 1)
+    D->>SPA: Klik Ambil Desain
+    SPA->>API: POST /api/v1/orders/{id}/design-claim
+    API->>Policy: claimDesign: designer and same branch
+    alt Guest / wrong role / other branch
+        API-->>SPA: 401 or 403
+    else requires_design=false, cancelled invoice, or order status 2/4
+        API-->>SPA: 422
+    else design_status = 2
+        API-->>SPA: 409 Desain sudah disetujui dan tidak dapat diambil.
+    else Claimed by the same designer
+        API-->>SPA: 200 unchanged order, no audit row
+    else Claimed by another designer
+        API-->>SPA: 409 Desain sudah diambil oleh {name}.
+    else Unclaimed
+        API->>DB: BEGIN, lock order
+        API->>DB: Set designer_id = actor; status 0 -> 1 (status 1 stays 1); clear design_approved_at
+        API->>A: DESIGN_CLAIM before/after, actor and branch, COMMIT
+        API-->>SPA: Order
+        API->>R: OrderUpdated after commit
+    end
+
+    Note over M,SPA: Release (owner any branch, manager own branch, any design status)
+    M->>SPA: Klik Lepas dan konfirmasi
+    SPA->>API: DELETE /api/v1/orders/{id}/design-claim
+    API->>Policy: releaseDesign: owner all, manager own branch
+    alt Guest / wrong role / other branch
+        API-->>SPA: 401 or 403
+    else designer_id is null
+        API-->>SPA: 422 Pesanan ini belum diambil desainer.
+    else Claimed
+        API->>DB: BEGIN, lock order
+        API->>DB: Clear designer_id and design_approved_at; set design_status = 0
+        API->>A: DESIGN_RELEASE before (claimant id/name and status), after, COMMIT
+        API-->>SPA: Order
+        API->>R: OrderUpdated after commit
+    end
+```
+
+`orders.designer_id` is nullable with `nullOnDelete` and no backfill, so legacy approved orders stay unclaimed. An owner or manager moves such an order `2 -> 1` with a revision note before a designer can claim it at status `1`. A designer's invoice edit clears the claim on a changed line and returns 409 when changing or dropping another designer's claimed line. The SPA invalidates `['design']`, `['invoice']`, `['production']`, and `['dashboard']` after each successful claim, release, or status move.
+
 ## 4. Payments And Pickup
 
 ### 4.1 Down Payment And Multiple DP
@@ -576,18 +641,20 @@ sequenceDiagram
             API->>R: OrderUpdated
             SPA->>API: GET /api/v1/invoices/{id}/receipt
             API->>DB: Load order product/material withTrashed, resolve attribute_names in one query
-            API-->>SPA: Product-first nota payload: totals, latest payment (Tunai/Kembali or method label), attribute names, status incl. DIBATALKAN
+            API-->>SPA: Product-first nota payload: totals, latest payment block, conditional DP/Kembali labels, attribute names, status incl. DIBATALKAN
         end
     end
 ```
 
-`cash_received` is required and persisted for every method: Cash prints `Tunai`/`Kembali` from it, while
-`Transfer`/`QRIS` store the nominal with `change_amount` `0.00` and print the method label without
-`Kembali`; a legacy null row still returns null/null. The nota prints only the latest payment (greatest
-`created_at`, `id` tie-break) in its payment block and payment-derived row; older DPs are no longer
-listed there. Cashier receives per-line `unit_price`/`subtotal` on this endpoint only, and the footer
-maps status `3` to `DIBATALKAN`. The design-before-DP production gate is unchanged by these print and
-payment changes.
+`cash_received` is required and persisted for every method: Cash keeps the tendered value, while
+`Transfer`/`QRIS` store the nominal with `change_amount` `0.00`; a legacy null row still returns null/null.
+The nota prints only the latest payment (greatest `created_at`, `id` tie-break) in its payment block;
+there is no tender row, and `Kembali` appears only when that payment's persisted `change_amount` is
+positive. The DP line uses a shared down-payment method (`DP (QRIS)`, `DP (Tunai)`, `DP (Transfer)`) or
+plain `DP` for mixed methods; `Diskon` is printed only when positive, and item file names are omitted.
+Older DPs are no longer listed in the payment block. Cashier receives per-line `unit_price`/`subtotal` on
+this endpoint only, and the footer maps status `3` to `DIBATALKAN`. The design-before-DP production gate
+is unchanged by these print and payment changes.
 
 ### 4.3 Pickup With Order Propagation
 
@@ -1254,4 +1321,4 @@ Every request shown above:
 5. Denies the 80 mm receipt to production because it contains money; the money-free production ticket is available to every authenticated role.
 6. Uses private Reverb channels for branch events; the owner channel is separate.
 7. Runs multi-table mutations inside one database transaction with `lockForUpdate()` on invoices, orders, and stock rows.
-8. Follows `docs/requirements/access-matrix.md` for design status, design queue, priority, cancellation, follow-up, and expenses: designer and production are denied expense writes, a cashier creates in their own branch with `payment_method = Cash`, a manager creates and voids in their own branch, and the owner creates and voids in any branch.
+8. Follows `docs/requirements/access-matrix.md` for design status, design claim/release, design queue, priority, cancellation, follow-up, and expenses: only a designer claims (own branch, status `0` or `1`), only owner/manager release (any status), every designer status move requires the claimant, and owner/manager overrides never transfer the claim. Designer and production are denied expense writes, a cashier creates in their own branch with `payment_method = Cash`, a manager creates and voids in their own branch, and the owner creates and voids in any branch.
