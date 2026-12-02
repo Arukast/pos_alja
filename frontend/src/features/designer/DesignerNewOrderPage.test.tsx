@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { api, type Quote, type QuoteOptions } from '../../api/queries';
-import type { Attribute, Customer, Invoice, Product } from '../../api/types';
+import type { Attribute, AttributeType, Customer, Invoice, Product } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
 import {
     emptyItem,
@@ -190,6 +190,25 @@ const optionsWithCategories: QuoteOptions = {
     ],
 };
 
+const attributeTypes: AttributeType[] = [
+    { id: 'type-finishing', name: 'Finishing', slug: 'finishing', sort_order: 1, is_active: true },
+    { id: 'type-potong', name: 'Potong', slug: 'potong', sort_order: 2, is_active: true },
+    { id: 'type-display', name: 'Display', slug: 'display', sort_order: 3, is_active: true },
+];
+
+const optionsWithAttributeTypes: QuoteOptions = {
+    ...optionsWithCategories,
+    attribute_types: attributeTypes,
+    products: [
+        {
+            ...product('p-1', 'Kartu Nama', 'cat-1'),
+            requires_material: true,
+            uses_attributes: true,
+            attribute_type_ids: attributeTypes.map((type) => type.id),
+        },
+    ],
+};
+
 const quote: Quote = {
     unit_price: '10000.00',
     area: 1,
@@ -278,14 +297,17 @@ function changeSelect(label: string, value: string): void {
     onChange!({ target: { value } });
 }
 
-function reRenderWithWrites(base: Record<number, unknown> = {}): string {
+function reRenderWithWrites(
+    base: Record<number, unknown> = {},
+    quoteOptions: QuoteOptions = optionsWithCategories
+): string {
     const overrides = { ...base };
 
     for (const [index, value] of stateWrites) {
         overrides[index] = value;
     }
 
-    return renderNewOrderPage(overrides, optionsWithCategories);
+    return renderNewOrderPage(overrides, quoteOptions);
 }
 
 describe('DesignerNewOrderPage attribute counts', () => {
@@ -583,5 +605,42 @@ describe('DesignerNewOrderPage category payload isolation', () => {
 
         expect(invoiceBody).not.toContain('cat-1');
         expect(invoiceBody).not.toContain('category');
+    });
+});
+
+describe('DesignerNewOrderPage product-first options', () => {
+    const dependentLabels = ['Bahan', ...attributeTypes.map((type) => type.name)];
+
+    function dependentSelects(): SelectProps[] {
+        return dependentLabels.map((label) => {
+            const select = selectProps.find((props) => props.label === label);
+
+            expect(select).toBeDefined();
+
+            return select!;
+        });
+    }
+
+    it('locks material and attribute selects with a hint until a product is chosen', () => {
+        renderNewOrderPage({}, optionsWithAttributeTypes);
+
+        expect(dependentSelects().every((props) => props.disabled === true)).toBe(true);
+        expect(selectProps.find((props) => props.label === 'Bahan')?.hint).toBe('Pilih produk terlebih dahulu.');
+        expect(selectProps.find((props) => props.label === 'Kategori Produk')?.disabled).not.toBe(true);
+        expect(selectProps.find((props) => props.label === 'Produk')?.disabled).not.toBe(true);
+        expect(buttonProps.find((props) => props.children === 'Hitung penawaran')?.disabled).not.toBe(true);
+    });
+
+    it('unlocks material and attribute selects after a product is chosen', () => {
+        renderNewOrderPage({}, optionsWithAttributeTypes);
+        captureStateWrites = true;
+        changeSelect('Produk', 'p-1');
+        captureStateWrites = false;
+
+        const html = reRenderWithWrites({}, optionsWithAttributeTypes);
+
+        expect(dependentSelects().every((props) => props.disabled === false)).toBe(true);
+        expect(selectProps.find((props) => props.label === 'Bahan')?.hint).toBeUndefined();
+        expect(html).not.toContain('Pilih produk terlebih dahulu.');
     });
 });
