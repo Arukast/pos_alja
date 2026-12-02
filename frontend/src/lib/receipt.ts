@@ -113,6 +113,24 @@ export function modalDimensionLabel(order: Order): string {
     return area !== null ? `Luas ${formatQuantity(area)} m2` : '';
 }
 
+export function attributeLabelsWithCounts(
+    names: string[],
+    selectedIds: string[],
+    quantities: Record<string, number>
+): string[] {
+    if (names.length !== selectedIds.length) {
+        return names;
+    }
+
+    return names.map((name, index) => {
+        const count = quantities[selectedIds[index]];
+
+        return typeof count === 'number' && Number.isFinite(count) && count > 1
+            ? `${name} x ${formatQuantity(count)}`
+            : name;
+    });
+}
+
 export function specLine(order: Order, includeDimension = true, includeMaterial = true): string {
     const parts = includeMaterial ? [order.material] : [];
 
@@ -120,7 +138,11 @@ export function specLine(order: Order, includeDimension = true, includeMaterial 
         parts.push(compactDimensionLabel(order));
     }
 
-    parts.push(...(order.attribute_names ?? []));
+    parts.push(...attributeLabelsWithCounts(
+        order.attribute_names ?? [],
+        order.selected_attributes ?? [],
+        order.attribute_quantities ?? {}
+    ));
 
     return parts.filter((part): part is string => typeof part === 'string' && part.trim() !== '').join(' | ');
 }

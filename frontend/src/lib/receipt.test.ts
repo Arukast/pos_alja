@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Invoice, Order, Payment } from '../api/types';
 import {
+    attributeLabelsWithCounts,
     billingLine,
     compactDimensionLabel,
     downPaymentLabel,
@@ -193,6 +194,38 @@ describe('specLine', () => {
             material: 'Vinyl 440g', width: '3', length: '2',
             attribute_names: ['Laminating Glossy'],
         }), true, false)).toBe('3 x 2 m | Laminating Glossy');
+    });
+
+    it('prints attribute counts above one as their own pipe segments', () => {
+        expect(specLine(orderFixture({
+            material: 'Vinyl 440g', width: '3', length: '2',
+            attribute_names: ['Laminating Glossy', 'Mata Ayam'],
+            selected_attributes: ['a1', 'a2'],
+            attribute_quantities: { a1: 1, a2: 4 },
+        }))).toBe('Vinyl 440g | 3 x 2 m | Laminating Glossy | Mata Ayam x 4');
+    });
+
+    it('drops out-of-sync attribute ids and keeps plain names', () => {
+        expect(specLine(orderFixture({
+            material: null, width: null, length: null, area: '0.00',
+            attribute_names: ['Mata Ayam'],
+            selected_attributes: ['a1', 'a2'],
+            attribute_quantities: { a1: 4 },
+        }))).toBe('Mata Ayam');
+    });
+});
+
+describe('attributeLabelsWithCounts', () => {
+    it('adds the count only for finite values above one', () => {
+        expect(attributeLabelsWithCounts(
+            ['Laminating Glossy', 'Mata Ayam', 'Potong A3'],
+            ['a1', 'a2', 'a3'],
+            { a1: 1, a2: 4, a3: Number.NaN }
+        )).toEqual(['Laminating Glossy', 'Mata Ayam x 4', 'Potong A3']);
+    });
+
+    it('returns plain names when ids do not line up', () => {
+        expect(attributeLabelsWithCounts(['Mata Ayam'], ['a1', 'a2'], { a2: 4 })).toEqual(['Mata Ayam']);
     });
 });
 
