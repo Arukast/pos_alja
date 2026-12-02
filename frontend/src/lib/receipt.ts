@@ -68,12 +68,16 @@ export function tenderedAndChange(invoice: Invoice): {
     };
 }
 
-function positiveDimension(value: string | null | undefined): number | null {
-    if (typeof value !== 'string' || value.trim() === '') {
+function positiveDimension(value: string | number | null | undefined): number | null {
+    if (value === null || value === undefined) {
         return null;
     }
 
-    const numeric = Number(value);
+    if (typeof value === 'string' && value.trim() === '') {
+        return null;
+    }
+
+    const numeric = typeof value === 'number' ? value : Number(value);
 
     return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
 }

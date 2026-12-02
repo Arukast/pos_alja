@@ -156,6 +156,22 @@ describe('dimension labels', () => {
         expect(modalDimensionLabel(orderFixture({ width: null, length: null, area: '1.5' }))).toBe('Luas 1,5 m2');
         expect(modalDimensionLabel(orderFixture({ width: null, length: null, area: '0.00' }))).toBe('');
     });
+
+    it('accepts numeric dimensions returned by sqlite', () => {
+        expect(compactDimensionLabel(orderFixture({
+            width: 2.5 as unknown as string,
+            length: 2 as unknown as string,
+        }))).toBe('2,5 x 2 m');
+        expect(modalDimensionLabel(orderFixture({
+            width: 2.5 as unknown as string,
+            length: 2 as unknown as string,
+        }))).toBe('Lebar 2,5 m x Panjang 2 m');
+        expect(compactDimensionLabel(orderFixture({
+            width: null,
+            length: null,
+            area: 1.5 as unknown as string,
+        }))).toBe('1,5 m2');
+    });
 });
 
 describe('specLine', () => {
