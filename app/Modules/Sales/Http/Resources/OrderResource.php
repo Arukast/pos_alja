@@ -54,6 +54,11 @@ final class OrderResource extends JsonResource
             'cost' => $this->when($showCost, fn (): string => Decimal::money($this->cost)),
             'profit' => $this->when($showCost, fn (): string => Decimal::money($this->profit)),
             'ordered_at' => $this->ordered_at,
+            'designer_id' => $this->designer_id,
+            'designer' => $this->whenLoaded('designer', fn (): ?array => $this->designer ? [
+                'id' => $this->designer->id,
+                'name' => $this->designer->name,
+            ] : null),
             'status' => $this->status,
             'pickup_status' => $this->pickup_status,
             'requires_design' => (bool) $this->requires_design,

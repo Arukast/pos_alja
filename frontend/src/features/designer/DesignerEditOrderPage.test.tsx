@@ -43,6 +43,7 @@ const invoice: Invoice = {
         quantity: '1',
         selected_attributes: [],
         ordered_at: '2026-11-27',
+        designer_id: null,
         status: 0,
         pickup_status: 0,
         requires_design: false,

@@ -138,6 +138,11 @@ export const router = createBrowserRouter([
                         ],
                     },
                     {
+                        path: 'designer/designs',
+                        element: <RequireRole roles={['designer', 'manager', 'owner']} />,
+                        children: [{ index: true, element: <DesignQueuePage /> }],
+                    },
+                    {
                         path: 'designer',
                         element: <RequireRole roles={['designer']} />,
                         children: [
@@ -145,7 +150,6 @@ export const router = createBrowserRouter([
                             { path: 'new-order', element: <DesignerNewOrderPage /> },
                             { path: 'orders', element: <DesignerOrdersPage /> },
                             { path: 'orders/:id/edit', element: <DesignerEditOrderPage /> },
-                            { path: 'designs', element: <DesignQueuePage /> },
                         ],
                     },
                     {

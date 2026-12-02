@@ -23,6 +23,7 @@ const baseOrder: Order = {
     unit_price: '50000.00',
     subtotal: '100000.00',
     ordered_at: '2026-11-30',
+    designer_id: null,
     status: 0,
     pickup_status: 0,
     requires_design: false,
@@ -93,11 +94,11 @@ describe('ReceiptPage', () => {
         expect(html.indexOf('Spanduk Flexy')).toBeLessThan(html.indexOf('2 x Rp 50.000'));
     });
 
-    it('prints file_name as a small extra line for file-backed items', () => {
+    it('does not print file_name for file-backed items', () => {
         const html = renderReceipt({ orders: [{ ...baseOrder, file_name: 'desain_toko.pdf' }] });
 
-        expect(html.indexOf('Spanduk Flexy')).toBeLessThan(html.indexOf('desain_toko.pdf'));
-        expect(html).toMatch(/text-\[9px\][^>]*>desain_toko\.pdf/);
+        expect(html).toContain('Spanduk Flexy');
+        expect(html).not.toContain('desain_toko.pdf');
     });
 
     it('prints Harga Jual, Diskon, Total in order with DP/Sisa only when positive', () => {
@@ -123,29 +124,50 @@ describe('ReceiptPage', () => {
         });
         expect(paid).toContain('<span>DP</span>');
         expect(paid).not.toContain('<span>Sisa</span>');
+        expect(paid).not.toContain('Diskon');
     });
 
-    it('prints Tunai and Kembali from cash_received and change_amount', () => {
+    it('prints Kembali from change_amount without printing a tender row', () => {
         const html = renderReceipt({
             orders: [baseOrder],
             payments: [{ ...basePayment, cash_received: '150000.00', change_amount: '50000.00' }],
         });
 
-        expect(html).toMatch(/<span>Tunai<\/span><span[^>]*>Rp 150\.000/);
+        expect(html).not.toContain('<span>Tunai</span>');
         expect(html).toMatch(/<span>Kembali<\/span><span[^>]*>Rp 50\.000/);
         expect(html).toContain('Pembayaran: Tunai . DP');
     });
 
-    it('falls back to tendered = amount and Kembali Rp 0 for legacy null cash', () => {
-        const html = renderReceipt({
+    it('omits Kembali for legacy null cash and zero change', () => {
+        const nullCash = renderReceipt({
             payments: [{ ...basePayment, cash_received: null, change_amount: null }],
         });
 
-        expect(html).toMatch(/<span>Tunai<\/span><span[^>]*>Rp 100\.000/);
-        expect(html).toMatch(/<span>Kembali<\/span><span[^>]*>Rp 0</);
+        expect(nullCash).not.toContain('<span>Tunai</span>');
+        expect(nullCash).not.toContain('<span>Kembali</span>');
+
+        const zeroChange = renderReceipt({
+            payments: [{ ...basePayment, cash_received: '150000.00', change_amount: '0.00' }],
+        });
+        expect(zeroChange).not.toContain('<span>Kembali</span>');
     });
 
-    it('prints a Transfer row and no Kembali for a persisted non-cash settlement', () => {
+    it('omits Kembali when a non-cash payment has a positive change_amount but no tendered change', () => {
+        const html = renderReceipt({
+            payments: [{
+                ...basePayment,
+                payment_method: 'Transfer',
+                type: 'settlement',
+                cash_received: '120000.00',
+                change_amount: '20000.00',
+            }],
+        });
+
+        expect(html).not.toContain('<span>Kembali</span>');
+        expect(html).toContain('Pembayaran: Transfer . Pelunasan');
+    });
+
+    it('omits the tender row and Kembali for a persisted non-cash settlement', () => {
         const html = renderReceipt({
             payments: [{
                 ...basePayment,
@@ -157,9 +179,37 @@ describe('ReceiptPage', () => {
             }],
         });
 
-        expect(html).toMatch(/<span>Transfer<\/span><span[^>]*>Rp 50\.000/);
+        expect(html).not.toContain('<span>Transfer</span>');
         expect(html).not.toContain('<span>Kembali</span>');
         expect(html).toContain('Pembayaran: Transfer . Pelunasan');
+    });
+
+    it('labels DP with the shared down-payment method and falls back to plain DP when mixed', () => {
+        const single = renderReceipt({
+            dp_amount: '50000.00',
+            payments: [{ ...basePayment, payment_method: 'QRIS' }],
+        });
+
+        expect(single).toContain('<span>DP (QRIS)</span>');
+        expect(single).not.toContain('<span>Tunai</span>');
+        expect(single).toContain('Pembayaran: QRIS . DP');
+        expect(single).toContain('Status: BELUM DIBAYAR');
+        expect(single).toContain('Terima kasih atas pesanan Anda.');
+        expect(single).toContain('Barang yang sudah dibeli tidak dapat dikembalikan.');
+        expect(single).toContain('DP tidak dapat dikembalikan.');
+        expect(single).toContain('Harap tunjukkan nota ini saat pengambilan.');
+
+        const mixed = renderReceipt({
+            dp_amount: '50000.00',
+            payments: [
+                { ...basePayment, id: 'pay-1', payment_method: 'QRIS', created_at: '2026-11-30T10:00:00' },
+                { ...basePayment, id: 'pay-2', payment_method: 'Cash', created_at: '2026-11-30T11:00:00' },
+            ],
+        });
+
+        expect(mixed).toContain('<span>DP</span>');
+        expect(mixed).not.toContain('<span>DP (QRIS)</span>');
+        expect(mixed).toContain('Pembayaran: Tunai . DP');
     });
 
     it('prints Belum ada pembayaran. with no Tunai/Kembali when there are no payments', () => {
@@ -272,7 +322,7 @@ describe('ReceiptPage', () => {
         };
         const html = renderReceipt({ payments: [higherId, lowerId] });
 
-        expect(html).toMatch(/<span>Tunai<\/span><span[^>]*>Rp 200\.000/);
+        expect(html).not.toContain('<span>Tunai</span>');
         expect(html).toMatch(/<span>Kembali<\/span><span[^>]*>Rp 100\.000/);
         expect(html).toContain('Pembayaran: Tunai . DP');
         expect(html).not.toContain('Transfer');

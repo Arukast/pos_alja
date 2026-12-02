@@ -158,16 +158,19 @@ The design source is light-only. Dark mode is a required variant of the same sys
 - Paper is always white, including print output where the dark backdrop is dropped. The on-screen backdrop is
   `brand-dark`; `@media print` forces it white.
 - The nota is product-first: each item prints the product name, material, `width x length m` (otherwise `area m2`),
-  server-resolved attribute names, notes, a small file name, and a tabular `quantity x unit_price` / `subtotal`
-  line for every receipt role, cashier included. Queue and designer detail views stay file-first; the difference is intentional.
-- Totals print in a fixed order: `Harga Jual` (`grand_total + discount`), `Diskon` (including `Rp 0`), `Total`,
+  server-resolved attribute names, notes, and a tabular `quantity x unit_price` / `subtotal` line for every
+  receipt role, cashier included. The item file name is not printed. The design queue, designer detail view,
+  order lists, and production ticket also lead with the product name and show the file name only as muted
+  optional secondary text.
+- Totals print in a fixed order: `Harga Jual` (`grand_total + discount`), `Diskon` (only when positive), `Total`,
   `DP` (only when positive), `Sisa` (only when positive). The old `Dibayar`/`Sisa Tagihan` labels are gone.
-- Below the totals, one payment-derived row uses only the latest payment (greatest `created_at`, `id` tie-break):
-  `Tunai` from `cash_received ?? amount` and `Kembali` from `change_amount ?? '0.00'` for `Cash` (legacy null
-  cash rows print change `0.00`), or one row labelled with the method showing `amount` for `Transfer`/`QRIS`,
-  with no `Kembali`. No payments means no row here. The payment block then prints method/type, `Kasir`, and
-  `Waktu` from that same payment plus `Diinput oleh` from `invoice.designer.name` when present; it does not
-  list every DP or settlement.
+  The DP row uses `DP (QRIS)`, `DP (Tunai)`, or `DP (Transfer)` when all down-payment rows share one method,
+  otherwise plain `DP`.
+- Below the totals there is no tender row. `Kembali` appears only when the latest payment (greatest `created_at`,
+  `id` tie-break) has a derived positive `change_amount`; a legacy null cash row or zero change prints no
+  `Kembali`. No payments means no row here. The payment block then prints method/type, `Kasir`, and `Waktu`
+  from that same payment plus `Diinput oleh` from `invoice.designer.name` when present; it does not list every
+  DP or settlement.
 - The footer maps invoice status `0`/`1`/`2`/`3` to `BELUM DIBAYAR`/`DP`/`LUNAS`/`DIBATALKAN` and keeps
   `Terima kasih atas pesanan Anda.` plus the three lines `Barang yang sudah dibeli tidak dapat dikembalikan.`,
   `DP tidak dapat dikembalikan.`, and `Harap tunjukkan nota ini saat pengambilan.`
@@ -202,7 +205,7 @@ needed to state them honestly:
 - File upload.
 - Attendance and on-shift state.
 - User last-active timestamp.
-- Cash-drawer balance. Cash tendered is now persisted on `payments.cash_received` and printed as `Tunai`/`Kembali` on the nota, but it never appears as a drawer balance.
+- Cash-drawer balance. Cash tendered is persisted on `payments.cash_received`, but the nota prints no tender row: only `Kembali` prints, and only when the latest payment has positive derived change. No drawer balance appears.
 
 Order priority and design status are now implemented (2026-11-30); the invoice print was removed from scope instead, and per-order finishing/display remains future work.
 

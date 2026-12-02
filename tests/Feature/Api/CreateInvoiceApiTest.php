@@ -18,7 +18,9 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductQuantityDiscount;
 use App\Models\User;
+use App\Modules\Sales\Actions\UpdateInvoiceItems;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 use Tests\Traits\CreatesBranchesAndUsers;
@@ -1399,6 +1401,7 @@ class CreateInvoiceApiTest extends TestCase
             ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item(['priority' => 3])]]))
             ->assertCreated()
             ->assertJsonPath('invoice.orders.0.requires_design', true)
+            ->assertJsonPath('invoice.orders.0.designer_id', null)
             ->assertJsonPath('invoice.orders.0.design_status', 0)
             ->assertJsonPath('invoice.orders.0.design_approved_at', null)
             ->assertJsonPath('invoice.orders.0.priority', 3);
@@ -1478,6 +1481,7 @@ class CreateInvoiceApiTest extends TestCase
 
         $approvedAt = now()->subHour()->startOfSecond();
         Order::query()->whereKey($orderId)->update([
+            'designer_id' => $this->designer->id,
             'design_status' => 2,
             'design_approved_at' => $approvedAt,
             'priority' => 3,
@@ -1487,10 +1491,12 @@ class CreateInvoiceApiTest extends TestCase
             ->putJson("/api/v1/invoices/{$invoiceId}/items", [
                 'items' => [$this->item(['id' => $orderId])],
             ])
-            ->assertOk();
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.designer_id', $this->designer->id);
 
         $order = Order::query()->findOrFail($orderId);
 
+        $this->assertSame($this->designer->id, $order->designer_id);
         $this->assertSame(2, (int) $order->design_status);
         $this->assertSame($approvedAt->toDateTimeString(), $order->design_approved_at?->toDateTimeString());
         $this->assertSame(3, (int) $order->priority);
@@ -1505,6 +1511,7 @@ class CreateInvoiceApiTest extends TestCase
         $orderId = (string) $created->json('invoice.orders.0.id');
 
         Order::query()->whereKey($orderId)->update([
+            'designer_id' => $this->designer->id,
             'design_status' => 2,
             'design_approved_at' => now(),
             'priority' => 3,
@@ -1536,6 +1543,7 @@ class CreateInvoiceApiTest extends TestCase
 
         $changed = Order::query()->findOrFail($orderId);
 
+        $this->assertNull($changed->designer_id);
         $this->assertSame(0, (int) $changed->design_status);
         $this->assertNull($changed->design_approved_at);
         $this->assertSame(1, (int) $changed->priority);
@@ -1560,9 +1568,152 @@ class CreateInvoiceApiTest extends TestCase
             ->firstOrFail();
 
         $this->assertFalse((bool) $newLine->requires_design);
+        $this->assertNull($newLine->designer_id);
         $this->assertSame(2, (int) $newLine->design_status);
         $this->assertNull($newLine->design_approved_at);
         $this->assertSame(2, (int) $newLine->priority);
+    }
+
+    public function test_non_claimant_designer_cannot_evict_a_claim_by_editing_a_changed_line(): void
+    {
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId, 'approved_at' => $approvedAt] = $this->claimedInvoice();
+        $otherDesigner = $this->user('designer', $this->branchOne);
+
+        $this->actingAs($otherDesigner)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item([
+                    'id' => $orderId,
+                    'product_id' => $this->designProduct('Other Designer Banner')->id,
+                ])],
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Desain sudah diambil oleh '.$this->designer->name.'.');
+
+        $fresh = Order::query()->findOrFail($orderId);
+        $this->assertSame($this->designer->id, $fresh->designer_id);
+        $this->assertSame(2, (int) $fresh->design_status);
+        $this->assertSame($approvedAt->toDateTimeString(), $fresh->design_approved_at?->toDateTimeString());
+    }
+
+    public function test_claimant_designer_can_edit_a_changed_line_and_clears_the_claim(): void
+    {
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId] = $this->claimedInvoice();
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item([
+                    'id' => $orderId,
+                    'product_id' => $this->designProduct('Claimant Banner')->id,
+                ])],
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $orderId,
+            'designer_id' => null,
+            'design_status' => 0,
+            'design_approved_at' => null,
+        ]);
+    }
+
+    public function test_manager_can_edit_a_claimed_line_and_clears_the_claim(): void
+    {
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId] = $this->claimedInvoice();
+        $manager = $this->user('manager', $this->branchOne);
+
+        // InvoicePolicy::update is designer-only; exercise the action so the policy stays unchanged.
+        $this->actingAs($manager)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", ['items' => [$this->item(['id' => $orderId])]])
+            ->assertForbidden();
+        app(UpdateInvoiceItems::class)->execute(
+            Invoice::query()->findOrFail($invoiceId),
+            ['items' => [$this->item([
+                'id' => $orderId,
+                'product_id' => $this->designProduct('Manager Banner')->id,
+            ])]],
+            $manager,
+        );
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $orderId,
+            'designer_id' => null,
+            'design_status' => 0,
+            'design_approved_at' => null,
+        ]);
+    }
+
+    public function test_non_claimant_designer_cannot_delete_a_claimed_line_by_omitting_it(): void
+    {
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId, 'approved_at' => $approvedAt] = $this->claimedInvoice();
+        $otherDesigner = $this->user('designer', $this->branchOne);
+
+        $this->actingAs($otherDesigner)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", ['items' => [$this->item()]])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Desain sudah diambil oleh '.$this->designer->name.'.');
+
+        $claimed = Order::query()->findOrFail($orderId);
+        $this->assertSame($this->designer->id, $claimed->designer_id);
+        $this->assertSame(2, (int) $claimed->design_status);
+        $this->assertSame($approvedAt->toDateTimeString(), $claimed->design_approved_at?->toDateTimeString());
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", ['items' => [$this->item()]])
+            ->assertOk();
+
+        $this->assertDatabaseMissing('orders', ['id' => $orderId]);
+    }
+
+    public function test_non_claimant_designer_can_edit_an_unchanged_line_of_a_claimed_order(): void
+    {
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId, 'approved_at' => $approvedAt] = $this->claimedInvoice();
+        $otherDesigner = $this->user('designer', $this->branchOne);
+
+        $this->actingAs($otherDesigner)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId])],
+            ])
+            ->assertOk();
+
+        $fresh = Order::query()->findOrFail($orderId);
+        $this->assertSame($this->designer->id, $fresh->designer_id);
+        $this->assertSame(2, (int) $fresh->design_status);
+        $this->assertSame($approvedAt->toDateTimeString(), $fresh->design_approved_at?->toDateTimeString());
+    }
+
+    /**
+     * @return array{invoice_id: string, order_id: string, approved_at: Carbon}
+     */
+    private function claimedInvoice(): array
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload())
+            ->assertCreated();
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+        $approvedAt = now()->subHour()->startOfSecond();
+
+        Order::query()->whereKey($orderId)->update([
+            'designer_id' => $this->designer->id,
+            'design_status' => 2,
+            'design_approved_at' => $approvedAt,
+        ]);
+
+        return ['invoice_id' => $invoiceId, 'order_id' => $orderId, 'approved_at' => $approvedAt];
+    }
+
+    private function designProduct(string $name): Product
+    {
+        $product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => $name,
+            'selling_unit' => 'm2',
+            'product_category_id' => $this->material->product_category_id,
+            'requires_design' => true,
+        ]);
+        $product->materials()->sync([$this->material->id]);
+
+        return $product;
     }
 
     private function makeAttribute(string $name, string $type): Attribute

@@ -9,6 +9,7 @@ import { formatDateTime } from '../../lib/dates';
 import { paymentMethodLabel, paymentTypeLabel } from '../../lib/labels';
 import { formatMoney, formatQuantity } from '../../lib/money';
 import {
+    downPaymentLabel,
     itemDimensionLabel,
     latestPayment,
     receiptStatusLabel,
@@ -91,9 +92,6 @@ export function ReceiptPage() {
                                             <p>{order.attribute_names.join(', ')}</p>
                                         ) : null}
                                         {order.notes ? <p>Catatan: {order.notes}</p> : null}
-                                        {order.file_name ? (
-                                            <p className="text-[9px] text-black/70">{order.file_name}</p>
-                                        ) : null}
                                         {order.unit_price != null && order.subtotal != null ? (
                                             <p className="flex justify-between gap-2 tabular-nums">
                                                 <span>
@@ -116,17 +114,19 @@ export function ReceiptPage() {
                         <span>Harga Jual</span>
                         <span className="text-right whitespace-nowrap tabular-nums">{totals.hargaJual}</span>
                     </p>
-                    <p className="flex justify-between gap-2">
-                        <span>Diskon</span>
-                        <span className="text-right whitespace-nowrap tabular-nums">{totals.diskon}</span>
-                    </p>
+                    {Number(invoice.discount) > 0 ? (
+                        <p className="flex justify-between gap-2">
+                            <span>Diskon</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">{totals.diskon}</span>
+                        </p>
+                    ) : null}
                     <p className="flex justify-between gap-2">
                         <span>Total</span>
                         <span className="text-right whitespace-nowrap tabular-nums">{totals.total}</span>
                     </p>
                     {Number(invoice.dp_amount) > 0 ? (
                         <p className="flex justify-between gap-2">
-                            <span>DP</span>
+                            <span>{downPaymentLabel(invoice)}</span>
                             <span className="text-right whitespace-nowrap tabular-nums">{totals.dp}</span>
                         </p>
                     ) : null}
@@ -136,13 +136,7 @@ export function ReceiptPage() {
                             <span className="text-right whitespace-nowrap tabular-nums">{totals.sisa}</span>
                         </p>
                     ) : null}
-                    {tendered ? (
-                        <p className="flex justify-between gap-2">
-                            <span>{tendered.label}</span>
-                            <span className="text-right whitespace-nowrap tabular-nums">{tendered.amount}</span>
-                        </p>
-                    ) : null}
-                    {tendered?.change != null ? (
+                    {tendered?.change != null && payment?.change_amount != null && Number(payment.change_amount) > 0 ? (
                         <p className="flex justify-between gap-2">
                             <span>Kembali</span>
                             <span className="text-right whitespace-nowrap tabular-nums">{tendered.change}</span>

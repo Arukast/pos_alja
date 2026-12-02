@@ -18,6 +18,15 @@ final class DesignOrderResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'designer_id' => $this->designer_id,
+            'designer' => $this->designer ? [
+                'id' => $this->designer->id,
+                'name' => $this->designer->name,
+            ] : null,
+            'invoice_designer' => $this->invoice?->designer ? [
+                'id' => $this->invoice->designer->id,
+                'name' => $this->invoice->designer->name,
+            ] : null,
             'invoice_number' => $this->invoice?->invoice_number,
             'customer_name' => $this->invoice?->customer?->name,
             'product_name' => $this->product?->name,

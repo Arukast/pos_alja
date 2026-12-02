@@ -19,6 +19,7 @@ import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { defaultInstitution, institutionOptions } from '../../lib/institutions';
 import { priorityLabel } from '../../lib/labels';
 import { formatMoney, quantityDiscountLabel } from '../../lib/money';
+import { CustomerCreateModal } from '../customers/CustomerCreateModal';
 import {
     emptyItem,
     invoiceItemRequestBody,
@@ -91,6 +92,8 @@ export function DesignerNewOrderPage() {
     const [source, setSource] = useState<'Offline' | 'Online'>('Offline');
     const [notice, setNotice] = useState<NoticeState | null>(null);
     const [submitErrors, setSubmitErrors] = useState<Record<string, string>>({});
+    const [productCategoryId, setProductCategoryId] = useState('');
+    const [customerModalOpen, setCustomerModalOpen] = useState(false);
 
     const customersQuery = useQuery({
         queryKey: ['customers', 'search', customerSearch.trim()],
@@ -99,6 +102,9 @@ export function DesignerNewOrderPage() {
     });
 
     const options = optionsQuery.data;
+    const filteredProducts = (options?.products ?? []).filter(
+        (product) => productCategoryId === '' || product.category?.id === productCategoryId
+    );
     const selectedProduct = (options?.products ?? []).find((product) => product.id === item.product_id);
     const isAreaProduct = selectedProduct?.selling_unit === 'm2';
     const needsWidth = isAreaProduct;
@@ -293,9 +299,9 @@ export function DesignerNewOrderPage() {
                             <h2 className="font-semibold">Pelanggan</h2>
                             {!customer ? (
                                 <Button
-                                    variant="ghost"
+                                    variant="secondary"
                                     size="sm"
-                                    onClick={() => navigate('/customers')}
+                                    onClick={() => setCustomerModalOpen(true)}
                                 >
                                     Tambah Pelanggan
                                 </Button>
@@ -379,7 +385,7 @@ export function DesignerNewOrderPage() {
                                             <Button
                                                 variant="secondary"
                                                 size="sm"
-                                                onClick={() => navigate('/customers')}
+                                                onClick={() => setCustomerModalOpen(true)}
                                             >
                                                 Buat pelanggan baru
                                             </Button>
@@ -446,7 +452,41 @@ export function DesignerNewOrderPage() {
                                 <>
                                     <div className="grid gap-3 sm:grid-cols-2">
                                         <Select
+                                            label="Kategori Produk"
+                                            value={productCategoryId}
+                                            onChange={(event) => {
+                                                const nextCategoryId = event.target.value;
+                                                const productStillVisible = (options?.products ?? []).some(
+                                                    (product) =>
+                                                        product.id === item.product_id &&
+                                                        (nextCategoryId === '' || product.category?.id === nextCategoryId)
+                                                );
+
+                                                if (item.product_id !== '' && !productStillVisible) {
+                                                    updateDraftItem({
+                                                        product_id: '',
+                                                        material_id: '',
+                                                        selected_attributes: [],
+                                                        attribute_quantities: {},
+                                                    });
+                                                }
+                                                setProductCategoryId(nextCategoryId);
+                                            }}
+                                        >
+                                            <option value="">Semua kategori</option>
+                                            {(options?.categories ?? []).map((category) => (
+                                                <option key={category.id} value={category.id}>
+                                                    {category.name}
+                                                </option>
+                                            ))}
+                                        </Select>
+                                        <Select
                                             label="Produk"
+                                            hint={
+                                                productCategoryId !== '' && filteredProducts.length === 0
+                                                    ? 'Tidak ada produk pada kategori ini.'
+                                                    : undefined
+                                            }
                                             value={item.product_id}
                                             onChange={(event) => {
                                                 const nextProductId = event.target.value;
@@ -462,7 +502,7 @@ export function DesignerNewOrderPage() {
                                             }}
                                         >
                                             <option value="">Pilih produk</option>
-                                            {(options?.products ?? []).map((product) => (
+                                            {filteredProducts.map((product) => (
                                                 <option key={product.id} value={product.id}>
                                                     {product.name}
                                                 </option>
@@ -694,42 +734,49 @@ export function DesignerNewOrderPage() {
                                 {cart.length === 0 ? (
                                     <TableEmpty colSpan={4}>Tambahkan minimal satu item.</TableEmpty>
                                 ) : (
-                                    cart.map((line, index) => (
-                                        <TableRow key={`${line.product_id}-${index}`}>
-                                            <TableCell>
-                                                <p className="font-medium">
-                                                    {line.file_name || line.product_name}
-                                                </p>
-                                                <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                    {line.product_name}
-                                                    {line.material_name ? ` · ${line.material_name}` : ''}
-                                                    {line.attribute_labels.length > 0
-                                                        ? ` · ${line.attribute_labels.join(', ')}`
-                                                        : ''}
-                                                </p>
-                                                {quantityDiscountLabel(line.quote.quantity_discount_percent) ? (
-                                                    <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                        {quantityDiscountLabel(line.quote.quantity_discount_percent)}
-                                                    </p>
-                                                ) : null}
-                                            </TableCell>
-                                            <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                {line.quantity}
-                                            </TableCell>
-                                            <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                {formatMoney(line.quote.subtotal)}
-                                            </TableCell>
-                                            <TableCell>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    onClick={() => removeLine(index)}
-                                                >
-                                                    Hapus
-                                                </Button>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
+                                    cart.map((line, index) => {
+                                        const details = [line.material_name, ...line.attribute_labels]
+                                            .filter(Boolean)
+                                            .join(' · ');
+
+                                        return (
+                                            <TableRow key={`${line.product_id}-${index}`}>
+                                                <TableCell>
+                                                    <p className="font-medium">{line.product_name}</p>
+                                                    {details ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {details}
+                                                        </p>
+                                                    ) : null}
+                                                    {line.file_name ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {line.file_name}
+                                                        </p>
+                                                    ) : null}
+                                                    {quantityDiscountLabel(line.quote.quantity_discount_percent) ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {quantityDiscountLabel(line.quote.quantity_discount_percent)}
+                                                        </p>
+                                                    ) : null}
+                                                </TableCell>
+                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                                    {line.quantity}
+                                                </TableCell>
+                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                                    {formatMoney(line.quote.subtotal)}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        onClick={() => removeLine(index)}
+                                                    >
+                                                        Hapus
+                                                    </Button>
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })
                                 )}
                             </TableBody>
                             <tfoot className="border-light-border dark:border-surface-300 border-t">
@@ -765,6 +812,12 @@ export function DesignerNewOrderPage() {
                     </CardBody>
                 </Card>
             </div>
+
+            <CustomerCreateModal
+                open={customerModalOpen}
+                onClose={() => setCustomerModalOpen(false)}
+                onCreated={handleSelectCustomer}
+            />
 
             {notice ? (
                 <Toast message={notice.message} tone={notice.tone} onClose={() => setNotice(null)} />

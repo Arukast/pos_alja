@@ -21,6 +21,7 @@ class Order extends Model
         'quantity_discount_percent',
         'discount_amount',
         'operator_id',
+        'designer_id',
         'file_name',
         'file_path',
         'preview_path',
@@ -88,6 +89,14 @@ class Order extends Model
     public function operator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'operator_id');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function designer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'designer_id');
     }
 
     /**
