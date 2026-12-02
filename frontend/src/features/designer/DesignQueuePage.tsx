@@ -169,10 +169,15 @@ export function DesignQueuePage() {
     });
 
     const release = useMutation({
-        mutationFn: (id: string) => api.releaseDesign(id),
-        onSuccess: () => {
+        mutationFn: (item: DesignQueueItem) => api.releaseDesign(item.id),
+        onSuccess: (_data, item) => {
             invalidateDesignQueries(queryClient);
-            setNotice({ message: 'Klaim desain dilepas. Pesanan kembali ke antrean.', tone: 'success' });
+            setNotice({
+                message: item.design_status === 2
+                    ? 'Persetujuan desain dibatalkan. Pesanan kembali ke antrean menunggu desain.'
+                    : 'Klaim desain dilepas. Pesanan kembali ke antrean.',
+                tone: 'success',
+            });
         },
         onError: (error) => {
             void queryClient.invalidateQueries({ queryKey: ['design'] });
@@ -189,7 +194,7 @@ export function DesignQueuePage() {
         return (
             <>
                 {lockedByOther ? (
-                    <span className="text-light-muted text-xs">
+                    <span className="text-light-muted dark:text-gray-400 text-xs">
                         Dikerjakan oleh {item.designer?.name ?? 'desainer ini'}
                     </span>
                 ) : null}
@@ -263,39 +268,39 @@ export function DesignQueuePage() {
                 <>
                     {item.invoice_number ?? '-'}
                     {item.invoice_designer?.name ? (
-                        <span className="text-light-muted mt-1 hidden text-xs lg:block">
+                        <span className="text-light-muted dark:text-gray-400 mt-1 hidden text-xs lg:block">
                             Diinput oleh {item.invoice_designer.name}
                         </span>
                     ) : null}
-                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                    <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs lg:hidden">
                         {item.customer_name ?? '-'}
                     </span>
                     <span className="mt-1 block text-xs lg:hidden">
                         {item.product_name ?? item.file_name ?? '-'}
                     </span>
                     {item.product_name && item.file_name ? (
-                        <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                        <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs lg:hidden">
                             {item.file_name}
                         </span>
                     ) : null}
-                    {item.designer?.name ? (
-                        <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                    {item.designer?.name && item.designer.id !== item.invoice_designer?.id ? (
+                        <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs lg:hidden">
                             Desainer: {item.designer.name}
                         </span>
                     ) : null}
                     {item.invoice_designer?.name ? (
-                        <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                        <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs lg:hidden">
                             Diinput oleh: {item.invoice_designer.name}
                         </span>
                     ) : null}
-                    <span className="text-light-muted mt-1 block text-xs tabular-nums lg:hidden">
+                    <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs tabular-nums lg:hidden">
                         Jml: {formatQuantity(item.quantity)}
                     </span>
                     <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
                         <PriorityBadge priority={item.priority} />
                         <InvoiceStatusBadge status={item.invoice_status ?? 0} />
                     </span>
-                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap lg:hidden">
+                    <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs whitespace-nowrap lg:hidden">
                         Tenggat: {item.deadline ? formatDate(item.deadline) : '-'}
                     </span>
                     <span className="mt-1 block lg:hidden">
@@ -415,11 +420,11 @@ export function DesignQueuePage() {
                     const item = releaseTarget;
                     setReleaseDialogOpen(false);
                     if (item) {
-                        release.mutate(item.id);
+                        release.mutate(item);
                     }
                 }}
                 title="Lepas desain?"
-                description={releaseDescription(releaseTarget?.designer)}
+                description={releaseTarget ? releaseDescription(releaseTarget, releaseTarget.designer) : undefined}
                 confirmLabel="Lepas"
                 loading={release.isPending}
             />

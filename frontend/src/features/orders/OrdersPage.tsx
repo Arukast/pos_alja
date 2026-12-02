@@ -137,9 +137,11 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                     <span className="text-light-muted mt-1 block text-xs lg:hidden">
                         {invoice.customer?.name ?? '-'}
                     </span>
-                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
-                        Diinput oleh: {invoice.designer?.name ?? '-'}
-                    </span>
+                    {invoice.designer?.name ? (
+                        <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                            Diinput oleh: {invoice.designer.name}
+                        </span>
+                    ) : null}
                     <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
                         <InvoiceStatusBadge status={invoice.status} />
                         <PickupStatusBadge status={invoice.pickup_status} />
@@ -327,10 +329,12 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                     {detail.customer?.phone ? `(${detail.customer.phone})` : ''}
                                 </dd>
                             </div>
-                            <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Diinput oleh</dt>
-                                <dd className="font-medium">{detail.designer?.name ?? '-'}</dd>
-                            </div>
+                            {detail.designer?.name ? (
+                                <div>
+                                    <dt className="text-light-muted text-xs dark:text-gray-400">Diinput oleh</dt>
+                                    <dd className="font-medium">{detail.designer.name}</dd>
+                                </div>
+                            ) : null}
                             <div>
                                 <dt className="text-light-muted text-xs dark:text-gray-400">Tenggat</dt>
                                 <dd className="font-medium">{formatDate(detail.deadline ?? '-')}</dd>

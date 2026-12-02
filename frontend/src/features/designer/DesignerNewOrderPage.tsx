@@ -482,6 +482,11 @@ export function DesignerNewOrderPage() {
                                         </Select>
                                         <Select
                                             label="Produk"
+                                            hint={
+                                                productCategoryId !== '' && filteredProducts.length === 0
+                                                    ? 'Tidak ada produk pada kategori ini.'
+                                                    : undefined
+                                            }
                                             value={item.product_id}
                                             onChange={(event) => {
                                                 const nextProductId = event.target.value;
@@ -503,11 +508,6 @@ export function DesignerNewOrderPage() {
                                                 </option>
                                             ))}
                                         </Select>
-                                        {productCategoryId !== '' && filteredProducts.length === 0 ? (
-                                            <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                Tidak ada produk pada kategori ini.
-                                            </p>
-                                        ) : null}
                                         {requiresMaterial ? (
                                             <Select
                                                 label="Bahan"

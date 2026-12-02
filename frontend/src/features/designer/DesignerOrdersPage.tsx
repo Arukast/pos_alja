@@ -306,10 +306,12 @@ export function DesignerOrdersPage() {
                                     {detail.created_date ? formatDate(detail.created_date) : '-'}
                                 </dd>
                             </div>
-                            <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Diinput oleh</dt>
-                                <dd className="font-medium">{detail.designer?.name ?? '-'}</dd>
-                            </div>
+                            {detail.designer?.name ? (
+                                <div>
+                                    <dt className="text-light-muted text-xs dark:text-gray-400">Diinput oleh</dt>
+                                    <dd className="font-medium">{detail.designer.name}</dd>
+                                </div>
+                            ) : null}
                             <div>
                                 <dt className="text-light-muted text-xs dark:text-gray-400">Tenggat</dt>
                                 <dd className="font-medium">{formatDate(detail.deadline ?? '-')}</dd>

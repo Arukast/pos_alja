@@ -367,17 +367,39 @@ describe('DesignQueuePage', () => {
         expect(html.indexOf('Spanduk Flexy')).toBeLessThan(html.indexOf('spanduk_toko.pdf', html.indexOf('max-w-[10rem]')));
     });
 
-    it('describes a named claimant in the release confirmation', () => {
-        expect(releaseDescription({ name: 'Dewi' })).toBe(
-            'Lepas desain dari Dewi? Pesanan kembali ke antrean menunggu desain.'
+    it('hides the claimant line when the claimant is also the invoice submitter', () => {
+        auth.current = owner();
+        const html = renderQueue([
+            {
+                ...baseItem,
+                designer_id: 'u-1',
+                designer: { id: 'u-1', name: 'Dewi' },
+                invoice_designer: { id: 'u-1', name: 'Dewi' },
+            },
+        ]);
+
+        expect(html).not.toContain('Desainer: Dewi');
+        expect(html).toContain('Diinput oleh: Dewi');
+    });
+
+    it('describes the product and invoice in the release confirmation', () => {
+        expect(releaseDescription(baseItem, { name: 'Dewi' })).toBe(
+            'Desain Spanduk Flexy pada INV-001 akan dilepas dan pesanan kembali ke antrean menunggu desain. Desainer: Dewi.'
         );
     });
 
     it('uses a neutral claimant label when the claimant has no name', () => {
-        const expected = 'Lepas desain dari desainer ini? Pesanan kembali ke antrean menunggu desain.';
+        const expected =
+            'Desain Spanduk Flexy pada INV-001 akan dilepas dan pesanan kembali ke antrean menunggu desain. Desainer: desainer lain.';
 
-        expect(releaseDescription(null)).toBe(expected);
-        expect(releaseDescription()).toBe(expected);
+        expect(releaseDescription(baseItem, null)).toBe(expected);
+        expect(releaseDescription(baseItem)).toBe(expected);
+    });
+
+    it('warns that release cancels approval on an approved row', () => {
+        expect(releaseDescription({ ...baseItem, design_status: 2 }, { name: 'Dewi' })).toBe(
+            'Desain pada INV-001 sudah disetujui; melepasnya membatalkan persetujuan dan mengembalikan pesanan ke antrean. Desainer: Dewi.'
+        );
     });
 
     it('labels a row with the product name when no file is attached', () => {
@@ -449,6 +471,20 @@ describe('DesignQueuePage', () => {
             'Klaim desain dilepas. Pesanan kembali ke antrean.'
         ));
         expect(notices.at(-1)?.tone).toBe('success');
+    });
+
+    it('reports that approval was cancelled when releasing an approved row', async () => {
+        auth.current = owner();
+        const claimed = [{ ...baseItem, design_status: 2, designer_id: 'u-1', designer: { id: 'u-1', name: 'Dewi' } }];
+
+        renderQueue(claimed);
+        button('Lepas INV-001 Spanduk Flexy').onClick?.();
+        renderQueue(claimed);
+        confirmProps.at(-1)!.onConfirm();
+
+        await vi.waitFor(() => expect(notices.at(-1)?.message).toBe(
+            'Persetujuan desain dibatalkan. Pesanan kembali ke antrean menunggu desain.'
+        ));
     });
 
     it('reports both design status notices from the mutation callbacks', async () => {

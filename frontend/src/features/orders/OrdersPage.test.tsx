@@ -197,6 +197,14 @@ describe('OrdersPage submitter and item labels', () => {
         expect(html).not.toContain('>Desainer</dt>');
     });
 
+    it('omits the Diinput oleh mobile line and detail row when there is no submitter', () => {
+        const html = renderOrdersPage(invoice({ designer: null }), 'inv-1');
+
+        expect(html).not.toContain('Diinput oleh:');
+        expect(html).not.toContain('>Diinput oleh</dt>');
+        expect(html).toContain('>Diinput oleh</th>');
+    });
+
     it('shows the product first with material, file name and claimant as muted details', () => {
         const html = renderOrdersPage(
             invoice({

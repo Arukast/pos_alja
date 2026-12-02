@@ -9,7 +9,7 @@ import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
-import { CUSTOMER_FIELDS, createCustomerWithDuplicateCheck, customerCreateDefaults } from './customerForm';
+import { CUSTOMER_FIELDS, DUPLICATE_CONFIRMATION, createCustomerWithDuplicateCheck, customerCreateDefaults } from './customerForm';
 
 export function CustomerCreateModal({
     open,
@@ -47,6 +47,11 @@ export function CustomerCreateModal({
             onCreated((response as { customer: Customer }).customer);
         },
         onError: (error) => {
+            // The user already answered the native confirm; declining is not a save failure.
+            if (errorMessage(error) === DUPLICATE_CONFIRMATION) {
+                return;
+            }
+
             const mapped = mapApiErrors(error);
 
             setErrors(mapped);

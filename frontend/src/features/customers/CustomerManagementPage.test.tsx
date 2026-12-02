@@ -6,8 +6,9 @@ import { api } from '../../api/queries';
 import type { Customer, Paginated } from '../../api/types';
 import type { FormValues } from '../../components/admin/CrudPage';
 import { ApiError } from '../../lib/errors';
+import { DUPLICATE_CONFIRMATION } from './customerForm';
 
-const DUPLICATE_MESSAGE = 'Pelanggan dengan nama atau telepon ini sudah ada. Tetap simpan sebagai pelanggan baru?';
+const DUPLICATE_MESSAGE = DUPLICATE_CONFIRMATION;
 
 type ModalMutation = {
     mutationFn: () => Promise<unknown>;
@@ -405,5 +406,16 @@ describe('CustomerCreateModal save callbacks', () => {
         const html = reRenderModal();
 
         expect(html).toMatch(/<p role="alert"[^>]*>Jaringan terputus\.<\/p>/);
+    });
+
+    it('does not render an error note after the user declines the duplicate confirmation', () => {
+        const config = renderModal();
+
+        config.onError?.(new Error(DUPLICATE_CONFIRMATION));
+
+        const html = reRenderModal();
+
+        expect(html).not.toContain(DUPLICATE_CONFIRMATION);
+        expect(html).not.toMatch(/<p role="alert"/);
     });
 });

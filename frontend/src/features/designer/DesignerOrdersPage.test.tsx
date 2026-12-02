@@ -306,6 +306,12 @@ describe('DesignerOrdersPage', () => {
         expect(html).not.toContain('>Profit<');
     });
 
+    it('omits the Diinput oleh detail row when there is no submitter', () => {
+        const html = renderOrdersPage();
+
+        expect(html).not.toContain('>Diinput oleh</dt>');
+    });
+
     it('shows the submitter as Diinput oleh and the claimant as Desainer inside the item row', () => {
         const attribute: Attribute = {
             id: 'attr-1',

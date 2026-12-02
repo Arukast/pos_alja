@@ -94,7 +94,7 @@ export function TicketPage() {
                         </div>
                         <div>
                             <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-600">
-                                Desainer
+                                Diinput oleh
                             </p>
                             <p className="text-base font-semibold">{invoice.designer?.name ?? '-'}</p>
                             <p className="text-gray-600">

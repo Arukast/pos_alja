@@ -2,7 +2,7 @@ import { api } from '../../api/queries';
 import { CUSTOMER_INSTITUTIONS, type Customer } from '../../api/types';
 import { valuesForFields, type CrudField, type FormValues } from '../../components/admin/CrudPage';
 
-const DUPLICATE_CONFIRMATION = 'Pelanggan dengan nama atau telepon ini sudah ada. Tetap simpan sebagai pelanggan baru?';
+export const DUPLICATE_CONFIRMATION = 'Pelanggan dengan nama atau telepon ini sudah ada. Tetap simpan sebagai pelanggan baru?';
 
 export async function createCustomerWithDuplicateCheck(values: FormValues): Promise<unknown> {
     const name = String(values.name ?? '');
