@@ -66,7 +66,8 @@ final class CatalogPolicy
 
     public function viewStockLedgers(User $user): bool
     {
-        return in_array($user->role, ['owner', 'manager'], true);
+        return $user->role === 'owner'
+            || ($user->role === 'manager' && filled($user->branch_id));
     }
 
     public function manageCategories(User $user): bool
