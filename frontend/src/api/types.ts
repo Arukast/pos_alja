@@ -331,6 +331,7 @@ export interface Expense {
     category: string;
     payment_method: string;
     voided_at: string | null;
+    voided_by: { id: string; name: string } | null;
     void_reason: string | null;
 }
 

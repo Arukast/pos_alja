@@ -733,7 +733,7 @@ class ReportApiTest extends TestCase
         );
     }
 
-    public function test_expenses_report_excludes_voided_rows_from_total_breakdowns_and_list(): void
+    public function test_expenses_report_excludes_voided_rows_from_total_breakdowns_but_keeps_them_in_detail(): void
     {
         $active = Expense::create([
             'branch_id' => $this->branchOne->id,
@@ -770,7 +770,11 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('by_payment_method.Transfer', '25000.00');
 
         $this->assertContains($active->id, collect($response->json('expenses'))->pluck('id')->all());
-        $this->assertNotContains($voided->id, collect($response->json('expenses'))->pluck('id')->all());
+
+        $detail = collect($response->json('expenses'))->firstWhere('id', $voided->id);
+        $this->assertNotNull($detail);
+        $this->assertSame($this->owner->id, $detail['voided_by']['id']);
+        $this->assertSame('Salah input nominal', $detail['void_reason']);
 
         $this->actingAs($this->owner)
             ->getJson("/api/v1/reports/net-profit?branch_id={$this->branchOne->id}&start_date={$date}&end_date={$date}")

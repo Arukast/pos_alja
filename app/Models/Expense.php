@@ -46,4 +46,12 @@ class Expense extends Model
     {
         return $this->belongsTo(Branch::class);
     }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function voidedByUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'voided_by');
+    }
 }

@@ -300,15 +300,17 @@ final class ExportReport
             $summary[] = ['Metode: '.$method, Decimal::money($total)];
         }
 
-        $rows = $data['expenses']->map(fn (Expense $expense): array => [
-            $this->formatDate($expense->incurred_at),
-            (string) ($expense->cashier_name ?? '-'),
-            $expense->branch->name ?? '-',
-            (string) $expense->category,
-            (string) $expense->payment_method,
-            (string) ($expense->description ?? '-'),
-            Decimal::money($expense->amount),
-        ])->values()->all();
+        $rows = $data['expenses']
+            ->filter(fn (Expense $expense): bool => $expense->voided_at === null)
+            ->map(fn (Expense $expense): array => [
+                $this->formatDate($expense->incurred_at),
+                (string) ($expense->cashier_name ?? '-'),
+                $expense->branch->name ?? '-',
+                (string) $expense->category,
+                (string) $expense->payment_method,
+                (string) ($expense->description ?? '-'),
+                Decimal::money($expense->amount),
+            ])->values()->all();
 
         return [
             'summary' => $summary,

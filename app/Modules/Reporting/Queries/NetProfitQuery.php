@@ -64,7 +64,7 @@ final class NetProfitQuery
             ->get();
 
         $expenses = $this->expensesInRange($branchId, $start, $end, true)
-            ->with('branch')
+            ->with(['branch', 'voidedByUser'])
             ->orderByDesc('incurred_at')
             ->get();
 
