@@ -135,28 +135,64 @@ final class UpdateProduct
      */
     private function syncTiers(Product $product, array $tiers): void
     {
-        $ids = array_filter(array_column($tiers, 'id'));
-
-        // shortcut: swapping min_qty between two retained ids still hits the unique index; use two-phase temporary values if that case ever needs support.
-        ProductQuantityDiscount::query()
+        $existing = ProductQuantityDiscount::query()
             ->where('product_id', $product->id)
-            ->whereNotIn('id', $ids)
-            ->delete();
+            ->get()
+            ->keyBy('id');
+
+        $keepIds = array_filter(array_column($tiers, 'id'));
+        $modifiedIds = [];
+        $modifiedRows = [];
+        $newRows = [];
 
         foreach ($tiers as $tier) {
-            if (! empty($tier['id'])) {
-                ProductQuantityDiscount::query()
-                    ->whereKey($tier['id'])
-                    ->where('product_id', $product->id)
-                    ->update([
-                        'min_qty' => (int) $tier['min_qty'],
-                        'discount_percent' => $tier['discount_percent'],
-                    ]);
+            $id = $tier['id'] ?? null;
+            $row = $id !== null ? $existing->get($id) : null;
+
+            if ($row === null) {
+                $newRows[] = $tier;
 
                 continue;
             }
 
+            if ((int) $tier['min_qty'] !== (int) $row->min_qty) {
+                $modifiedIds[] = $id;
+                $modifiedRows[] = $tier;
+
+                continue;
+            }
+
+            ProductQuantityDiscount::query()
+                ->whereKey($id)
+                ->where('product_id', $product->id)
+                ->update(['discount_percent' => $tier['discount_percent']]);
+        }
+
+        // Removed tiers plus retained tiers whose min_qty moved are deleted before any insert,
+        // so the unique (product_id, min_qty) index is never transiently violated.
+        ProductQuantityDiscount::query()
+            ->where('product_id', $product->id)
+            ->whereNotIn('id', $keepIds)
+            ->delete();
+
+        if ($modifiedIds !== []) {
+            ProductQuantityDiscount::query()
+                ->where('product_id', $product->id)
+                ->whereIn('id', $modifiedIds)
+                ->delete();
+        }
+
+        foreach ($newRows as $tier) {
             ProductQuantityDiscount::query()->create([
+                'product_id' => $product->id,
+                'min_qty' => (int) $tier['min_qty'],
+                'discount_percent' => $tier['discount_percent'],
+            ]);
+        }
+
+        foreach ($modifiedRows as $tier) {
+            ProductQuantityDiscount::query()->forceCreate([
+                'id' => $tier['id'],
                 'product_id' => $product->id,
                 'min_qty' => (int) $tier['min_qty'],
                 'discount_percent' => $tier['discount_percent'],
