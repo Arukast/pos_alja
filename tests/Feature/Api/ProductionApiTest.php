@@ -422,7 +422,7 @@ class ProductionApiTest extends TestCase
         $response = $this->actingAs($this->production)
             ->getJson('/api/v1/waste')
             ->assertOk()
-            ->assertJsonMissingPath('data.0.cost');
+            ->assertJsonMissingPath('data.0.material.cost');
 
         $this->assertCount(1, $response->json('data'));
         $this->assertSame($this->materialOne->id, $response->json('data.0.material.id'));
