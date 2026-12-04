@@ -282,6 +282,36 @@ final class DesignModeInvoiceApiTest extends TestCase
         $this->assertNotNull($unchanged->design_approved_at);
     }
 
+    public function test_invoice_edit_is_blocked_when_design_service_order_is_approved_without_timestamp(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item(['file_name' => 'approved.pdf'])],
+            ]))
+            ->assertCreated();
+
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        Order::query()->whereKey($orderId)->update([
+            'requires_design' => true,
+            'design_status' => 2,
+            'design_approved_at' => null,
+        ]);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId, 'file_name' => 'approved.pdf'])],
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Invoice tidak dapat diubah karena desain sudah disetujui pelanggan.');
+
+        $unchanged = Order::query()->findOrFail($orderId);
+        $this->assertSame('approved.pdf', $unchanged->file_name);
+        $this->assertSame(2, (int) $unchanged->design_status);
+        $this->assertNull($unchanged->design_approved_at);
+    }
+
     public function test_omitted_design_fields_preserve_stored_values_on_an_unchanged_line(): void
     {
         $created = $this->actingAs($this->designer)

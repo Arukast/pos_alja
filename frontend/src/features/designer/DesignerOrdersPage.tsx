@@ -36,7 +36,7 @@ import { editEligibility } from './editEligibility';
  * Halaman daftar pesanan dan invoice cabang untuk peran desainer (FR8 / PB-02).
  *
  * Menyediakan pencarian berdasarkan nomor invoice/pelanggan, penyaringan status pembayaran,
- * pratinjau detail item pesanan beserta harga jual, serta tautan cetak tiket dan nota.
+ * pratinjau detail item pesanan beserta harga jual, serta tautan cetak tiket.
  */
 export function DesignerOrdersPage() {
     const navigate = useNavigate();
