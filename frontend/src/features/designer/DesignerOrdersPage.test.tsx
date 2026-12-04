@@ -250,13 +250,16 @@ describe('DesignerOrdersPage', () => {
         const items = html.indexOf('>Item</th>');
         const totals = html.indexOf('<span>Harga Jual</span>');
         const payments = html.indexOf('Pembayaran:');
-        const footer = html.indexOf('>Cetak Nota</a>');
+        const footer = html.indexOf('>Cetak Tiket</a>');
 
         expect(meta).toBeGreaterThanOrEqual(0);
         expect(items).toBeGreaterThan(meta);
         expect(totals).toBeGreaterThan(items);
         expect(payments).toBeGreaterThan(totals);
         expect(footer).toBeGreaterThan(payments);
+
+        expect(html).toContain('href="/orders/inv-1/ticket"');
+        expect(html).toContain('>Tiket</a>');
 
         expect(html).toContain('>Pelanggan</dt>');
         expect(html).toContain('Budi');
@@ -338,7 +341,7 @@ describe('DesignerOrdersPage', () => {
         expect(single).not.toContain('<details');
     });
 
-    it('keeps Cetak Nota and Tutup and renders no cost or profit', () => {
+    it('keeps Cetak Tiket and Tutup and renders no cost or profit', () => {
         const html = renderOrdersPage({
             ...invoice,
             total_cost: '12345.67',
@@ -346,7 +349,8 @@ describe('DesignerOrdersPage', () => {
             orders: [{ ...(invoice.orders ?? [])[0], cost: '1111.11', profit: '2222.22' }],
         });
 
-        expect(html).toContain('>Cetak Nota</a>');
+        expect(html).toContain('>Cetak Tiket</a>');
+        expect(html).toContain('href="/orders/inv-1/ticket"');
         expect(html).toContain('>Tutup</button>');
         expect(html).not.toContain('Rp 12.345,67');
         expect(html).not.toContain('Rp 76.543,21');

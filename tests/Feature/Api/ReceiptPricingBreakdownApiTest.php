@@ -114,9 +114,9 @@ final class ReceiptPricingBreakdownApiTest extends TestCase
         $this->invoiceId = $response->json('invoice.id');
     }
 
-    public function test_receipt_includes_breakdown_for_owner_manager_cashier_and_designer(): void
+    public function test_receipt_includes_breakdown_for_owner_manager_and_cashier(): void
     {
-        foreach ([$this->owner, $this->manager, $this->cashier, $this->designer] as $user) {
+        foreach ([$this->owner, $this->manager, $this->cashier] as $user) {
             $this->actingAs($user)
                 ->getJson("/api/v1/invoices/{$this->invoiceId}/receipt")
                 ->assertOk()
@@ -129,6 +129,10 @@ final class ReceiptPricingBreakdownApiTest extends TestCase
                 ->assertJsonPath('invoice.orders.0.pricing_breakdown.attributes.0.amount', '4500.00')
                 ->assertJsonPath('invoice.orders.0.pricing_breakdown.line_total', '7500.00');
         }
+
+        $this->actingAs($this->designer)
+            ->getJson("/api/v1/invoices/{$this->invoiceId}/receipt")
+            ->assertForbidden();
     }
 
     public function test_owner_manager_and_designer_detail_include_breakdown(): void
