@@ -591,8 +591,7 @@ class DesignClaimApiTest extends TestCase
 
         Order::query()->whereKey($orderId)->update([
             'designer_id' => $this->designer->id,
-            'design_status' => 2,
-            'design_approved_at' => now(),
+            'design_status' => 1,
         ]);
 
         $this->actingAs($this->designer)

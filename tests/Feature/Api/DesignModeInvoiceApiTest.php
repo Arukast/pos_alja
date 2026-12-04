@@ -252,6 +252,35 @@ final class DesignModeInvoiceApiTest extends TestCase
         }
     }
 
+    public function test_invoice_edit_is_blocked_after_design_approval(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item(['file_name' => 'approved.pdf'])],
+            ]))
+            ->assertCreated();
+
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        Order::query()->whereKey($orderId)->update([
+            'design_status' => 2,
+            'design_approved_at' => now(),
+        ]);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId, 'file_name' => 'approved.pdf'])],
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Invoice tidak dapat diubah karena desain sudah disetujui pelanggan.');
+
+        $unchanged = Order::query()->findOrFail($orderId);
+        $this->assertSame('approved.pdf', $unchanged->file_name);
+        $this->assertSame(2, (int) $unchanged->design_status);
+        $this->assertNotNull($unchanged->design_approved_at);
+    }
+
     public function test_omitted_design_fields_preserve_stored_values_on_an_unchanged_line(): void
     {
         $created = $this->actingAs($this->designer)
@@ -265,8 +294,7 @@ final class DesignModeInvoiceApiTest extends TestCase
 
         Order::query()->whereKey($orderId)->update([
             'designer_id' => $this->designer->id,
-            'design_status' => 2,
-            'design_approved_at' => now(),
+            'design_status' => 1,
         ]);
 
         $this->actingAs($this->designer)
@@ -281,7 +309,7 @@ final class DesignModeInvoiceApiTest extends TestCase
             ->assertJsonPath('invoice.orders.0.designer_id', $this->designer->id);
 
         $unchanged = Order::query()->findOrFail($orderId);
-        $this->assertSame(2, (int) $unchanged->design_status);
+        $this->assertSame(1, (int) $unchanged->design_status);
         $this->assertSame($this->designer->id, $unchanged->designer_id);
     }
 
@@ -298,8 +326,6 @@ final class DesignModeInvoiceApiTest extends TestCase
 
         Order::query()->whereKey($orderId)->update([
             'designer_id' => $this->designer->id,
-            'design_status' => 2,
-            'design_approved_at' => now(),
         ]);
 
         $this->actingAs($this->designer)

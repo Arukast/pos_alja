@@ -20,7 +20,6 @@ use App\Models\ProductQuantityDiscount;
 use App\Models\User;
 use App\Modules\Sales\Actions\UpdateInvoiceItems;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 use Tests\Traits\CreatesBranchesAndUsers;
@@ -1479,11 +1478,9 @@ class CreateInvoiceApiTest extends TestCase
         $invoiceId = (string) $created->json('invoice.id');
         $orderId = (string) $created->json('invoice.orders.0.id');
 
-        $approvedAt = now()->subHour()->startOfSecond();
         Order::query()->whereKey($orderId)->update([
             'designer_id' => $this->designer->id,
-            'design_status' => 2,
-            'design_approved_at' => $approvedAt,
+            'design_status' => 1,
             'priority' => 3,
         ]);
 
@@ -1497,8 +1494,8 @@ class CreateInvoiceApiTest extends TestCase
         $order = Order::query()->findOrFail($orderId);
 
         $this->assertSame($this->designer->id, $order->designer_id);
-        $this->assertSame(2, (int) $order->design_status);
-        $this->assertSame($approvedAt->toDateTimeString(), $order->design_approved_at?->toDateTimeString());
+        $this->assertSame(1, (int) $order->design_status);
+        $this->assertNull($order->design_approved_at);
         $this->assertSame(3, (int) $order->priority);
     }
 
@@ -1512,8 +1509,7 @@ class CreateInvoiceApiTest extends TestCase
 
         Order::query()->whereKey($orderId)->update([
             'designer_id' => $this->designer->id,
-            'design_status' => 2,
-            'design_approved_at' => now(),
+            'design_status' => 1,
             'priority' => 3,
         ]);
 
@@ -1576,7 +1572,7 @@ class CreateInvoiceApiTest extends TestCase
 
     public function test_non_claimant_designer_cannot_evict_a_claim_by_editing_a_changed_line(): void
     {
-        ['invoice_id' => $invoiceId, 'order_id' => $orderId, 'approved_at' => $approvedAt] = $this->claimedInvoice();
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId] = $this->claimedInvoice();
         $otherDesigner = $this->user('designer', $this->branchOne);
 
         $this->actingAs($otherDesigner)
@@ -1591,8 +1587,8 @@ class CreateInvoiceApiTest extends TestCase
 
         $fresh = Order::query()->findOrFail($orderId);
         $this->assertSame($this->designer->id, $fresh->designer_id);
-        $this->assertSame(2, (int) $fresh->design_status);
-        $this->assertSame($approvedAt->toDateTimeString(), $fresh->design_approved_at?->toDateTimeString());
+        $this->assertSame(1, (int) $fresh->design_status);
+        $this->assertNull($fresh->design_approved_at);
     }
 
     public function test_claimant_designer_can_edit_a_changed_line_and_clears_the_claim(): void
@@ -1644,7 +1640,7 @@ class CreateInvoiceApiTest extends TestCase
 
     public function test_non_claimant_designer_cannot_delete_a_claimed_line_by_omitting_it(): void
     {
-        ['invoice_id' => $invoiceId, 'order_id' => $orderId, 'approved_at' => $approvedAt] = $this->claimedInvoice();
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId] = $this->claimedInvoice();
         $otherDesigner = $this->user('designer', $this->branchOne);
 
         $this->actingAs($otherDesigner)
@@ -1654,8 +1650,8 @@ class CreateInvoiceApiTest extends TestCase
 
         $claimed = Order::query()->findOrFail($orderId);
         $this->assertSame($this->designer->id, $claimed->designer_id);
-        $this->assertSame(2, (int) $claimed->design_status);
-        $this->assertSame($approvedAt->toDateTimeString(), $claimed->design_approved_at?->toDateTimeString());
+        $this->assertSame(1, (int) $claimed->design_status);
+        $this->assertNull($claimed->design_approved_at);
 
         $this->actingAs($this->designer)
             ->putJson("/api/v1/invoices/{$invoiceId}/items", ['items' => [$this->item()]])
@@ -1666,7 +1662,7 @@ class CreateInvoiceApiTest extends TestCase
 
     public function test_non_claimant_designer_can_edit_an_unchanged_line_of_a_claimed_order(): void
     {
-        ['invoice_id' => $invoiceId, 'order_id' => $orderId, 'approved_at' => $approvedAt] = $this->claimedInvoice();
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId] = $this->claimedInvoice();
         $otherDesigner = $this->user('designer', $this->branchOne);
 
         $this->actingAs($otherDesigner)
@@ -1677,8 +1673,8 @@ class CreateInvoiceApiTest extends TestCase
 
         $fresh = Order::query()->findOrFail($orderId);
         $this->assertSame($this->designer->id, $fresh->designer_id);
-        $this->assertSame(2, (int) $fresh->design_status);
-        $this->assertSame($approvedAt->toDateTimeString(), $fresh->design_approved_at?->toDateTimeString());
+        $this->assertSame(1, (int) $fresh->design_status);
+        $this->assertNull($fresh->design_approved_at);
     }
 
     public function test_invoice_creation_adds_design_fee_and_keeps_it_out_of_production_responses(): void
@@ -1718,7 +1714,7 @@ class CreateInvoiceApiTest extends TestCase
     }
 
     /**
-     * @return array{invoice_id: string, order_id: string, approved_at: Carbon}
+     * @return array{invoice_id: string, order_id: string}
      */
     private function claimedInvoice(): array
     {
@@ -1727,15 +1723,13 @@ class CreateInvoiceApiTest extends TestCase
             ->assertCreated();
         $invoiceId = (string) $created->json('invoice.id');
         $orderId = (string) $created->json('invoice.orders.0.id');
-        $approvedAt = now()->subHour()->startOfSecond();
 
         Order::query()->whereKey($orderId)->update([
             'designer_id' => $this->designer->id,
-            'design_status' => 2,
-            'design_approved_at' => $approvedAt,
+            'design_status' => 1,
         ]);
 
-        return ['invoice_id' => $invoiceId, 'order_id' => $orderId, 'approved_at' => $approvedAt];
+        return ['invoice_id' => $invoiceId, 'order_id' => $orderId];
     }
 
     private function designProduct(string $name): Product

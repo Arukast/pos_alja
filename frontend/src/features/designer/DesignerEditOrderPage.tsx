@@ -73,7 +73,7 @@ export function DesignerEditOrderPage() {
     }
 
     if (eligibility !== null && !canEdit) {
-        return <EmptyState title="Invoice tidak dapat diubah" description="Invoice sudah lunas, item sudah masuk produksi, atau data tarif item belum tersedia untuk dihitung ulang." action={<Link className="text-brand-fill-hover font-semibold hover:underline" to="/designer/orders">Kembali ke pesanan</Link>} />;
+        return <EmptyState title="Invoice tidak dapat diubah" description={`Invoice tidak dapat diubah: ${eligibility.reason}.`} action={<Link className="text-brand-fill-hover font-semibold hover:underline" to="/designer/orders">Kembali ke pesanan</Link>} />;
     }
 
     return <DesignerEditOrderForm key={invoice.id} invoice={invoice} invoiceId={id} />;

@@ -357,6 +357,8 @@ sequenceDiagram
     API->>DB: Require every order status = 0 and invoice status 0 or 1
     alt Any order in production or invoice fully paid
         API-->>SPA: 409 cannot change
+    else Any existing order has an approved design
+        API-->>SPA: 409 Invoice tidak dapat diubah karena desain sudah disetujui pelanggan.
     else Any order uses a manual price
         API-->>SPA: 409 manual lines are not repriced
     else New total below total paid

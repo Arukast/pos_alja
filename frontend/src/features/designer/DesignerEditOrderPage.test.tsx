@@ -147,4 +147,23 @@ describe('DesignerEditOrderPage', () => {
         expect(html).toContain('>Prioritas<');
         expect(html).toMatch(/<option value="3" selected="">3 Urgent<\/option>/);
     });
+
+    it('shows the lock reason instead of the edit form after design approval', () => {
+        const approvedInvoice: Invoice = {
+            ...invoice,
+            orders: [{
+                ...(invoice.orders ?? [])[0],
+                requires_design: true,
+                design_mode: 'design_service',
+                design_status: 2,
+                design_approved_at: '2026-11-28T10:00:00',
+            }],
+        };
+
+        const html = renderEditPage(approvedInvoice);
+
+        expect(html).toContain('Invoice tidak dapat diubah');
+        expect(html).toContain('desain sudah disetujui pelanggan');
+        expect(html).not.toContain('>Mode desain<');
+    });
 });

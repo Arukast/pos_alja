@@ -84,6 +84,13 @@ final class UpdateInvoiceItems
             }
 
             if ($existingOrders->contains(
+                static fn (Order $order): bool => $order->design_approved_at !== null
+                    || ((bool) $order->requires_design && (int) $order->design_status === 2)
+            )) {
+                throw new HttpException(409, 'Invoice tidak dapat diubah karena desain sudah disetujui pelanggan.');
+            }
+
+            if ($existingOrders->contains(
                 static fn (Order $order): bool => (bool) $order->is_manual_price
             )) {
                 throw new HttpException(409, 'Invoice dengan harga manual tidak dapat diubah.');

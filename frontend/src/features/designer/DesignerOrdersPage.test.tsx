@@ -201,6 +201,23 @@ describe('DesignerOrdersPage', () => {
         expect(html).not.toContain('>Edit<');
     });
 
+    it('shows the design approval lock reason with no edit link', () => {
+        const html = renderOrdersPage({
+            ...invoice,
+            orders: [{
+                ...(invoice.orders ?? [])[0],
+                requires_design: true,
+                design_mode: 'design_service',
+                design_status: 2,
+                design_approved_at: '2026-11-28T10:00:00',
+            }],
+        });
+
+        expect(html).toContain('title="desain sudah disetujui pelanggan"');
+        expect(html).toContain('aria-label="Terkunci: desain sudah disetujui pelanggan"');
+        expect(html).not.toContain('>Edit<');
+    });
+
     it('shows the invoice design summary and the maximum priority across its orders', () => {
         const designInvoice: Invoice = {
             ...invoice,
