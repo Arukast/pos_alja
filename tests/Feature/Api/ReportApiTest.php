@@ -200,6 +200,63 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('role', 'manager');
     }
 
+    public function test_dashboard_and_report_filters_keep_cross_branch_403_but_reject_malformed_or_unknown_branches(): void
+    {
+        $today = now()->toDateString();
+        $range = "start_date={$today}&end_date={$today}";
+
+        $endpoints = ['/api/v1/dashboard'];
+        foreach (['gross-revenue', 'base-cost', 'net-profit', 'expenses'] as $report) {
+            $endpoints[] = "/api/v1/reports/{$report}?{$range}";
+        }
+
+        foreach ($endpoints as $endpoint) {
+            $separator = str_contains($endpoint, '?') ? '&' : '?';
+
+            $this->actingAs($this->manager)
+                ->getJson($endpoint.$separator.'branch_id=all')
+                ->assertForbidden();
+
+            $this->actingAs($this->manager)
+                ->getJson($endpoint.$separator.'branch_id='.$this->branchTwo->id)
+                ->assertForbidden();
+
+            $this->actingAs($this->manager)
+                ->getJson($endpoint.$separator.'branch_id=not-a-uuid')
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['branch_id']);
+        }
+
+        $unknown = (string) Str::uuid();
+
+        foreach ($endpoints as $endpoint) {
+            $separator = str_contains($endpoint, '?') ? '&' : '?';
+
+            foreach (['not-a-uuid', $unknown] as $branchId) {
+                $this->actingAs($this->owner)
+                    ->getJson($endpoint.$separator.'branch_id='.$branchId)
+                    ->assertUnprocessable()
+                    ->assertJsonValidationErrors(['branch_id']);
+            }
+
+            $this->actingAs($this->owner)
+                ->getJson($endpoint.$separator.'branch_id=all')
+                ->assertOk();
+
+            $this->actingAs($this->owner)
+                ->getJson($endpoint.$separator.'branch_id='.$this->branchOne->id)
+                ->assertOk();
+        }
+
+        $softDeletedId = $this->branchTwo->id;
+        $this->branchTwo->delete();
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/dashboard?branch_id='.$softDeletedId)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['branch_id']);
+    }
+
     public function test_owner_and_manager_dashboards_compute_receivables_orders_and_production_counts(): void
     {
         $unpaidBranchOne = $this->invoice($this->branchOne, $this->designer, 1, 25000);
@@ -527,6 +584,32 @@ class ReportApiTest extends TestCase
             ->json('labels');
 
         $this->assertContains($labels[6], ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab']);
+    }
+
+    public function test_sparkline_rejects_malformed_or_unknown_branch(): void
+    {
+        $unknown = (string) Str::uuid();
+
+        foreach (['not-a-uuid', $unknown] as $branchId) {
+            $this->actingAs($this->owner)
+                ->getJson('/api/v1/reports/sparkline?branch_id='.$branchId)
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['branch_id']);
+        }
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/reports/sparkline?branch_id=all')
+            ->assertOk()
+            ->assertJsonCount(6, 'points');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/reports/sparkline?branch_id='.$this->branchOne->id)
+            ->assertOk()
+            ->assertJsonCount(6, 'points');
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/sparkline')
+            ->assertForbidden();
     }
 
     public function test_manager_leaderboard_is_branch_scoped(): void
