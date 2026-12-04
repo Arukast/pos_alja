@@ -263,19 +263,15 @@ class ProductionApiTest extends TestCase
 
         $this->actingAs($unassigned)
             ->getJson('/api/v1/production/queue')
-            ->assertOk()
-            ->assertJsonCount(0, 'data');
+            ->assertForbidden();
 
         $this->actingAs($unassigned)
             ->getJson('/api/v1/production/summary')
-            ->assertOk()
-            ->assertJsonPath('queued', 0)
-            ->assertJsonPath('waiting_payment', 0)
-            ->assertJsonPath('waiting_design', 0)
-            ->assertJsonPath('processing', 0)
-            ->assertJsonPath('completed_today', 0)
-            ->assertJsonPath('failed', 0)
-            ->assertJsonPath('waste_today_by_unit', []);
+            ->assertForbidden();
+
+        $this->actingAs($this->user('owner', null))
+            ->getJson('/api/v1/production/queue')
+            ->assertOk();
     }
 
     public function test_queue_searches_invoice_number_and_file_name(): void
