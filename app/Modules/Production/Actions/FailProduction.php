@@ -54,6 +54,7 @@ final class FailProduction
                 ->groupBy('branch_id', 'material_id')
                 ->orderBy('material_id')
                 ->orderBy('branch_id')
+                ->lockForUpdate()
                 ->get();
 
             $materialUsage = [];
