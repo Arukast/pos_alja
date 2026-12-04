@@ -342,27 +342,36 @@ final class DashboardQuery
      */
     private function orderSummary(?string $branchId, string $startDate, string $endDate): array
     {
+        $onPaidInvoicesInRange = function ($query) use ($branchId, $startDate, $endDate): void {
+            $query->whereBetween('created_date', [$startDate, $endDate]);
+            $query->whereIn('status', [1, 2]);
+
+            if ($branchId !== null && $branchId !== '' && $branchId !== 'all') {
+                $query->where('branch_id', $branchId);
+            }
+        };
+
         $rows = Order::query()
             ->selectRaw('status, count(*) as total')
-            ->whereHas('invoice', function ($query) use ($branchId, $startDate, $endDate): void {
-                $query->whereBetween('created_date', [$startDate, $endDate]);
-                $query->whereIn('status', [1, 2]);
-
-                if ($branchId !== null && $branchId !== '' && $branchId !== 'all') {
-                    $query->where('branch_id', $branchId);
-                }
-            })
+            ->whereHas('invoice', $onPaidInvoicesInRange)
             ->groupBy('status')
             ->pluck('total', 'status')
             ->all();
 
-        $queued = (int) ($rows[0] ?? 0);
+        $queued = Order::query()
+            ->where('status', 0)
+            ->where(function ($query): void {
+                $query->where('requires_design', false)->orWhere('design_status', 2);
+            })
+            ->whereHas('invoice', $onPaidInvoicesInRange)
+            ->count();
+
         $processing = (int) ($rows[1] ?? 0);
         $completed = (int) ($rows[2] ?? 0);
         $failed = (int) ($rows[3] ?? 0);
 
         return [
-            'order_count' => $queued + $processing + $completed + $failed,
+            'order_count' => (int) ($rows[0] ?? 0) + $processing + $completed + $failed,
             'production' => [
                 'queued' => $queued,
                 'processing' => $processing,

@@ -315,6 +315,29 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('order_count', 4);
     }
 
+    public function test_dashboard_queued_excludes_design_pending_orders(): void
+    {
+        $invoice = $this->invoice($this->branchOne, $this->designer);
+
+        $this->order($invoice, 0, true, 0);
+        $this->order($invoice, 0, true, 2);
+        $this->order($invoice, 0, false, 0);
+        $this->order($invoice, 1);
+        $this->order($invoice, 2);
+        $this->order($invoice, 3);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/dashboard?branch_id=all')
+            ->assertOk()
+            ->assertJsonPath('order_count', 6)
+            ->assertJsonPath('production', [
+                'queued' => 2,
+                'processing' => 1,
+                'completed' => 1,
+                'failed' => 1,
+            ]);
+    }
+
     public function test_owner_gross_revenue_report_scopes_by_branch_and_period(): void
     {
         $response = $this->actingAs($this->owner)
@@ -807,7 +830,7 @@ class ReportApiTest extends TestCase
         ]);
     }
 
-    private function order(Invoice $invoice, int $status): void
+    private function order(Invoice $invoice, int $status, bool $requiresDesign = false, int $designStatus = 0): void
     {
         Order::create([
             'invoice_id' => $invoice->id,
@@ -821,6 +844,8 @@ class ReportApiTest extends TestCase
             'profit' => 40000,
             'ordered_at' => now()->toDateString(),
             'status' => $status,
+            'requires_design' => $requiresDesign,
+            'design_status' => $designStatus,
             'pickup_status' => 0,
             'is_manual_price' => false,
         ]);

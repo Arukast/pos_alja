@@ -245,6 +245,7 @@ class ReportCancelledInvoiceApiTest extends TestCase
             'profit' => 40000,
             'ordered_at' => now()->toDateString(),
             'status' => $status,
+            'requires_design' => false,
             'pickup_status' => 0,
             'is_manual_price' => false,
         ]);
