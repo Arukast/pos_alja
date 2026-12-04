@@ -419,16 +419,19 @@ class ProductionApiTest extends TestCase
         }
     }
 
-    public function test_waste_list_returns_a_null_material_when_it_is_soft_deleted(): void
+    public function test_waste_list_resolves_a_soft_deleted_material(): void
     {
         $this->materialOne->delete();
 
         $response = $this->actingAs($this->production)
             ->getJson('/api/v1/waste')
-            ->assertOk();
+            ->assertOk()
+            ->assertJsonMissingPath('data.0.cost');
 
         $this->assertCount(1, $response->json('data'));
-        $this->assertNull($response->json('data.0.material'));
+        $this->assertSame($this->materialOne->id, $response->json('data.0.material.id'));
+        $this->assertSame('Vinyl Roll', $response->json('data.0.material.name'));
+        $this->assertSame('m2', $response->json('data.0.material.unit'));
     }
 
     public function test_queue_marks_a_failed_order_without_waste_as_has_waste_false(): void
