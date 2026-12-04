@@ -61,7 +61,7 @@ class QuotePricingServiceTest extends TestCase
         ]);
 
         $this->attributeA = Attribute::create([
-            'branch_id' => null,
+            'branch_id' => $this->branch->id,
             'name' => 'Finishing A',
             'type' => 'finishing',
             'price' => 20000,
@@ -70,7 +70,7 @@ class QuotePricingServiceTest extends TestCase
         ]);
 
         $this->attributeB = Attribute::create([
-            'branch_id' => null,
+            'branch_id' => $this->branch->id,
             'name' => 'Cut B',
             'type' => 'cut',
             'price' => 5000,

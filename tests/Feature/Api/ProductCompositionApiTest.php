@@ -66,11 +66,13 @@ class ProductCompositionApiTest extends TestCase
         $this->finishingType = $this->type;
         $this->displayType = AttributeType::query()->where('slug', 'display')->firstOrFail();
         $this->attribute = Attribute::create([
+            'branch_id' => $this->branch->id,
             'name' => 'Glossy',
             'type' => 'finishing',
             'is_active' => true,
         ]);
         $this->displayAttribute = Attribute::create([
+            'branch_id' => $this->branch->id,
             'name' => 'X-Banner Stand',
             'type' => 'display',
             'is_active' => true,
@@ -123,11 +125,7 @@ class ProductCompositionApiTest extends TestCase
     public function test_product_resource_serializes_flags_ids_and_name_arrays(): void
     {
         $type = AttributeType::query()->where('slug', 'finishing')->firstOrFail();
-        $attribute = Attribute::create([
-            'name' => 'Glossy',
-            'type' => 'finishing',
-            'is_active' => true,
-        ]);
+        $attribute = $this->attribute;
 
         $this->product->attributeTypes()->sync([$type->id]);
         $this->product->compatibleAttributes()->sync([$attribute->id]);
@@ -193,11 +191,7 @@ class ProductCompositionApiTest extends TestCase
     public function test_quote_options_include_product_composition(): void
     {
         $type = AttributeType::query()->where('slug', 'finishing')->firstOrFail();
-        $attribute = Attribute::create([
-            'name' => 'Glossy',
-            'type' => 'finishing',
-            'is_active' => true,
-        ]);
+        $attribute = $this->attribute;
 
         $this->product->attributeTypes()->sync([$type->id]);
         $this->product->compatibleAttributes()->sync([$attribute->id]);
@@ -413,7 +407,7 @@ class ProductCompositionApiTest extends TestCase
         $this->assertDatabaseHas('products', ['id' => $created, 'branch_id' => $this->branch->id]);
 
         $this->actingAs($this->manager)
-            ->putJson("/api/v1/products/{$this->product->id}", $payload)
+            ->putJson("/api/v1/products/{$this->product->id}", array_merge($payload, ['name' => 'Vinyl Banner Updated']))
             ->assertOk()
             ->assertJsonPath('product.attribute_type_ids.0', $this->type->id)
             ->assertJsonPath('product.attribute_ids.0', $this->attribute->id);

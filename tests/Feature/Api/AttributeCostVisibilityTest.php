@@ -66,8 +66,8 @@ class AttributeCostVisibilityTest extends TestCase
 
     public function test_owner_and_manager_attribute_lists_keep_cost(): void
     {
-        $global = Attribute::create([
-            'branch_id' => null,
+        $secondAttribute = Attribute::create([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Lamination',
             'type' => 'finishing',
             'price' => 2000,
@@ -87,10 +87,10 @@ class AttributeCostVisibilityTest extends TestCase
             $this->assertSame('700.00', $branchRow['cost']);
             $this->assertSame('1500.00', $branchRow['price']);
 
-            $globalRow = collect($rows)->firstWhere('id', $global->id);
+            $secondRow = collect($rows)->firstWhere('id', $secondAttribute->id);
 
-            $this->assertNotNull($globalRow);
-            $this->assertSame('900.00', $globalRow['cost']);
+            $this->assertNotNull($secondRow);
+            $this->assertSame('900.00', $secondRow['cost']);
         }
     }
 

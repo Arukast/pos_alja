@@ -242,6 +242,7 @@ class AttributeMaterialLinkApiTest extends TestCase
     private function payload(array $overrides = []): array
     {
         return array_merge([
+            'branch_id' => $this->branch->id,
             'name' => 'Lamination Test',
             'type' => 'finishing',
             'price' => 1500,

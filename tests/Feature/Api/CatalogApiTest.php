@@ -704,7 +704,7 @@ class CatalogApiTest extends TestCase
         ]);
 
         $longAttribute = Attribute::create([
-            'branch_id' => null,
+            'branch_id' => $this->branchOne->id,
             'name' => 'Long Type',
             'type' => $longSlug,
         ]);

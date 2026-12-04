@@ -622,22 +622,23 @@ class CatalogWriteApiTest extends TestCase
             ->assertJsonMissingPath('data.0.stocks.0.cost');
     }
 
-    public function test_owner_creates_global_and_branch_attributes(): void
+    public function test_owner_creates_attributes_in_selected_branches(): void
     {
-        $global = $this->actingAs($this->owner)
+        $first = $this->actingAs($this->owner)
             ->postJson('/api/v1/attributes', [
                 'name' => 'Glossy',
                 'type' => 'finishing',
+                'branch_id' => $this->branchOne->id,
                 'price' => 5000,
                 'cost' => 2000,
             ])
             ->assertCreated()
-            ->assertJsonPath('attribute.branch_id', null)
+            ->assertJsonPath('attribute.branch_id', $this->branchOne->id)
             ->json('attribute');
 
         $this->assertDatabaseHas('attributes', [
-            'id' => $global['id'],
-            'branch_id' => null,
+            'id' => $first['id'],
+            'branch_id' => $this->branchOne->id,
         ]);
 
         $this->actingAs($this->owner)
@@ -744,8 +745,8 @@ class CatalogWriteApiTest extends TestCase
             'price' => 5000,
             'cost' => 2000,
         ]);
-        $global = Attribute::create([
-            'branch_id' => null,
+        $shared = Attribute::create([
+            'branch_id' => $this->branchTwo->id,
             'name' => 'Shared',
             'type' => 'finishing',
             'price' => 5000,
@@ -783,7 +784,7 @@ class CatalogWriteApiTest extends TestCase
         ]);
 
         $this->actingAs($this->manager)
-            ->putJson("/api/v1/attributes/{$global->id}", [
+            ->putJson("/api/v1/attributes/{$shared->id}", [
                 'name' => 'Shared Updated',
                 'type' => 'display',
                 'price' => 6000,
@@ -800,7 +801,7 @@ class CatalogWriteApiTest extends TestCase
             ])
             ->assertForbidden();
 
-        $this->assertDatabaseHas('attributes', ['id' => $global->id, 'name' => 'Shared']);
+        $this->assertDatabaseHas('attributes', ['id' => $shared->id, 'name' => 'Shared']);
         $this->assertDatabaseHas('attributes', ['id' => $other->id, 'name' => 'Matte']);
     }
 
@@ -923,6 +924,7 @@ class CatalogWriteApiTest extends TestCase
             ->postJson('/api/v1/attributes', [
                 'name' => 'Box',
                 'type' => 'packaging',
+                'branch_id' => $this->branchOne->id,
                 'price' => 5000,
                 'cost' => 2000,
             ])
@@ -1112,6 +1114,7 @@ class CatalogWriteApiTest extends TestCase
             ->postJson('/api/v1/attributes', [
                 'name' => 'Box',
                 'type' => 'packaging',
+                'branch_id' => $this->branchOne->id,
                 'price' => 5000,
                 'cost' => 2000,
             ])
@@ -2209,6 +2212,13 @@ class CatalogWriteApiTest extends TestCase
         $this->assertFileExists($path);
         $migration = require $path;
 
+        $catalogPath = database_path('migrations/2026_12_04_000005_require_attribute_branch_and_add_catalog_unique_indexes.php');
+        $this->assertFileExists($catalogPath);
+        $catalogMigration = require $catalogPath;
+
+        // The newer product unique index blocks dropping products.branch_id; respect migration order.
+        $catalogMigration->down();
+
         // Recreate the pre-migration state: global products with no branch column.
         $migration->down();
 
@@ -2275,6 +2285,7 @@ class CatalogWriteApiTest extends TestCase
         ]);
 
         $migration->up();
+        $catalogMigration->up();
 
         $copies = Product::query()->where('name', 'Backfill Product')->get();
 
