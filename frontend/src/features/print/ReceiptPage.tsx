@@ -83,6 +83,15 @@ export function ReceiptPage() {
                     <p>Pelanggan: {invoice.customer?.name ?? '-'}</p>
                 </div>
 
+                {invoice.status === 3 ? (
+                    <p
+                        data-testid="cancelled-banner"
+                        className="my-2 border-2 border-black py-2 text-center text-base font-bold tracking-[0.2em]"
+                    >
+                        DIBATALKAN
+                    </p>
+                ) : null}
+
                 <section>
                     <p className="font-semibold">ITEM</p>
                     {orders.length === 0 ? (
@@ -173,7 +182,7 @@ export function ReceiptPage() {
                             </span>
                         </p>
                     ) : null}
-                    {Number(invoice.accounts_receivable) > 0 ? (
+                    {Number(invoice.accounts_receivable) > 0 && invoice.status !== 3 ? (
                         <p className="flex justify-between gap-2">
                             <span>Sisa</span>
                             <span className="text-right whitespace-nowrap tabular-nums">{totals.sisa}</span>
@@ -199,9 +208,9 @@ export function ReceiptPage() {
                                 <p>Waktu Bayar: {formatDateTime(payment.created_at)}</p>
                             ) : null}
                         </>
-                    ) : (
+                    ) : invoice.status !== 3 ? (
                         <p>Belum ada pembayaran.</p>
-                    )}
+                    ) : null}
                     {showInputter(invoice, payment) && invoice.designer?.name ? (
                         <p>Diinput oleh: {invoice.designer.name}</p>
                     ) : null}

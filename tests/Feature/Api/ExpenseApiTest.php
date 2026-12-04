@@ -59,6 +59,30 @@ class ExpenseApiTest extends TestCase
         $this->assertNotContains('Ink', $descriptions);
     }
 
+    public function test_cashier_sees_another_cashier_expenses_in_the_same_branch(): void
+    {
+        $secondCashier = $this->user('cashier', $this->branchOne);
+
+        $this->actingAs($secondCashier)
+            ->postJson('/api/v1/expenses', [
+                'amount' => 15000,
+                'category' => 'Supplies',
+                'payment_method' => 'Cash',
+                'description' => 'Other cashier supplies',
+                'incurred_at' => now()->toDateString(),
+            ])
+            ->assertCreated();
+
+        $response = $this->actingAs($this->cashier)
+            ->getJson('/api/v1/expenses')
+            ->assertOk();
+
+        $descriptions = collect($response->json('data'))->pluck('description')->all();
+
+        $this->assertContains('Other cashier supplies', $descriptions);
+        $this->assertNotContains('Ink', $descriptions);
+    }
+
     public function test_manager_sees_only_own_branch_expenses(): void
     {
         $response = $this->actingAs($this->manager)
