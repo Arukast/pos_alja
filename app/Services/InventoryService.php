@@ -158,7 +158,13 @@ class InventoryService
                 ]);
             }
 
-            $addedStock = round($newStock - $oldStock, 2);
+            $delta = round($newStock - $oldStock, 2);
+
+            if ($delta >= 0) {
+                $addedStock = $delta;
+            } else {
+                $usedStock = abs($delta);
+            }
         } else {
             $addedStock = abs($quantity);
             $newStock = round($oldStock + $addedStock, 2);
