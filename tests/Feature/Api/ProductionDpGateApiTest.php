@@ -151,6 +151,22 @@ class ProductionDpGateApiTest extends TestCase
         }
     }
 
+    public function test_start_rejects_design_not_approved_by_customer(): void
+    {
+        $invoice = $this->invoice(1, 'INV-DESIGN-GATE');
+        $order = $this->order($invoice, 0, true, 1);
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/start")
+            ->assertStatus(422)
+            ->assertJsonPath('errors.design_status.0', 'Desain belum disetujui customer.');
+
+        $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => 0, 'operator_id' => null]);
+        $this->assertDatabaseCount('order_status_logs', 0);
+        $this->assertDatabaseCount('stock_ledgers', 0);
+        $this->assertSame(100.0, $this->stock());
+    }
+
     public function test_dashboard_counts_exclude_orders_on_unpaid_invoices(): void
     {
         $paid = $this->invoice(2, 'INV-PAID');
@@ -203,7 +219,7 @@ class ProductionDpGateApiTest extends TestCase
         ]);
     }
 
-    private function order(Invoice $invoice, int $status): Order
+    private function order(Invoice $invoice, int $status, bool $requiresDesign = false, int $designStatus = 2): Order
     {
         return Order::create([
             'invoice_id' => $invoice->id,
@@ -221,8 +237,8 @@ class ProductionDpGateApiTest extends TestCase
             'status' => $status,
             'pickup_status' => 0,
             'is_manual_price' => false,
-            'requires_design' => false,
-            'design_status' => 2,
+            'requires_design' => $requiresDesign,
+            'design_status' => $designStatus,
         ]);
     }
 
