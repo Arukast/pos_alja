@@ -45,6 +45,14 @@ final class ExportReport
         string $startDate,
         string $endDate,
     ): StreamedResponse|Response {
+        if ($actor->role !== 'owner') {
+            $branchId = (string) $actor->branch_id;
+
+            if ($branchId === '') {
+                abort(403);
+            }
+        }
+
         $branch = $branchId === 'all' ? null : Branch::query()->find($branchId);
         $branchLabel = $branchId === 'all' ? 'Semua Cabang' : ($branch->name ?? 'Cabang');
         $rawSlug = $branch !== null && is_string($branch->code) && $branch->code !== ''

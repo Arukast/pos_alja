@@ -305,6 +305,29 @@ class ReportExportApiTest extends TestCase
         ));
     }
 
+    public function test_export_action_forces_a_manager_to_their_own_branch_when_called_directly(): void
+    {
+        $today = now()->toDateString();
+
+        app(ExportReport::class)->execute(
+            $this->manager,
+            'expenses',
+            'xlsx',
+            'daily',
+            $this->branchTwo->id,
+            $today,
+            $today,
+        );
+
+        $log = ActivityLog::query()
+            ->where('user_id', $this->manager->id)
+            ->where('action', 'EXPORT')
+            ->firstOrFail();
+
+        $this->assertSame($this->branchOne->id, $log->payload['branch_id']);
+        $this->assertSame($this->branchOne->id, $log->branch_id);
+    }
+
     private function user(string $role, ?Branch $branch): User
     {
         return User::factory()->create([
