@@ -425,6 +425,8 @@ final class UpdateInvoiceItems
                             'length' => $order->length,
                             'selected_attributes' => $order->selected_attributes ?? [],
                             'attribute_quantities' => $order->attribute_quantities ?? [],
+                            'design_mode' => $order->design_mode,
+                            'design_fee' => Decimal::money($order->design_fee),
                         ])->all(),
                     ],
                 ],

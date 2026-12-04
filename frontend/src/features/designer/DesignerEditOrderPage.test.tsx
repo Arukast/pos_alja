@@ -148,6 +148,37 @@ describe('DesignerEditOrderPage', () => {
         expect(html).toMatch(/<option value="3" selected="">3 Urgent<\/option>/);
     });
 
+    it('offers design mode and fee controls and hides the fee for a file-ready line', () => {
+        const designInvoice: Invoice = {
+            ...invoice,
+            orders: [{
+                ...(invoice.orders ?? [])[0],
+                requires_design: true,
+                design_mode: 'design_service',
+                design_status: 0,
+                design_approved_at: null,
+            }],
+        };
+
+        const html = renderEditPage(designInvoice);
+
+        expect(html).toContain('>Mode desain<');
+        expect(html).toContain('>Biaya desain<');
+        expect(html).toContain('>Jasa desain<');
+        expect(html).toContain('>File siap cetak<');
+
+        const fileReadyInvoice: Invoice = {
+            ...designInvoice,
+            orders: [{ ...(designInvoice.orders ?? [])[0], design_mode: 'file_ready' }],
+        };
+
+        const fileReadyHtml = renderEditPage(fileReadyInvoice);
+
+        expect(fileReadyHtml).toContain('>Mode desain<');
+        expect(fileReadyHtml).not.toContain('>Biaya desain<');
+        expect(fileReadyHtml).toMatch(/<option value="file_ready" selected="">File siap cetak<\/option>/);
+    });
+
     it('shows the lock reason instead of the edit form after design approval', () => {
         const approvedInvoice: Invoice = {
             ...invoice,

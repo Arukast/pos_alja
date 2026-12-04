@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Invoice;
@@ -419,6 +420,48 @@ final class DesignModeInvoiceApiTest extends TestCase
             ]))
             ->assertUnprocessable()
             ->assertJsonValidationErrors('items.0.design_fee');
+    }
+
+    public function test_edit_updates_design_mode_and_fee_and_audit_records_them(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item(['design_fee' => 4000])],
+            ]))
+            ->assertCreated();
+
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId, 'design_fee' => 7000])],
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.design_fee', '7000.00');
+
+        $this->assertDatabaseHas('orders', ['id' => $orderId, 'design_fee' => '7000.00']);
+
+        // Separate the audit timestamps so "latest" is deterministic.
+        $this->travel(1)->seconds();
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId, 'design_mode' => 'file_ready', 'design_fee' => 5000])],
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.design_mode', 'file_ready')
+            ->assertJsonPath('invoice.orders.0.design_fee', '0.00')
+            ->assertJsonPath('invoice.orders.0.design_status', 2);
+
+        $log = ActivityLog::query()
+            ->where('action', 'UPDATE')
+            ->where('model_id', $invoiceId)
+            ->latest()
+            ->firstOrFail();
+
+        $this->assertSame('file_ready', $log->payload['after']['orders'][0]['design_mode']);
+        $this->assertSame('0.00', $log->payload['after']['orders'][0]['design_fee']);
     }
 
     /** @param array<string, mixed> $overrides */

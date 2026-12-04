@@ -32,6 +32,8 @@ interface EditableOrderItem {
     length: string;
     selected_attributes: string[];
     priority: number;
+    design_mode: 'file_ready' | 'design_service';
+    design_fee: string;
 }
 
 /** Creates a safe draft from a persisted order, preserving dimensions and selected attributes. */
@@ -50,6 +52,8 @@ function editableItem(order: Order): EditableOrderItem {
         length,
         selected_attributes: order.selected_attributes ?? [],
         priority: order.priority ?? 1,
+        design_mode: order.design_mode ?? (order.requires_design ? 'design_service' : 'file_ready'),
+        design_fee: String(order.design_fee ?? '0'),
     };
 }
 
@@ -97,6 +101,8 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                 quantity: Number(item.quantity),
                 width: Number(item.width) > 0 ? Number(item.width) : undefined,
                 length: Number(item.length) > 0 ? Number(item.length) : undefined,
+                design_mode: item.design_mode,
+                design_fee: item.design_mode === 'file_ready' ? 0 : Number(item.design_fee) || 0,
             })),
         }),
         onSuccess: (response) => {
@@ -252,6 +258,20 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                                             <option key={priority} value={priority}>{priority} {priorityLabel(priority)}</option>
                                         ))}
                                     </Select>
+                                    <Select label="Mode desain" value={item.design_mode} error={errors[`items.${index}.design_mode`]} onChange={(event) => {
+                                        const designMode = event.target.value as EditableOrderItem['design_mode'];
+
+                                        handleItemChange(index, {
+                                            design_mode: designMode,
+                                            ...(designMode === 'file_ready' ? { design_fee: '0' } : {}),
+                                        });
+                                    }}>
+                                        <option value="design_service">Jasa desain</option>
+                                        <option value="file_ready">File siap cetak</option>
+                                    </Select>
+                                    {item.design_mode === 'design_service' ? (
+                                        <Input label="Biaya desain" type="number" min="0" step="0.01" value={item.design_fee} error={errors[`items.${index}.design_fee`]} onChange={(event) => handleItemChange(index, { design_fee: event.target.value })} />
+                                    ) : null}
                                     <Input label="Lebar (m)" type="number" min="0.01" step="0.01" value={item.width} error={errors[`items.${index}.width`]} onChange={(event) => handleItemChange(index, { width: event.target.value })} />
                                     <Input label="Panjang (m)" type="number" min="0.01" step="0.01" value={item.length} error={errors[`items.${index}.length`]} onChange={(event) => handleItemChange(index, { length: event.target.value })} />
                                     {meta?.uses_attributes === false ? null : typesForSelection(
