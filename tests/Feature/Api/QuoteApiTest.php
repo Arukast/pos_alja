@@ -631,8 +631,8 @@ class QuoteApiTest extends TestCase
                 'length' => 3,
             ])
             ->assertOk()
-            ->assertJsonPath('quote.unit_price', '30000.00')
-            ->assertJsonPath('quote.subtotal', '360000.00')
+            ->assertJsonPath('quote.unit_price', '25833.33')
+            ->assertJsonPath('quote.subtotal', '310000.00')
             ->assertJsonMissingPath('quote.unit_cost')
             ->assertJsonMissingPath('quote.cost')
             ->assertJsonMissingPath('quote.profit');
@@ -777,8 +777,8 @@ class QuoteApiTest extends TestCase
                 'length' => 3,
             ])
             ->assertOk()
-            ->assertJsonPath('quote.unit_price', '30000.00')
-            ->assertJsonPath('quote.subtotal', '360000.00');
+            ->assertJsonPath('quote.unit_price', '25833.33')
+            ->assertJsonPath('quote.subtotal', '310000.00');
     }
 
     public function test_quote_deduplicates_repeated_attribute_ids(): void
@@ -1116,6 +1116,74 @@ class QuoteApiTest extends TestCase
                 'length' => 1,
             ])
             ->assertOk()
-            ->assertJsonPath('quote.unit_price', '175.00');
+            // A linked material contributes cost through usage only, never its 25 sell price.
+            ->assertJsonPath('quote.unit_price', '150.00');
+    }
+
+    public function test_quote_rejects_an_attribute_from_another_branch(): void
+    {
+        $foreign = Attribute::create([
+            'branch_id' => $this->branchTwo->id,
+            'name' => 'Foreign Glossy',
+            'type' => 'finishing',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($this->designer)
+            ->postJson('/api/v1/quotes', [
+                'product_id' => $this->product->id,
+                'material_id' => $this->material->id,
+                'selected_attributes' => [$foreign->id],
+                'quantity' => 1,
+                'width' => 2,
+                'length' => 3,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('selected_attributes');
+    }
+
+    public function test_quote_rejects_per_m2_attribute_without_dimensions(): void
+    {
+        $this->attribute->update(['pricing_unit' => 'per_m2']);
+
+        $response = $this->actingAs($this->designer)
+            ->postJson('/api/v1/quotes', [
+                'product_id' => $this->product->id,
+                'material_id' => $this->material->id,
+                'selected_attributes' => [$this->attribute->id],
+                'quantity' => 1,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('selected_attributes');
+
+        $this->assertSame(
+            'Atribut per m2 memerlukan lebar dan panjang.',
+            $response->json('errors.selected_attributes.0')
+        );
+    }
+
+    public function test_quote_keeps_existing_keys_and_publishes_the_charge_basis(): void
+    {
+        $quote = $this->actingAs($this->designer)
+            ->postJson('/api/v1/quotes', [
+                'product_id' => $this->product->id,
+                'material_id' => $this->material->id,
+                'quantity' => 2,
+                'width' => 2,
+                'length' => 3,
+            ])
+            ->assertOk()
+            ->json('quote');
+
+        $this->assertSame([
+            'unit_price',
+            'area',
+            'quantity',
+            'quantity_discount_percent',
+            'discount_amount',
+            'subtotal',
+            'charge_multiplier',
+        ], array_keys($quote));
+        $this->assertSame(12, $quote['charge_multiplier']);
     }
 }

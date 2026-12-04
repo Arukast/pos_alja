@@ -845,4 +845,115 @@ class CatalogApiTest extends TestCase
             $this->assertArrayNotHasKey('tiers', $data);
         }
     }
+
+    public function test_attribute_resource_exposes_pricing_unit_and_gates_usage(): void
+    {
+        $this->attributeOne->update([
+            'pricing_unit' => 'per_m2',
+            'material_usage_per_unit' => '0.0200',
+        ]);
+
+        foreach ([$this->owner, $this->manager] as $actor) {
+            $rows = $this->actingAs($actor)->getJson('/api/v1/attributes')->assertOk()->json('data');
+            $row = collect($rows)->firstWhere('id', $this->attributeOne->id);
+
+            $this->assertNotNull($row);
+            $this->assertSame('per_m2', $row['pricing_unit']);
+            $this->assertSame('0.0200', $row['material_usage_per_unit']);
+            $this->assertSame($this->branchOne->id, $row['branch_id']);
+        }
+
+        $quoteAttributes = $this->actingAs($this->designer)
+            ->getJson('/api/v1/quotes/options')
+            ->assertOk()
+            ->json('attributes');
+        $row = collect($quoteAttributes)->firstWhere('id', $this->attributeOne->id);
+
+        $this->assertNotNull($row);
+        $this->assertSame('per_m2', $row['pricing_unit']);
+        $this->assertArrayNotHasKey('material_usage_per_unit', $row);
+        $this->assertArrayNotHasKey('cost', $row);
+    }
+
+    public function test_product_resource_exposes_yields_overrides_and_effective_units(): void
+    {
+        $product = Product::query()->where('name', 'Vinyl Banner')->firstOrFail();
+        $product->materials()->updateExistingPivot($this->material->id, ['yield_quantity' => 2]);
+        $product->compatibleAttributes()->sync([$this->attributeOne->id]);
+        $product->compatibleAttributes()->updateExistingPivot($this->attributeOne->id, [
+            'pricing_unit' => 'per_pcs',
+            'material_usage_per_unit' => '0.0005',
+        ]);
+        $this->attributeOne->update(['pricing_unit' => 'per_m2']);
+
+        $ownerRow = collect($this->actingAs($this->owner)->getJson('/api/v1/products')->assertOk()->json('data'))
+            ->firstWhere('id', $product->id);
+
+        $this->assertNotNull($ownerRow);
+        $this->assertSame('2.0000', $ownerRow['materials'][0]['yield_quantity']);
+        $this->assertSame([['material_id' => $this->material->id, 'yield_quantity' => '2.0000']], $ownerRow['material_yields']);
+        $this->assertSame([[
+            'attribute_id' => $this->attributeOne->id,
+            'pricing_unit' => 'per_pcs',
+            'material_usage_per_unit' => '0.0005',
+        ]], $ownerRow['attribute_overrides']);
+        $this->assertSame('per_pcs', $ownerRow['compatible_attributes'][0]['pricing_unit']);
+        $this->assertSame('per_pcs', $ownerRow['compatible_attributes'][0]['pricing_unit_override']);
+        $this->assertSame('0.0005', $ownerRow['compatible_attributes'][0]['material_usage_per_unit_override']);
+
+        $designerRow = collect($this->actingAs($this->designer)->getJson('/api/v1/products')->assertOk()->json('data'))
+            ->firstWhere('id', $product->id);
+
+        $this->assertNotNull($designerRow);
+        $this->assertSame('per_pcs', $designerRow['compatible_attributes'][0]['pricing_unit']);
+        $this->assertArrayNotHasKey('material_yields', $designerRow);
+        $this->assertArrayNotHasKey('attribute_overrides', $designerRow);
+        $this->assertArrayNotHasKey('pricing_unit_override', $designerRow['compatible_attributes'][0]);
+        $this->assertArrayNotHasKey('material_usage_per_unit_override', $designerRow['compatible_attributes'][0]);
+    }
+
+    public function test_owner_attribute_list_keeps_all_branches_while_product_and_quote_options_are_branch_scoped(): void
+    {
+        $thirdBranch = Branch::create([
+            'name' => 'Branch Three',
+            'code' => Str::upper(Str::random(6)),
+        ]);
+        $thirdAttribute = Attribute::create([
+            'branch_id' => $thirdBranch->id,
+            'name' => 'Third Branch Glossy',
+            'type' => 'finishing',
+            'price' => 1000,
+            'cost' => 500,
+        ]);
+
+        $rows = $this->actingAs($this->owner)->getJson('/api/v1/attributes')->assertOk()->json('data');
+        foreach ([$this->attributeOne->id, $this->attributeTwo->id, $thirdAttribute->id] as $id) {
+            $this->assertNotNull(collect($rows)->firstWhere('id', $id));
+        }
+
+        $productId = Product::query()->where('name', 'Vinyl Banner')->value('id');
+        $product = Product::query()->findOrFail($productId);
+        $product->compatibleAttributes()->sync([$this->attributeOne->id]);
+
+        // A stale cross-branch pivot must not surface on the product-facing resource.
+        DB::table('attribute_product')->insert([
+            'product_id' => $productId,
+            'attribute_id' => $this->attributeTwo->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $productRow = collect($this->actingAs($this->owner)->getJson('/api/v1/products')->assertOk()->json('data'))
+            ->firstWhere('name', 'Vinyl Banner');
+        $this->assertNotNull($productRow);
+        $this->assertContains($this->attributeOne->id, $productRow['attribute_ids']);
+        $this->assertNotContains($this->attributeTwo->id, $productRow['attribute_ids']);
+        $this->assertNotContains($thirdAttribute->id, $productRow['attribute_ids']);
+
+        $quoteIds = collect($this->actingAs($this->designer)->getJson('/api/v1/quotes/options')->assertOk()->json('attributes'))
+            ->pluck('id')->all();
+        $this->assertContains($this->attributeOne->id, $quoteIds);
+        $this->assertNotContains($this->attributeTwo->id, $quoteIds);
+        $this->assertNotContains($thirdAttribute->id, $quoteIds);
+    }
 }

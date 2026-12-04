@@ -36,6 +36,7 @@ const activeCategory = { id: 'c1', name: 'Kategori A', description: null, is_act
 
 let stateOverrides: Record<number, unknown> = {};
 let stateCall = 0;
+let queryRows: Array<Record<string, unknown>> = [];
 let mutationConfig: MutationConfig;
 let mutate: ReturnType<typeof vi.fn>;
 let confirmProps: CapturedConfirmProps;
@@ -69,7 +70,12 @@ vi.mock('../../auth/useAuth', () => ({
 
 vi.mock('@tanstack/react-query', () => ({
     useQueryClient: () => ({ invalidateQueries: vi.fn() }),
-    useQuery: () => ({ data: { data: [] }, isLoading: false, isError: false, refetch: vi.fn() }),
+    useQuery: () => ({
+        data: { data: queryRows },
+        isLoading: false,
+        isError: false,
+        refetch: vi.fn(),
+    }),
     useMutation: (config: MutationConfig) => {
         mutationConfig = config;
 
@@ -202,5 +208,53 @@ describe('CategoriesPage deactivation', () => {
             is_active: false,
         });
         expect(api.admin.updateCategory).not.toHaveBeenCalled();
+    });
+
+    it('shows the category description and prefills it for editing', () => {
+        queryRows = [
+            {
+                ...activeCategory,
+                description: 'Produk jadi siap dijual.',
+            },
+        ];
+        stateOverrides = {};
+        stateCall = 0;
+        stateWrites.length = 0;
+        buttonProps.length = 0;
+
+        const html = renderToStaticMarkup(
+            <CategoriesPage eyebrow="Administrasi" queryKeyPrefix="owner" />
+        );
+        expect(html).toContain('Produk jadi siap dijual.');
+
+        const ubah = buttonProps.find(
+            (props) => props['aria-label'] === 'Ubah Kategori A'
+        );
+        expect(ubah).toBeDefined();
+        ubah?.onClick?.();
+
+        expect(stateWrites).toContainEqual([1, queryRows[0]]);
+        expect(stateWrites).toContainEqual([2, 'Kategori A']);
+        expect(stateWrites).toContainEqual([3, 'Produk jadi siap dijual.']);
+
+        queryRows = [];
+    });
+
+    it('saves an edited description', () => {
+        queryRows = [];
+        const simpan = renderPage({
+            1: { ...activeCategory, description: 'Deskripsi lama' },
+            2: 'Kategori A',
+            3: 'Deskripsi baru',
+            4: true,
+        });
+
+        simpan.onClick?.();
+
+        expect(api.admin.updateCategory).toHaveBeenCalledWith('c1', {
+            name: 'Kategori A',
+            description: 'Deskripsi baru',
+            is_active: true,
+        });
     });
 });

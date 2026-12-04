@@ -120,6 +120,8 @@ final class OrderPricingBreakdownTest extends TestCase
             'quantity_discount_percent' => $snapshot['tier'] ?? 0,
             'selected_attributes' => $selectedIds,
             'attribute_quantities' => $quantities,
+            'design_mode' => 'design_service',
+            'design_fee' => $snapshot['design_fee'] ?? 0,
         ]);
         $order->setRelation('product', $product);
 
@@ -136,6 +138,7 @@ final class OrderPricingBreakdownTest extends TestCase
     {
         $product = $this->product('m2', 40);
         $attribute = $this->attribute('Laminating Glossy', 93);
+        $attribute->update(['pricing_unit' => 'per_m2']);
         $order = $this->order($product, 1130, [$attribute->id], [$attribute->id => 2], [
             'area' => 5,
             'quantity' => 1,
@@ -145,10 +148,13 @@ final class OrderPricingBreakdownTest extends TestCase
 
         $this->assertSame([
             'base_amount' => '200.00',
+            'design_fee' => '0.00',
             'attributes' => [[
                 'id' => $attribute->id,
                 'name' => 'Laminating Glossy',
                 'quantity' => 2,
+                'pricing_unit' => 'per_m2',
+                'multiplier' => 5.0,
                 'amount' => '930.00',
             ]],
             'line_total' => '1130.00',
@@ -201,15 +207,15 @@ final class OrderPricingBreakdownTest extends TestCase
         $this->assertSame('2565.00', $result[$order->id]['line_total']);
     }
 
-    public function test_linked_material_uses_branch_price(): void
+    public function test_linked_material_does_not_add_its_sell_price(): void
     {
         $material = $this->material(50, 80);
         $attribute = $this->attribute('With Material', 100, $material->id);
-        $order = $this->order($this->product('pcs', 0), 360, [$attribute->id], [$attribute->id => 2]);
+        $order = $this->order($this->product('pcs', 0), 200, [$attribute->id], [$attribute->id => 2]);
 
         $result = $this->resolve([$order]);
 
-        $this->assertSame('360.00', $result[$order->id]['attributes'][0]['amount']);
+        $this->assertSame('200.00', $result[$order->id]['attributes'][0]['amount']);
         $this->assertSame('0.00', $result[$order->id]['base_amount']);
     }
 
@@ -278,16 +284,16 @@ final class OrderPricingBreakdownTest extends TestCase
         $this->assertSame('75.00', $result[$order->id]['attributes'][0]['amount']);
     }
 
-    public function test_soft_deleted_linked_material_is_still_priced(): void
+    public function test_soft_deleted_linked_material_does_not_add_its_sell_price(): void
     {
         $material = $this->material(999);
         $material->delete();
         $attribute = $this->attribute('Deleted Material', 40, $material->id);
-        $order = $this->order($this->product('pcs', 0), 1039, [$attribute->id]);
+        $order = $this->order($this->product('pcs', 0), 40, [$attribute->id]);
 
         $result = $this->resolve([$order]);
 
-        $this->assertSame('1039.00', $result[$order->id]['attributes'][0]['amount']);
+        $this->assertSame('40.00', $result[$order->id]['attributes'][0]['amount']);
         $this->assertSame('0.00', $result[$order->id]['base_amount']);
     }
 
@@ -333,6 +339,7 @@ final class OrderPricingBreakdownTest extends TestCase
     public function test_area_line_uses_area_times_quantity_without_a_floor(): void
     {
         $attribute = $this->attribute('Finishing', 10);
+        $attribute->update(['pricing_unit' => 'per_m2']);
         $order = $this->order($this->product('m2', 0), 100, [$attribute->id], [], [
             'area' => 5,
             'quantity' => 2,
@@ -347,6 +354,7 @@ final class OrderPricingBreakdownTest extends TestCase
     public function test_area_line_applies_the_one_square_meter_floor(): void
     {
         $attribute = $this->attribute('Finishing', 10);
+        $attribute->update(['pricing_unit' => 'per_m2']);
         $order = $this->order($this->product('m2', 0), 10, [$attribute->id], [], [
             'area' => 0.01,
             'quantity' => 1,
@@ -356,6 +364,76 @@ final class OrderPricingBreakdownTest extends TestCase
 
         $this->assertSame('10.00', $result[$order->id]['attributes'][0]['amount']);
         $this->assertSame('0.00', $result[$order->id]['base_amount']);
+    }
+
+    public function test_new_breakdown_uses_units_multipliers_and_subtracts_the_design_fee(): void
+    {
+        $product = $this->product('m2', 400);
+        $perPcs = $this->attribute('Eyelets', 100);
+        $perPcs->update(['pricing_unit' => 'per_pcs']);
+        $perM2 = $this->attribute('Laminating', 50);
+        $perM2->update(['pricing_unit' => 'per_m2']);
+        $flat = $this->attribute('Admin Fee', 25);
+        $flat->update(['pricing_unit' => 'flat']);
+        $order = $this->order($product, 1000, [$perPcs->id, $perM2->id, $flat->id], [
+            $perPcs->id => 3,
+            $perM2->id => 1,
+            $flat->id => 5,
+        ], [
+            'area' => 3,
+            'quantity' => 2,
+            'design_fee' => 40,
+        ]);
+
+        $result = $this->resolve([$order]);
+        $row = $result[$order->id];
+
+        $this->assertSame('40.00', $row['design_fee']);
+        $this->assertSame([
+            'id' => $perPcs->id,
+            'name' => 'Eyelets',
+            'quantity' => 3,
+            'pricing_unit' => 'per_pcs',
+            'multiplier' => 2.0,
+            'amount' => '600.00',
+        ], $row['attributes'][0]);
+        $this->assertSame('per_m2', $row['attributes'][1]['pricing_unit']);
+        $this->assertSame(6.0, $row['attributes'][1]['multiplier']);
+        $this->assertSame('300.00', $row['attributes'][1]['amount']);
+        $this->assertSame('flat', $row['attributes'][2]['pricing_unit']);
+        $this->assertSame(1.0, $row['attributes'][2]['multiplier']);
+        $this->assertSame('25.00', $row['attributes'][2]['amount']);
+        $this->assertSame('35.00', $row['base_amount']);
+        $this->assertSame('1000.00', $row['line_total']);
+    }
+
+    public function test_flat_fee_is_charged_once_after_discounts(): void
+    {
+        $product = $this->product('pcs', 0);
+        $flat = $this->attribute('Admin Fee', 100);
+        $flat->update(['pricing_unit' => 'flat']);
+        $order = $this->order($product, 90, [$flat->id], [$flat->id => 5], [
+            'quantity' => 3,
+            'reseller' => 10,
+        ]);
+
+        $result = $this->resolve([$order]);
+
+        $this->assertSame('90.00', $result[$order->id]['attributes'][0]['amount']);
+        $this->assertSame('0.00', $result[$order->id]['base_amount']);
+    }
+
+    public function test_old_per_m2_breakdown_without_area_falls_back_to_the_legacy_amount(): void
+    {
+        $product = $this->product('pcs', 40);
+        $attribute = $this->attribute('Legacy Laminate', 10);
+        $attribute->update(['pricing_unit' => 'per_m2']);
+        $order = $this->order($product, 100, [$attribute->id], [$attribute->id => 2], ['quantity' => 3]);
+
+        $result = $this->resolve([$order]);
+
+        $this->assertSame('60.00', $result[$order->id]['attributes'][0]['amount']);
+        $this->assertSame('40.00', $result[$order->id]['base_amount']);
     }
 
     public function test_batch_resolves_multiple_orders(): void

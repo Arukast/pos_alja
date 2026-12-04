@@ -342,6 +342,22 @@ class DesignStatusApiTest extends TestCase
             ->assertJsonPath('order.status', 1);
     }
 
+    public function test_file_ready_orders_reject_design_status_writes_and_can_start_production(): void
+    {
+        $fileReady = $this->order(2, false);
+        $fileReady->update(['design_mode' => 'file_ready']);
+
+        $this->actingAs($this->designer)
+            ->patchJson("/api/v1/orders/{$fileReady->id}/design-status", ['status' => 1])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.design_status.0', self::NO_DESIGN_MESSAGE);
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$fileReady->id}/start")
+            ->assertOk()
+            ->assertJsonPath('order.status', 1);
+    }
+
     private function order(
         int $designStatus,
         bool $requiresDesign = true,

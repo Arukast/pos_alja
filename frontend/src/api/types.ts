@@ -93,6 +93,8 @@ export interface Attribute {
     branch_id: string | null;
     branch: { id: string; name: string } | null;
     material_id: string | null;
+    pricing_unit: string;
+    material_usage_per_unit?: string | null;
 }
 
 export interface Product {
@@ -106,8 +108,9 @@ export interface Product {
     is_active: boolean;
     deleted_at?: string | null;
     category: { id: string; name: string; is_active: boolean } | null;
-    materials: Array<{ id: string; name: string }>;
+    materials: Array<{ id: string; name: string; yield_quantity: string }>;
     material_ids: string[];
+    material_yields?: Array<{ material_id: string; yield_quantity: string }>;
     requires_material: boolean;
     requires_design: boolean;
     uses_attributes: boolean;
@@ -118,8 +121,16 @@ export interface Product {
         name: string;
         type: string;
         type_name: string;
+        pricing_unit: string;
+        pricing_unit_override?: string | null;
+        material_usage_per_unit_override?: string | null;
     }>;
     attribute_ids: string[];
+    attribute_overrides?: Array<{
+        attribute_id: string;
+        pricing_unit: string | null;
+        material_usage_per_unit: string | null;
+    }>;
     tiers?: Array<{ id: string; min_qty: number; discount_percent: string }>;
 }
 
@@ -211,7 +222,17 @@ export interface Purchase {
 
 export interface OrderPricingBreakdown {
     base_amount: string;
-    attributes: Array<{ id: string; name: string; quantity: number; amount: string }>;
+    /** Present on new breakdowns; older stored breakdowns omit it. */
+    design_fee?: string;
+    attributes: Array<{
+        id: string;
+        name: string;
+        quantity: number;
+        amount: string;
+        /** Present on new breakdowns; older stored breakdowns omit both. */
+        pricing_unit?: string;
+        multiplier?: number;
+    }>;
     line_total: string;
 }
 
@@ -245,6 +266,8 @@ export interface Order {
     status: number;
     pickup_status: number;
     requires_design: boolean;
+    design_mode: 'file_ready' | 'design_service';
+    design_fee?: string;
     design_status: number;
     design_approved_at: string | null;
     priority: number;

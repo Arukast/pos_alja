@@ -28,6 +28,7 @@ const order = (overrides: Partial<Order> = {}): Order => ({
     status: 0,
     pickup_status: 0,
     requires_design: false,
+    design_mode: 'design_service',
     design_status: 2,
     design_approved_at: null,
     priority: 1,
@@ -313,6 +314,30 @@ describe('OrdersPage submitter and item labels', () => {
 
         expect(html).toMatch(/class="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"><span>Harga dasar \(produk \+ bahan\)<\/span><span class="text-right whitespace-nowrap">Rp 200\.000<\/span>/);
         expect(html).toMatch(/class="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"><span>Laminating Glossy x 2<\/span><span class="text-right whitespace-nowrap">Rp 930\.000<\/span>/);
+    });
+
+    it('prints the Jasa desain row after the priced attribute rows', () => {
+        const html = renderOrdersPage(
+            invoice({
+                orders: [{
+                    ...pricedOrder,
+                    pricing_breakdown: { ...pricedOrder.pricing_breakdown!, design_fee: '25000.00' },
+                }],
+            }),
+            'inv-1'
+        );
+        const table = /<div role="region" aria-label="Item pesanan"[\s\S]*?<\/table>/.exec(html)?.[0] ?? '';
+
+        expect(table).toContain('<span>Jasa desain</span>');
+        expect(table).toContain('Rp 25.000');
+        expect(table.indexOf('Laminating Glossy x 2')).toBeLessThan(table.indexOf('Jasa desain'));
+    });
+
+    it('omits the Jasa desain row without a positive fee', () => {
+        const html = renderOrdersPage(invoice({ orders: [pricedOrder] }), 'inv-1');
+        const table = /<div role="region" aria-label="Item pesanan"[\s\S]*?<\/table>/.exec(html)?.[0] ?? '';
+
+        expect(table).not.toContain('Jasa desain');
     });
 
     it('shows every totals row with zero DP and Sisa and adds Pelunasan once settled', () => {

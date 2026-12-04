@@ -218,6 +218,31 @@ final class ProductQuantityDiscountApiTest extends TestCase
         $this->assertDatabaseCount('product_quantity_discounts', 2);
     }
 
+    public function test_discount_percent_is_percent_only_between_zero_and_one_hundred(): void
+    {
+        foreach ([0, 100] as $index => $percent) {
+            $this->actingAs($this->owner)
+                ->postJson('/api/v1/product-quantity-discounts', [
+                    'product_id' => $this->product->id,
+                    'min_qty' => 10 + $index,
+                    'discount_percent' => $percent,
+                ])
+                ->assertCreated()
+                ->assertJsonPath('tier.discount_percent', $percent === 0 ? '0.00' : '100.00');
+        }
+
+        foreach ([-1, 100.01] as $index => $percent) {
+            $this->actingAs($this->owner)
+                ->postJson('/api/v1/product-quantity-discounts', [
+                    'product_id' => $this->product->id,
+                    'min_qty' => 30 + $index,
+                    'discount_percent' => $percent,
+                ])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('discount_percent');
+        }
+    }
+
     public function test_manager_without_branch_is_denied_tier_read(): void
     {
         $this->actingAs($this->branchlessManager)

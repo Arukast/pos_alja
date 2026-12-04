@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Sales\Http\Resources;
 
 use App\Models\Order;
+use App\Support\Decimal;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -39,6 +40,8 @@ final class DesignOrderResource extends JsonResource
             'priority' => $this->priority,
             'invoice_status' => $this->invoice?->status,
             'design_status' => $this->design_status,
+            'design_mode' => $this->design_mode ?: 'design_service',
+            'design_fee' => Decimal::money($this->design_fee),
         ];
     }
 }

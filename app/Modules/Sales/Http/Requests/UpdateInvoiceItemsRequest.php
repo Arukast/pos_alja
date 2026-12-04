@@ -9,6 +9,7 @@ use App\Models\Product;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /** Validates the complete replacement item list for a pre-production invoice. */
 final class UpdateInvoiceItemsRequest extends FormRequest
@@ -63,6 +64,8 @@ final class UpdateInvoiceItemsRequest extends FormRequest
             'items.*.attribute_quantities' => ['nullable', 'array'],
             'items.*.attribute_quantities.*' => ['integer:strict', 'min:1', 'max:1000'],
             'items.*.priority' => ['sometimes', 'integer', 'min:1', 'max:3'],
+            'items.*.design_mode' => ['nullable', 'string', Rule::in(['file_ready', 'design_service'])],
+            'items.*.design_fee' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
         ];
     }
 

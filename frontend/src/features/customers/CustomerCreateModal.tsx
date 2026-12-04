@@ -101,7 +101,7 @@ export function CustomerCreateModal({
                     const value = values[field.key] ?? '';
                     const error =
                         errors[field.key] ?? (field.key === 'institutions' ? errors['institutions.0'] : undefined);
-                    const fieldOptions = typeof field.options === 'function' ? field.options(null) : field.options;
+                    const fieldOptions = typeof field.options === 'function' ? field.options(null, values) : field.options;
 
                     if (field.type === 'multiselect') {
                         const selected = Array.isArray(value) ? (value as string[]) : [];

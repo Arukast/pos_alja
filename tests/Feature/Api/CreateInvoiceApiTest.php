@@ -451,8 +451,8 @@ class CreateInvoiceApiTest extends TestCase
                 'items' => [$this->item(['selected_attributes' => [$attribute->id]])],
             ]))
             ->assertCreated()
-            ->assertJsonPath('invoice.orders.0.unit_price', '30000.00')
-            ->assertJsonPath('invoice.grand_total', '360000.00')
+            ->assertJsonPath('invoice.orders.0.unit_price', '25833.33')
+            ->assertJsonPath('invoice.grand_total', '310000.00')
             ->assertJsonPath('invoice.orders.0.selected_attributes.0', $attribute->id);
 
         $order = Order::query()->where('invoice_id', $response->json('invoice.id'))->firstOrFail();
@@ -1679,6 +1679,42 @@ class CreateInvoiceApiTest extends TestCase
         $this->assertSame($this->designer->id, $fresh->designer_id);
         $this->assertSame(2, (int) $fresh->design_status);
         $this->assertSame($approvedAt->toDateTimeString(), $fresh->design_approved_at?->toDateTimeString());
+    }
+
+    public function test_invoice_creation_adds_design_fee_and_keeps_it_out_of_production_responses(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item(['design_fee' => 5000])],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.orders.0.design_mode', 'design_service')
+            ->assertJsonPath('invoice.orders.0.design_fee', '5000.00')
+            // (0 product + 25000 material) * 12 = 300000, plus the flat design fee.
+            ->assertJsonPath('invoice.orders.0.subtotal', '305000.00')
+            ->assertJsonPath('invoice.orders.0.unit_price', '25000.00')
+            ->assertJsonPath('invoice.grand_total', '305000.00');
+
+        $invoiceId = (string) $created->json('invoice.id');
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/invoices/{$invoiceId}")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.design_fee', '5000.00')
+            ->assertJsonPath('invoice.orders.0.cost', '240000.00')
+            ->assertJsonPath('invoice.orders.0.profit', '65000.00');
+
+        foreach ([
+            "/api/v1/invoices/{$invoiceId}",
+            "/api/v1/invoices/{$invoiceId}/ticket",
+        ] as $endpoint) {
+            $this->actingAs($this->user('production', $this->branchOne))
+                ->getJson($endpoint)
+                ->assertOk()
+                ->assertJsonMissingPath('invoice.orders.0.design_fee')
+                ->assertJsonMissingPath('invoice.orders.0.unit_cost')
+                ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown');
+        }
     }
 
     /**

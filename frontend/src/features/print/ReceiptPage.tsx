@@ -12,6 +12,7 @@ import {
     attributePriceRows,
     basePriceRow,
     billingLine,
+    designFeeRow,
     downPaymentLabel,
     latestPayment,
     materialLine,
@@ -94,6 +95,7 @@ export function ReceiptPage() {
                                 const attributes = attributeLine(order);
                                 const baseRow = basePriceRow(order);
                                 const attributeRows = attributePriceRows(order);
+                                const designFee = designFeeRow(order);
                                 const billing = billingLine(order);
 
                                 return (
@@ -116,6 +118,14 @@ export function ReceiptPage() {
                                             </p>
                                         ))}
                                         {attributeRows.length === 0 && attributes ? <p>{attributes}</p> : null}
+                                        {designFee ? (
+                                            <p className="flex justify-between gap-2 tabular-nums">
+                                                <span>{designFee.label}</span>
+                                                <span className="text-right whitespace-nowrap">
+                                                    {designFee.amount}
+                                                </span>
+                                            </p>
+                                        ) : null}
                                         {order.notes ? <p>Catatan: {order.notes}</p> : null}
                                         {billing !== null ? (
                                             <p className="flex justify-between gap-2 tabular-nums">

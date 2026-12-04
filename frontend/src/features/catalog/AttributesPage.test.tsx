@@ -59,6 +59,7 @@ vi.mock('../../components/ui/ConfirmDialog', () => ({
 }));
 
 import { api } from '../../api/queries';
+import type { Material } from '../../api/types';
 import { attributePayload } from './attributePayload';
 import {
     attributeColumns,
@@ -195,10 +196,116 @@ describe('AttributesPage material link', () => {
     });
 });
 
+describe('AttributesPage pricing units and usage', () => {
+    it('requires an owner branch, hides it on edit, and has no Global option', () => {
+        renderAttributes('owner');
+
+        const fields = crudProps.fields as Array<{
+            key: string;
+            label: string;
+            required?: boolean;
+            hideOnEdit?: boolean;
+            emptyOptionLabel?: string;
+            options?: Array<{ value: string; label: string }> | ((row: unknown) => Array<{ value: string; label: string }>);
+        }>;
+        const branchField = fields.find((field) => field.key === 'branch_id');
+
+        expect(branchField?.required).toBe(true);
+        expect(branchField?.hideOnEdit).toBe(true);
+        expect(branchField?.emptyOptionLabel ?? '').not.toContain('Global');
+        expect(branchField?.emptyOptionLabel ?? '').not.toContain('semua cabang');
+    });
+
+    it('adds pricing unit and material usage fields', () => {
+        renderAttributes('owner');
+
+        const fields = crudProps.fields as Array<{
+            key: string;
+            label: string;
+            defaultValue?: unknown;
+            options?: Array<{ value: string; label: string }>;
+            hideWhen?: (values: FormValues) => boolean;
+            labelFor?: (values: FormValues) => string;
+        }>;
+        const pricingField = fields.find((field) => field.key === 'pricing_unit');
+        const usageField = fields.find((field) => field.key === 'material_usage_per_unit');
+
+        expect(pricingField?.label).toBe('Satuan harga');
+        expect(pricingField?.defaultValue).toBe('per_pcs');
+        expect(pricingField?.options?.map((option) => option.value)).toEqual([
+            'per_pcs',
+            'per_m2',
+            'per_sheet',
+            'flat',
+        ]);
+        expect(usageField?.label).toBe('Pemakaian bahan per satuan');
+        expect(usageField?.hideWhen?.({ material_id: '' })).toBe(true);
+        expect(usageField?.hideWhen?.({ material_id: 'm-1' })).toBe(false);
+        expect(usageField?.labelFor?.({ material_id: 'm-1' })).toBe(
+            'Pemakaian bahan per satuan (pcs)'
+        );
+    });
+
+    it('shows the pricing unit and usage columns', () => {
+        const columns = attributeColumns([
+            { id: 'm-1', name: 'Mata Ayam', unit: 'pcs' } as Material,
+        ]);
+        const attribute = {
+            id: 'a1',
+            name: 'Laminating Glossy',
+            type: 'finishing',
+            type_name: 'Finishing',
+            price: '3000.00',
+            cost: '1500.00',
+            is_active: true,
+            branch_id: 'b1',
+            branch: { id: 'b1', name: 'Cabang Satu' },
+            material_id: 'm-1',
+            pricing_unit: 'per_m2',
+            material_usage_per_unit: '0.0200',
+        };
+
+        const unitColumn = columns.find((column) => column.header === 'Satuan');
+        const usageColumn = columns.find((column) => column.header === 'Pemakaian');
+
+        expect(unitColumn).toBeDefined();
+        expect(usageColumn).toBeDefined();
+        expect(renderToStaticMarkup(<>{unitColumn!.cell(attribute)}</>)).toContain('per m2');
+        expect(renderToStaticMarkup(<>{usageColumn!.cell(attribute)}</>)).toContain('0.0200 pcs');
+    });
+
+    it('sends pricing_unit and material usage in the owner create payload', async () => {
+        renderAttributes('owner');
+
+        const create = crudProps.create as (values: FormValues) => Promise<unknown>;
+        await create({
+            name: 'Laminating Glossy',
+            type: 'finishing',
+            branch_id: 'b1',
+            material_id: 'm-1',
+            pricing_unit: 'per_m2',
+            material_usage_per_unit: '0.0200',
+            price: 3000,
+            cost: 1500,
+            is_active: true,
+        });
+
+        expect(api.admin.createAttribute).toHaveBeenCalledWith(
+            expect.objectContaining({
+                branch_id: 'b1',
+                pricing_unit: 'per_m2',
+                material_usage_per_unit: 0.02,
+            })
+        );
+    });
+});
+
 describe('AttributesPage sorting', () => {
     it('pins column sort keys to the backend allow-lists', () => {
         expect(attributeColumns([]).map((column) => column.sortKey ?? null)).toEqual([
             'name',
+            null,
+            null,
             null,
             null,
             null,

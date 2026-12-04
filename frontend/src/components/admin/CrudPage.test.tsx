@@ -165,6 +165,27 @@ describe('CrudPage', () => {
         expect(html).toMatch(/<button[^>]*disabled[^>]*>Aksi khusus<\/button>/);
     });
 
+    it('test_field_options_receive_the_row_and_the_current_values', () => {
+        const seen: Array<[unknown, unknown]> = [];
+        const html = renderPage([
+            { key: 'name', label: 'Nama' },
+            {
+                key: 'category',
+                label: 'Kategori',
+                type: 'select',
+                options: (editRow, values) => {
+                    seen.push([editRow, values]);
+
+                    return [{ value: 'a', label: `A-${String(values.name)}` }];
+                },
+            },
+        ]);
+
+        expect(html).toContain('A-');
+        expect(seen[0][0]).toBeNull();
+        expect(seen[0][1]).toEqual({});
+    });
+
     it('test_sortable_header_marks_the_active_column_ascending', () => {
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         client.setQueryData(['items', 'name', 'asc', 1], {

@@ -24,6 +24,7 @@ describe('quantity discount contract', () => {
     it('types the published quote fields', () => {
         const quote = {
             unit_price: '25000.00',
+            charge_multiplier: 10,
             area: 6,
             quantity: 10,
             subtotal: '2250000.00',
@@ -57,6 +58,7 @@ describe('quantity discount contract', () => {
             status: 0,
             pickup_status: 0,
             requires_design: false,
+            design_mode: 'design_service',
             design_status: 2,
             design_approved_at: null,
             priority: 1,

@@ -8,6 +8,7 @@ use App\Models\Attribute;
 use App\Models\AttributeType;
 use App\Models\User;
 use App\Support\BranchScope;
+use App\Support\CatalogNameConflict;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -24,6 +25,8 @@ final class CreateAttribute
      *     price: int|float|string,
      *     cost: int|float|string,
      *     material_id?: string|null,
+     *     pricing_unit?: string|null,
+     *     material_usage_per_unit?: numeric-string|null,
      *     is_active?: bool
      * }  $data
      */
@@ -45,6 +48,12 @@ final class CreateAttribute
             ? ($data['branch_id'] ?? null)
             : BranchScope::writeBranchId($actor, $data['branch_id'] ?? null);
 
+        if (Attribute::query()->where('branch_id', $branchId)->where('name', $data['name'])->exists()) {
+            throw ValidationException::withMessages([
+                'name' => 'Atribut dengan nama ini sudah ada di cabang.',
+            ]);
+        }
+
         $type = AttributeType::where('slug', $data['type'])->first();
 
         if ($type === null || ! $type->is_active) {
@@ -61,6 +70,8 @@ final class CreateAttribute
                 'price' => $data['price'],
                 'cost' => $data['cost'],
                 'material_id' => $data['material_id'] ?? null,
+                'pricing_unit' => ($data['pricing_unit'] ?? null) ?: 'per_pcs',
+                'material_usage_per_unit' => $data['material_usage_per_unit'] ?? null,
                 'is_active' => (bool) ($data['is_active'] ?? true),
             ]));
         } catch (Throwable $exception) {
@@ -69,7 +80,11 @@ final class CreateAttribute
                 'branch_id' => $actor->branch_id,
                 'exception' => $exception->getMessage(),
             ]);
-            throw $exception;
+            CatalogNameConflict::rethrow(
+                $exception,
+                'name',
+                'Nama atribut sudah digunakan di cabang ini.'
+            );
         }
 
         SafeBroadcast::orderUpdated($actor->branch_id, $actor);

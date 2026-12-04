@@ -16,9 +16,12 @@ describe('ProductTiersField', () => {
 
         expect(html).toContain('Tier Jumlah');
         expect(html).toContain('Jumlah minimum');
-        expect(html).toContain('Diskon');
+        expect(html).toContain('Diskon (%)');
+        expect(html).toContain('Persentase 0–100');
         expect(html).toContain('value="50"');
         expect(html).toContain('value="10.00"');
+        expect(html).toContain('min="0"');
+        expect(html).toContain('max="100"');
         expect(html).toContain('Diskon tidak valid');
         expect(html).toContain('>Tambah tier</button>');
         expect(html).toContain('>Hapus tier</button>');

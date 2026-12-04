@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace App\Modules\Catalog\Actions;
 
+use App\Models\Attribute;
 use App\Models\Product;
 use App\Models\ProductQuantityDiscount;
 use App\Models\User;
 use App\Modules\Catalog\Support\ProductComposition;
 use App\Services\AuditLogger;
+use App\Support\CatalogNameConflict;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 final class CopyProduct
@@ -23,10 +26,56 @@ final class CopyProduct
 
     public function execute(Product $source, string $targetBranchId, User $actor): Product
     {
+        if (Product::query()->where('branch_id', $targetBranchId)->where('name', $source->name)->exists()) {
+            throw ValidationException::withMessages([
+                'branch_id' => 'Produk dengan nama ini sudah ada di cabang tujuan.',
+            ]);
+        }
+
+        $sourceAttributes = $source->compatibleAttributes()->get();
+        $remappedIds = [];
+        $missingNames = [];
+
+        foreach ($sourceAttributes as $attribute) {
+            $target = Attribute::query()
+                ->where('branch_id', $targetBranchId)
+                ->where('name', $attribute->name)
+                ->first();
+
+            if ($target === null) {
+                $missingNames[] = $attribute->name;
+
+                continue;
+            }
+
+            $remappedIds[$attribute->name] = $target->id;
+        }
+
+        if ($missingNames !== []) {
+            throw ValidationException::withMessages([
+                'attribute_ids' => 'Atribut tidak ditemukan di cabang tujuan: '.implode(', ', array_unique($missingNames)).'.',
+            ]);
+        }
+
+        $overrides = [];
+        foreach ($source->attributeOverrides as $override) {
+            $attribute = $sourceAttributes->firstWhere('id', $override['attribute_id']);
+
+            if ($attribute === null) {
+                continue;
+            }
+
+            $overrides[] = [
+                'attribute_id' => $remappedIds[$attribute->name],
+                'pricing_unit' => $override['pricing_unit'],
+                'material_usage_per_unit' => $override['material_usage_per_unit'],
+            ];
+        }
+
         $before = array_merge($source->toArray(), $source->auditSnapshot());
 
         try {
-            $product = DB::transaction(function () use ($source, $targetBranchId, $actor, $before): Product {
+            $product = DB::transaction(function () use ($source, $targetBranchId, $actor, $before, $remappedIds, $overrides): Product {
                 $product = Product::create([
                     'name' => $source->name,
                     'branch_id' => $targetBranchId,
@@ -43,7 +92,9 @@ final class CopyProduct
                 $this->composition->sync($product, [
                     'material_ids' => $source->materials()->pluck('materials.id')->all(),
                     'attribute_type_ids' => $source->attributeTypes()->pluck('attribute_type_product.attribute_type_id')->all(),
-                    'attribute_ids' => $source->compatibleAttributes()->pluck('attribute_product.attribute_id')->all(),
+                    'attribute_ids' => array_values($remappedIds),
+                    'attribute_overrides' => $overrides,
+                    'material_yields' => $source->materialYields,
                 ]);
 
                 foreach ($source->quantityDiscounts()->orderBy('min_qty')->get() as $tier) {
@@ -75,7 +126,11 @@ final class CopyProduct
                 'branch_id' => $targetBranchId,
                 'exception' => $exception->getMessage(),
             ]);
-            throw $exception;
+            CatalogNameConflict::rethrow(
+                $exception,
+                'branch_id',
+                'Nama produk sudah digunakan di cabang tujuan.'
+            );
         }
 
         SafeBroadcast::orderUpdated($targetBranchId, $actor);

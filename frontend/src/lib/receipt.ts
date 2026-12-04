@@ -133,9 +133,37 @@ export function attributePriceRows(order: Order): Array<{ label: string; amount:
     }
 
     return breakdown.attributes.map((entry) => ({
-        label: entry.quantity > 1 ? `${entry.name} x ${formatQuantity(entry.quantity)}` : entry.name,
+        label: attributePriceLabel(entry),
         amount: formatMoney(entry.amount),
     }));
+}
+
+function attributePriceLabel(entry: NonNullable<Order['pricing_breakdown']>['attributes'][number]): string {
+    const count = entry.quantity;
+    const suffix = (unit: string) => (count > 1 ? ` x ${formatQuantity(count)} ${unit}` : '');
+
+    switch (entry.pricing_unit) {
+        case 'per_pcs':
+            return `${entry.name}${suffix('pcs')}`;
+        case 'per_sheet':
+            return `${entry.name}${suffix('lembar')}`;
+        case 'per_m2':
+            return entry.multiplier === undefined
+                ? entry.name
+                : `${entry.name} (${formatQuantity(entry.multiplier)} m2)`;
+        case 'flat':
+            return entry.name;
+        default:
+            return count > 1 ? `${entry.name} x ${formatQuantity(count)}` : entry.name;
+    }
+}
+
+export function designFeeRow(order: Order): { label: string; amount: string } | null {
+    const fee = Number(order.pricing_breakdown?.design_fee ?? 0);
+
+    return Number.isFinite(fee) && fee > 0
+        ? { label: 'Jasa desain', amount: formatMoney(fee) }
+        : null;
 }
 
 export function attributeLabelsWithCounts(

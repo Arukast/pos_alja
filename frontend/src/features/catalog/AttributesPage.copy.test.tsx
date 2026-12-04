@@ -97,6 +97,8 @@ const attribute: Attribute = {
     is_active: true,
     branch_id: 'b1',
     branch: { id: 'b1', name: 'Cabang Satu' },
+    pricing_unit: 'per_pcs',
+    material_usage_per_unit: '0.0200',
     material_id: 'm1',
 };
 

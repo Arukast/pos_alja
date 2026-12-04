@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Support\Decimal;
+use Illuminate\Database\Eloquent\Casts\Attribute as EloquentAttribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -12,7 +13,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
+/**
+ * @property-read list<array{attribute_id: string, pricing_unit: string|null, material_usage_per_unit: numeric-string|null}> $attributeOverrides
+ * @property-read list<array{material_id: string, yield_quantity: numeric-string}> $materialYields
+ */
 class Product extends Model
 {
     use HasFactory, HasUuids, SoftDeletes;
@@ -62,6 +68,7 @@ class Product extends Model
     public function materials(): BelongsToMany
     {
         return $this->belongsToMany(Material::class, 'material_product', 'product_id', 'material_id')
+            ->withPivot('yield_quantity')
             ->withTimestamps()
             ->orderBy('materials.name');
     }
@@ -89,7 +96,75 @@ class Product extends Model
             'attribute_product',
             'product_id',
             'attribute_id',
-        )->withTimestamps()->orderBy('attributes.name');
+        )->withPivot(['pricing_unit', 'material_usage_per_unit'])
+            ->whereExists(static function (QueryBuilder $query): void {
+                $query->select('products.id')
+                    ->from('products')
+                    ->whereColumn('products.id', 'attribute_product.product_id')
+                    ->whereColumn('products.branch_id', 'attributes.branch_id');
+            })
+            ->withTimestamps()
+            ->orderBy('attributes.name');
+    }
+
+    /**
+     * @return EloquentAttribute<list<array{attribute_id: string, pricing_unit: string|null, material_usage_per_unit: numeric-string|null}>, never>
+     */
+    public function attributeOverrides(): EloquentAttribute
+    {
+        return EloquentAttribute::get(function (): array {
+            if (! $this->relationLoaded('compatibleAttributes')) {
+                $this->load('compatibleAttributes');
+            }
+
+            $overrides = [];
+            foreach ($this->compatibleAttributes as $attribute) {
+                $unit = $attribute->pivot->getAttribute('pricing_unit');
+                $usage = $attribute->pivot->getAttribute('material_usage_per_unit');
+
+                if ($unit === null && $usage === null) {
+                    continue;
+                }
+
+                $overrides[] = [
+                    'attribute_id' => (string) $attribute->id,
+                    'pricing_unit' => is_string($unit) ? $unit : null,
+                    'material_usage_per_unit' => $usage === null
+                        ? null
+                        : number_format((float) $usage, 4, '.', ''),
+                ];
+            }
+
+            return $overrides;
+        });
+    }
+
+    /**
+     * @return EloquentAttribute<list<array{material_id: string, yield_quantity: numeric-string}>, never>
+     */
+    public function materialYields(): EloquentAttribute
+    {
+        return EloquentAttribute::get(function (): array {
+            if (! $this->relationLoaded('materials')) {
+                $this->load('materials');
+            }
+
+            $yields = [];
+            foreach ($this->materials as $material) {
+                $yield = (float) $material->pivot->getAttribute('yield_quantity');
+
+                if ($yield === 1.0) {
+                    continue;
+                }
+
+                $yields[] = [
+                    'material_id' => (string) $material->id,
+                    'yield_quantity' => number_format($yield, 4, '.', ''),
+                ];
+            }
+
+            return $yields;
+        });
     }
 
     /**

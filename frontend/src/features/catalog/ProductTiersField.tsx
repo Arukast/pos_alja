@@ -54,10 +54,11 @@ export function ProductTiersField({
                     <div className="flex items-end gap-2">
                         <div className="flex-1">
                             <Input
-                                label="Diskon"
+                                label="Diskon (%)"
                                 type="number"
                                 min={0}
                                 max={100}
+                                hint="Persentase 0–100"
                                 value={String(row.discount_percent)}
                                 error={errors[`tiers.${index}.discount_percent`]}
                                 disabled={disabled}
@@ -83,6 +84,12 @@ export function ProductTiersField({
 
 export function productPayload(values: FormValues): Record<string, unknown> {
     const rows = Array.isArray(values.tiers) ? (values.tiers as ProductTierValue[]) : [];
+    const overrides = Array.isArray(values.attribute_overrides)
+        ? (values.attribute_overrides as Array<Record<string, unknown>>)
+        : [];
+    const yields = Array.isArray(values.material_yields)
+        ? (values.material_yields as Array<Record<string, unknown>>)
+        : [];
 
     return {
         name: values.name,
@@ -97,6 +104,26 @@ export function productPayload(values: FormValues): Record<string, unknown> {
         material_ids: Array.isArray(values.material_ids) ? values.material_ids : [],
         attribute_type_ids: Array.isArray(values.attribute_type_ids) ? values.attribute_type_ids : [],
         attribute_ids: Array.isArray(values.attribute_ids) ? values.attribute_ids : [],
+        attribute_overrides: overrides.map((row) => ({
+            attribute_id: String(row.attribute_id),
+            pricing_unit:
+                typeof row.pricing_unit === 'string' && row.pricing_unit !== ''
+                    ? row.pricing_unit
+                    : null,
+            material_usage_per_unit:
+                row.material_usage_per_unit === ''
+                || row.material_usage_per_unit === undefined
+                || row.material_usage_per_unit === null
+                    ? null
+                    : Number(row.material_usage_per_unit),
+        })),
+        material_yields: yields.map((row) => ({
+            material_id: String(row.material_id),
+            yield_quantity:
+                row.yield_quantity === '' || row.yield_quantity === undefined
+                    ? 1
+                    : Number(row.yield_quantity),
+        })),
         tiers: rows.map((row) => ({
             ...(row.id ? { id: String(row.id) } : {}),
             min_qty: Number(row.min_qty),

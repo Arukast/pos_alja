@@ -10,9 +10,11 @@ use App\Models\User;
 use App\Modules\Catalog\Support\ProductComposition;
 use App\Services\AuditLogger;
 use App\Support\BranchScope;
+use App\Support\CatalogNameConflict;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 final class CreateProduct
@@ -36,7 +38,13 @@ final class CreateProduct
 
         $branchId = BranchScope::writeBranchId($actor, $data['branch_id'] ?? null);
 
-        $this->composition->validate($data);
+        if (Product::query()->where('branch_id', $branchId)->where('name', $data['name'])->exists()) {
+            throw ValidationException::withMessages([
+                'name' => 'Produk dengan nama ini sudah ada di cabang.',
+            ]);
+        }
+
+        $this->composition->validate($data, null, $branchId);
 
         try {
             $product = DB::transaction(function () use ($data, $actor, $branchId): Product {
@@ -79,7 +87,11 @@ final class CreateProduct
                 'branch_id' => $actor->branch_id,
                 'exception' => $exception->getMessage(),
             ]);
-            throw $exception;
+            CatalogNameConflict::rethrow(
+                $exception,
+                'name',
+                'Nama produk sudah digunakan di cabang ini.'
+            );
         }
 
         SafeBroadcast::orderUpdated($actor->branch_id, $actor);

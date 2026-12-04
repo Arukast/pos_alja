@@ -92,6 +92,8 @@ class AttributeMaterialLinkApiTest extends TestCase
         $this->assertNotNull($row);
         $this->assertArrayHasKey('material_id', $row);
         $this->assertSame($this->material->id, $row['material_id']);
+        $this->assertSame('per_pcs', $row['pricing_unit']);
+        $this->assertArrayNotHasKey('material_usage_per_unit', $row);
         $this->assertArrayNotHasKey('cost', $row);
         $this->assertArrayNotHasKey('profit', $row);
     }
