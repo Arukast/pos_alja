@@ -27,6 +27,7 @@ use App\Services\AuditLogger;
 use App\Services\QuotePricingService;
 use App\Support\AttributeTypeBackfill;
 use App\Support\Decimal;
+use App\Support\MaterialPricing;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -649,6 +650,7 @@ class HugeDatasetSeeder extends Seeder
                                             'designer_id' => $designer->id,
                                             'operator_id' => $operator->id ?? null,
                                             'quantity' => 1 + $simulation->random()->int(0, 2),
+                                            'unit_cost' => Decimal::money(MaterialPricing::effective($material->id, $branch->id, true)['cost']),
                                             'dimensions' => $material->dimensions,
                                             'notes' => 'Cetakan gagal, warna tidak presisi',
                                         ]

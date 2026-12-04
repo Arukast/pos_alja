@@ -16,9 +16,9 @@ use App\Modules\Reporting\Queries\GrossRevenueQuery;
 use App\Modules\Reporting\Queries\NetProfitQuery;
 use App\Modules\Reporting\Support\ExcelReportExporter;
 use App\Modules\Reporting\Support\PdfReportExporter;
+use App\Modules\Reporting\Support\WasteCost;
 use App\Services\AuditLogger;
 use App\Support\Decimal;
-use App\Support\MaterialPricing;
 use DateTimeInterface;
 use Illuminate\Http\Response;
 use Illuminate\Support\Str;
@@ -189,11 +189,7 @@ final class ExportReport
             $waste->material->unit ?? '-',
             (string) $waste->quantity,
             $waste->operator->name ?? '-',
-            Decimal::money(
-                $waste->material === null
-                    ? 0.0
-                    : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id)['cost']
-            ),
+            Decimal::money(WasteCost::for($waste)),
         ])->values()->all();
 
         return [
@@ -250,11 +246,7 @@ final class ExportReport
             $waste->material->name ?? '-',
             (string) $waste->quantity,
             $waste->operator->name ?? '-',
-            Decimal::money(
-                $waste->material === null
-                    ? 0.0
-                    : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id)['cost']
-            ),
+            Decimal::money(WasteCost::for($waste)),
         ])->values()->all();
 
         return [

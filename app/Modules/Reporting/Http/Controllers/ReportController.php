@@ -18,6 +18,7 @@ use App\Modules\Reporting\Queries\GrossRevenueQuery;
 use App\Modules\Reporting\Queries\LeaderboardQuery;
 use App\Modules\Reporting\Queries\NetProfitQuery;
 use App\Modules\Reporting\Queries\SparklineQuery;
+use App\Modules\Reporting\Support\WasteCost;
 use App\Modules\Sales\Http\Resources\ExpenseResource;
 use App\Modules\Sales\Http\Resources\InvoiceResource;
 use App\Support\Decimal;
@@ -165,11 +166,7 @@ final class ReportController extends Controller
                 ),
             ] : null,
             'quantity' => $waste->quantity,
-            'wasted_cost' => Decimal::money(
-                $waste->material === null
-                    ? 0.0
-                    : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id)['cost']
-            ),
+            'wasted_cost' => Decimal::money(WasteCost::for($waste)),
             'logged_at' => $waste->logged_at,
             'operator' => $waste->operator?->name,
         ])->values()->all();

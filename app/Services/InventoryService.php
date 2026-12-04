@@ -10,6 +10,8 @@ use App\Models\MaterialBranchStock;
 use App\Models\StockLedger;
 use App\Models\User;
 use App\Models\WastedMaterial;
+use App\Support\Decimal;
+use App\Support\MaterialPricing;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -267,6 +269,12 @@ class InventoryService
                 $notes = $params['notes'] ?? 'Print failure';
                 $actor = ($params['actor'] ?? null) instanceof User ? $params['actor'] : null;
 
+                $unitCost = MaterialPricing::effective(
+                    (string) $materialId,
+                    $branchId,
+                    includeTrashed: true
+                )['cost'];
+
                 $waste = WastedMaterial::create([
                     'id' => (string) Str::uuid(),
                     'branch_id' => $branchId,
@@ -276,6 +284,7 @@ class InventoryService
                     'designer_id' => $designerId,
                     'operator_id' => $operatorId,
                     'quantity' => $quantity,
+                    'unit_cost' => Decimal::money($unitCost),
                     'dimensions' => $dimensions,
                     'notes' => $notes,
                 ]);
