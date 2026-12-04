@@ -15,6 +15,7 @@ use App\Modules\Production\Http\Requests\FailProductionRequest;
 use App\Modules\Production\Http\Resources\ProductionQueueResource;
 use App\Modules\Production\Queries\ProductionQueue;
 use App\Modules\Production\Queries\WasteByUnit;
+use App\Rules\BranchFilter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -36,14 +37,14 @@ final class ProductionController extends Controller
         Gate::authorize('viewQueue', Order::class);
 
         $validated = $request->validate([
+            'branch_id' => ['sometimes', 'nullable', 'string', new BranchFilter($actor)],
             'status' => ['nullable', 'integer', 'in:0,1,3'],
             'search' => ['nullable', 'string', 'max:255'],
             'blocked' => ['nullable', 'boolean'],
         ]);
-        $branchId = $request->query('branch_id');
 
         return ProductionQueueResource::collection($queue->paginate($actor, [
-            'branch_id' => is_string($branchId) ? $branchId : null,
+            'branch_id' => $validated['branch_id'] ?? null,
             'status' => isset($validated['status']) ? (int) $validated['status'] : null,
             'search' => $validated['search'] ?? null,
             'sort' => $request->query('sort'),
