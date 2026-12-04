@@ -119,7 +119,7 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('role', 'owner')
             ->assertJsonPath('period', 'daily')
             ->assertJsonStructure([
-                'finance' => ['gross_revenue', 'total_cost', 'net_profit', 'expenses', 'receivables'],
+                'finance' => ['revenue', 'cash_collected', 'total_cost', 'net_profit', 'expenses', 'receivables'],
                 'order_count',
                 'production' => ['queued', 'processing', 'completed', 'failed'],
                 'sparkline' => ['points', 'labels'],
@@ -131,7 +131,7 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('role', 'manager')
             ->assertJsonPath('period', 'daily')
             ->assertJsonStructure([
-                'finance' => ['gross_revenue', 'expenses', 'receivables'],
+                'finance' => ['revenue', 'cash_collected', 'expenses', 'receivables'],
                 'order_count',
                 'production' => ['queued', 'processing', 'completed', 'failed'],
                 'counts',
@@ -296,7 +296,8 @@ class ReportApiTest extends TestCase
             ->getJson('/api/v1/dashboard')
             ->assertOk()
             ->assertJsonPath('period', 'daily')
-            ->assertJsonPath('finance.gross_revenue', '100000.00')
+            ->assertJsonPath('finance.revenue', '200000.00')
+            ->assertJsonPath('finance.cash_collected', '100000.00')
             ->assertJsonPath('finance.expenses', '10000.00')
             ->assertJsonPath('finance.receivables', '25000.00')
             ->assertJsonPath('order_count', 4)
@@ -428,7 +429,8 @@ class ReportApiTest extends TestCase
         $response = $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/net-profit?branch_id='.$this->branchOne->id.'&start_date='.now()->toDateString().'&end_date='.now()->toDateString())
             ->assertOk()
-            ->assertJsonPath('gross_revenue', '100000.00')
+            ->assertJsonPath('revenue', '100000.00')
+            ->assertJsonPath('cash_collected', '100000.00')
             ->assertJsonPath('total_hpp', '80000.00')
             ->assertJsonPath('expenses_total', '10000.00')
             ->assertJsonPath('net_profit', '10000.00');
@@ -566,6 +568,83 @@ class ReportApiTest extends TestCase
             ->getJson('/api/v1/reports/sparkline?period=monthly')
             ->assertOk()
             ->assertJsonCount(4, 'points');
+    }
+
+    public function test_sparkline_last_bucket_matches_net_profit_including_expenses_and_waste(): void
+    {
+        $branch = $this->branch('Branch Sparkline');
+        $designer = $this->user('designer', $branch);
+
+        $invoice = $this->invoice($branch, $designer);
+        $this->payment($invoice, $branch, 40000, 'Cash');
+
+        Expense::create([
+            'branch_id' => $branch->id,
+            'incurred_at' => now()->toDateString(),
+            'amount' => 5000,
+            'description' => 'Sticker paper',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Supplies',
+            'payment_method' => 'Cash',
+        ]);
+
+        WastedMaterial::create([
+            'branch_id' => $branch->id,
+            'logged_at' => now(),
+            'material_id' => $this->material->id,
+            'designer_id' => $designer->id,
+            'operator_id' => $this->production->id,
+            'quantity' => 2,
+            'notes' => 'Failed print',
+        ]);
+
+        $today = now()->toDateString();
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/net-profit?branch_id={$branch->id}&start_date={$today}&end_date={$today}")
+            ->assertOk()
+            ->assertJsonPath('revenue', '100000.00')
+            ->assertJsonPath('cash_collected', '40000.00')
+            ->assertJsonPath('total_hpp', '80000.00')
+            ->assertJsonPath('expenses_total', '5000.00')
+            ->assertJsonPath('net_profit', '15000.00');
+
+        $weekly = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/sparkline?period=weekly&branch_id={$branch->id}")
+            ->assertOk()
+            ->assertJsonCount(7, 'points');
+
+        $this->assertEqualsWithDelta(15000.0, $weekly->json('points.6'), 0.001);
+
+        $voided = Expense::create([
+            'branch_id' => $branch->id,
+            'incurred_at' => now()->toDateString(),
+            'amount' => 7000,
+            'description' => 'Salah input',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Rent',
+            'payment_method' => 'Cash',
+        ]);
+        $voided->voided_at = now();
+        $voided->voided_by = $this->owner->id;
+        $voided->void_reason = 'Salah input nominal';
+        $voided->save();
+
+        $weeklyAfter = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/sparkline?period=weekly&branch_id={$branch->id}")
+            ->assertOk();
+
+        $this->assertEqualsWithDelta(15000.0, $weeklyAfter->json('points.6'), 0.001);
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/sparkline?period=monthly&branch_id={$branch->id}")
+            ->assertOk()
+            ->assertJsonCount(4, 'points');
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/sparkline?period=daily&branch_id={$branch->id}")
+            ->assertOk()
+            ->assertJsonCount(6, 'points');
     }
 
     public function test_sparkline_labels_are_in_indonesian(): void

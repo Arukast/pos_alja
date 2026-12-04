@@ -77,7 +77,7 @@ final class SettleInvoice
             if ($discount > 0) {
                 $locked->discount = round((float) $locked->discount + $discount, 2);
                 $locked->grand_total = round(max(0, (float) $locked->grand_total - $discount), 2);
-                $locked->total_profit = round(max(0, (float) $locked->total_profit - $discount), 2);
+                $locked->total_profit = round((float) $locked->total_profit - $discount, 2);
                 $locked->save();
             }
 

@@ -61,7 +61,8 @@ final class DashboardQuery
             'role' => 'owner',
             'period' => $period,
             'finance' => [
-                'gross_revenue' => Decimal::money($finance['gross_revenue']),
+                'revenue' => Decimal::money($finance['revenue']),
+                'cash_collected' => Decimal::money($finance['cash_collected']),
                 'total_cost' => Decimal::money($finance['total_hpp']),
                 'net_profit' => Decimal::money($finance['net_profit']),
                 'expenses' => Decimal::money($finance['expenses_total']),
@@ -83,7 +84,7 @@ final class DashboardQuery
         $range = $this->range($period);
 
         $finance = $branchId === null
-            ? ['gross_revenue' => 0.0, 'expenses_total' => 0.0]
+            ? ['revenue' => 0.0, 'cash_collected' => 0.0, 'expenses_total' => 0.0]
             : $this->netProfit->get($branchId, $range['start'], $range['end']);
 
         $orders = $branchId === null
@@ -133,7 +134,8 @@ final class DashboardQuery
             'role' => 'manager',
             'period' => $period,
             'finance' => [
-                'gross_revenue' => Decimal::money($finance['gross_revenue']),
+                'revenue' => Decimal::money($finance['revenue']),
+                'cash_collected' => Decimal::money($finance['cash_collected']),
                 'expenses' => Decimal::money($finance['expenses_total']),
                 'receivables' => $branchId === null ? '0.00' : $this->receivables($branchId),
             ],

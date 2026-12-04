@@ -253,7 +253,8 @@ final class ExportReport
             'summary' => [
                 ['Laba Bersih', Decimal::money($data['net_profit'])],
                 ['Margin Laba', number_format($data['margin_rate'], 2, '.', '').'%'],
-                ['Pendapatan Bruto', Decimal::money($data['gross_revenue'])],
+                ['Pendapatan Akrual', Decimal::money($data['revenue'])],
+                ['Kas Diterima', Decimal::money($data['cash_collected'])],
                 ['Total HPP', Decimal::money($data['total_hpp'])],
                 ['Pengeluaran', Decimal::money($data['expenses_total'])],
             ],

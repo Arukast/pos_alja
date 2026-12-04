@@ -73,7 +73,8 @@ class ReportCancelledInvoiceApiTest extends TestCase
         $netProfit = $this->actingAs($this->owner)
             ->getJson("/api/v1/reports/net-profit?{$range}")
             ->assertOk()
-            ->assertJsonPath('gross_revenue', '100000.00')
+            ->assertJsonPath('revenue', '100000.00')
+            ->assertJsonPath('cash_collected', '100000.00')
             ->assertJsonPath('total_hpp', '60000.00')
             ->assertJsonPath('expenses_total', '0.00')
             ->assertJsonPath('net_profit', '40000.00');

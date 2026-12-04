@@ -77,7 +77,8 @@ final class ReportController extends Controller
 
         return response()->json([
             'net_profit' => Decimal::money($data['net_profit']),
-            'gross_revenue' => Decimal::money($data['gross_revenue']),
+            'revenue' => Decimal::money($data['revenue']),
+            'cash_collected' => Decimal::money($data['cash_collected']),
             'total_hpp' => Decimal::money($data['total_hpp']),
             'expenses_total' => Decimal::money($data['expenses_total']),
             'margin_rate' => round($data['margin_rate'], 2),
