@@ -100,7 +100,7 @@ final class UpdateProduct
 
                 $this->audit->record(
                     $actor,
-                    'UPDATE',
+                    AuditLogger::UPDATE,
                     "Memperbarui produk: {$product->name}",
                     $product,
                     [

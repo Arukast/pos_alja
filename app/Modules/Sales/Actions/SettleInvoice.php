@@ -100,7 +100,7 @@ final class SettleInvoice
 
             $this->audit->record(
                 $cashier,
-                'PAYMENT',
+                AuditLogger::PAYMENT,
                 'Melunasi invoice '.$locked->invoice_number,
                 $payment ?? $locked,
                 [
