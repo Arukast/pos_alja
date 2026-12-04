@@ -1248,6 +1248,52 @@ class CreateInvoiceApiTest extends TestCase
             ->assertJsonValidationErrors('items.0.material_id');
     }
 
+    public function test_invoice_creation_rejects_product_from_another_branch(): void
+    {
+        $foreignProduct = Product::forceCreate([
+            'branch_id' => $this->branchTwo->id,
+            'name' => 'Other Branch Banner',
+            'selling_unit' => 'm2',
+            'product_category_id' => $this->product->product_category_id,
+        ]);
+
+        $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item(['product_id' => $foreignProduct->id])],
+            ]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['items.0.product_id' => 'Produk tidak tersedia di cabang ini.']);
+    }
+
+    public function test_invoice_item_update_rejects_product_from_another_branch(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload())
+            ->assertCreated();
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+        $beforeTotal = (string) Invoice::query()->findOrFail($invoiceId)->grand_total;
+
+        $foreignProduct = Product::forceCreate([
+            'branch_id' => $this->branchTwo->id,
+            'name' => 'Other Branch Banner',
+            'selling_unit' => 'm2',
+            'product_category_id' => $this->product->product_category_id,
+        ]);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item([
+                    'id' => $orderId,
+                    'product_id' => $foreignProduct->id,
+                ])],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['items.0.product_id' => 'Produk tidak tersedia di cabang ini.']);
+
+        $this->assertSame($beforeTotal, (string) Invoice::query()->findOrFail($invoiceId)->grand_total);
+    }
+
     public function test_create_invoice_writes_full_line_snapshot_and_ignores_client_money(): void
     {
         $this->branchOne->update(['settings' => ['reseller_discount_percent' => 10]]);

@@ -116,6 +116,14 @@ final class UpdateInvoiceItems
                     $material = Material::query()->withTrashed()->findOrFail($materialId);
                 }
 
+                $product = Product::query()->find($item['product_id']);
+
+                if (! $product instanceof Product || $product->branch_id !== $branchId) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.product_id" => 'Produk tidak tersedia di cabang ini.',
+                    ]);
+                }
+
                 $selectedAttributes = is_array($item['selected_attributes'] ?? null)
                     ? array_values($item['selected_attributes'])
                     : [];
@@ -230,19 +238,16 @@ final class UpdateInvoiceItems
                     ]);
                 }
 
-                // The quote already validated the product; only a changed line needs its design flag.
-                $product = $unchanged ? null : Product::query()->findOrFail($item['product_id']);
-
                 if ($designModeSupplied) {
                     $designMode = (string) $item['design_mode'];
                 } elseif ($unchanged) {
                     $designMode = $storedDesignMode;
                 } else {
-                    $designMode = (bool) $product?->requires_design ? 'design_service' : 'file_ready';
+                    $designMode = (bool) $product->requires_design ? 'design_service' : 'file_ready';
                 }
 
                 if (! in_array($designMode, ['file_ready', 'design_service'], true)) {
-                    $designMode = (bool) $product?->requires_design ? 'design_service' : 'file_ready';
+                    $designMode = (bool) $product->requires_design ? 'design_service' : 'file_ready';
                 }
 
                 if ($designMode === 'file_ready') {

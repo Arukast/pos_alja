@@ -81,6 +81,13 @@ final class CreateInvoice
 
             foreach ($data['items'] as $index => $item) {
                 $product = Product::query()->with(['category'])->findOrFail($item['product_id']);
+
+                if ($product->branch_id !== $branchId) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.product_id" => 'Produk tidak tersedia di cabang ini.',
+                    ]);
+                }
+
                 $materialId = $item['material_id'] ?? null;
 
                 if ($materialId !== null) {
