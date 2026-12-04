@@ -35,6 +35,18 @@ final class UpdateDesignStatus
                 ]);
             }
 
+            if ($locked->invoice === null || (int) $locked->invoice->status === 3) {
+                throw ValidationException::withMessages([
+                    'invoice' => 'Invoice pesanan ini sudah dibatalkan.',
+                ]);
+            }
+
+            if (in_array((int) $locked->status, [2, 3, 4], true)) {
+                throw ValidationException::withMessages([
+                    'status' => 'Pesanan ini tidak dapat diubah status desainnya pada status ini.',
+                ]);
+            }
+
             $current = (int) $locked->design_status;
             $backward = $status < $current;
             $beforeDesignerId = $locked->designer_id;
