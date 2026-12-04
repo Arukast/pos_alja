@@ -42,6 +42,16 @@ final class FailProduction
             $statusBefore = $locked->status;
             $operatorBefore = $locked->operator_id;
 
+            // PostgreSQL rejects FOR UPDATE on a grouped aggregate, so lock the
+            // matching rows first (SQLite treats this as a no-op).
+            DB::table('stock_ledgers')
+                ->where('reference_type', 'order')
+                ->where('reference_id', $locked->id)
+                ->whereIn('type', ['usage', 'usage_reversal'])
+                ->select('id')
+                ->lockForUpdate()
+                ->get();
+
             $netUsages = DB::table('stock_ledgers')
                 ->where('reference_type', 'order')
                 ->where('reference_id', $locked->id)
@@ -54,7 +64,6 @@ final class FailProduction
                 ->groupBy('branch_id', 'material_id')
                 ->orderBy('material_id')
                 ->orderBy('branch_id')
-                ->lockForUpdate()
                 ->get();
 
             $materialUsage = [];
