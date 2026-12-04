@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+
+import { invoiceItemPreviewRequest } from './quotePreview';
+
+describe('invoiceItemPreviewRequest', () => {
+    it('builds a numeric quote request and omits an empty dimension', () => {
+        const request = invoiceItemPreviewRequest(
+            {
+                product_id: 'p-1',
+                material_id: 'm-1',
+                selected_attributes: ['a-1'],
+                quantity: '2',
+                width: '1.5',
+                length: '',
+            },
+            { 'a-1': 2 },
+            'Reseller'
+        );
+
+        expect(request).toEqual({
+            product_id: 'p-1',
+            material_id: 'm-1',
+            selected_attributes: ['a-1'],
+            attribute_quantities: { 'a-1': 2 },
+            quantity: 2,
+            width: 1.5,
+            length: undefined,
+            customer_type: 'Reseller',
+        });
+        expect(request.quantity).toBe(2);
+        expect(request.width).toBe(1.5);
+        expect(request.length).toBeUndefined();
+        expect(request.customer_type).toBe('Reseller');
+    });
+
+    it('keeps the design fee out of the quote request', () => {
+        const request = invoiceItemPreviewRequest(
+            {
+                product_id: 'p-1',
+                material_id: null,
+                selected_attributes: [],
+                quantity: '1',
+                width: '1',
+                length: '1',
+                design_mode: 'design_service',
+                design_fee: '25000',
+            },
+            {},
+            'Reguler'
+        );
+
+        expect('design_fee' in request).toBe(false);
+        expect(JSON.stringify(request)).not.toContain('design_fee');
+        expect(JSON.stringify(request)).not.toContain('design_mode');
+    });
+});
