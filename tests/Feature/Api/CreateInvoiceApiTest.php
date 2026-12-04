@@ -1677,6 +1677,30 @@ class CreateInvoiceApiTest extends TestCase
         $this->assertNull($fresh->design_approved_at);
     }
 
+    public function test_non_claimant_designer_cannot_change_file_name_notes_or_priority_on_a_claimed_line(): void
+    {
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId] = $this->claimedInvoice();
+        $otherDesigner = $this->user('designer', $this->branchOne);
+
+        foreach ([
+            ['file_name' => 'other.pdf'],
+            ['notes' => 'other'],
+            ['priority' => 2],
+        ] as $payload) {
+            $this->actingAs($otherDesigner)
+                ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                    'items' => [$this->item(['id' => $orderId] + $payload)],
+                ])
+                ->assertStatus(409)
+                ->assertJsonPath('message', 'Desain sudah diambil oleh '.$this->designer->name.'.');
+
+            $fresh = Order::query()->findOrFail($orderId);
+            $this->assertSame('banner.pdf', $fresh->file_name);
+            $this->assertSame('Test item', $fresh->notes);
+            $this->assertSame(1, (int) $fresh->priority);
+        }
+    }
+
     public function test_invoice_creation_adds_design_fee_and_keeps_it_out_of_production_responses(): void
     {
         $created = $this->actingAs($this->designer)

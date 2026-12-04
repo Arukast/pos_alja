@@ -507,7 +507,7 @@ sequenceDiagram
 
     U->>SPA: Change the priority of one order
     SPA->>API: PATCH /api/v1/orders/{id}/priority (integer 1-3)
-    API->>Policy: updatePriority: owner any branch, manager/designer own branch
+    API->>Policy: updatePriority: owner any branch; manager own branch; designer own branch and unclaimed or own claim
     alt Priority outside 1-3, or role/branch not allowed
         API-->>SPA: 422 or 403
     else Valid

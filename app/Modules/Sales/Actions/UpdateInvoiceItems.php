@@ -170,6 +170,9 @@ final class UpdateInvoiceItems
                     && $this->normalizeAttributeSet($existingOrder->selected_attributes)
                         === $this->normalizeAttributeSet($selectedAttributes)
                     && $existingQuantities === $quantities
+                    && $this->normalizeText($existingOrder->file_name) === $this->normalizeText($item['file_name'] ?? null)
+                    && $this->normalizeText($existingOrder->notes) === $this->normalizeText($item['notes'] ?? null)
+                    && (int) $existingOrder->priority === (array_key_exists('priority', $item) ? (int) $item['priority'] : (int) $existingOrder->priority)
                     && $suppliedDesignMode === $storedDesignMode
                     && $suppliedDesignFee === $storedDesignFee;
 
