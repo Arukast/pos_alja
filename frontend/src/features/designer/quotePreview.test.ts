@@ -33,6 +33,23 @@ describe('invoiceItemPreviewRequest', () => {
         expect(request.customer_type).toBe('Reseller');
     });
 
+    it('drops stale attribute counts no longer in the selection', () => {
+        const request = invoiceItemPreviewRequest(
+            {
+                product_id: 'p-1',
+                material_id: 'm-1',
+                selected_attributes: ['attr-b-uuid'],
+                quantity: '1',
+                width: '1',
+                length: '1',
+            },
+            { 'attr-a-uuid': 3, 'ATTR-B-UUID': 2 },
+            'Reguler'
+        );
+
+        expect(request.attribute_quantities).toEqual({ 'ATTR-B-UUID': 2 });
+    });
+
     it('keeps the design fee out of the quote request', () => {
         const request = invoiceItemPreviewRequest(
             {

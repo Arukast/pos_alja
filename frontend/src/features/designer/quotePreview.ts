@@ -34,11 +34,15 @@ export function invoiceItemPreviewRequest(
     attributeQuantities: Record<string, number>,
     customerType: string
 ): QuoteRequest {
+    const selectedIds = new Set(line.selected_attributes.map((id) => id.toLowerCase()));
+
     return {
         product_id: line.product_id,
         material_id: line.material_id,
         selected_attributes: line.selected_attributes,
-        attribute_quantities: attributeQuantities,
+        attribute_quantities: Object.fromEntries(
+            Object.entries(attributeQuantities).filter(([id]) => selectedIds.has(id.toLowerCase()))
+        ),
         quantity: Number(line.quantity),
         width: Number(line.width) > 0 ? Number(line.width) : undefined,
         length: Number(line.length) > 0 ? Number(line.length) : undefined,
