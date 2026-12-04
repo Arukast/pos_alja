@@ -599,6 +599,21 @@ class DesignQueueApiTest extends TestCase
             ->assertJsonPath('data.0.design_mode', 'design_service');
     }
 
+    public function test_status_2_excludes_file_ready_orders_even_when_requires_design_is_true(): void
+    {
+        $fileReady = $this->order($this->invoice($this->branchOne, 'INV-QUEUE-FILE-READY-APPROVED'), 2, true);
+        $fileReady->update(['design_mode' => 'file_ready']);
+
+        $service = $this->order($this->invoice($this->branchOne, 'INV-QUEUE-SERVICE-APPROVED'), 2, true);
+        $service->update(['design_mode' => 'design_service']);
+
+        $response = $this->actingAs($this->designer)
+            ->getJson('/api/v1/design/queue?status=2')
+            ->assertOk();
+
+        $this->assertSame([$service->id], $this->ids($response->json('data')));
+    }
+
     /**
      * @param  list<array<string, mixed>>  $rows
      * @return list<string>
