@@ -38,7 +38,7 @@ final class BaseCostQuery
         $wastedCost = $wastedMaterials->sum(
             fn (WastedMaterial $waste): float => $waste->material === null
                 ? 0.0
-                : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id)['cost']
+                : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id, true)['cost']
         );
 
         return [

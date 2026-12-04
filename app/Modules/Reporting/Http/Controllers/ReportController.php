@@ -164,14 +164,14 @@ final class ReportController extends Controller
                 'name' => $waste->material->name,
                 'unit' => $waste->material->unit,
                 'cost' => Decimal::money(
-                    MaterialPricing::effective((string) $waste->material_id, $waste->branch_id)['cost']
+                    MaterialPricing::effective((string) $waste->material_id, $waste->branch_id, true)['cost']
                 ),
             ] : null,
             'quantity' => $waste->quantity,
             'wasted_cost' => Decimal::money(
                 $waste->material === null
                     ? 0.0
-                    : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id)['cost']
+                    : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id, true)['cost']
             ),
             'logged_at' => $waste->logged_at,
             'operator' => $waste->operator?->name,
