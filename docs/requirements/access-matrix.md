@@ -42,7 +42,7 @@
 | Down payments/settlements | no | no | own branch | no | no |
 | Pickup | no | no | own branch | no | no |
 | Production start/complete/fail/reopen | no | no | no | no | own branch; status-gated; no-material start only for a `requires_material=false` product (C1), no new write permission |
-| Production queue read | all | own branch | own branch | own branch | own branch |
+| Production queue read | all | own branch (403 when branchless) | own branch (403 when branchless) | own branch (403 when branchless) | own branch (403 when branchless) |
 | Waste logging | no | no | no | no | own branch; status 0, 1, or 3 |
 | Purchases | create/read all | create/read own branch | no | no | no |
 | Stock adjustment | all | own branch | no | no | no |
@@ -109,7 +109,7 @@
 42. Attributes are branch-scoped and there are no global rows. `attributes.branch_id` is NOT NULL; an Owner create must name a branch, a Manager create is forced to their own branch, `branch_id` is not accepted on update, and an explicit other branch is 403. A duplicate `(branch_id, name)` returns 422 `Atribut dengan nama ini sudah ada di cabang.` (product: `Produk dengan nama ini sudah ada di cabang.`) from the pre-check or the partial unique index; a soft-deleted row does not reserve the name. Products are likewise unique per `(branch_id, name)` while not soft-deleted.
 43. `design_mode` and `design_fee` are order-line fields written by the Designer on create and pre-production edit in their own branch; owner and manager only read them, and no role can set them from another branch. `design_fee` is sell-side money: it follows the existing rules (owner/manager any branch, designer own branch, cashier only on the receipt together with the per-line `unit_price`/`subtotal`, production never). `file_ready` lines store `0.00` and never enter the design queue.
 44. Pricing-unit and yield configuration is catalog write access, not order access: Owner may write `attributes.pricing_unit`/`material_usage_per_unit`, the per-product `attribute_product` overrides, and `material_product.yield_quantity` in any branch; a Manager may write only own-branch rows/products. Designers read the effective `pricing_unit` through quote options and never the override rows or any cost; cashier and production read none of these master fields. No new money visibility is introduced: `cost` remains Owner/Manager only.
-45. Production money redaction is unchanged by the catalog/pricing change. `GET /invoices/{invoice}/ticket`, every production list, and every production write omit price, cost, profit, discount, receivable, design fee, and payment fields; the design queue's `design_fee` is visible only to the owner, manager, and designer roles that can read that queue, and the 80 mm receipt remains denied to production.
+45. Production money redaction is unchanged by the catalog/pricing change. `GET /invoices/{invoice}/ticket`, every production list, and every production write omit price, cost, profit, discount, receivable, design fee, and payment fields; the design queue's `design_fee` is visible only to the owner, manager, and designer roles that can read that queue, and the 80 mm receipt remains denied to production. `AttributeResource` omits `price` for production and `BranchResource` omits `reseller_discount_percent` for production; a branchless non-owner gets 403 on `/production/queue` and `/production/summary`, while the owner keeps all-branch queue read and `viewSummary` stays production-only.
 
 ## Revision Note
 

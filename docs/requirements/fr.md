@@ -88,7 +88,7 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
   - Five roles are enforced: owner, manager, cashier, designer, production.
   - Branch-bound users cannot read or mutate another branch's data.
   - Unauthorized actions return HTTP 403.
-  - Production users do not see price, cost, or profit amounts.
+  - Production users do not see price, cost, or profit amounts. `AttributeResource` omits `price` for production and `BranchResource` omits `reseller_discount_percent` for production.
   - The role and branch scope are derived server-side, never from a client-writable field.
 - **Traceability:** NFR5, NFR9, PB-08.
 
@@ -381,7 +381,7 @@ Sprint Review 1 Sales acceptance, superseded in part by the customer-management 
   - Reports include gross revenue, base cost, net profit, expenses, and margin.
   - Period: daily, weekly, monthly, and custom range.
   - Owner may view all branches or one branch; manager is branch-scoped.
-  - Values reconcile with payments, invoices, waste, and expenses.
+  - Values reconcile with payments, invoices, waste, and expenses. Waste against a soft-deleted material still resolves its identity and unit and is valued at the current `MaterialPricing::effective` cost; only a genuinely missing material row contributes zero.
 - **Traceability:** NFR1, NFR2, NFR3, PB-09.
 - **Implementation note (PB-09, 2026-11-27):**
   - `ReportPolicy::viewFinancialReports` and `ReportFilterRequest` open `/reports/gross-revenue`, `/reports/base-cost`, `/reports/net-profit`, and `/reports/expenses` to both Owner (`branch_id=all` or single branch) and Branch Manager (own branch only; `403` when branchless or targeting `all`/another branch). `/reports/sparkline` remains Owner-only.
