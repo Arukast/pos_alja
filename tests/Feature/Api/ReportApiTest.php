@@ -657,6 +657,41 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('counts.product_quantity_discounts', 1);
     }
 
+    public function test_branchless_manager_is_denied_the_leaderboard(): void
+    {
+        $this->actingAs($this->user('manager', null))
+            ->getJson('/api/v1/reports/designer-leaderboard')
+            ->assertForbidden();
+    }
+
+    public function test_manager_leaderboard_rejects_foreign_or_all_branch_filters(): void
+    {
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard?branch_id=all')
+            ->assertForbidden();
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard?branch_id='.$this->branchTwo->id)
+            ->assertForbidden();
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard?branch_id='.$this->branchOne->id)
+            ->assertOk();
+    }
+
+    public function test_manager_leaderboard_rejects_malformed_or_unknown_branch_ids(): void
+    {
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard?branch_id=not-a-uuid')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard?branch_id='.(string) Str::uuid())
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+    }
+
     private function invoice(
         Branch $branch,
         User $designer,
