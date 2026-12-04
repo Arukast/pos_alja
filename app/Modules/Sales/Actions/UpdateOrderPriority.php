@@ -42,7 +42,7 @@ final class UpdateOrderPriority
             $locked->priority = $priority;
             $locked->save();
 
-            $branchId = $locked->invoice?->branch_id;
+            $branchId = $locked->invoice->branch_id;
 
             $this->audit->record(
                 $actor,
