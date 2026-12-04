@@ -10,10 +10,13 @@ use App\Models\Invoice;
 use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\Order;
+use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\StockLedger;
 use App\Models\User;
 use App\Models\WastedMaterial;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 use Tests\Traits\CreatesBranchesAndUsers;
 
@@ -642,6 +645,116 @@ class ProductionApiTest extends TestCase
         $this->assertEquals(9, $descending);
     }
 
+    public function test_main_m2_material_deducts_area_times_quantity_divided_by_yield(): void
+    {
+        $product = $this->product('Yield Banner', 'm2');
+        $product->materials()->sync([$this->materialOne->id => ['yield_quantity' => '2.0000']]);
+
+        $order = $this->order($this->invoiceOne(), 0, [
+            'product_id' => $product->id,
+            'material_id' => $this->materialOne->id,
+            'area' => 2,
+            'quantity' => 3,
+        ]);
+
+        $this->startOrder($order)->assertOk();
+
+        $this->assertSame(7.0, $this->stock($this->materialOne));
+        $this->assertEquals(3, (float) StockLedger::query()
+            ->where('material_id', $this->materialOne->id)
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage')
+            ->value('used_stock'));
+    }
+
+    public function test_pcs_product_with_m2_material_deducts_quantity_divided_by_yield(): void
+    {
+        $product = $this->product('Yield X Banner', 'pcs');
+        $product->materials()->sync([$this->materialOne->id => ['yield_quantity' => '2.0000']]);
+
+        $order = $this->order($this->invoiceOne(), 0, [
+            'product_id' => $product->id,
+            'material_id' => $this->materialOne->id,
+            'area' => 0,
+            'quantity' => 2,
+        ]);
+
+        $this->startOrder($order)->assertOk();
+
+        $this->assertSame(9.0, $this->stock($this->materialOne));
+        $this->assertEquals(1, (float) StockLedger::query()
+            ->where('material_id', $this->materialOne->id)
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage')
+            ->value('used_stock'));
+    }
+
+    public function test_non_positive_yield_falls_back_to_one(): void
+    {
+        $product = $this->product('Zero Yield Banner', 'm2');
+        $product->materials()->sync([$this->materialOne->id => ['yield_quantity' => '0']]);
+
+        $order = $this->order($this->invoiceOne(), 0, [
+            'product_id' => $product->id,
+            'material_id' => $this->materialOne->id,
+            'area' => 2,
+            'quantity' => 1,
+        ]);
+
+        $this->startOrder($order)->assertOk();
+
+        $this->assertSame(8.0, $this->stock($this->materialOne));
+    }
+
+    public function test_production_responses_have_no_design_fee(): void
+    {
+        $queue = $this->actingAs($this->production)
+            ->getJson('/api/v1/production/queue')
+            ->assertOk();
+
+        foreach ($queue->json('data') as $row) {
+            $this->assertArrayNotHasKey('design_fee', $row);
+            $this->assertArrayNotHasKey('design_fee', $row['invoice'] ?? []);
+        }
+
+        $order = $this->order($this->invoiceOne(), 0, [
+            'material_id' => null,
+            'quantity' => 1,
+        ]);
+
+        $started = $this->startOrder($order)->assertOk();
+
+        $this->assertArrayNotHasKey('design_fee', $started->json('order'));
+    }
+
+    private function product(string $name, string $sellingUnit): Product
+    {
+        return Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => $name,
+            'selling_unit' => $sellingUnit,
+            'product_category_id' => $this->materialOne->product_category_id,
+        ]);
+    }
+
+    private function invoiceOne(): Invoice
+    {
+        return Invoice::query()->where('invoice_number', 'INV-B1-001')->firstOrFail();
+    }
+
+    private function startOrder(Order $order): TestResponse
+    {
+        return $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/start");
+    }
+
+    private function stock(Material $material): float
+    {
+        return (float) $material->stocks()
+            ->where('branch_id', $this->branchOne->id)
+            ->value('current_stock');
+    }
+
     private function assertMoneyFree(mixed $payload): void
     {
         if (! is_array($payload)) {
@@ -681,9 +794,12 @@ class ProductionApiTest extends TestCase
         ]);
     }
 
-    private function order(Invoice $invoice, int $status): Order
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    private function order(Invoice $invoice, int $status, array $overrides = []): Order
     {
-        return Order::create([
+        return Order::create(array_merge([
             'invoice_id' => $invoice->id,
             'file_name' => 'job-'.$status.'.pdf',
             'notes' => 'Production job',
@@ -699,6 +815,6 @@ class ProductionApiTest extends TestCase
             'is_manual_price' => false,
             'requires_design' => false,
             'design_status' => 2,
-        ]);
+        ], $overrides));
     }
 }

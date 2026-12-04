@@ -21,6 +21,7 @@ import { formatMoney, formatQuantity } from '../../lib/money';
 import {
     attributePriceRows,
     basePriceRow,
+    designFeeRow,
     modalDimensionLabel,
     pelunasanAmount,
     receiptTotals,
@@ -385,6 +386,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                     (detail.orders ?? []).map((order) => {
                                         const baseRow = basePriceRow(order);
                                         const attributeRows = attributePriceRows(order);
+                                        const designFee = designFeeRow(order);
                                         const spec = attributeRows.length > 0
                                             ? (order.material ?? '')
                                             : specLine(order, false);
@@ -424,6 +426,12 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                                             <span className="text-right whitespace-nowrap">{row.amount}</span>
                                                         </p>
                                                     ))}
+                                                    {designFee ? (
+                                                        <p className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400">
+                                                            <span>{designFee.label}</span>
+                                                            <span className="text-right whitespace-nowrap">{designFee.amount}</span>
+                                                        </p>
+                                                    ) : null}
                                                     {order.requires_design && order.designer?.name ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
                                                             Desainer: {order.designer.name}

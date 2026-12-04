@@ -121,8 +121,11 @@ final class ReceiptPricingBreakdownApiTest extends TestCase
                 ->getJson("/api/v1/invoices/{$this->invoiceId}/receipt")
                 ->assertOk()
                 ->assertJsonPath('invoice.orders.0.pricing_breakdown.base_amount', '3000.00')
+                ->assertJsonPath('invoice.orders.0.pricing_breakdown.design_fee', '0.00')
                 ->assertJsonPath('invoice.orders.0.pricing_breakdown.attributes.0.name', 'Laminating')
                 ->assertJsonPath('invoice.orders.0.pricing_breakdown.attributes.0.quantity', 3)
+                ->assertJsonPath('invoice.orders.0.pricing_breakdown.attributes.0.pricing_unit', 'per_pcs')
+                ->assertJsonPath('invoice.orders.0.pricing_breakdown.attributes.0.multiplier', 1)
                 ->assertJsonPath('invoice.orders.0.pricing_breakdown.attributes.0.amount', '4500.00')
                 ->assertJsonPath('invoice.orders.0.pricing_breakdown.line_total', '7500.00');
         }
@@ -162,9 +165,11 @@ final class ReceiptPricingBreakdownApiTest extends TestCase
                 ->assertOk()
                 ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown')
                 ->assertJsonMissingPath('invoice.orders.0.unit_price')
+                ->assertJsonMissingPath('invoice.orders.0.unit_cost')
                 ->assertJsonMissingPath('invoice.orders.0.subtotal')
                 ->assertJsonMissingPath('invoice.orders.0.cost')
                 ->assertJsonMissingPath('invoice.orders.0.profit')
+                ->assertJsonMissingPath('invoice.orders.0.design_fee')
                 ->assertJsonMissingPath('invoice.grand_total')
                 ->assertJsonMissingPath('invoice.accounts_receivable');
         }
@@ -218,6 +223,29 @@ final class ReceiptPricingBreakdownApiTest extends TestCase
 
         $breakdown = $response->json('invoice.orders.1.pricing_breakdown');
         $this->assertSame($breakdown['line_total'], $breakdown['base_amount']);
+    }
+
+    public function test_receipt_breakdown_includes_design_fee_and_subtracts_it_from_base_amount(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item([
+                    'attribute_quantities' => [$this->attribute->id => 3],
+                    'design_fee' => 2000,
+                ])],
+            ]))
+            ->assertCreated();
+
+        $invoiceId = (string) $created->json('invoice.id');
+
+        $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$invoiceId}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.design_fee', '2000.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.design_fee', '2000.00')
+            // 9500 line total - 4500 attributes - 2000 fee.
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.base_amount', '3000.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.line_total', '9500.00');
     }
 
     /** @param array<string, mixed> $overrides */

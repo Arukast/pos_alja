@@ -67,6 +67,8 @@ final class OrderResource extends JsonResource
             ] : null),
             'status' => $this->status,
             'pickup_status' => $this->pickup_status,
+            'design_mode' => $this->design_mode ?: 'design_service',
+            'design_fee' => $this->when($showSell, fn (): string => Decimal::money($this->design_fee)),
             'requires_design' => (bool) $this->requires_design,
             'design_status' => (int) $this->design_status,
             'design_approved_at' => $this->design_approved_at,

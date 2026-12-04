@@ -66,6 +66,8 @@ final class StoreInvoiceRequest extends FormRequest
             'items.*.attribute_quantities.*' => ['integer:strict', 'min:1', 'max:1000'],
             'items.*.is_manual_price' => ['sometimes', 'boolean'],
             'items.*.priority' => ['sometimes', 'integer', 'min:1', 'max:3'],
+            'items.*.design_mode' => ['nullable', 'string', Rule::in(['file_ready', 'design_service'])],
+            'items.*.design_fee' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
             'items.*.cost' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
         ];

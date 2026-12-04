@@ -394,7 +394,7 @@ class ProductionAttributeConsumptionTest extends TestCase
         $this->assertNoStockMovement();
     }
 
-    public function test_attribute_count_is_per_banner_stock_scales_by_quantity_while_price_keeps_area_factor(): void
+    public function test_attribute_count_is_per_banner_stock_scales_by_quantity_and_price_uses_pcs_unit(): void
     {
         $product = Product::query()->value('id');
         Product::query()->findOrFail($product)->materials()->sync([$this->mainMaterial->id]);
@@ -417,9 +417,9 @@ class ProductionAttributeConsumptionTest extends TestCase
                 ]],
             ])
             ->assertCreated()
-            // (product 0 + main 2000 + 4 x (1500 + 2000 linked)) x quantity 2 x area 6.
-            ->assertJsonPath('invoice.orders.0.unit_price', '16000.00')
-            ->assertJsonPath('invoice.orders.0.subtotal', '192000.00');
+            // Main material 2000 x (area 6 x qty 2) + eyelets 1500 x count 4 x qty 2 = 36000.
+            ->assertJsonPath('invoice.orders.0.unit_price', '3000.00')
+            ->assertJsonPath('invoice.orders.0.subtotal', '36000.00');
 
         $order = Order::query()->findOrFail($created->json('invoice.orders.0.id'));
 
@@ -438,6 +438,230 @@ class ProductionAttributeConsumptionTest extends TestCase
             ->where('reference_id', $order->id)
             ->where('type', 'usage')
             ->value('used_stock'));
+    }
+
+    public function test_per_m2_usage_deducts_usage_times_raw_area(): void
+    {
+        $this->attribute->update([
+            'pricing_unit' => 'per_m2',
+            'material_usage_per_unit' => '0.0200',
+        ]);
+
+        $order = $this->order([
+            'attribute_quantities' => [$this->attribute->id => 1],
+        ]);
+
+        $this->start($order)->assertOk();
+
+        $this->assertEqualsWithDelta(19.88, $this->stock($this->attributeMaterial), 0.0001);
+        $this->assertEqualsWithDelta(0.12, (float) StockLedger::query()
+            ->where('material_id', $this->attributeMaterial->id)
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage')
+            ->value('used_stock'), 0.0001);
+    }
+
+    public function test_per_m2_usage_on_half_a_square_meter_deducts_raw_area_not_the_charge_floor(): void
+    {
+        $this->attribute->update([
+            'pricing_unit' => 'per_m2',
+            'material_usage_per_unit' => '0.0200',
+        ]);
+
+        $order = $this->order([
+            'area' => 0.5,
+            'quantity' => 1,
+            'attribute_quantities' => [$this->attribute->id => 1],
+        ]);
+
+        $this->start($order)->assertOk();
+
+        $this->assertEqualsWithDelta(9.5, $this->stock($this->mainMaterial), 0.0001);
+        $this->assertEqualsWithDelta(19.99, $this->stock($this->attributeMaterial), 0.0001);
+        $this->assertEqualsWithDelta(0.01, (float) StockLedger::query()
+            ->where('material_id', $this->attributeMaterial->id)
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage')
+            ->value('used_stock'), 0.0001);
+    }
+
+    public function test_per_pcs_usage_deducts_usage_times_count_times_quantity(): void
+    {
+        $this->attribute->update([
+            'pricing_unit' => 'per_pcs',
+            'material_usage_per_unit' => '0.0005',
+        ]);
+        $this->mainMaterial->stocks()
+            ->where('branch_id', $this->branch->id)
+            ->update(['current_stock' => 100]);
+
+        $order = $this->order([
+            'quantity' => 10,
+            'attribute_quantities' => [$this->attribute->id => 2],
+        ]);
+
+        $this->start($order)->assertOk();
+
+        $this->assertEqualsWithDelta(19.99, $this->stock($this->attributeMaterial), 0.0001);
+        $this->assertEqualsWithDelta(0.01, (float) StockLedger::query()
+            ->where('material_id', $this->attributeMaterial->id)
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage')
+            ->value('used_stock'), 0.0001);
+    }
+
+    public function test_fractional_quantity_scales_linked_material_stock(): void
+    {
+        $this->attribute->update([
+            'pricing_unit' => 'per_pcs',
+            'material_usage_per_unit' => '0.0200',
+        ]);
+
+        $order = $this->order([
+            'area' => 0.5,
+            'quantity' => 1.5,
+            'attribute_quantities' => [$this->attribute->id => 1],
+        ]);
+
+        $this->start($order)->assertOk();
+
+        // Linked material: 0.02 x count 1 x quantity 1.5 = 0.03; main material: 0.5 x 1.5 / yield 1.
+        $this->assertEqualsWithDelta(19.97, $this->stock($this->attributeMaterial), 0.0001);
+        $this->assertEqualsWithDelta(9.25, $this->stock($this->mainMaterial), 0.0001);
+        $this->assertEqualsWithDelta(0.03, (float) StockLedger::query()
+            ->where('material_id', $this->attributeMaterial->id)
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage')
+            ->value('used_stock'), 0.0001);
+    }
+
+    public function test_null_usage_falls_back_to_count_times_quantity_without_area_scaling(): void
+    {
+        $this->attribute->update([
+            'pricing_unit' => 'per_m2',
+            'material_usage_per_unit' => null,
+        ]);
+
+        $this->start($this->order())->assertOk();
+
+        // Legacy fallback: count 3 x quantity 2 = 6, not 3 x (area 3 x quantity 2) = 18.
+        $this->assertSame(14.0, $this->stock($this->attributeMaterial));
+    }
+
+    public function test_zero_usage_skips_availability_check_and_deduction(): void
+    {
+        $this->attribute->update(['material_usage_per_unit' => '0']);
+        $this->attributeMaterial->update(['is_active' => false]);
+
+        $this->start($this->order())->assertOk();
+
+        $this->assertSame(20.0, $this->stock($this->attributeMaterial));
+        $this->assertSame(0, $this->ledgerCount($this->attributeMaterial, $this->order, 'usage'));
+        $this->assertSame(4.0, $this->stock($this->mainMaterial));
+    }
+
+    public function test_cross_branch_linked_material_returns_422_without_stock_movement(): void
+    {
+        $foreign = Material::create([
+            'name' => 'Foreign Laminate',
+            'product_category_id' => $this->attributeMaterial->product_category_id,
+            'type' => 'roll',
+            'unit' => 'pcs',
+            'cost' => 1000,
+            'price' => 2000,
+        ]);
+        MaterialBranchStock::create([
+            'material_id' => $foreign->id,
+            'branch_id' => $this->otherBranch->id,
+            'current_stock' => 20,
+            'min_stock' => 1,
+        ]);
+
+        $this->attribute->update([
+            'material_id' => $foreign->id,
+            'material_usage_per_unit' => '0.0200',
+        ]);
+
+        $this->start($this->order())
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('attributes');
+
+        $this->assertNoStockMovement();
+    }
+
+    public function test_product_pivot_overrides_are_used_for_stock_usage(): void
+    {
+        $this->attribute->update([
+            'pricing_unit' => 'per_m2',
+            'material_usage_per_unit' => '0.0200',
+        ]);
+        Product::query()->firstOrFail()->compatibleAttributes()->sync([
+            $this->attribute->id => [
+                'pricing_unit' => 'per_pcs',
+                'material_usage_per_unit' => '0.0005',
+            ],
+        ]);
+
+        $order = $this->order([
+            'quantity' => 10,
+            'attribute_quantities' => [$this->attribute->id => 2],
+        ]);
+
+        $this->start($order)->assertOk();
+
+        $this->assertEqualsWithDelta(19.99, $this->stock($this->attributeMaterial), 0.0001);
+    }
+
+    public function test_attribute_cost_uses_charge_floor_while_stock_uses_raw_area(): void
+    {
+        $product = Product::query()->firstOrFail();
+        $product->update(['price' => 0, 'cost' => 0]);
+        $product->materials()->sync([$this->mainMaterial->id]);
+        $product->compatibleAttributes()->sync([$this->attribute->id]);
+        $this->mainMaterial->update(['price' => 0, 'cost' => 0]);
+        $this->attributeMaterial->update(['cost' => 1000]);
+        $this->attribute->update([
+            'pricing_unit' => 'per_m2',
+            'material_usage_per_unit' => '0.0200',
+            'price' => 3000,
+            'cost' => 1500,
+        ]);
+
+        $created = $this->actingAs($this->user('designer', $this->branch))
+            ->postJson('/api/v1/invoices', [
+                'customer_id' => Customer::query()->value('id'),
+                'items' => [[
+                    'product_id' => $product->id,
+                    'material_id' => $this->mainMaterial->id,
+                    'quantity' => 1,
+                    'width' => 0.5,
+                    'length' => 1,
+                    'selected_attributes' => [$this->attribute->id],
+                    'attribute_quantities' => [$this->attribute->id => 1],
+                    'is_manual_price' => false,
+                ]],
+            ])
+            ->assertCreated();
+
+        // Cost floors the 0.5 m2 charge at 1: 1500 + 1000 * 0.02 = 1520.
+        $this->assertEquals(1520.0, (float) Order::query()->whereKey($created->json('invoice.orders.0.id'))->value('cost'));
+
+        $order = Order::query()->findOrFail($created->json('invoice.orders.0.id'));
+        $order->update(['design_status' => 2, 'design_approved_at' => now()]);
+        Invoice::query()->whereKey($created->json('invoice.id'))->update(['status' => 2]);
+
+        $this->start($order)->assertOk();
+
+        $this->assertEqualsWithDelta(0.01, (float) StockLedger::query()
+            ->where('material_id', $this->attributeMaterial->id)
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage')
+            ->value('used_stock'), 0.0001);
+        $this->assertEqualsWithDelta(0.5, (float) StockLedger::query()
+            ->where('material_id', $this->mainMaterial->id)
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage')
+            ->value('used_stock'), 0.0001);
     }
 
     private function assertNoStockMovement(): void

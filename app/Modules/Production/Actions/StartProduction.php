@@ -66,7 +66,10 @@ final class StartProduction
             $unit = $material?->unit;
             $area = (float) $locked->area;
 
-            if ($unit === 'm2' && $area <= 0) {
+            // A pcs product with an m2 material (e.g. X-Banner) consumes pieces, not area.
+            $areaProduct = $locked->product === null || $locked->product->selling_unit === 'm2';
+
+            if ($unit === 'm2' && $area <= 0 && $areaProduct) {
                 throw ValidationException::withMessages([
                     'area' => 'Luas pesanan harus lebih dari 0 untuk bahan bersatuan m².',
                 ]);

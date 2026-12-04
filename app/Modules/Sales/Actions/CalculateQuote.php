@@ -10,7 +10,9 @@ use App\Exceptions\InvalidProductAttributeSelectionException;
 use App\Models\Attribute;
 use App\Models\Product;
 use App\Services\QuotePricingService;
+use App\Support\AttributeQuantities;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
@@ -101,16 +103,12 @@ final class CalculateQuote
             $attributes = Attribute::query()
                 ->whereIn('id', $selectedIds)
                 ->with('typeInfo')
-                ->when($branchId !== null, function (Builder $query) use ($branchId): void {
-                    $query->where(function (Builder $scoped) use ($branchId): void {
-                        $scoped->where('branch_id', $branchId)->orWhereNull('branch_id');
-                    });
-                })
+                ->where('branch_id', $product->branch_id)
                 ->get();
 
             if ($attributes->count() !== count($selectedIds)) {
-                throw new InvalidAttributeSelectionException(
-                    'Atribut tidak valid untuk cabang ini.'
+                throw new InvalidProductAttributeSelectionException(
+                    'Atribut tidak valid untuk cabang produk ini.'
                 );
             }
 
@@ -147,6 +145,48 @@ final class CalculateQuote
                     if ($allowedAttributeIds !== [] && ! in_array($attribute->id, $allowedAttributeIds, true)) {
                         throw new InvalidProductAttributeSelectionException(
                             'Atribut tidak diizinkan untuk produk ini.'
+                        );
+                    }
+                }
+            }
+
+            $rawQuantities = $params['attribute_quantities'] ?? [];
+            $quantities = [];
+
+            if (is_array($rawQuantities)) {
+                foreach ($rawQuantities as $attributeId => $count) {
+                    if (! is_string($attributeId)
+                        || Str::isUuid($attributeId) !== true
+                        || ! in_array(strtolower($attributeId), $selectedIds, true)
+                        || ! is_int($count)
+                        || $count < 1
+                        || $count > 1000) {
+                        throw new InvalidProductAttributeSelectionException('Jumlah atribut tidak valid.');
+                    }
+
+                    $quantities[strtolower($attributeId)] = $count;
+                }
+            }
+
+            $params['attribute_quantities'] = $quantities;
+
+            $area = $product->selling_unit === 'm2'
+                ? (float) ($params['width'] ?? 0) * (float) ($params['length'] ?? 0)
+                : 0.0;
+
+            if ($area <= 0) {
+                $pivots = $product->compatibleAttributes->keyBy(static fn (Attribute $item): string => $item->id);
+
+                foreach ($attributes as $attribute) {
+                    $overrideUnit = $pivots->get($attribute->id)?->pivot?->getAttribute('pricing_unit');
+                    $unit = AttributeQuantities::effectiveUnit(
+                        is_string($overrideUnit) ? $overrideUnit : null,
+                        (string) ($attribute->pricing_unit ?: 'per_pcs')
+                    );
+
+                    if ($unit === 'per_m2') {
+                        throw new InvalidProductAttributeSelectionException(
+                            'Atribut per m2 memerlukan lebar dan panjang.'
                         );
                     }
                 }

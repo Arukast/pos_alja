@@ -388,6 +388,7 @@ class AttributeTypeApiTest extends TestCase
         $this->assertSame(100, strlen($slug));
 
         $attribute = Attribute::create([
+            'branch_id' => $this->branch->id,
             'name' => 'Long Type Attribute',
             'type' => $slug,
         ]);

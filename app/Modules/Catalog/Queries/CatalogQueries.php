@@ -71,10 +71,7 @@ final class CatalogQueries
                 $query->where('branch_id', $branchId);
             }
         } else {
-            $query->where(function (Builder $query) use ($actor): void {
-                $query->where('branch_id', $actor->branch_id)
-                    ->orWhereNull('branch_id');
-            });
+            $query->where('branch_id', $actor->branch_id);
         }
 
         if ($sort === null) {

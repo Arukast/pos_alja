@@ -73,6 +73,8 @@ export interface QuoteOptions {
 
 export interface Quote {
     unit_price: string;
+    unit_cost?: string;
+    charge_multiplier: number;
     area: number;
     quantity: number;
     quantity_discount_percent: string;
@@ -82,8 +84,9 @@ export interface Quote {
 
 type MutationBody = object | undefined;
 
-function mutate<T>(path: string, method: string, body?: MutationBody): Promise<T> {
+function mutate<T>(path: string, method: string, body?: MutationBody, init?: RequestInit): Promise<T> {
     return apiFetch<T>(path, {
+        ...init,
         method,
         body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -199,7 +202,7 @@ export const api = {
     quoteOptions: (params: QueryParams = {}) =>
         apiFetch<QuoteOptions>(`/quotes/options${queryString(params)}`),
 
-    quote: (data: MutationBody) => mutate<{ quote: Quote }>('/quotes', 'POST', data),
+    quote: (data: MutationBody, init?: RequestInit) => mutate<{ quote: Quote }>('/quotes', 'POST', data, init),
 
     customers: (params: QueryParams = {}) =>
         apiFetch<Paginated<Customer>>(`/customers${queryString(params)}`),

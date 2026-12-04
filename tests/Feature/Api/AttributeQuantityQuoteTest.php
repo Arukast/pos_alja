@@ -116,30 +116,34 @@ class AttributeQuantityQuoteTest extends TestCase
         $this->assertSame(1.0, $result['quantity']);
     }
 
-    public function test_linked_material_price_and_cost_scale_with_count(): void
+    public function test_linked_material_contributes_cost_only_through_usage(): void
     {
-        $this->attribute->update(['material_id' => $this->linkedMaterial->id]);
+        $this->attribute->update([
+            'material_id' => $this->linkedMaterial->id,
+            'material_usage_per_unit' => '0.0010',
+        ]);
 
         $quantities = [$this->attribute->id => 2];
 
         $this->actingAs($this->designer)
             ->postJson('/api/v1/quotes', $this->payload(['attribute_quantities' => $quantities]))
             ->assertOk()
-            // 1000 + 2000 + (1500 + 99000) x 2.
-            ->assertJsonPath('quote.unit_price', '204000.00')
-            ->assertJsonPath('quote.subtotal', '204000.00');
+            // 1000 + 2000 + 1500 x 2; the linked material's 99000 sell price is never added.
+            ->assertJsonPath('quote.unit_price', '6000.00')
+            ->assertJsonPath('quote.subtotal', '6000.00');
 
         $result = $this->serviceCalculate(['attribute_quantities' => $quantities]);
 
-        // 500 + 1000 + (700 + 88000) x 2.
-        $this->assertSame('178900.00', $result['unit_cost']);
-        $this->assertSame('178900.00', $result['cost']);
+        // 500 + 1000 + 700 x 2 + 88000 x 0.001 x 2.
+        $this->assertSame('3076.00', $result['unit_cost']);
+        $this->assertSame('3076.00', $result['cost']);
     }
 
-    public function test_zero_attribute_price_still_charges_linked_material(): void
+    public function test_zero_price_attribute_never_adds_linked_material_to_sell(): void
     {
         $this->attribute->update([
             'material_id' => $this->linkedMaterial->id,
+            'material_usage_per_unit' => '0.0010',
             'price' => 0,
             'cost' => 0,
         ]);
@@ -149,21 +153,23 @@ class AttributeQuantityQuoteTest extends TestCase
         $this->actingAs($this->designer)
             ->postJson('/api/v1/quotes', $this->payload(['attribute_quantities' => $quantities]))
             ->assertOk()
-            // 1000 + 2000 + (0 + 99000) x 2.
-            ->assertJsonPath('quote.unit_price', '201000.00')
-            ->assertJsonPath('quote.subtotal', '201000.00');
+            ->assertJsonPath('quote.unit_price', '3000.00')
+            ->assertJsonPath('quote.subtotal', '3000.00');
 
         $result = $this->serviceCalculate(['attribute_quantities' => $quantities]);
 
-        // 500 + 1000 + (0 + 88000) x 2.
-        $this->assertSame('177500.00', $result['unit_cost']);
-        $this->assertSame('177500.00', $result['cost']);
+        // 500 + 1000 + 88000 x 0.001 x 2.
+        $this->assertSame('1676.00', $result['unit_cost']);
+        $this->assertSame('1676.00', $result['cost']);
     }
 
-    public function test_linked_material_follows_quantity_and_area_multiplier(): void
+    public function test_linked_material_cost_follows_the_effective_pricing_unit(): void
     {
         $this->product->update(['selling_unit' => 'm2']);
-        $this->attribute->update(['material_id' => $this->linkedMaterial->id]);
+        $this->attribute->update([
+            'material_id' => $this->linkedMaterial->id,
+            'material_usage_per_unit' => '0.0010',
+        ]);
 
         $quantities = [$this->attribute->id => 2];
 
@@ -175,11 +181,10 @@ class AttributeQuantityQuoteTest extends TestCase
                 'length' => 3,
             ]))
             ->assertOk()
-            ->assertJsonPath('quote.unit_price', '204000.00')
+            ->assertJsonPath('quote.unit_price', '3500.00')
             ->assertJsonPath('quote.area', 6)
             ->assertJsonPath('quote.quantity', 2)
-            // 204000 x 2 x (2 x 3).
-            ->assertJsonPath('quote.subtotal', '2448000.00');
+            ->assertJsonPath('quote.subtotal', '42000.00');
 
         $result = $this->serviceCalculate([
             'attribute_quantities' => $quantities,
@@ -188,8 +193,8 @@ class AttributeQuantityQuoteTest extends TestCase
             'length' => 3,
         ]);
 
-        // 178900 x 2 x 6.
-        $this->assertSame('2146800.00', $result['cost']);
+        // (500 + 1000) x 12 + 700 x 2 x 2 + 88000 x 0.001 x 2 x 2.
+        $this->assertSame('21152.00', $result['cost']);
     }
 
     public function test_soft_deleted_linked_material_is_not_charged(): void
@@ -303,6 +308,32 @@ class AttributeQuantityQuoteTest extends TestCase
             ]))
             ->assertOk()
             ->assertJsonPath('quote.unit_price', '6000.00');
+    }
+
+    public function test_count_multiplies_pcs_sheet_and_m2_but_is_ignored_for_flat(): void
+    {
+        $this->product->update(['selling_unit' => 'm2']);
+
+        $expectations = [
+            'per_pcs' => [1.0, '4500.00'],
+            'per_sheet' => [1.0, '4500.00'],
+            'per_m2' => [6.0, '27000.00'],
+            'flat' => [1.0, '1500.00'],
+        ];
+
+        foreach ($expectations as $unit => [$multiplier, $sell]) {
+            $this->attribute->update(['pricing_unit' => $unit]);
+
+            $result = $this->serviceCalculate([
+                'attribute_quantities' => [$this->attribute->id => 3],
+                'width' => 2,
+                'length' => 3,
+                'quantity' => 1,
+            ]);
+
+            $this->assertSame($multiplier, $result['attribute_charges'][0]['multiplier'], $unit);
+            $this->assertSame($sell, $result['attribute_charges'][0]['sell'], $unit);
+        }
     }
 
     /**

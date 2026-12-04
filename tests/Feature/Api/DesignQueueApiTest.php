@@ -519,6 +519,8 @@ class DesignQueueApiTest extends TestCase
             'priority',
             'invoice_status',
             'design_status',
+            'design_mode',
+            'design_fee',
         ], array_keys($rows[0]));
 
         foreach ($rows as $row) {
@@ -579,6 +581,22 @@ class DesignQueueApiTest extends TestCase
             'id' => $this->designer->id,
             'name' => $this->designer->name,
         ], $rows[0]['invoice_designer']);
+    }
+
+    public function test_file_ready_orders_are_excluded_and_design_service_orders_are_included(): void
+    {
+        $fileReady = $this->order($this->invoice($this->branchOne, 'INV-QUEUE-FILE-READY'), 2, false);
+        $fileReady->update(['design_mode' => 'file_ready']);
+
+        $service = $this->order($this->invoice($this->branchOne, 'INV-QUEUE-DESIGN-SERVICE'));
+        $service->update(['design_mode' => 'design_service']);
+
+        $this->actingAs($this->designer)
+            ->getJson('/api/v1/design/queue')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $service->id)
+            ->assertJsonPath('data.0.design_mode', 'design_service');
     }
 
     /**

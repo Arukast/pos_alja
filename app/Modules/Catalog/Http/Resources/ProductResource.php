@@ -10,6 +10,7 @@ use App\Models\Material;
 use App\Models\Product;
 use App\Models\ProductQuantityDiscount;
 use App\Models\User;
+use App\Support\AttributeQuantities;
 use App\Support\Decimal;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -29,6 +30,9 @@ final class ProductResource extends JsonResource
         $compatibleAttributes = $this->relationLoaded('compatibleAttributes')
             ? $this->compatibleAttributes
             : collect();
+        $user = $request->user();
+        $showComposedFields = $user instanceof User
+            && in_array($user->role, ['owner', 'manager'], true);
 
         $data = [
             'id' => $this->id,
@@ -52,20 +56,50 @@ final class ProductResource extends JsonResource
                 'name' => $type->name,
             ])->values()->all(),
             'attribute_ids' => $compatibleAttributes->pluck('id')->values()->all(),
-            'compatible_attributes' => $compatibleAttributes->map(static fn (Attribute $attribute): array => [
-                'id' => $attribute->id,
-                'name' => $attribute->name,
-                'type' => $attribute->type,
-                'type_name' => $attribute->typeInfo->name ?? $attribute->type,
-            ])->values()->all(),
+            'compatible_attributes' => $compatibleAttributes->map(
+                function (Attribute $attribute) use ($showComposedFields): array {
+                    $unitOverride = $attribute->pivot->getAttribute('pricing_unit');
+                    $usageOverride = $attribute->pivot->getAttribute('material_usage_per_unit');
+
+                    $row = [
+                        'id' => $attribute->id,
+                        'name' => $attribute->name,
+                        'type' => $attribute->type,
+                        'type_name' => $attribute->typeInfo->name ?? $attribute->type,
+                        'pricing_unit' => AttributeQuantities::effectiveUnit(
+                            is_string($unitOverride) ? $unitOverride : null,
+                            (string) $attribute->pricing_unit
+                        ),
+                    ];
+
+                    if ($showComposedFields) {
+                        $row['pricing_unit_override'] = is_string($unitOverride) ? $unitOverride : null;
+                        $row['material_usage_per_unit_override'] = $usageOverride === null
+                            ? null
+                            : number_format((float) $usageOverride, 4, '.', '');
+                    }
+
+                    return $row;
+                }
+            )->values()->all(),
             'materials' => $materials->map(static fn (Material $material): array => [
                 'id' => $material->id,
                 'name' => $material->name,
+                'yield_quantity' => number_format(
+                    (float) ($material->pivot->getAttribute('yield_quantity') ?? 1),
+                    4,
+                    '.',
+                    ''
+                ),
             ])->values()->all(),
             'material_ids' => $materials->pluck('id')->values()->all(),
         ];
 
-        $user = $request->user();
+        if ($showComposedFields) {
+            $data['material_yields'] = $this->materialYields;
+            $data['attribute_overrides'] = $this->attributeOverrides;
+        }
+
         if ($user instanceof User && in_array($user->role, ['owner', 'manager', 'cashier', 'designer'], true)) {
             $data['price'] = Decimal::money($this->price);
         }

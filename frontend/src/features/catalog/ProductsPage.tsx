@@ -2,9 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
 import { api } from '../../api/queries';
-import type { Material, Product } from '../../api/types';
+import type { Attribute, Material, Product } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
-import { CrudPage, type CrudField, type FormValues } from '../../components/admin/CrudPage';
+import { CrudPage, type CrudField, type FormValue, type FormValues } from '../../components/admin/CrudPage';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody } from '../../components/ui/Card';
@@ -16,6 +16,11 @@ import { errorMessage } from '../../lib/errors';
 import { formatMoney } from '../../lib/money';
 import { unitLabel, unitOptions } from '../../lib/units';
 import { productCompositionLabels } from './productOptions';
+import {
+    ProductAttributeOverridesField,
+    pricingUnitLabel,
+} from './ProductAttributeOverridesField';
+import { ProductMaterialYieldField } from './ProductMaterialYieldField';
 import { ProductTiersField, productPayload, type ProductTierValue } from './ProductTiersField';
 import { useDeactivationConfirm } from './useDeactivationConfirm';
 
@@ -159,12 +164,138 @@ export function ProductsPage({
         .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name))
         .map((type) => ({ value: type.id, label: type.name }));
     const activeTypeSlugs = new Set(activeTypes.map((type) => type.slug));
-    const attributeOptions = (attributes.data?.data ?? [])
-        .filter((attribute) => attribute.is_active && activeTypeSlugs.has(attribute.type))
-        .map((attribute) => ({
+    const typeSlugById = new Map(
+        (attributeTypes.data?.data ?? []).map((type) => [type.id, type.slug])
+    );
+    const attributeRows = attributes.data?.data ?? [];
+    const effectiveBranchId = (values: FormValues) =>
+        isOwner ? String(values.branch_id ?? '') : (user?.branch?.id ?? '');
+    const attributeOptionLabel = (attribute: Attribute, row: Product | null) => {
+        const unit =
+            row?.compatible_attributes?.find((item) => item.id === attribute.id)?.pricing_unit
+            ?? attribute.pricing_unit;
+
+        return `${attribute.name} · ${attribute.type_name} · ${pricingUnitLabel(unit)}`;
+    };
+    const attributeOptionsFor = (row: Product | null, values: FormValues) => {
+        const branchId = effectiveBranchId(values);
+
+        if (branchId === '') {
+            return [];
+        }
+
+        const selectedTypeIds = Array.isArray(values.attribute_type_ids)
+            ? (values.attribute_type_ids as string[])
+            : [];
+        const allowedTypeSlugs = new Set(
+            selectedTypeIds
+                .map((id) => typeSlugById.get(id))
+                .filter((slug): slug is string => Boolean(slug))
+        );
+        const selectedIds = Array.isArray(values.attribute_ids)
+            ? (values.attribute_ids as string[])
+            : [];
+        const visible = attributeRows.filter(
+            (attribute) =>
+                attribute.is_active
+                && activeTypeSlugs.has(attribute.type)
+                && (branchId === '' || attribute.branch_id === branchId)
+                && (allowedTypeSlugs.size === 0 || allowedTypeSlugs.has(attribute.type))
+        );
+        const shown = new Set(visible.map((attribute) => attribute.id));
+
+        for (const id of selectedIds) {
+            if (shown.has(id)) {
+                continue;
+            }
+
+            const stored = attributeRows.find((attribute) => attribute.id === id);
+
+            if (stored) {
+                visible.push(stored);
+                shown.add(id);
+            }
+        }
+
+        return visible.map((attribute) => ({
             value: attribute.id,
-            label: `${attribute.name} · ${attribute.type_name}`,
+            label: attributeOptionLabel(attribute, row),
         }));
+    };
+    const changeBranch = (value: FormValue, values: FormValues): FormValues => {
+        const branchId = String(value ?? '');
+
+        if (branchId === String(values.branch_id ?? '')) {
+            return { ...values, branch_id: branchId };
+        }
+
+        return {
+            ...values,
+            branch_id: branchId,
+            attribute_ids: [],
+            attribute_overrides: [],
+        };
+    };
+    const changeAttributeTypes = (value: FormValue, values: FormValues): FormValues => {
+        const typeIds = Array.isArray(value) ? (value as string[]) : [];
+        const allowedTypeSlugs = new Set(
+            typeIds
+                .map((id) => typeSlugById.get(id))
+                .filter((slug): slug is string => Boolean(slug))
+        );
+        const selectedIds = Array.isArray(values.attribute_ids)
+            ? (values.attribute_ids as string[])
+            : [];
+        const attributeIds =
+            allowedTypeSlugs.size === 0
+                ? selectedIds
+                : selectedIds.filter((id) => {
+                      const attribute = attributeRows.find((item) => item.id === id);
+
+                      return attribute ? allowedTypeSlugs.has(attribute.type) : false;
+                  });
+        const remaining = new Set(attributeIds);
+        const overrides = Array.isArray(values.attribute_overrides)
+            ? (values.attribute_overrides as Array<Record<string, unknown>>)
+            : [];
+
+        return {
+            ...values,
+            attribute_type_ids: typeIds,
+            attribute_ids: attributeIds,
+            attribute_overrides: overrides.filter((row) =>
+                remaining.has(String(row.attribute_id))
+            ),
+        };
+    };
+    const changeAttributeIds = (value: FormValue, values: FormValues): FormValues => {
+        const attributeIds = Array.isArray(value) ? (value as string[]) : [];
+        const selected = new Set(attributeIds);
+        const overrides = Array.isArray(values.attribute_overrides)
+            ? (values.attribute_overrides as Array<Record<string, unknown>>)
+            : [];
+
+        return {
+            ...values,
+            attribute_ids: attributeIds,
+            attribute_overrides: overrides.filter((row) =>
+                selected.has(String(row.attribute_id))
+            ),
+        };
+    };
+    const changeMaterialIds = (value: FormValue, values: FormValues): FormValues => {
+        const materialIds = Array.isArray(value) ? (value as string[]) : [];
+        const selected = new Set(materialIds);
+        const yields = Array.isArray(values.material_yields)
+            ? (values.material_yields as Array<Record<string, unknown>>)
+            : [];
+
+        return {
+            ...values,
+            material_ids: materialIds,
+            material_yields: yields.filter((row) => selected.has(String(row.material_id))),
+        };
+    };
 
     const branchOptions = (branches.data?.data ?? []).map((branch) => ({
         value: branch.id,
@@ -175,9 +306,10 @@ export function ProductsPage({
         label: 'Cabang',
         type: 'select',
         required: true,
+        hint: 'Mengganti cabang mengosongkan pilihan atribut.',
         options: branchOptions,
         getValue: (product) => product.branch_id,
-        hideOnEdit: true,
+        onChange: changeBranch,
     };
     const productInput = (values: FormValues) => ({
         ...productPayload(values),
@@ -270,6 +402,34 @@ export function ProductsPage({
             hideWhen: (values) => !values.requires_material,
             labelFor: (values) =>
                 values.requires_material ? materialLabel : `${materialLabel} (diabaikan)`,
+            onChange: changeMaterialIds,
+        },
+        {
+            key: 'material_yields',
+            label: '',
+            type: 'custom',
+            hideWhen: (values) => !values.requires_material,
+            getValue: (product) => product.material_yields ?? [],
+            render: (values, setValues, errors, disabled) => (
+                <ProductMaterialYieldField
+                    materialIds={
+                        Array.isArray(values.material_ids)
+                            ? (values.material_ids as string[])
+                            : []
+                    }
+                    yields={
+                        Array.isArray(values.material_yields)
+                            ? (values.material_yields as Array<Record<string, unknown>>)
+                            : []
+                    }
+                    materials={materials.data ?? []}
+                    errors={errors}
+                    disabled={disabled}
+                    onChange={(materialYields) =>
+                        setValues({ ...values, material_yields: materialYields })
+                    }
+                />
+            ),
         },
         {
             key: 'attribute_type_ids',
@@ -282,18 +442,49 @@ export function ProductsPage({
             hideWhen: (values) => !values.uses_attributes,
             labelFor: (values) =>
                 values.uses_attributes ? attributeTypeLabel : `${attributeTypeLabel} (diabaikan)`,
+            onChange: changeAttributeTypes,
         },
         {
             key: 'attribute_ids',
             label: attributeLabel,
             type: 'multiselect',
             defaultValue: [],
-            options: attributeOptions,
+            options: attributeOptionsFor,
             getValue: (product) => product.attribute_ids ?? [],
             disabledWhen: (values) => !values.uses_attributes,
             hideWhen: (values) => !values.uses_attributes,
             labelFor: (values) =>
                 values.uses_attributes ? attributeLabel : `${attributeLabel} (diabaikan)`,
+            onChange: changeAttributeIds,
+        },
+        {
+            key: 'attribute_overrides',
+            label: '',
+            type: 'custom',
+            hideWhen: (values) => !values.uses_attributes,
+            getValue: (product) => product.attribute_overrides ?? [],
+            render: (values, setValues, errors, disabled) => (
+                <ProductAttributeOverridesField
+                    attributeIds={
+                        Array.isArray(values.attribute_ids)
+                            ? (values.attribute_ids as string[])
+                            : []
+                    }
+                    overrides={
+                        Array.isArray(values.attribute_overrides)
+                            ? (values.attribute_overrides as Array<Record<string, unknown>>)
+                            : []
+                    }
+                    attributes={attributeRows}
+                    materials={materials.data ?? []}
+                    sellingUnit={String(values.selling_unit ?? '')}
+                    errors={errors}
+                    disabled={disabled}
+                    onChange={(overrides) =>
+                        setValues({ ...values, attribute_overrides: overrides })
+                    }
+                />
+            ),
         },
         {
             key: 'is_active',

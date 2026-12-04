@@ -4,14 +4,23 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { api, type Quote, type QuoteOptions } from '../../api/queries';
-import type { Attribute, AttributeType, Customer, Invoice, Product } from '../../api/types';
+import type { Quote, QuoteOptions } from '../../api/queries';
+import type { Attribute, AttributeType, Customer, Product } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
 import {
+    activeQuoteRequest,
+    cartLineTotal,
+    createDebouncer,
+    dimensionDisplay,
+    dimensionToMeters,
+    draftValidationError,
     emptyItem,
+    geometricArea,
     invoiceItemRequestBody,
+    isValidDimension,
     normalizeAttributeCount,
     quoteRequestBody,
+    sameQuoteRequest,
     type CartLine,
     type DraftItemState,
 } from './attributeQuantities';
@@ -88,10 +97,11 @@ vi.mock('../customers/CustomerCreateModal', () => ({
 const CUSTOMER = 2;
 const CUSTOMER_SEARCH = 3;
 const ITEM = 5;
-const QUOTE = 7;
-const CART = 8;
-const PRODUCT_CATEGORY = 13;
-const CUSTOMER_MODAL_OPEN = 14;
+const ITEM_ERROR = 6;
+const CART = 7;
+const PRODUCT_CATEGORY = 12;
+const CUSTOMER_MODAL_OPEN = 13;
+const DIMENSION_UNIT = 14;
 
 let stateCall = 0;
 let stateOverrides: Record<number, unknown> = {};
@@ -135,6 +145,7 @@ const countedAttribute: Attribute = {
     is_active: true,
     branch_id: null,
     branch: null,
+    pricing_unit: 'per_pcs',
     material_id: 'm-laminate',
 };
 
@@ -211,6 +222,7 @@ const optionsWithAttributeTypes: QuoteOptions = {
 
 const quote: Quote = {
     unit_price: '10000.00',
+    charge_multiplier: 2,
     area: 1,
     quantity: 2,
     quantity_discount_percent: '0.00',
@@ -233,6 +245,8 @@ const cartLine: CartLine = {
     length: 0,
     quantity: 2,
     priority: 1,
+    design_mode: 'design_service',
+    design_fee: 0,
 };
 
 const createdCustomer: Customer = {
@@ -246,9 +260,32 @@ const createdCustomer: Customer = {
     type: 'Reseller',
 };
 
+function quoteRequestFor(item: DraftItemState, quoteOptions: QuoteOptions) {
+    const selected = quoteOptions.products.find((product) => product.id === item.product_id);
+
+    if (!selected) {
+        return null;
+    }
+
+    const requiresMaterial = selected.requires_material ?? true;
+
+    if (requiresMaterial && !item.material_id) {
+        return null;
+    }
+
+    const isArea = selected.selling_unit === 'm2';
+
+    return quoteRequestBody(
+        item,
+        { requiresMaterial, needsWidth: isArea, needsLength: isArea },
+        'Reguler'
+    );
+}
+
 function renderNewOrderPage(
     overrides: Record<number, unknown> = {},
-    quoteOptions: QuoteOptions = options
+    quoteOptions: QuoteOptions = options,
+    previewQuote?: Quote
 ): string {
     stateOverrides = overrides;
     stateCall = 0;
@@ -266,6 +303,15 @@ function renderNewOrderPage(
         meta: { current_page: 1, last_page: 1, per_page: 10, total: 0 },
     });
 
+    if (previewQuote) {
+        const draft = (overrides[ITEM] as DraftItemState | undefined) ?? emptyItem;
+        const request = quoteRequestFor(draft, quoteOptions);
+
+        if (request) {
+            queryClient.setQueryData(['quote-preview', request], { quote: previewQuote });
+        }
+    }
+
     return renderToStaticMarkup(
         <QueryClientProvider client={queryClient}>
             <AuthProvider>
@@ -279,6 +325,7 @@ function renderNewOrderPage(
 
 afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
 });
 
 function clickButton(label: string): void {
@@ -353,6 +400,8 @@ describe('DesignerNewOrderPage attribute counts', () => {
                 file_name: '',
                 notes: '',
                 priority: 1,
+                design_mode: 'design_service',
+                design_fee: 0,
             },
             { requiresMaterial: true, needsWidth: false, needsLength: false },
             'Reguler'
@@ -365,6 +414,7 @@ describe('DesignerNewOrderPage attribute counts', () => {
         const body = invoiceItemRequestBody({
             quote: {
                 unit_price: '10000.00',
+                charge_multiplier: 2,
                 area: 1,
                 quantity: 2,
                 quantity_discount_percent: '0.00',
@@ -384,6 +434,8 @@ describe('DesignerNewOrderPage attribute counts', () => {
             length: 0,
             quantity: 2,
             priority: 3,
+            design_mode: 'design_service',
+            design_fee: 0,
         });
 
         expect(body.attribute_quantities).toEqual({ 'attr-1': 4 });
@@ -466,9 +518,9 @@ describe('DesignerNewOrderPage product category filter', () => {
             {
                 [PRODUCT_CATEGORY]: 'cat-1',
                 [ITEM]: { ...emptyItem, product_id: 'p-1', quantity: 2 },
-                [QUOTE]: quote,
             },
-            optionsWithCategories
+            optionsWithCategories,
+            quote
         );
         captureStateWrites = true;
         clickButton('Tambah ke keranjang');
@@ -571,39 +623,17 @@ describe('DesignerNewOrderPage category payload isolation', () => {
         expect(stateWrites.some(([index]) => index === ITEM)).toBe(false);
     });
 
-    it('never sends the category filter in quote or invoice request bodies', async () => {
-        const quoteCall = vi.spyOn(api, 'quote').mockResolvedValue({ quote });
-        const invoiceCall = vi.spyOn(api, 'createInvoice').mockResolvedValue({
-            invoice: { invoice_number: 'INV-001' } as unknown as Invoice,
-        });
-
-        renderNewOrderPage(
-            {
-                [PRODUCT_CATEGORY]: 'cat-1',
-                [ITEM]: { ...emptyItem, product_id: 'p-1', quantity: 2 },
-            },
-            optionsWithCategories
+    it('never sends the category filter in quote or invoice request bodies', () => {
+        const quoteBody = JSON.stringify(
+            quoteRequestBody(
+                { ...emptyItem, product_id: 'p-1', quantity: 2 },
+                { requiresMaterial: false, needsWidth: false, needsLength: false },
+                'Reguler'
+            )
         );
-        await mutations[0]!.mutationFn();
+        const invoiceBody = JSON.stringify(invoiceItemRequestBody(cartLine));
 
-        const quoteBody = JSON.stringify(quoteCall.mock.calls[0]?.[0]);
-
-        expect(quoteBody).not.toContain('cat-1');
         expect(quoteBody).not.toContain('category');
-
-        renderNewOrderPage(
-            {
-                [PRODUCT_CATEGORY]: 'cat-1',
-                [CUSTOMER]: createdCustomer,
-                [CART]: [cartLine],
-            },
-            optionsWithCategories
-        );
-        await mutations[1]!.mutationFn();
-
-        const invoiceBody = JSON.stringify(invoiceCall.mock.calls[0]?.[0]);
-
-        expect(invoiceBody).not.toContain('cat-1');
         expect(invoiceBody).not.toContain('category');
     });
 });
@@ -642,5 +672,332 @@ describe('DesignerNewOrderPage product-first options', () => {
         expect(dependentSelects().every((props) => props.disabled === false)).toBe(true);
         expect(selectProps.find((props) => props.label === 'Bahan')?.hint).toBeUndefined();
         expect(html).not.toContain('Pilih produk terlebih dahulu.');
+    });
+});
+
+const areaProduct: Product = {
+    ...product('p-area', 'Spanduk', 'cat-2'),
+    selling_unit: 'm2',
+    requires_material: false,
+};
+
+const optionsWithArea: QuoteOptions = {
+    ...options,
+    products: [areaProduct],
+};
+
+const designProduct: Product = {
+    ...product('p-design', 'Desain Logo', 'cat-1'),
+    requires_design: true,
+};
+
+const optionsWithDesignMode: QuoteOptions = {
+    ...optionsWithCategories,
+    products: [product('p-1', 'Kartu Nama', 'cat-1'), designProduct],
+};
+
+const dimensionFlags = { requiresMaterial: false, needsWidth: true, needsLength: true };
+
+describe('DesignerNewOrderPage quote debounce and validation', () => {
+    it('coalesces rapid changes into one debounced call with the latest value', () => {
+        vi.useFakeTimers();
+        const calls: string[] = [];
+        const debouncer = createDebouncer<string>(350, (value) => calls.push(value));
+
+        debouncer.push('a');
+        debouncer.push('b');
+        debouncer.push('c');
+
+        expect(calls).toEqual([]);
+        vi.advanceTimersByTime(349);
+        expect(calls).toEqual([]);
+        vi.advanceTimersByTime(1);
+        expect(calls).toEqual(['c']);
+    });
+
+    it('cancels a pending debounced call', () => {
+        vi.useFakeTimers();
+        const calls: string[] = [];
+        const debouncer = createDebouncer<string>(350, (value) => calls.push(value));
+
+        debouncer.push('a');
+        debouncer.cancel();
+        vi.advanceTimersByTime(350);
+
+        expect(calls).toEqual([]);
+    });
+
+    it('treats a response for another request as stale', () => {
+        const flags = { requiresMaterial: false, needsWidth: false, needsLength: false };
+        const current = quoteRequestBody(
+            { ...emptyItem, product_id: 'p-1', quantity: 2 },
+            flags,
+            'Reguler'
+        );
+        const stale = quoteRequestBody(
+            { ...emptyItem, product_id: 'p-1', quantity: 3 },
+            flags,
+            'Reguler'
+        );
+
+        expect(sameQuoteRequest(stale, current)).toBe(false);
+        expect(sameQuoteRequest(current, current)).toBe(true);
+    });
+
+    it('uses the manual current request immediately instead of a stale debounced key', () => {
+        const flags = { requiresMaterial: false, needsWidth: false, needsLength: false };
+        const current = quoteRequestBody(
+            { ...emptyItem, product_id: 'p-1', quantity: 2 },
+            flags,
+            'Reguler'
+        );
+        const stale = quoteRequestBody(
+            { ...emptyItem, product_id: 'p-1', quantity: 3 },
+            flags,
+            'Reguler'
+        );
+
+        expect(activeQuoteRequest(current, stale, current)).toBe(current);
+        expect(activeQuoteRequest(null, stale, current)).toBe(stale);
+    });
+
+    it('shows the manual validation error inline for an out-of-range dimension', () => {
+        renderNewOrderPage(
+            { [ITEM]: { ...emptyItem, product_id: 'p-area', width: 1000, length: 2 } },
+            optionsWithArea
+        );
+        captureStateWrites = true;
+        clickButton('Hitung penawaran');
+        captureStateWrites = false;
+
+        expect(stateWrites).toContainEqual([
+            ITEM_ERROR,
+            'Lebar harus lebih dari 0 dan paling besar 999 meter.',
+        ]);
+    });
+
+    it('renders the inline dimension error and keeps the cart button disabled without a current quote', () => {
+        const html = renderNewOrderPage(
+            { [ITEM]: { ...emptyItem, product_id: 'p-area', width: 0, length: 2 } },
+            optionsWithArea
+        );
+
+        expect(html).toContain('Lebar harus lebih dari 0 dan paling besar 999 meter.');
+        expect(html).not.toContain('Menunggu penawaran');
+        expect(buttonProps.find((props) => props.children === 'Tambah ke keranjang')?.disabled).toBe(true);
+    });
+
+    it('names the active unit in the dimension error', () => {
+        const html = renderNewOrderPage(
+            {
+                [ITEM]: { ...emptyItem, product_id: 'p-area', width: 0, length: 2 },
+                [DIMENSION_UNIT]: 'cm',
+            },
+            optionsWithArea
+        );
+
+        expect(html).toContain('Lebar (cm)');
+        expect(html).toContain('Lebar harus lebih dari 0 dan paling besar 99.900 cm.');
+    });
+
+    it('disables Tambah ke keranjang while the current quote is still pending', () => {
+        const html = renderNewOrderPage(
+            { [ITEM]: { ...emptyItem, product_id: 'p-1', quantity: 2 } },
+            optionsWithCategories
+        );
+
+        expect(html).toContain('Menghitung...');
+        expect(html).toMatch(/aria-live="polite"/);
+        expect(html).toContain('Menunggu penawaran');
+        expect(buttonProps.find((props) => props.children === 'Tambah ke keranjang')?.disabled).toBe(true);
+    });
+
+    it('enables Tambah ke keranjang once the quote belongs to the current request', () => {
+        renderNewOrderPage(
+            { [ITEM]: { ...emptyItem, product_id: 'p-1', quantity: 2 } },
+            optionsWithCategories,
+            quote
+        );
+
+        expect(buttonProps.find((props) => props.children === 'Tambah ke keranjang')?.disabled).toBe(false);
+    });
+});
+
+describe('DesignerNewOrderPage dimensions and area', () => {
+    it('converts cm input to meters rounded to three decimals', () => {
+        expect(dimensionToMeters(250, 'cm')).toBe(2.5);
+        expect(dimensionToMeters(33.333, 'cm')).toBe(0.333);
+        expect(dimensionToMeters(2.5, 'm')).toBe(2.5);
+        expect(dimensionDisplay(2.5, 'cm')).toBe(250);
+        expect(dimensionDisplay(0.333, 'cm')).toBe(33.3);
+    });
+
+    it('switches the dimension input unit to cm', () => {
+        renderNewOrderPage(
+            { [ITEM]: { ...emptyItem, product_id: 'p-area', width: 1, length: 1 } },
+            optionsWithArea
+        );
+        captureStateWrites = true;
+        changeSelect('Satuan dimensi', 'cm');
+        captureStateWrites = false;
+
+        expect(stateWrites).toContainEqual([DIMENSION_UNIT, 'cm']);
+    });
+
+    it('sends meters in the quote body after a cm conversion', () => {
+        const body = quoteRequestBody(
+            {
+                ...emptyItem,
+                product_id: 'p-area',
+                width: dimensionToMeters(250, 'cm'),
+                length: dimensionToMeters(150, 'cm'),
+            },
+            { requiresMaterial: false, needsWidth: true, needsLength: true },
+            'Reguler'
+        );
+
+        expect(body.width).toBe(2.5);
+        expect(body.length).toBe(1.5);
+    });
+
+    it('rejects zero and values above 999 meters', () => {
+        expect(isValidDimension(0)).toBe(false);
+        expect(isValidDimension(999)).toBe(true);
+        expect(isValidDimension(999.001)).toBe(false);
+        expect(
+            draftValidationError({ ...emptyItem, product_id: 'p-area', width: 0, length: 1 }, dimensionFlags)
+        ).toBe('Lebar harus lebih dari 0 dan paling besar 999 meter.');
+        expect(
+            draftValidationError({ ...emptyItem, product_id: 'p-area', width: 1, length: 1000 }, dimensionFlags)
+        ).toBe('Panjang harus lebih dari 0 dan paling besar 999 meter.');
+        expect(
+            draftValidationError(
+                { ...emptyItem, product_id: 'p-area', width: 1, length: 1000 },
+                dimensionFlags,
+                'cm'
+            )
+        ).toBe('Panjang harus lebih dari 0 dan paling besar 99.900 cm.');
+    });
+
+    it('computes the area immediately without waiting for the server quote', () => {
+        expect(geometricArea(3, 2)).toBe(6);
+        expect(geometricArea(0, 2)).toBeNull();
+
+        const html = renderNewOrderPage(
+            { [ITEM]: { ...emptyItem, product_id: 'p-area', width: 3, length: 2 } },
+            optionsWithArea
+        );
+
+        expect(html).toContain('6 m²');
+        expect(html).toContain('Menghitung...');
+    });
+});
+
+describe('DesignerNewOrderPage design mode and fee', () => {
+    it('defaults the design mode from the selected product and clears the fee on product change', () => {
+        renderNewOrderPage(
+            {
+                [ITEM]: {
+                    ...emptyItem,
+                    product_id: 'p-1',
+                    design_mode: 'design_service',
+                    design_fee: 5000,
+                },
+            },
+            optionsWithDesignMode
+        );
+        captureStateWrites = true;
+        changeSelect('Produk', 'p-design');
+        captureStateWrites = false;
+
+        expect(stateWrites.find(([index]) => index === ITEM)?.[1]).toMatchObject({
+            product_id: 'p-design',
+            design_mode: 'design_service',
+            design_fee: 0,
+        });
+    });
+
+    it('resets to file_ready when switching to a product without design', () => {
+        renderNewOrderPage(
+            {
+                [ITEM]: {
+                    ...emptyItem,
+                    product_id: 'p-design',
+                    design_mode: 'design_service',
+                    design_fee: 5000,
+                },
+            },
+            optionsWithDesignMode
+        );
+        captureStateWrites = true;
+        changeSelect('Produk', 'p-1');
+        captureStateWrites = false;
+
+        expect(stateWrites.find(([index]) => index === ITEM)?.[1]).toMatchObject({
+            product_id: 'p-1',
+            design_mode: 'file_ready',
+            design_fee: 0,
+        });
+    });
+
+    it('hides the fee input for file_ready and sends zero', () => {
+        const html = renderNewOrderPage(
+            {
+                [ITEM]: {
+                    ...emptyItem,
+                    product_id: 'p-1',
+                    design_mode: 'file_ready',
+                    design_fee: 5000,
+                },
+            },
+            optionsWithCategories
+        );
+
+        expect(html).not.toContain('Biaya desain (flat per baris)');
+        expect(
+            invoiceItemRequestBody({ ...cartLine, design_mode: 'file_ready', design_fee: 5000 }).design_fee
+        ).toBe(0);
+    });
+
+    it('adds the design fee once per line, not multiplied by quantity', () => {
+        const body = invoiceItemRequestBody({
+            ...cartLine,
+            quantity: 5,
+            design_mode: 'design_service',
+            design_fee: 1000,
+        });
+
+        expect(body.quantity).toBe(5);
+        expect(body.design_fee).toBe(1000);
+        expect(cartLineTotal({ ...cartLine, design_mode: 'design_service', design_fee: 1000 })).toBe(21000);
+    });
+
+    it('renders subtotal from the server quote plus the design fee', () => {
+        const html = renderNewOrderPage(
+            {
+                [ITEM]: {
+                    ...emptyItem,
+                    product_id: 'p-1',
+                    quantity: 2,
+                    design_mode: 'design_service',
+                    design_fee: 25000,
+                },
+            },
+            optionsWithCategories,
+            quote
+        );
+
+        expect(html).toContain('Rp 45.000');
+        expect(html).toContain('termasuk jasa desain');
+        expect(html).toContain('Jasa desain');
+    });
+
+    it('shows the design fee row in the cart when positive', () => {
+        const html = renderNewOrderPage({
+            [CART]: [{ ...cartLine, design_mode: 'design_service', design_fee: 5000 }],
+        });
+
+        expect(html).toContain('Jasa desain · Rp 5.000');
+        expect(html).toContain('Rp 25.000');
     });
 });

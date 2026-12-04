@@ -28,6 +28,7 @@ final class AttributeResource extends JsonResource
                 : $this->type,
             'price' => Decimal::money($this->price),
             'material_id' => $this->material_id,
+            'pricing_unit' => $this->pricing_unit,
             'is_active' => (bool) $this->is_active,
             'branch_id' => $this->branch_id,
             'branch' => $this->branch ? [
@@ -40,6 +41,9 @@ final class AttributeResource extends JsonResource
 
         if ($actor instanceof User && in_array($actor->role, ['owner', 'manager'], true)) {
             $data['cost'] = Decimal::money($this->cost);
+            $data['material_usage_per_unit'] = $this->material_usage_per_unit === null
+                ? null
+                : (string) $this->material_usage_per_unit;
         }
 
         return $data;

@@ -9,6 +9,7 @@ import {
     BASE_PRICE_LABEL,
     billingLine,
     compactDimensionLabel,
+    designFeeRow,
     downPaymentLabel,
     materialLine,
     modalDimensionLabel,
@@ -62,6 +63,7 @@ function orderFixture(overrides: Partial<Order> = {}): Order {
         pickup_status: 0,
         requires_design: false,
         design_status: 0,
+        design_mode: 'design_service',
         design_approved_at: null,
         priority: 0,
         is_manual_price: false,
@@ -318,6 +320,89 @@ describe('priced rows', () => {
             { label: 'First', amount: 'Rp 10,50' },
             { label: 'Second x 3', amount: 'Rp 20,25' },
         ]);
+    });
+});
+
+describe('design fee row', () => {
+    it('shows Jasa desain only when the stored fee is positive', () => {
+        const order = orderFixture({
+            pricing_breakdown: {
+                base_amount: '100000.00',
+                design_fee: '25000.00',
+                attributes: [],
+                line_total: '125000.00',
+            },
+        });
+
+        expect(designFeeRow(order)).toEqual({ label: 'Jasa desain', amount: 'Rp 25.000' });
+    });
+
+    it('returns nothing for a zero or missing fee and for an old breakdown', () => {
+        const zero = orderFixture({
+            pricing_breakdown: {
+                base_amount: '100000.00',
+                design_fee: '0.00',
+                attributes: [],
+                line_total: '100000.00',
+            },
+        });
+        const old = orderFixture({
+            pricing_breakdown: { base_amount: '100000.00', attributes: [], line_total: '100000.00' },
+        });
+
+        expect(designFeeRow(zero)).toBeNull();
+        expect(designFeeRow(old)).toBeNull();
+        expect(designFeeRow(orderFixture({ pricing_breakdown: null }))).toBeNull();
+    });
+});
+
+describe('attribute price rows by pricing unit', () => {
+    type BreakdownAttributes = NonNullable<Order['pricing_breakdown']>['attributes'];
+
+    function rows(attributes: BreakdownAttributes): string[] {
+        const order = orderFixture({
+            pricing_breakdown: {
+                base_amount: '0.00',
+                design_fee: '0.00',
+                attributes,
+                line_total: '0.00',
+            },
+        });
+
+        return attributePriceRows(order).map((row) => row.label);
+    }
+
+    it('labels per_pcs rows with pcs only when the count exceeds one', () => {
+        expect(rows([{ id: 'a1', name: 'Mata Ayam', quantity: 4, pricing_unit: 'per_pcs', multiplier: 4, amount: '8000.00' }]))
+            .toEqual(['Mata Ayam x 4 pcs']);
+        expect(rows([{ id: 'a1', name: 'Mata Ayam', quantity: 1, pricing_unit: 'per_pcs', multiplier: 1, amount: '2000.00' }]))
+            .toEqual(['Mata Ayam']);
+    });
+
+    it('labels per_sheet rows with lembar', () => {
+        expect(rows([{ id: 'a2', name: 'Potong A3', quantity: 3, pricing_unit: 'per_sheet', multiplier: 3, amount: '15000.00' }]))
+            .toEqual(['Potong A3 x 3 lembar']);
+        expect(rows([{ id: 'a2', name: 'Potong A3', quantity: 1, pricing_unit: 'per_sheet', multiplier: 1, amount: '5000.00' }]))
+            .toEqual(['Potong A3']);
+    });
+
+    it('always shows the m2 basis from the multiplier', () => {
+        expect(rows([{ id: 'a3', name: 'Laminating Glossy', quantity: 1, pricing_unit: 'per_m2', multiplier: 6, amount: '30000.00' }]))
+            .toEqual(['Laminating Glossy (6 m2)']);
+        expect(rows([{ id: 'a3', name: 'Laminating Glossy', quantity: 1, pricing_unit: 'per_m2', multiplier: 1.5, amount: '30000.00' }]))
+            .toEqual(['Laminating Glossy (1,5 m2)']);
+    });
+
+    it('keeps flat rows plain regardless of count', () => {
+        expect(rows([{ id: 'a4', name: 'Biaya finishing', quantity: 2, pricing_unit: 'flat', multiplier: 1, amount: '10000.00' }]))
+            .toEqual(['Biaya finishing']);
+    });
+
+    it('falls back to Name x Count when the breakdown has no pricing unit', () => {
+        expect(rows([{ id: 'a5', name: 'Laminating Glossy', quantity: 2, amount: '930000.00' }]))
+            .toEqual(['Laminating Glossy x 2']);
+        expect(rows([{ id: 'a5', name: 'Laminating Glossy', quantity: 1, amount: '930000.00' }]))
+            .toEqual(['Laminating Glossy']);
     });
 });
 

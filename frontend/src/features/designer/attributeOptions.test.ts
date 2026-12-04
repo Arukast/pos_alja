@@ -16,7 +16,7 @@ const types: AttributeType[] = [
     { id: 't4', name: 'Retired', slug: 'retired', sort_order: 4, is_active: false },
 ];
 
-const base = { price: '0.00', cost: '0.00', type_name: 'Finishing', branch_id: null, branch: null, material_id: null };
+const base = { price: '0.00', cost: '0.00', type_name: 'Finishing', pricing_unit: 'per_pcs', branch_id: null, branch: null, material_id: null };
 const attributes: Attribute[] = [
     { ...base, id: 'a1', name: 'Glossy', type: 'finishing', is_active: true },
     { ...base, id: 'a2', name: 'Matte', type: 'finishing', is_active: false },

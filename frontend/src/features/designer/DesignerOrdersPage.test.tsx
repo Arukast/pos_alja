@@ -50,6 +50,7 @@ const invoice: Invoice = {
         status: 0,
         pickup_status: 0,
         requires_design: false,
+        design_mode: 'design_service',
         design_status: 2,
         design_approved_at: null,
         priority: 1,
@@ -66,6 +67,7 @@ const laminatingAttribute: Attribute = {
     is_active: true,
     branch_id: null,
     branch: null,
+    pricing_unit: 'per_m2',
     material_id: null,
 };
 
@@ -353,6 +355,7 @@ describe('DesignerOrdersPage', () => {
             is_active: true,
             branch_id: null,
             branch: null,
+            pricing_unit: 'per_pcs',
             material_id: null,
         };
         const claimed: Invoice = {
@@ -398,6 +401,7 @@ describe('DesignerOrdersPage', () => {
                 is_active: true,
                 branch_id: null,
                 branch: null,
+                pricing_unit: 'per_pcs',
                 material_id: null,
             },
             {
@@ -409,6 +413,7 @@ describe('DesignerOrdersPage', () => {
                 is_active: true,
                 branch_id: null,
                 branch: null,
+                pricing_unit: 'per_pcs',
                 material_id: null,
             },
         ];
@@ -464,6 +469,24 @@ describe('DesignerOrdersPage', () => {
 
         expect(html).toMatch(/class="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"><span>Harga dasar \(produk \+ bahan\)<\/span><span class="text-right whitespace-nowrap">Rp 200\.000<\/span>/);
         expect(html).toMatch(/class="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"><span>Laminating Glossy x 2<\/span><span class="text-right whitespace-nowrap">Rp 930\.000<\/span>/);
+    });
+
+    it('prints Jasa desain after the priced attribute rows', () => {
+        const withFee: Order = {
+            ...pricedOrder,
+            pricing_breakdown: { ...pricedOrder.pricing_breakdown!, design_fee: '25000.00' },
+        };
+        const table = itemTable(renderOrdersPage({ ...invoice, orders: [withFee] }, [laminatingAttribute]));
+
+        expect(table).toContain('<span>Jasa desain</span>');
+        expect(table).toContain('Rp 25.000');
+        expect(table.indexOf('Laminating Glossy x 2')).toBeLessThan(table.indexOf('Jasa desain'));
+    });
+
+    it('omits the designer Jasa desain row without a positive fee', () => {
+        const table = itemTable(renderOrdersPage({ ...invoice, orders: [pricedOrder] }, [laminatingAttribute]));
+
+        expect(table).not.toContain('Jasa desain');
     });
 
     it('hides Desainer when the order does not require design', () => {

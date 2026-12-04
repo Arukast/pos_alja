@@ -6,6 +6,7 @@ namespace App\Modules\Catalog\Http\Requests;
 
 use App\Models\Attribute;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 final class UpdateAttributeRequest extends FormRequest
 {
@@ -33,6 +34,8 @@ final class UpdateAttributeRequest extends FormRequest
             'price' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
             'cost' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
             'material_id' => ['nullable', 'uuid', 'exists:materials,id'],
+            'pricing_unit' => ['sometimes', 'nullable', Rule::in(['per_pcs', 'per_m2', 'per_sheet', 'flat'])],
+            'material_usage_per_unit' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:999999999.9999'],
             'is_active' => ['sometimes', 'boolean'],
         ];
     }

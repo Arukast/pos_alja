@@ -27,14 +27,16 @@ export interface CrudField<T> {
     key: string;
     label: string;
     type?: 'text' | 'number' | 'email' | 'password' | 'select' | 'checkbox' | 'multiselect' | 'custom';
-    options?: Array<{ value: string; label: string }> | ((row: T | null) => Array<{ value: string; label: string }>);
+    options?: Array<{ value: string; label: string }> | ((row: T | null, values: FormValues) => Array<{ value: string; label: string }>);
     emptyOptionLabel?: string;
     required?: boolean;
     defaultValue?: FormValue;
     getValue?: (row: T) => FormValue | null | undefined;
     labelFor?: (values: FormValues) => string;
+    hint?: string;
     disabledWhen?: (values: FormValues) => boolean;
     hideWhen?: (values: FormValues) => boolean;
+    onChange?: (value: FormValue, values: FormValues) => FormValues | void;
     render?: (values: FormValues, setValues: (values: FormValues) => void, errors: Record<string, string>, disabled: boolean) => ReactNode;
     hideOnEdit?: boolean;
     min?: string | number;
@@ -428,8 +430,11 @@ export function CrudPage<T extends { id: string }>({
                         const error = errors[field.key];
                         const label = field.labelFor?.(values) ?? field.label;
                         const fieldOptions = typeof field.options === 'function'
-                            ? field.options(editing)
+                            ? field.options(editing, values)
                             : field.options;
+                        const applyChange = (next: FormValue) => {
+                            setValues(field.onChange?.(next, values) ?? { ...values, [field.key]: next });
+                        };
 
                         if (field.type === 'multiselect') {
                             const selectedIds = (Array.isArray(value) ? value : []) as string[];
@@ -462,10 +467,7 @@ export function CrudPage<T extends { id: string }>({
                                                                       (id) => id !== option.value
                                                                   );
 
-                                                            setValues({
-                                                                ...values,
-                                                                [field.key]: next,
-                                                            });
+                                                            applyChange(next);
                                                         }}
                                                     />
                                                 );
@@ -489,12 +491,7 @@ export function CrudPage<T extends { id: string }>({
                                     checked={Boolean(value)}
                                     error={error}
                                     disabled={readOnly}
-                                    onChange={(event) =>
-                                        setValues({
-                                            ...values,
-                                            [field.key]: event.target.checked,
-                                        })
-                                    }
+                                    onChange={(event) => applyChange(event.target.checked)}
                                 />
                             );
                         }
@@ -506,11 +503,10 @@ export function CrudPage<T extends { id: string }>({
                                     label={label}
                                     value={String(value)}
                                     error={error}
+                                    hint={field.hint}
                                     required={field.required}
                                     disabled={readOnly}
-                                    onChange={(event) =>
-                                        setValues({ ...values, [field.key]: event.target.value })
-                                    }
+                                    onChange={(event) => applyChange(event.target.value)}
                                 >
                                     <option value="">{field.emptyOptionLabel ?? 'Pilih'}</option>
                                     {(fieldOptions ?? []).map((option) => (
@@ -530,6 +526,7 @@ export function CrudPage<T extends { id: string }>({
                             <Input
                                 key={field.key}
                                 label={label}
+                                hint={field.hint}
                                 type={field.type ?? 'text'}
                                 value={String(value)}
                                 error={error}
@@ -537,9 +534,7 @@ export function CrudPage<T extends { id: string }>({
                                 min={field.min}
                                 max={field.max}
                                 disabled={readOnly}
-                                onChange={(event) =>
-                                    setValues({ ...values, [field.key]: event.target.value })
-                                }
+                                onChange={(event) => applyChange(event.target.value)}
                             />
                         );
                     })}

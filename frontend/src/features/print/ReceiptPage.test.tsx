@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Invoice, Order, Payment } from '../../api/types';
 import { ReceiptPage } from './ReceiptPage';
+import { TicketPage } from './TicketPage';
 
 const baseOrder: Order = {
     id: 'order-1',
@@ -27,6 +28,7 @@ const baseOrder: Order = {
     status: 0,
     pickup_status: 0,
     requires_design: false,
+    design_mode: 'design_service',
     design_status: 2,
     design_approved_at: null,
     priority: 1,
@@ -495,6 +497,86 @@ describe('ReceiptPage', () => {
         expect(html).not.toContain('5 x');
         expect(html).not.toContain('x Rp');
         expect(html).not.toContain('Rp 0');
+    });
+
+    it('prints Jasa desain when the pricing breakdown carries a positive fee', () => {
+        const html = renderReceipt({
+            orders: [{
+                ...pricedOrder,
+                pricing_breakdown: {
+                    ...pricedOrder.pricing_breakdown!,
+                    design_fee: '25000.00',
+                    line_total: '1155000.00',
+                },
+            }],
+        });
+
+        expect(html).toContain('<span>Jasa desain</span>');
+        expect(html).toContain('Rp 25.000');
+        expect(html.indexOf('Laminating Glossy x 2')).toBeLessThan(html.indexOf('Jasa desain'));
+        expect(html.indexOf('Jasa desain')).toBeLessThan(html.indexOf('Catatan: Cetak dua sisi'));
+    });
+
+    it('omits Jasa desain for a missing or zero design fee', () => {
+        expect(renderReceipt({ orders: [pricedOrder] })).not.toContain('Jasa desain');
+
+        const zero = renderReceipt({
+            orders: [{
+                ...pricedOrder,
+                pricing_breakdown: { ...pricedOrder.pricing_breakdown!, design_fee: '0.00' },
+            }],
+        });
+
+        expect(zero).not.toContain('Jasa desain');
+    });
+
+    it('labels priced attribute rows with their pricing unit and m2 multiplier', () => {
+        const html = renderReceipt({
+            orders: [{
+                ...pricedOrder,
+                pricing_breakdown: {
+                    base_amount: '200000.00',
+                    attributes: [
+                        { id: 'a1', name: 'Mata Ayam', quantity: 4, amount: '8000.00', pricing_unit: 'per_pcs', multiplier: 4 },
+                        { id: 'a2', name: 'Laminating Glossy', quantity: 1, amount: '30000.00', pricing_unit: 'per_m2', multiplier: 6 },
+                    ],
+                    line_total: '238000.00',
+                },
+            }],
+        });
+
+        expect(html).toContain('Mata Ayam x 4 pcs');
+        expect(html).toContain('Laminating Glossy (6 m2)');
+    });
+
+    it('renders the production ticket money-free even when priced rows exist', () => {
+        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        queryClient.setQueryData(['invoice', 'ticket', 'inv-1'], {
+            invoice: {
+                ...baseInvoice,
+                orders: [{
+                    ...pricedOrder,
+                    pricing_breakdown: { ...pricedOrder.pricing_breakdown!, design_fee: '25000.00' },
+                }],
+            },
+        });
+
+        const html = renderToStaticMarkup(
+            <QueryClientProvider client={queryClient}>
+                <MemoryRouter initialEntries={['/orders/inv-1/ticket']}>
+                    <Routes>
+                        <Route path="/orders/:id/ticket" element={<TicketPage />} />
+                    </Routes>
+                </MemoryRouter>
+            </QueryClientProvider>
+        );
+
+        expect(html).toContain('Tiket Perintah Kerja');
+        expect(html).toContain('Spanduk Flexi China 280g');
+        expect(html).not.toContain('Rp');
+        expect(html).not.toContain('Jasa desain');
+        expect(html).not.toContain('Harga dasar');
+        expect(html).not.toContain('Subtotal');
     });
 
     it('breaks payment ties by id for the latest payment', () => {

@@ -31,7 +31,9 @@ const { responses, captured, auth, invalidateQueries } = vi.hoisted(() => ({
             key: string;
             label: string;
             type?: string;
-            options?: Array<{ value: string; label: string }>;
+            hint?: string;
+            options?: Array<{ value: string; label: string }>
+                | ((row: unknown, values: Record<string, unknown>) => Array<{ value: string; label: string }>);
             render?: (values: Record<string, unknown>) => ReactNode;
         }>,
         columns: [] as Array<{ header: string; cell: (row: Product) => ReactNode }>,
@@ -85,7 +87,8 @@ vi.mock('../../components/admin/CrudPage', () => ({
             key: string;
             label: string;
             type?: string;
-            options?: Array<{ value: string; label: string }>;
+            options?: Array<{ value: string; label: string }>
+                | ((row: unknown, values: Record<string, unknown>) => Array<{ value: string; label: string }>);
             render?: (values: Record<string, unknown>) => ReactNode;
         }>;
         columns: Array<{ header: string; cell: (row: Product) => ReactNode }>;
@@ -99,22 +102,29 @@ vi.mock('../../components/admin/CrudPage', () => ({
         captured.create = create ?? null;
         captured.readOnly = readOnly;
 
+        const resolveOptions = (field: (typeof fields)[number]) =>
+            typeof field.options === 'function' ? field.options(null, {}) : field.options ?? [];
+
         return (
             <div>
                 {fields
                     .filter((field) => field.type === 'multiselect')
-                    .map((field) => (
-                        <div key={field.key}>
-                            <span>{field.label}</span>
-                            {(field.options ?? []).length === 0 ? (
-                                <span>Belum ada pilihan.</span>
-                            ) : (
-                                (field.options ?? []).map((option) => (
-                                    <span key={option.value}>{option.label}</span>
-                                ))
-                            )}
-                        </div>
-                    ))}
+                    .map((field) => {
+                        const options = resolveOptions(field);
+
+                        return (
+                            <div key={field.key}>
+                                <span>{field.label}</span>
+                                {options.length === 0 ? (
+                                    <span>Belum ada pilihan.</span>
+                                ) : (
+                                    options.map((option) => (
+                                        <span key={option.value}>{option.label}</span>
+                                    ))
+                                )}
+                            </div>
+                        );
+                    })}
             </div>
         );
     },
@@ -153,8 +163,9 @@ const attribute: Attribute = {
     price: '500',
     cost: '250',
     is_active: true,
-    branch_id: null,
-    branch: null,
+    branch_id: 'b1',
+    branch: { id: 'b1', name: 'Cabang Satu' },
+    pricing_unit: 'per_pcs',
     material_id: null,
 };
 const product: Product = {
@@ -166,7 +177,7 @@ const product: Product = {
     branch_name: 'Cabang Satu',
     is_active: true,
     category: null,
-    materials: [material],
+    materials: [{ id: material.id, name: material.name, yield_quantity: '1' }],
     material_ids: ['m1'],
     requires_material: true,
     requires_design: true,
@@ -199,8 +210,29 @@ describe('read-only product modal compatibility options', () => {
 
         expect(html).toContain('Kain Katun');
         expect(html).toContain('Finishing');
-        expect(html).toContain('Glossy · Finishing');
+        expect(html).toContain('Glossy · Finishing · per pcs');
         expect(html).not.toContain('Belum ada pilihan.');
+    });
+
+    it('keeps stored attribute selections visible when the type filter would hide them', () => {
+        renderToStaticMarkup(<ManagerProductsPage />);
+
+        const attributeField = captured.fields.find((field) => field.key === 'attribute_ids');
+        const optionsFor = attributeField?.options;
+
+        expect(optionsFor).toBeTypeOf('function');
+
+        const options = (optionsFor as (
+            row: unknown,
+            values: Record<string, unknown>
+        ) => Array<{ value: string; label: string }>)(product, {
+            branch_id: 'b1',
+            attribute_type_ids: [],
+            attribute_ids: ['a1'],
+        });
+
+        expect(options.map((option) => option.value)).toContain('a1');
+        expect(options.map((option) => option.label)).toContain('Glossy · Finishing · per pcs');
     });
 
     it('shows the base cost hint only when base cost exceeds base price', () => {
@@ -237,6 +269,7 @@ describe('read-only product modal compatibility options', () => {
 
         const branchField = captured.fields.find((field) => field.key === 'branch_id');
         expect(branchField?.label).toBe('Cabang');
+        expect(branchField?.hint).toBe('Mengganti cabang mengosongkan pilihan atribut.');
         expect(branchField?.options).toEqual([
             { value: 'b1', label: 'Cabang Satu' },
             { value: 'b2', label: 'Cabang Dua' },

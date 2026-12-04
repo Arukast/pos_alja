@@ -36,17 +36,17 @@ final class PrintShopCatalog
     public static function categories(): array
     {
         return [
-            'Merchandise' => ['name' => 'Merchandise', 'calculation_archetype' => 'per_piece'],
-            'Jasa Desain' => ['name' => 'Jasa Desain', 'calculation_archetype' => 'per_piece'],
-            'Display' => ['name' => 'Display', 'calculation_archetype' => 'per_piece'],
-            'Print Kertas' => ['name' => 'Print Kertas', 'calculation_archetype' => 'per_piece'],
-            'Large Format' => ['name' => 'Large Format', 'calculation_archetype' => 'surface_area'],
-            'ID Card' => ['name' => 'ID Card', 'calculation_archetype' => 'per_piece'],
-            'Stempel' => ['name' => 'Stempel', 'calculation_archetype' => 'per_piece'],
-            'Kartu Nama' => ['name' => 'Kartu Nama', 'calculation_archetype' => 'per_piece'],
-            'Produk Jadi' => ['name' => 'Produk Jadi', 'calculation_archetype' => 'per_piece'],
-            'NOTA' => ['name' => 'NOTA', 'calculation_archetype' => 'per_piece'],
-            'DTF Large Format' => ['name' => 'DTF Large Format', 'calculation_archetype' => 'surface_area'],
+            'Merchandise' => ['name' => 'Merchandise', 'calculation_archetype' => 'per_piece', 'description' => 'Produk jadi seperti kaos, tote bag, tumbler, dan mug yang siap dijual.'],
+            'Jasa Desain' => ['name' => 'Jasa Desain', 'calculation_archetype' => 'per_piece', 'description' => 'Layanan desain logo, brosur, dan spanduk tanpa produksi cetak.'],
+            'Display' => ['name' => 'Display', 'calculation_archetype' => 'per_piece', 'description' => 'Media promosi berdiri seperti X-Banner, roll up, dan display rack.'],
+            'Print Kertas' => ['name' => 'Print Kertas', 'calculation_archetype' => 'per_piece', 'description' => 'Cetak dokumen, brosur, flyer, poster, stiker, dan kartu pos di atas kertas.'],
+            'Large Format' => ['name' => 'Large Format', 'calculation_archetype' => 'surface_area', 'description' => 'Cetak spanduk, baliho, dan backdrop berukuran besar dengan harga per m2.'],
+            'ID Card' => ['name' => 'ID Card', 'calculation_archetype' => 'per_piece', 'description' => 'Cetak ID card PVC, termasuk opsi lanyard dan laminasi.'],
+            'Stempel' => ['name' => 'Stempel', 'calculation_archetype' => 'per_piece', 'description' => 'Stempel kayu dan flash untuk kebutuhan administrasi.'],
+            'Kartu Nama' => ['name' => 'Kartu Nama', 'calculation_archetype' => 'per_piece', 'description' => 'Cetak kartu nama berbagai ukuran dan bahan.'],
+            'Produk Jadi' => ['name' => 'Produk Jadi', 'calculation_archetype' => 'per_piece', 'description' => 'Produk selesai seperti nota buku, map folder, dan papan tanda.'],
+            'Nota' => ['name' => 'Nota', 'calculation_archetype' => 'per_piece', 'description' => 'Cetak nota 1, 2, dan 3 ply untuk usaha.'],
+            'DTF Large Format' => ['name' => 'DTF Large Format', 'calculation_archetype' => 'surface_area', 'description' => 'Cetak dan transfer DTF untuk kaos dan media tekstil.'],
         ];
     }
 
@@ -81,18 +81,18 @@ final class PrintShopCatalog
             ['name' => 'NOTA Buku', 'category' => 'Produk Jadi', 'selling_unit' => 'pcs', 'price' => '25000.00', 'cost' => '12000.00', 'requires_material' => true, 'uses_attributes' => false, 'materials' => ['Kertas NOTA']],
             ['name' => 'Map Folder', 'category' => 'Produk Jadi', 'selling_unit' => 'pcs', 'price' => '18000.00', 'cost' => '9000.00', 'requires_material' => true, 'uses_attributes' => false, 'materials' => ['Art Paper 260g A3+']],
             ['name' => 'Papan Tanda', 'category' => 'Produk Jadi', 'selling_unit' => 'pcs', 'price' => '95000.00', 'cost' => '55000.00', 'requires_material' => true, 'uses_attributes' => true, 'materials' => ['Vinyl 440g']],
-            ['name' => 'NOTA 1 Ply', 'category' => 'NOTA', 'selling_unit' => 'pcs', 'price' => '5000.00', 'cost' => '1800.00', 'requires_material' => true, 'uses_attributes' => false, 'materials' => ['Kertas NOTA']],
-            ['name' => 'NOTA 2 Ply', 'category' => 'NOTA', 'selling_unit' => 'pcs', 'price' => '8000.00', 'cost' => '3000.00', 'requires_material' => true, 'uses_attributes' => false, 'materials' => ['Kertas NOTA']],
-            ['name' => 'NOTA 3 Ply', 'category' => 'NOTA', 'selling_unit' => 'pcs', 'price' => '11000.00', 'cost' => '4200.00', 'requires_material' => true, 'uses_attributes' => false, 'materials' => ['Kertas NOTA']],
-            ['name' => 'DTF Print 60cm', 'category' => 'DTF Large Format', 'selling_unit' => 'm2', 'price' => '65000.00', 'cost' => '35000.00', 'requires_material' => true, 'uses_attributes' => true, 'materials' => ['DTF Film 60cm', 'Tinta DTF']],
-            ['name' => 'DTF Transfer Sheet', 'category' => 'DTF Large Format', 'selling_unit' => 'm2', 'price' => '75000.00', 'cost' => '40000.00', 'requires_material' => true, 'uses_attributes' => true, 'materials' => ['DTF Film 60cm', 'Tinta DTF']],
+            ['name' => 'NOTA 1 Ply', 'category' => 'Nota', 'selling_unit' => 'pcs', 'price' => '5000.00', 'cost' => '1800.00', 'requires_material' => true, 'uses_attributes' => false, 'materials' => ['Kertas NOTA']],
+            ['name' => 'NOTA 2 Ply', 'category' => 'Nota', 'selling_unit' => 'pcs', 'price' => '8000.00', 'cost' => '3000.00', 'requires_material' => true, 'uses_attributes' => false, 'materials' => ['Kertas NOTA']],
+            ['name' => 'NOTA 3 Ply', 'category' => 'Nota', 'selling_unit' => 'pcs', 'price' => '11000.00', 'cost' => '4200.00', 'requires_material' => true, 'uses_attributes' => false, 'materials' => ['Kertas NOTA']],
+            ['name' => 'DTF Print 60cm', 'category' => 'DTF Large Format', 'selling_unit' => 'm2', 'price' => '65000.00', 'cost' => '35000.00', 'requires_material' => true, 'uses_attributes' => false, 'materials' => ['DTF Film 60cm', 'Tinta DTF']],
+            ['name' => 'DTF Transfer Sheet', 'category' => 'DTF Large Format', 'selling_unit' => 'm2', 'price' => '75000.00', 'cost' => '40000.00', 'requires_material' => true, 'uses_attributes' => false, 'materials' => ['DTF Film 60cm', 'Tinta DTF']],
             ['name' => 'Kaos DTF', 'category' => 'Merchandise', 'selling_unit' => 'pcs', 'price' => '85000.00', 'cost' => '50000.00', 'requires_material' => false, 'uses_attributes' => false, 'materials' => []],
             ['name' => 'Tote Bag', 'category' => 'Merchandise', 'selling_unit' => 'pcs', 'price' => '55000.00', 'cost' => '30000.00', 'requires_material' => false, 'uses_attributes' => false, 'materials' => []],
             ['name' => 'Tumbler Custom', 'category' => 'Merchandise', 'selling_unit' => 'pcs', 'price' => '95000.00', 'cost' => '55000.00', 'requires_material' => false, 'uses_attributes' => false, 'materials' => []],
             ['name' => 'Mug Custom', 'category' => 'Merchandise', 'selling_unit' => 'pcs', 'price' => '45000.00', 'cost' => '25000.00', 'requires_material' => false, 'uses_attributes' => false, 'materials' => []],
             ['name' => 'X-Banner', 'category' => 'Display', 'selling_unit' => 'pcs', 'price' => '175000.00', 'cost' => '110000.00', 'requires_material' => true, 'uses_attributes' => true, 'materials' => ['Flexi China 280g']],
             ['name' => 'Roll Up Banner', 'category' => 'Display', 'selling_unit' => 'pcs', 'price' => '275000.00', 'cost' => '180000.00', 'requires_material' => true, 'uses_attributes' => true, 'materials' => ['Flexi Korea 440g']],
-            ['name' => 'Display Rack', 'category' => 'Display', 'selling_unit' => 'pcs', 'price' => '350000.00', 'cost' => '220000.00', 'requires_material' => false, 'uses_attributes' => true, 'materials' => []],
+            ['name' => 'Display Rack', 'category' => 'Display', 'selling_unit' => 'pcs', 'price' => '350000.00', 'cost' => '220000.00', 'requires_material' => false, 'uses_attributes' => false, 'materials' => []],
         ];
     }
 
@@ -113,7 +113,7 @@ final class PrintShopCatalog
             ['name' => 'Stiker Chromo 80g', 'category' => 'Print Kertas', 'type' => 'Stiker', 'dimensions' => '21x29.7cm', 'unit' => 'lembar', 'cost' => '900.00', 'price' => '2500.00', 'current_stock' => 8000, 'min_stock' => 800],
             ['name' => 'DTF Film 60cm', 'category' => 'DTF Large Format', 'type' => 'Film', 'dimensions' => '60cm', 'unit' => 'm2', 'cost' => '25000.00', 'price' => '45000.00', 'current_stock' => 2000, 'min_stock' => 200],
             ['name' => 'PVC ID Card', 'category' => 'ID Card', 'type' => 'PVC', 'dimensions' => '85.6x54mm', 'unit' => 'lembar', 'cost' => '2000.00', 'price' => '5000.00', 'current_stock' => 6000, 'min_stock' => 600],
-            ['name' => 'Kertas NOTA', 'category' => 'NOTA', 'type' => 'Kertas', 'dimensions' => '21x33cm', 'unit' => 'lembar', 'cost' => '300.00', 'price' => '900.00', 'current_stock' => 15000, 'min_stock' => 1500],
+            ['name' => 'Kertas NOTA', 'category' => 'Nota', 'type' => 'Kertas', 'dimensions' => '21x33cm', 'unit' => 'lembar', 'cost' => '300.00', 'price' => '900.00', 'current_stock' => 15000, 'min_stock' => 1500],
             ['name' => 'Tinta DTF', 'category' => 'DTF Large Format', 'type' => 'Tinta', 'dimensions' => '1 liter', 'unit' => 'liter', 'cost' => '350000.00', 'price' => '600000.00', 'current_stock' => 120, 'min_stock' => 12],
             ['name' => 'Tinta Solvent', 'category' => 'Large Format', 'type' => 'Tinta', 'dimensions' => '1 liter', 'unit' => 'liter', 'cost' => '280000.00', 'price' => '500000.00', 'current_stock' => 100, 'min_stock' => 10],
             ['name' => 'Laminating Cair', 'category' => 'Print Kertas', 'type' => 'Finishing', 'dimensions' => '1 liter', 'unit' => 'liter', 'cost' => '45000.00', 'price' => '90000.00', 'current_stock' => 60, 'min_stock' => 6],
@@ -121,23 +121,144 @@ final class PrintShopCatalog
     }
 
     /**
-     * @return list<array{name: string, type: string, price: string, cost: string, material: ?string}>
+     * @return list<array{name: string, type: string, price: string, cost: string, material: ?string, pricing_unit: string, material_usage_per_unit: ?string}>
      */
     public static function attributes(): array
     {
         return [
-            ['name' => 'Laminating Glossy', 'type' => 'finishing', 'price' => '3000.00', 'cost' => '1500.00', 'material' => 'Laminating Cair'],
-            ['name' => 'Laminating Doff', 'type' => 'finishing', 'price' => '3500.00', 'cost' => '1800.00', 'material' => null],
-            ['name' => 'Laminating UV', 'type' => 'finishing', 'price' => '6000.00', 'cost' => '3000.00', 'material' => null],
-            ['name' => 'Mata Ayam (Eyelets)', 'type' => 'finishing', 'price' => '2000.00', 'cost' => '900.00', 'material' => null],
-            ['name' => 'Half Cut (Stiker)', 'type' => 'cut', 'price' => '1500.00', 'cost' => '600.00', 'material' => null],
-            ['name' => 'Die Cut (Stiker)', 'type' => 'cut', 'price' => '2500.00', 'cost' => '1000.00', 'material' => null],
-            ['name' => 'Potong A3', 'type' => 'cut', 'price' => '5000.00', 'cost' => '2000.00', 'material' => null],
-            ['name' => 'Potong A4', 'type' => 'cut', 'price' => '3000.00', 'cost' => '1200.00', 'material' => null],
-            ['name' => 'Potong Custom', 'type' => 'cut', 'price' => '4000.00', 'cost' => '1600.00', 'material' => null],
-            ['name' => 'X-Banner Stand', 'type' => 'display', 'price' => '85000.00', 'cost' => '55000.00', 'material' => null],
-            ['name' => 'Roll Up Stand', 'type' => 'display', 'price' => '150000.00', 'cost' => '100000.00', 'material' => null],
-            ['name' => 'Tripod Stand', 'type' => 'display', 'price' => '175000.00', 'cost' => '120000.00', 'material' => null],
+            ['name' => 'Laminating Glossy', 'type' => 'finishing', 'price' => '3000.00', 'cost' => '1500.00', 'material' => 'Laminating Cair', 'pricing_unit' => 'per_m2', 'material_usage_per_unit' => '0.0200'],
+            ['name' => 'Laminating Doff', 'type' => 'finishing', 'price' => '3500.00', 'cost' => '1800.00', 'material' => null, 'pricing_unit' => 'per_m2', 'material_usage_per_unit' => null],
+            ['name' => 'Laminating UV', 'type' => 'finishing', 'price' => '6000.00', 'cost' => '3000.00', 'material' => null, 'pricing_unit' => 'per_m2', 'material_usage_per_unit' => null],
+            ['name' => 'Mata Ayam (Eyelets)', 'type' => 'finishing', 'price' => '2000.00', 'cost' => '900.00', 'material' => null, 'pricing_unit' => 'per_pcs', 'material_usage_per_unit' => null],
+            ['name' => 'Half Cut (Stiker)', 'type' => 'cut', 'price' => '1500.00', 'cost' => '600.00', 'material' => null, 'pricing_unit' => 'per_sheet', 'material_usage_per_unit' => null],
+            ['name' => 'Die Cut (Stiker)', 'type' => 'cut', 'price' => '2500.00', 'cost' => '1000.00', 'material' => null, 'pricing_unit' => 'per_sheet', 'material_usage_per_unit' => null],
+            ['name' => 'Potong A3', 'type' => 'cut', 'price' => '5000.00', 'cost' => '2000.00', 'material' => null, 'pricing_unit' => 'per_sheet', 'material_usage_per_unit' => null],
+            ['name' => 'Potong A4', 'type' => 'cut', 'price' => '3000.00', 'cost' => '1200.00', 'material' => null, 'pricing_unit' => 'per_sheet', 'material_usage_per_unit' => null],
+            ['name' => 'Potong Custom', 'type' => 'cut', 'price' => '4000.00', 'cost' => '1600.00', 'material' => null, 'pricing_unit' => 'per_sheet', 'material_usage_per_unit' => null],
+            ['name' => 'X-Banner Stand', 'type' => 'display', 'price' => '85000.00', 'cost' => '55000.00', 'material' => null, 'pricing_unit' => 'per_pcs', 'material_usage_per_unit' => null],
+            ['name' => 'Roll Up Stand', 'type' => 'display', 'price' => '150000.00', 'cost' => '100000.00', 'material' => null, 'pricing_unit' => 'per_pcs', 'material_usage_per_unit' => null],
+            ['name' => 'Tripod Stand', 'type' => 'display', 'price' => '175000.00', 'cost' => '120000.00', 'material' => null, 'pricing_unit' => 'per_pcs', 'material_usage_per_unit' => null],
+            ['name' => 'Lipat', 'type' => 'finishing', 'price' => '500.00', 'cost' => '200.00', 'material' => null, 'pricing_unit' => 'per_pcs', 'material_usage_per_unit' => null],
+            ['name' => 'Selongsong', 'type' => 'finishing', 'price' => '5000.00', 'cost' => '2000.00', 'material' => null, 'pricing_unit' => 'per_pcs', 'material_usage_per_unit' => null],
+        ];
+    }
+
+    /**
+     * Compatible attributes keyed by product name. A value of [] means the product
+     * does not use attributes at all. Overrides are keyed by attribute name.
+     *
+     * @return array<string, array<string, array{pricing_unit?: string, material_usage_per_unit?: string}>>
+     */
+    public static function productAttributes(): array
+    {
+        $glossy = static fn (string $unit, string $usage): array => [
+            'pricing_unit' => $unit,
+            'material_usage_per_unit' => $usage,
+        ];
+        $cut = static fn (string $unit): array => ['pricing_unit' => $unit];
+        $lamination = static fn (string $unit): array => ['pricing_unit' => $unit];
+        $largeFormat = [
+            'Mata Ayam (Eyelets)' => [],
+            'Selongsong' => ['pricing_unit' => 'per_pcs'],
+            'Laminating Glossy' => $glossy('per_m2', '0.0200'),
+            'Laminating Doff' => $lamination('per_m2'),
+            'Laminating UV' => $lamination('per_m2'),
+            'Potong Custom' => $cut('per_pcs'),
+        ];
+        $cards = [
+            'Laminating Glossy' => $glossy('per_pcs', '0.0005'),
+            'Laminating Doff' => $lamination('per_pcs'),
+            'Laminating UV' => $lamination('per_pcs'),
+            'Potong Custom' => $cut('per_pcs'),
+        ];
+
+        $mapping = [];
+        foreach (self::products() as $product) {
+            $mapping[$product['name']] = [];
+        }
+
+        foreach (['Jasa Desain Logo', 'Jasa Desain Brosur', 'Jasa Desain Spanduk'] as $name) {
+            $mapping[$name] = [];
+        }
+
+        foreach (['Print HVS A4 Hitam Putih', 'Print HVS A4 Full Colour'] as $name) {
+            $mapping[$name] = [
+                'Lipat' => [],
+                'Laminating Glossy' => $glossy('per_sheet', '0.0012'),
+                'Laminating Doff' => $lamination('per_sheet'),
+            ];
+        }
+
+        $mapping['Brosur A5 Full Colour'] = [
+            'Potong Custom' => $cut('per_pcs'),
+            'Lipat' => [],
+            'Laminating Glossy' => $glossy('per_pcs', '0.0006'),
+            'Laminating Doff' => $lamination('per_pcs'),
+            'Laminating UV' => $lamination('per_pcs'),
+        ];
+        $mapping['Brosur A4 Full Colour'] = [
+            'Potong Custom' => $cut('per_pcs'),
+            'Lipat' => [],
+            'Laminating Glossy' => $glossy('per_pcs', '0.0012'),
+            'Laminating Doff' => $lamination('per_pcs'),
+            'Laminating UV' => $lamination('per_pcs'),
+        ];
+        $mapping['Flyer A5'] = [
+            'Potong Custom' => $cut('per_pcs'),
+            'Laminating Glossy' => $glossy('per_pcs', '0.0006'),
+            'Laminating Doff' => $lamination('per_pcs'),
+        ];
+        $mapping['Poster A3'] = [
+            'Potong Custom' => $cut('per_sheet'),
+            'Laminating Glossy' => $glossy('per_sheet', '0.0025'),
+            'Laminating Doff' => $lamination('per_sheet'),
+            'Laminating UV' => $lamination('per_sheet'),
+        ];
+        $mapping['Stiker A4'] = [
+            'Half Cut (Stiker)' => [],
+            'Die Cut (Stiker)' => [],
+            'Laminating Glossy' => $glossy('per_sheet', '0.0012'),
+            'Laminating Doff' => $lamination('per_sheet'),
+        ];
+        $mapping['Kartu Pos A6'] = [
+            'Potong Custom' => $cut('per_pcs'),
+            'Laminating Glossy' => $glossy('per_pcs', '0.0003'),
+            'Laminating Doff' => $lamination('per_pcs'),
+        ];
+
+        foreach (['Spanduk Flexi China 280g', 'Spanduk Flexi Korea 440g', 'Baliho Vinyl'] as $name) {
+            $mapping[$name] = $largeFormat;
+        }
+        $mapping['Backdrop Spandex'] = [
+            'Mata Ayam (Eyelets)' => [],
+            'Selongsong' => ['pricing_unit' => 'per_pcs'],
+            'Potong Custom' => $cut('per_pcs'),
+        ];
+
+        foreach (['ID Card PVC Full Colour', 'ID Card + Lanyard', 'Kartu Nama 4x6 Full Colour', 'Kartu Nama 5x7', 'Kartu Nama Premium 260g'] as $name) {
+            $mapping[$name] = $cards;
+        }
+
+        $mapping['Papan Tanda'] = [
+            'Mata Ayam (Eyelets)' => [],
+            'Potong Custom' => $cut('per_pcs'),
+        ];
+        $mapping['X-Banner'] = ['X-Banner Stand' => ['pricing_unit' => 'per_pcs']];
+        $mapping['Roll Up Banner'] = ['Roll Up Stand' => ['pricing_unit' => 'per_pcs']];
+
+        return $mapping;
+    }
+
+    /**
+     * Product material yields keyed by product name and material name.
+     *
+     * @return array<string, array<string, string>>
+     */
+    public static function materialYields(): array
+    {
+        return [
+            'Brosur A5 Full Colour' => ['Art Paper 150g A4' => '2.0000'],
+            'Flyer A5' => ['Art Paper 150g A4' => '2.0000'],
         ];
     }
 

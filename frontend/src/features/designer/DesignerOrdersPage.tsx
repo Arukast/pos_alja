@@ -21,6 +21,7 @@ import {
     attributeLabelsWithCounts,
     attributePriceRows,
     basePriceRow,
+    designFeeRow,
     latestPayment,
     modalDimensionLabel,
     pelunasanAmount,
@@ -349,6 +350,7 @@ export function DesignerOrdersPage() {
                                         const primary = order.product ?? 'Item';
                                         const baseRow = basePriceRow(order);
                                         const attributeRows = attributePriceRows(order);
+                                        const designFee = designFeeRow(order);
                                         const attributeNames = selectedAttributeNames(
                                             optionsQuery.data?.attributes ?? [],
                                             order.selected_attributes ?? []
@@ -409,6 +411,12 @@ export function DesignerOrdersPage() {
                                                             <span className="text-right whitespace-nowrap">{row.amount}</span>
                                                         </p>
                                                     ))}
+                                                    {designFee ? (
+                                                        <p className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400">
+                                                            <span>{designFee.label}</span>
+                                                            <span className="text-right whitespace-nowrap">{designFee.amount}</span>
+                                                        </p>
+                                                    ) : null}
                                                     {order.requires_design && order.designer?.name ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
                                                             Desainer: {order.designer.name}

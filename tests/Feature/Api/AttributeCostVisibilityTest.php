@@ -66,8 +66,8 @@ class AttributeCostVisibilityTest extends TestCase
 
     public function test_owner_and_manager_attribute_lists_keep_cost(): void
     {
-        $global = Attribute::create([
-            'branch_id' => null,
+        $secondAttribute = Attribute::create([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Lamination',
             'type' => 'finishing',
             'price' => 2000,
@@ -87,10 +87,10 @@ class AttributeCostVisibilityTest extends TestCase
             $this->assertSame('700.00', $branchRow['cost']);
             $this->assertSame('1500.00', $branchRow['price']);
 
-            $globalRow = collect($rows)->firstWhere('id', $global->id);
+            $secondRow = collect($rows)->firstWhere('id', $secondAttribute->id);
 
-            $this->assertNotNull($globalRow);
-            $this->assertSame('900.00', $globalRow['cost']);
+            $this->assertNotNull($secondRow);
+            $this->assertSame('900.00', $secondRow['cost']);
         }
     }
 
@@ -176,5 +176,33 @@ class AttributeCostVisibilityTest extends TestCase
 
         $this->assertNotNull($row);
         $this->assertSame('orphan', $row['type_name']);
+    }
+
+    public function test_pricing_unit_is_visible_to_all_roles_but_usage_is_owner_manager_only(): void
+    {
+        $this->attribute->update([
+            'pricing_unit' => 'per_m2',
+            'material_usage_per_unit' => '0.0200',
+        ]);
+
+        foreach ([$this->owner, $this->manager] as $actor) {
+            $rows = $this->actingAs($actor)->getJson('/api/v1/attributes')->assertOk()->json('data');
+            $row = collect($rows)->firstWhere('id', $this->attribute->id);
+
+            $this->assertNotNull($row);
+            $this->assertSame('per_m2', $row['pricing_unit']);
+            $this->assertSame('0.0200', $row['material_usage_per_unit']);
+        }
+
+        $quoteRows = $this->actingAs($this->designer)
+            ->getJson('/api/v1/quotes/options')
+            ->assertOk()
+            ->json('attributes');
+        $row = collect($quoteRows)->firstWhere('id', $this->attribute->id);
+
+        $this->assertNotNull($row);
+        $this->assertSame('per_m2', $row['pricing_unit']);
+        $this->assertArrayNotHasKey('material_usage_per_unit', $row);
+        $this->assertArrayNotHasKey('cost', $row);
     }
 }

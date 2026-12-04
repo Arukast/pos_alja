@@ -832,7 +832,7 @@ class InvoiceApiTest extends TestCase
                 ->assertForbidden();
         }
 
-        // Base (material 25000 + finishing 5000 + display 10000) = 40000; area 2 * 1.5 = 3; qty 2 => 240000.00.
+        // Product/material (25000 x 6) plus per-pcs finishing (5000 x 2) and display (10000 x 2) => 180000.00.
         $this->actingAs($this->designer)
             ->postJson('/api/v1/quotes', [
                 'product_id' => $fixture['product']->id,
@@ -843,8 +843,8 @@ class InvoiceApiTest extends TestCase
                 'length' => 1.5,
             ])
             ->assertOk()
-            ->assertJsonPath('quote.unit_price', '40000.00')
-            ->assertJsonPath('quote.subtotal', '240000.00');
+            ->assertJsonPath('quote.unit_price', '30000.00')
+            ->assertJsonPath('quote.subtotal', '180000.00');
 
         $extraFinishing = Attribute::create([
             'branch_id' => $this->branchOne->id,
@@ -880,7 +880,7 @@ class InvoiceApiTest extends TestCase
                 'length' => 1,
             ])
             ->assertStatus(422)
-            ->assertJsonValidationErrors('quote');
+            ->assertJsonValidationErrors('selected_attributes');
     }
 
     /**
@@ -901,7 +901,7 @@ class InvoiceApiTest extends TestCase
             'type' => 'Reseller',
         ]);
 
-        // Base (material 25000 + finishing 5000) with 10% reseller = 27000; area 2*1 = 2; qty 1 => 54000.00.
+        // Product/material 25000 x 2 plus per-pcs finishing 5000 = 55000; 10% reseller => 49500.00.
         $response = $this->actingAs($this->designer)
             ->postJson('/api/v1/invoices', [
                 'customer_id' => $reseller->id,
@@ -923,7 +923,7 @@ class InvoiceApiTest extends TestCase
             ])
             ->assertCreated()
             ->assertJsonPath('invoice.source', 1)
-            ->assertJsonPath('invoice.grand_total', '54000.00')
+            ->assertJsonPath('invoice.grand_total', '49500.00')
             ->assertJsonPath('invoice.orders.0.file_name', 'spanduk-final.pdf')
             ->assertJsonPath('invoice.orders.0.notes', null);
 
