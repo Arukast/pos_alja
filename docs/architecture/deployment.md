@@ -335,6 +335,29 @@ Two new migrations are additive in `up()` and run in filename order:
 
 Rollout order: deploy the product flags/pivots migration and API first, then the nullable `pricing` migration and API, then the SPA. The old SPA ignores the new flags and name arrays and keeps working against the new API; the `Tanpa bahan` option and product capability selects require the new SPA. No new route or environment variable is introduced. PostgreSQL DDL and the `down()` rollback with null rows present remain unverified in this environment (SQLite tests only).
 
+### Printing Catalog And Pricing (Data Repair, Irreversible)
+
+Six migrations run in filename order:
+
+1. `2026_12_04_000001_add_pricing_unit_and_material_usage_to_attributes.php` adds `attributes.pricing_unit` (string 20, default `per_pcs`), `attributes.material_usage_per_unit` (`decimal(12,4)`, nullable), and the same two nullable columns to `attribute_product`; it then backfills seeded attributes and infers `per_m2` only when every linked product is `m2`. `down()` drops the columns and loses the backfilled values.
+2. `2026_12_04_000002_add_yield_quantity_to_material_product.php` adds `material_product.yield_quantity` (`decimal(12,4)`, default `1.0000`) and sets `2.0000` for the two A5 paper products. `down()` drops the column and the seeded yields.
+3. `2026_12_04_000003_add_design_mode_and_fee_to_orders.php` adds `orders.design_mode` (string 20, default `design_service`) and `orders.design_fee` (`decimal(15,2)`, default `0.00`), then sets `file_ready` for rows with `requires_design = false` and zeroes every fee. `down()` drops both columns and loses stored modes/fees.
+4. `2026_12_04_000004_backfill_and_dedupe_attributes.php` copies legacy global attributes into each using branch, rewires `attribute_product` and the order JSON in chunks of 500, merges same-`(branch_id, name)` duplicates into the oldest active row, and deletes the globals inside one `DB::transaction()`. It is idempotent and **irreversible**: `down()` is empty, and the original global IDs, merged duplicate rows, and old order JSON cannot be reconstructed from the new rows.
+5. `2026_12_04_000005_require_attribute_branch_and_add_catalog_unique_indexes.php` calls `CatalogBranchRepair::assertNoProductDuplicates()` first (fails with the `(branch_id, name)` pairs when active product duplicates exist), snapshots `attribute_product`, changes `attributes.branch_id` to NOT NULL, restores the pivots, and creates the partial unique indexes `products_branch_id_name_unique` and `attributes_branch_id_name_unique` with `WHERE deleted_at IS NULL`. On SQLite the nullable-to-NOT-NULL `change()` rebuilds the table; the pivot snapshot/restore plus the `nullable` guard make a re-run safe, because dropping the table would otherwise drop the partial predicate. `down()` drops the indexes and makes the column nullable again; the branch copies and merges from `000004` are not reverted.
+6. `2026_12_04_000006_normalize_product_categories.php` renames a legacy `NOTA` category to `Nota`, merges it into an existing `Nota` row (repointing products and materials), and fills empty seeded descriptions. The rename/merge is irreversible; `down()` is a no-op.
+
+**Backup gate:** before `php artisan migrate --force` on any persistent database, take a verified `pg_dump -Fc <database>`, confirm it restores to a scratch database, record the dump location and verification, and obtain Owner approval. `000004` and `000006` cannot be rolled back, and `000005` fails the whole deploy when duplicate product names exist. Pre-flight the product duplicates read-only:
+
+```sql
+SELECT branch_id, name, count(*)
+FROM products
+WHERE deleted_at IS NULL
+GROUP BY branch_id, name
+HAVING count(*) > 1;
+```
+
+Resolve the returned pairs by merging or renaming products before migrating; the migration does not merge products automatically. Time `000004` on a production-sized copy: its cost grows with attribute, `attribute_product`, and order counts. Run the API (migrations and backend) before the SPA, because the new attribute/product payloads (`branch_id`, `pricing_unit`, `material_usage_per_unit`, `material_yields`, `attribute_overrides`) and the design fields are required by the new UI. `pricing_unit`/usage/yield data and the `Nota` rename are not recoverable from a partial `migrate:rollback`; recovery requires the verified dump. All six migrations are exercised on SQLite; PostgreSQL DDL for the NOT NULL `change()`, the partial-index DDL, and the populated-data repair remain unverified in this environment.
+
 ## 8. Deployment Checklist
 
 1. Set production `.env` values, including HTTPS session and Sanctum domains.
@@ -352,3 +375,4 @@ Rollout order: deploy the product flags/pivots migration and API first, then the
 13. For B2, verify `attribute_type_product`, `attribute_product`, and both new `products` flags. The nullable `pricing.material_id` check was relevant before B4 dropped the table; record that PostgreSQL DDL and the null-row rollback remain unverified here.
 14. For B4, confirm the verified pre-deploy backup and Owner approval, then verify `product_quantity_discounts`, the six `orders` snapshots, and the absence of `pricing`, `attribute_pricing`, and `orders.pricing_id`. Confirm the SPA has no `Matriks Harga` page; record that PostgreSQL DDL and a populated-database rollback remain unverified here.
 15. For the expense accounting fixes, confirm the exported `expenses` row count and distinct `category`/`type` values, the verified backup, and Owner approval of the legacy mapping before migrating. After migration verify that `type` is gone, `payment_method` defaults to `Cash`, all category values are in the nine-value list, and void rows remain listable but absent from reports; record that PostgreSQL DDL, the `down()` FK rebuild, and void concurrency remain unverified here.
+16. For the printing catalog and pricing change, run the product-duplicate pre-flight query, confirm the verified backup and Owner approval, then migrate. After migration verify `attributes.branch_id` is NOT NULL, no attribute has a null branch, both partial unique indexes exist, seeded attributes carry their pricing units, `Brosur A5 Full Colour`/`Flyer A5` carry yield `2.0000`, the `Nota` category is canonical (no `NOTA` row), and `orders.design_mode`/`design_fee` are populated. Record that the PostgreSQL NOT NULL rebuild, the partial-index DDL, the repair duration, and the irreversibility of `000004`/`000006` are unverified until a real PostgreSQL run.

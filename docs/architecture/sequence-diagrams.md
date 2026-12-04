@@ -160,7 +160,7 @@ sequenceDiagram
     end
 ```
 
-Categories, products, and attributes are retired with `is_active`; category and attribute delete routes return 404. Managers can manage only own-branch attributes and edit only their own branch's minimum stock; global attributes are read-only. Product quantity tiers are global, unique per `(product_id, min_qty)`, Owner-written and Manager-read; the pricing matrix and category tiers are gone, and all prices compute from material and attribute rows plus the tier and reseller discounts. Tiers are now edited inside the product modal; on PUT an absent or empty `tiers` array clears all rows, and the standalone tier pages are gone in favour of redirects to the products pages (the tier REST endpoints remain).
+Categories, products, and attributes are retired with `is_active`; category and attribute delete routes return 404. Managers can manage only own-branch attributes and edit only their own branch's minimum stock; attributes are branch-scoped and there are no global rows. Product quantity tiers are global, unique per `(product_id, min_qty)`, Owner-written and Manager-read; the pricing matrix and category tiers are gone, and all prices compute from material and attribute rows plus the tier and reseller discounts. Tiers are now edited inside the product modal; on PUT an absent or empty `tiers` array clears all rows, and the standalone tier pages are gone in favour of redirects to the products pages (the tier REST endpoints remain).
 
 ### 2.3 Product Compatibility Write And Read
 
@@ -257,7 +257,7 @@ sequenceDiagram
         API->>R: OrderUpdated on the target branch
     end
 
-    Note over SPA: Copy modals hide the source branch; there is no unique(name, branch_id) index, so the server accepts a same-branch copy. With one branch the modal has no options and submit is disabled.
+    Note over SPA: Copy modals hide the source branch; a same-branch copy is rejected by the partial unique index. With one branch the modal has no options and submit is disabled.
 ```
 
 ### 2.6 Quote Money Resolution (Branch Override)
@@ -286,7 +286,7 @@ sequenceDiagram
             Pricing-->>PriceCalc: Global price/cost
         end
     end
-    PriceCalc->>PriceCalc: Add product base price/cost, apply reseller, charge multiplier, and tier
+    PriceCalc->>PriceCalc: Apply material yield, attribute pricing unit/usage, reseller, charge multiplier, and tier (design fee is added later per line)
     PriceCalc-->>API: Two-decimal money strings; no client price trusted
     API-->>SPA: Quote
 ```
@@ -316,14 +316,15 @@ sequenceDiagram
     SPA->>SPA: Choose institution in the “Institusi pesanan” select from the customer's labels
     SPA->>API: GET /api/v1/quotes/options
     API-->>SPA: Branch catalog, no cost/profit for designer
-    SPA->>API: POST /api/v1/quotes
-    API->>PriceCalc: Enforce active types and one attribute per type; material + selected attribute price, customer type, branch reseller discount
+    SPA->>API: POST /api/v1/quotes (after a 350 ms debounce; stale responses ignored)
+    API->>PriceCalc: Enforce active types and one attribute per type; product + material / yield + attribute pricing unit/usage, customer type, branch reseller discount
     PriceCalc-->>API: Unit price, area, subtotal
     API-->>SPA: Quote
-    SPA->>API: POST /api/v1/invoices (institution = chosen customer label)
+    SPA->>API: POST /api/v1/invoices (institution = chosen customer label; per-line design_mode/design_fee)
     API->>DB: BEGIN, lock branch for numbering, recompute every line
     API->>API: Validate institution against customer.institutions; default to first label when omitted
-    API->>DB: Create invoice (institution snapshot), orders (with selected_attributes), status logs, audit
+    API->>API: Derive requires_design/design_status from design_mode; add design_fee once per line; force 0 for file_ready
+    API->>DB: Create invoice (institution snapshot), orders (with selected_attributes, design fields), status logs, audit
     API->>DB: COMMIT
     API-->>SPA: 201 invoice
     API->>R: OrderUpdated on branch/owners
@@ -331,7 +332,7 @@ sequenceDiagram
     API-->>SPA: Money-free production ticket data
 ```
 
-The institution shown on the invoice comes from the `invoices.institution` snapshot, never from the customer's live labels, so a later `PUT /api/v1/customers/{customer}` does not change past invoices. A label outside the customer's `institutions` list is rejected with 422 on `institution` before the invoice transaction commits.
+The institution shown on the invoice comes from the `invoices.institution` snapshot, never from the customer's live labels, so a later `PUT /api/v1/customers/{customer}` does not change past invoices. A label outside the customer's `institutions` list is rejected with 422 on `institution` before the invoice transaction commits. Each line also snapshots `design_mode` and `design_fee` (FR8): `design_service` starts at `design_status = 0` and charges the fee once per line after discounts, while `file_ready` stores `0.00`, starts at `design_status = 2`, and never enters the design queue. The live preview request/cancel flow is 3.8.
 
 ### 3.2 Update Order Before Production
 
@@ -570,6 +571,37 @@ sequenceDiagram
 ```
 
 `orders.designer_id` is nullable with `nullOnDelete` and no backfill, so legacy approved orders stay unclaimed. An owner or manager moves such an order `2 -> 1` with a revision note before a designer can claim it at status `1`. A designer's invoice edit clears the claim on a changed line and returns 409 when changing or dropping another designer's claimed line. The SPA invalidates `['design']`, `['invoice']`, `['production']`, and `['dashboard']` after each successful claim, release, or status move.
+
+### 3.8 Live Quote Preview (Debounced, Cancellable)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor D as Designer
+    participant SPA
+    participant API
+    participant PriceCalc as QuotePricingService
+    participant DB
+
+    D->>SPA: Change product, material, attributes/counts, quantity, width/length, or customer type
+    SPA->>SPA: Validate the draft (product/material, quantity > 0, 0 < metres <= 999); clear the displayed SUBTOTAL and show Menghitung...
+    SPA->>SPA: AREA = width * length locally; wait 350 ms for the latest input
+    SPA->>API: POST /api/v1/quotes (latest request only; earlier fetch aborted)
+    API->>PriceCalc: priceLine() with product, material/yield, attribute pricing unit/usage, counts
+    PriceCalc->>DB: Resolve product by branch, material branch override with global fallback, tier and reseller
+    PriceCalc-->>API: unit_price, area, subtotal, discount_amount
+    API-->>SPA: quote
+    alt Response belongs to the current request key
+        SPA->>SPA: Replace SUBTOTAL/AREA with the server values; enable Tambah ke keranjang
+    else Stale or aborted response
+        SPA->>SPA: Ignore it; keep the current draft and Menghitung...
+    end
+    D->>SPA: Klik Hitung penawaran
+    SPA->>API: POST /api/v1/quotes with the current request immediately
+    API-->>SPA: quote or a 422 shown inline
+```
+
+Only the server `subtotal` is authoritative; `AREA` may update client-side while a request is in flight. `Tambah ke keranjang` stays disabled until the current quote resolves, and the cart line total adds `design_fee` once per line. A `cm` selection is converted to metres before the request; an invalid or over-limit dimension makes no request.
 
 ## 4. Payments And Pickup
 
@@ -896,7 +928,7 @@ sequenceDiagram
     API->>Policy: Authorize production, same branch
     API->>DB: BEGIN, lock order, require status 0
     API->>Inventory: Record order-linked usage
-    Inventory->>DB: Lock stock; deduct area * quantity for m2 (422 when area <= 0), otherwise quantity; ledger type usage with order reference
+    Inventory->>DB: Lock stock; deduct area * quantity / yield for an area m2 order (422 when area <= 0), quantity / yield otherwise, plus each selected attribute's usage-based line; ledger type usage with order reference
     API->>DB: Set status 1, operator, status log, audit, COMMIT
     API-->>SPA: Order
     API->>R: OrderUpdated
@@ -1016,8 +1048,8 @@ sequenceDiagram
     SPA->>API: POST /api/v1/orders/{id}/start
     API->>DB: BEGIN, lock order, require status 0
     API->>Usage: usageLines(order, branch)
-    Usage->>DB: Load the order material by unit; load selected attributes withTrashed() and their linked materials
-    Usage->>Usage: One line per attribute at its count (default 1); aggregate with the order material per (branch, material); sort by material id
+    Usage->>DB: Load the order material with its yield; load selected attributes withTrashed() and their linked materials
+    Usage->>Usage: Main material /= yield; each attribute line = usage * countFactor * stockMultiplier (null usage: count * quantity; zero usage skipped); aggregate per (branch, material); sort by material id
     alt A linked material is soft-deleted, inactive, branch-inactive, or has no branch-stock row
         Usage-->>API: 422 attributes "Bahan atribut pada pesanan ini tidak tersedia."
         API-->>SPA: 422; status, stock, and ledgers unchanged
@@ -1047,7 +1079,7 @@ sequenceDiagram
     Note over P,API: Reopen (3 -> 0) clears the operator; the next start recomputes and deducts the same aggregated lines again.
 ```
 
-The count map is set by the Designer (`Jumlah <name>` inputs for linked attributes) and persisted on the order, but no new production write permission is introduced. Attribute-linked quantities are consumed as-is rather than multiplied by `m2` area, and two attributes that share a material produce one ledger and one audit entry because the lines are aggregated before deduction.
+The count map is set by the Designer (`Jumlah <name>` inputs for linked attributes) and persisted on the order, but no new production write permission is introduced. With a usage, `per_pcs`/`per_sheet` consume `usage * count * quantity`, `per_m2` consumes `usage * count * raw area * quantity`, and `flat` consumes `usage` once; a null usage keeps the legacy `count * quantity` fallback, and a zero usage skips the line. The 1 m² charge floor never applies to stock, and two attributes that share a material produce one ledger and one audit entry because the lines are aggregated before deduction.
 
 ## 7. Reporting And System
 
