@@ -10,6 +10,7 @@ use App\Models\Payment;
 use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Modules\Reporting\Actions\ExportReport;
+use App\Modules\Reporting\Http\Requests\DashboardRequest;
 use App\Modules\Reporting\Http\Requests\ExportReportRequest;
 use App\Modules\Reporting\Http\Requests\ReportFilterRequest;
 use App\Modules\Reporting\Queries\BaseCostQuery;
@@ -18,6 +19,7 @@ use App\Modules\Reporting\Queries\GrossRevenueQuery;
 use App\Modules\Reporting\Queries\LeaderboardQuery;
 use App\Modules\Reporting\Queries\NetProfitQuery;
 use App\Modules\Reporting\Queries\SparklineQuery;
+use App\Modules\Reporting\Support\WasteCost;
 use App\Modules\Sales\Http\Resources\ExpenseResource;
 use App\Modules\Sales\Http\Resources\InvoiceResource;
 use App\Support\Decimal;
@@ -78,7 +80,8 @@ final class ReportController extends Controller
 
         return response()->json([
             'net_profit' => Decimal::money($data['net_profit']),
-            'gross_revenue' => Decimal::money($data['gross_revenue']),
+            'revenue' => Decimal::money($data['revenue']),
+            'cash_collected' => Decimal::money($data['cash_collected']),
             'total_hpp' => Decimal::money($data['total_hpp']),
             'expenses_total' => Decimal::money($data['expenses_total']),
             'margin_rate' => round($data['margin_rate'], 2),
@@ -105,16 +108,12 @@ final class ReportController extends Controller
         ]);
     }
 
-    public function sparkline(Request $request, SparklineQuery $query): JsonResponse
+    public function sparkline(DashboardRequest $request, SparklineQuery $query): JsonResponse
     {
         Gate::authorize('viewOwnerReports');
 
-        $period = $request->string('period')->toString();
-        $period = in_array($period, ['daily', 'weekly', 'monthly'], true) ? $period : 'daily';
-        $branchId = $request->query('branch_id');
-
         return response()->json(
-            $query->get(is_string($branchId) ? $branchId : 'all', $period)
+            $query->get($request->resolvedBranchId(), $request->period())
         );
     }
 
@@ -189,11 +188,7 @@ final class ReportController extends Controller
                 ),
             ] : null,
             'quantity' => $waste->quantity,
-            'wasted_cost' => Decimal::money(
-                $waste->material === null
-                    ? 0.0
-                    : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id)['cost']
-            ),
+            'wasted_cost' => Decimal::money(WasteCost::for($waste)),
             'logged_at' => $waste->logged_at,
             'operator' => $waste->operator?->name,
         ])->values()->all();

@@ -277,13 +277,15 @@ class UserApiTest extends TestCase
             ->assertJsonPath('user.is_active', true);
     }
 
-    public function test_user_branch_must_not_be_trashed_but_may_be_inactive(): void
+    public function test_user_branch_assignment_requires_an_active_branch(): void
     {
         $owner = $this->user('owner', null);
         $inactive = $this->branch('Inactive');
         $inactive->update(['is_active' => false]);
+        $otherInactive = $this->branch('Other Inactive');
+        $otherInactive->update(['is_active' => false]);
 
-        $created = $this->actingAs($owner)->postJson('/api/v1/users', [
+        $this->actingAs($owner)->postJson('/api/v1/users', [
             'name' => 'Inactive Branch User',
             'username' => 'inactive.branch',
             'email' => 'inactive.branch@example.com',
@@ -291,15 +293,25 @@ class UserApiTest extends TestCase
             'password_confirmation' => 'password123',
             'role' => 'cashier',
             'branch_id' => $inactive->id,
-        ])->assertCreated()->assertJsonPath('user.branch.id', $inactive->id)->json('user');
+        ])->assertStatus(422)->assertJsonValidationErrors('branch_id');
+
+        $cashier = $this->user('cashier', $this->branchOne);
+
+        $this->actingAs($owner)->putJson("/api/v1/users/{$cashier->id}", [
+            'name' => $cashier->name,
+            'username' => $cashier->username,
+            'email' => $cashier->email,
+            'role' => 'cashier',
+            'branch_id' => $otherInactive->id,
+        ])->assertStatus(422)->assertJsonValidationErrors('branch_id');
 
         $trashed = $this->branch('Trashed');
         $trashed->delete();
 
-        $this->actingAs($owner)->putJson("/api/v1/users/{$created['id']}", [
-            'name' => 'Inactive Branch User',
-            'username' => 'inactive.branch',
-            'email' => 'inactive.branch@example.com',
+        $this->actingAs($owner)->putJson("/api/v1/users/{$cashier->id}", [
+            'name' => $cashier->name,
+            'username' => $cashier->username,
+            'email' => $cashier->email,
             'role' => 'cashier',
             'branch_id' => $trashed->id,
         ])->assertStatus(422)->assertJsonValidationErrors('branch_id');
@@ -313,6 +325,16 @@ class UserApiTest extends TestCase
             'role' => 'cashier',
             'branch_id' => $trashed->id,
         ])->assertStatus(422)->assertJsonValidationErrors('branch_id');
+
+        $onInactive = $this->user('cashier', $inactive);
+
+        $this->actingAs($owner)->putJson("/api/v1/users/{$onInactive->id}", [
+            'name' => 'Edited On Inactive',
+            'username' => $onInactive->username,
+            'email' => $onInactive->email,
+            'role' => 'cashier',
+            'branch_id' => $inactive->id,
+        ])->assertOk()->assertJsonPath('user.branch.id', $inactive->id);
     }
 
     public function test_manager_can_create_branch_staff_but_not_privileged_or_cross_branch_users(): void

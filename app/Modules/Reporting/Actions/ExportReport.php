@@ -16,9 +16,9 @@ use App\Modules\Reporting\Queries\GrossRevenueQuery;
 use App\Modules\Reporting\Queries\NetProfitQuery;
 use App\Modules\Reporting\Support\ExcelReportExporter;
 use App\Modules\Reporting\Support\PdfReportExporter;
+use App\Modules\Reporting\Support\WasteCost;
 use App\Services\AuditLogger;
 use App\Support\Decimal;
-use App\Support\MaterialPricing;
 use DateTimeInterface;
 use Illuminate\Http\Response;
 use Illuminate\Support\Str;
@@ -197,11 +197,7 @@ final class ExportReport
             $waste->material->unit ?? '-',
             (string) $waste->quantity,
             $waste->operator->name ?? '-',
-            Decimal::money(
-                $waste->material === null
-                    ? 0.0
-                    : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id)['cost']
-            ),
+            Decimal::money(WasteCost::for($waste)),
         ])->values()->all();
 
         return [
@@ -258,18 +254,15 @@ final class ExportReport
             $waste->material->name ?? '-',
             (string) $waste->quantity,
             $waste->operator->name ?? '-',
-            Decimal::money(
-                $waste->material === null
-                    ? 0.0
-                    : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id)['cost']
-            ),
+            Decimal::money(WasteCost::for($waste)),
         ])->values()->all();
 
         return [
             'summary' => [
                 ['Laba Bersih', Decimal::money($data['net_profit'])],
                 ['Margin Laba', number_format($data['margin_rate'], 2, '.', '').'%'],
-                ['Pendapatan Bruto', Decimal::money($data['gross_revenue'])],
+                ['Pendapatan Akrual', Decimal::money($data['revenue'])],
+                ['Kas Diterima', Decimal::money($data['cash_collected'])],
                 ['Total HPP', Decimal::money($data['total_hpp'])],
                 ['Pengeluaran', Decimal::money($data['expenses_total'])],
             ],
@@ -315,15 +308,17 @@ final class ExportReport
             $summary[] = ['Metode: '.$method, Decimal::money($total)];
         }
 
-        $rows = $data['expenses']->map(fn (Expense $expense): array => [
-            $this->formatDate($expense->incurred_at),
-            (string) ($expense->cashier_name ?? '-'),
-            $expense->branch->name ?? '-',
-            (string) $expense->category,
-            (string) $expense->payment_method,
-            (string) ($expense->description ?? '-'),
-            Decimal::money($expense->amount),
-        ])->values()->all();
+        $rows = $data['expenses']
+            ->filter(fn (Expense $expense): bool => $expense->voided_at === null)
+            ->map(fn (Expense $expense): array => [
+                $this->formatDate($expense->incurred_at),
+                (string) ($expense->cashier_name ?? '-'),
+                $expense->branch->name ?? '-',
+                (string) $expense->category,
+                (string) $expense->payment_method,
+                (string) ($expense->description ?? '-'),
+                Decimal::money($expense->amount),
+            ])->values()->all();
 
         return [
             'summary' => $summary,

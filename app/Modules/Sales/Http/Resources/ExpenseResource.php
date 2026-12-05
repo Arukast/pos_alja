@@ -32,6 +32,10 @@ final class ExpenseResource extends JsonResource
             'category' => $this->category,
             'payment_method' => $this->payment_method,
             'voided_at' => $this->voided_at?->toIso8601String(),
+            'voided_by' => $this->voidedByUser ? [
+                'id' => $this->voidedByUser->id,
+                'name' => $this->voidedByUser->name,
+            ] : null,
             'void_reason' => $this->void_reason,
         ];
     }

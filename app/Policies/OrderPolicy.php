@@ -16,7 +16,7 @@ final class OrderPolicy
 
     public function viewQueue(User $user): bool
     {
-        return true;
+        return $user->role === 'owner' || $user->branch_id !== null;
     }
 
     public function viewSummary(User $user): bool
