@@ -20,6 +20,7 @@ final class DesignQueue
         $query = Order::query()
             ->with(['invoice.customer', 'product', 'designer', 'invoice.designer'])
             ->where('requires_design', true)
+            ->where('design_mode', 'design_service')
             ->whereIn('status', [0, 1, 3])
             ->whereHas('invoice', fn (Builder $query) => $query->where('status', '!=', 3));
 

@@ -357,6 +357,8 @@ sequenceDiagram
     API->>DB: Require every order status = 0 and invoice status 0 or 1
     alt Any order in production or invoice fully paid
         API-->>SPA: 409 cannot change
+    else Any existing order has design_approved_at set, or requires_design with design_status 2
+        API-->>SPA: 409 Invoice tidak dapat diubah karena desain sudah disetujui pelanggan.
     else Any order uses a manual price
         API-->>SPA: 409 manual lines are not repriced
     else New total below total paid
@@ -505,7 +507,7 @@ sequenceDiagram
 
     U->>SPA: Change the priority of one order
     SPA->>API: PATCH /api/v1/orders/{id}/priority (integer 1-3)
-    API->>Policy: updatePriority: owner any branch, manager/designer own branch
+    API->>Policy: updatePriority: owner any branch; manager own branch; designer own branch and unclaimed or own claim
     alt Priority outside 1-3, or role/branch not allowed
         API-->>SPA: 422 or 403
     else Valid

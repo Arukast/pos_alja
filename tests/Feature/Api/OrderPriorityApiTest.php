@@ -114,6 +114,33 @@ class OrderPriorityApiTest extends TestCase
         $this->assertSame(3, (int) $other->fresh()->priority);
     }
 
+    public function test_designer_cannot_raise_priority_on_another_designers_claimed_order(): void
+    {
+        $order = $this->order($this->invoice($this->branchOne, 'INV-CLAIMED'));
+        $order->forceFill(['designer_id' => $this->designer->id])->save();
+
+        $this->actingAs($this->user('designer', $this->branchOne))
+            ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => 3])
+            ->assertForbidden();
+
+        $this->assertSame(1, (int) $order->fresh()->priority);
+
+        $this->actingAs($this->designer)
+            ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => 2])
+            ->assertOk()
+            ->assertJsonPath('order.priority', 2);
+
+        $this->actingAs($this->manager)
+            ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => 3])
+            ->assertOk()
+            ->assertJsonPath('order.priority', 3);
+
+        $this->actingAs($this->owner)
+            ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => 1])
+            ->assertOk()
+            ->assertJsonPath('order.priority', 1);
+    }
+
     public function test_cross_branch_cashier_production_and_guests_are_denied(): void
     {
         $order = $this->order($this->invoice($this->branchOne, 'INV-DENIED'));
