@@ -7,7 +7,9 @@ namespace Tests\Feature\Api;
 use App\Models\Attribute;
 use App\Models\Branch;
 use App\Models\User;
+use App\Modules\Catalog\Http\Resources\AttributeResource;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 use Tests\Traits\CreatesBranchesAndUsers;
@@ -101,6 +103,27 @@ class AttributeCostVisibilityTest extends TestCase
         $this->actingAs($this->designer)
             ->getJson('/api/v1/attributes')
             ->assertForbidden();
+    }
+
+    public function test_production_attribute_resource_omits_price(): void
+    {
+        foreach (['owner', 'manager', 'designer', 'cashier', 'production'] as $role) {
+            $request = Request::create('/');
+            $request->setUserResolver(fn () => $this->user($role, $role === 'owner' ? null : $this->branchOne));
+            $data = (new AttributeResource($this->attribute))->resolve($request);
+
+            if ($role === 'production') {
+                $this->assertArrayNotHasKey('price', $data);
+                $this->assertArrayNotHasKey('cost', $data);
+            } else {
+                $this->assertSame('1500.00', $data['price']);
+                if (in_array($role, ['owner', 'manager'], true)) {
+                    $this->assertSame('700.00', $data['cost']);
+                } else {
+                    $this->assertArrayNotHasKey('cost', $data);
+                }
+            }
+        }
     }
 
     public function test_designer_quote_options_keep_attribute_price(): void

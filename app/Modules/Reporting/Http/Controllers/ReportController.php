@@ -184,7 +184,7 @@ final class ReportController extends Controller
                 'name' => $waste->material->name,
                 'unit' => $waste->material->unit,
                 'cost' => Decimal::money(
-                    MaterialPricing::effective((string) $waste->material_id, $waste->branch_id)['cost']
+                    MaterialPricing::effective((string) $waste->material_id, $waste->branch_id, true)['cost']
                 ),
             ] : null,
             'quantity' => $waste->quantity,

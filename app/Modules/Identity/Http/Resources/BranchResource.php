@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Identity\Http\Resources;
 
 use App\Models\Branch;
+use App\Models\User;
 use App\Support\Decimal;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -17,15 +18,22 @@ final class BranchResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        return [
+        $data = [
             'id' => $this->id,
             'name' => $this->name,
             'code' => $this->code,
             'address' => $this->address,
             'phone' => $this->phone,
             'is_active' => $this->is_active,
-            'reseller_discount_percent' => Decimal::money($this->reseller_discount_percent),
             'settings' => $this->settings,
         ];
+
+        $actor = $request->user();
+
+        if (! ($actor instanceof User && $actor->role === 'production')) {
+            $data['reseller_discount_percent'] = Decimal::money($this->reseller_discount_percent);
+        }
+
+        return $data;
     }
 }

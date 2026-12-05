@@ -6,7 +6,9 @@ namespace Tests\Feature\Api;
 
 use App\Models\ActivityLog;
 use App\Models\Branch;
+use App\Modules\Identity\Http\Resources\BranchResource;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 use Tests\Traits\CreatesBranchesAndUsers;
@@ -43,6 +45,24 @@ class BranchApiTest extends TestCase
 
             $this->actingAs($user)->getJson('/api/v1/branches')->assertForbidden();
             $this->actingAs($user)->getJson("/api/v1/branches/{$branch->id}")->assertForbidden();
+        }
+    }
+
+    public function test_branch_resource_omits_reseller_discount_percent_for_production(): void
+    {
+        $branch = $this->branch('Main Branch');
+        $branch->update(['reseller_discount_percent' => 12.5]);
+
+        foreach (['owner', 'manager', 'cashier', 'designer', 'production'] as $role) {
+            $request = Request::create('/');
+            $request->setUserResolver(fn () => $this->user($role, $role === 'owner' ? null : $branch));
+            $data = (new BranchResource($branch))->resolve($request);
+
+            if ($role === 'production') {
+                $this->assertArrayNotHasKey('reseller_discount_percent', $data);
+            } else {
+                $this->assertSame('12.50', $data['reseller_discount_percent']);
+            }
         }
     }
 

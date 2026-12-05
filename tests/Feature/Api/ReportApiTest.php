@@ -564,16 +564,20 @@ class ReportApiTest extends TestCase
         $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/base-cost?branch_id='.$this->branchOne->id.'&start_date='.now()->toDateString().'&end_date='.now()->toDateString())
             ->assertOk()
-            ->assertJsonPath('total_hpp', '60000.00')
-            ->assertJsonPath('wasted_cost_total', '0.00')
-            ->assertJsonPath('wasted_materials.0.material', null);
+            ->assertJsonPath('total_hpp', '80000.00')
+            ->assertJsonPath('wasted_cost_total', '20000.00')
+            ->assertJsonPath('wasted_materials.0.material.id', $this->material->id)
+            ->assertJsonPath('wasted_materials.0.material.name', 'Vinyl Roll')
+            ->assertJsonPath('wasted_materials.0.material.unit', 'm2')
+            ->assertJsonPath('wasted_materials.0.material.cost', '10000.00')
+            ->assertJsonPath('wasted_materials.0.wasted_cost', '20000.00');
 
         $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/net-profit?branch_id='.$this->branchOne->id.'&start_date='.now()->toDateString().'&end_date='.now()->toDateString())
             ->assertOk()
-            ->assertJsonPath('total_hpp', '60000.00')
-            ->assertJsonPath('net_profit', '30000.00')
-            ->assertJsonPath('wasted_materials.0.material', null);
+            ->assertJsonPath('total_hpp', '80000.00')
+            ->assertJsonPath('net_profit', '10000.00')
+            ->assertJsonPath('wasted_materials.0.wasted_cost', '20000.00');
     }
 
     public function test_sparkline_returns_period_shapes(): void

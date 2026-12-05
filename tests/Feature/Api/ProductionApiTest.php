@@ -267,14 +267,11 @@ class ProductionApiTest extends TestCase
 
         $this->actingAs($unassigned)
             ->getJson('/api/v1/production/summary')
-            ->assertOk()
-            ->assertJsonPath('queued', 0)
-            ->assertJsonPath('waiting_payment', 0)
-            ->assertJsonPath('waiting_design', 0)
-            ->assertJsonPath('processing', 0)
-            ->assertJsonPath('completed_today', 0)
-            ->assertJsonPath('failed', 0)
-            ->assertJsonPath('waste_today_by_unit', []);
+            ->assertForbidden();
+
+        $this->actingAs($this->user('owner', null))
+            ->getJson('/api/v1/production/queue')
+            ->assertOk();
     }
 
     public function test_non_owner_cannot_escape_branch_or_pass_all_to_the_queue(): void
@@ -479,16 +476,19 @@ class ProductionApiTest extends TestCase
         }
     }
 
-    public function test_waste_list_returns_a_null_material_when_it_is_soft_deleted(): void
+    public function test_waste_list_resolves_a_soft_deleted_material(): void
     {
         $this->materialOne->delete();
 
         $response = $this->actingAs($this->production)
             ->getJson('/api/v1/waste')
-            ->assertOk();
+            ->assertOk()
+            ->assertJsonMissingPath('data.0.material.cost');
 
         $this->assertCount(1, $response->json('data'));
-        $this->assertNull($response->json('data.0.material'));
+        $this->assertSame($this->materialOne->id, $response->json('data.0.material.id'));
+        $this->assertSame('Vinyl Roll', $response->json('data.0.material.name'));
+        $this->assertSame('m2', $response->json('data.0.material.unit'));
     }
 
     public function test_queue_marks_a_failed_order_without_waste_as_has_waste_false(): void

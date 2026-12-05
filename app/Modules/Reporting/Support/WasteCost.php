@@ -21,7 +21,8 @@ final class WasteCost
 
         return (float) $waste->quantity * MaterialPricing::effective(
             (string) $waste->material_id,
-            $waste->branch_id
+            $waste->branch_id,
+            true
         )['cost'];
     }
 
