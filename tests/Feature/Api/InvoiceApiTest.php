@@ -494,22 +494,28 @@ class InvoiceApiTest extends TestCase
     }
 
     /**
-     * Memastikan nota pembayaran dapat dibuka owner, manajer, kasir, dan desainer di cabang yang sama.
+     * Memastikan nota pembayaran hanya dapat dibuka owner, manajer, dan kasir di cabang yang sama.
      */
-    public function test_receipt_is_allowed_for_owner_manager_cashier_and_designer_in_branch(): void
+    public function test_receipt_is_allowed_for_owner_manager_and_cashier_only(): void
     {
-        foreach ([$this->owner, $this->manager, $this->cashier, $this->designer] as $user) {
+        foreach ([$this->owner, $this->manager, $this->cashier] as $user) {
             $this->actingAs($user)
                 ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/receipt")
                 ->assertOk()
                 ->assertJsonPath('invoice.id', $this->invoiceOne->id);
         }
 
-        foreach ([$this->manager, $this->designer] as $user) {
-            $this->actingAs($user)
-                ->getJson("/api/v1/invoices/{$this->invoiceTwo->id}/receipt")
-                ->assertForbidden();
-        }
+        $this->actingAs($this->designer)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/receipt")
+            ->assertForbidden();
+
+        $this->actingAs($this->designer)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/ticket")
+            ->assertOk();
+
+        $this->actingAs($this->manager)
+            ->getJson("/api/v1/invoices/{$this->invoiceTwo->id}/receipt")
+            ->assertForbidden();
     }
 
     /**
@@ -593,7 +599,7 @@ class InvoiceApiTest extends TestCase
 
         $deleted->delete();
 
-        foreach ([$this->owner, $this->manager, $this->cashier, $this->designer] as $user) {
+        foreach ([$this->owner, $this->manager, $this->cashier] as $user) {
             $this->actingAs($user)
                 ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/receipt")
                 ->assertOk()

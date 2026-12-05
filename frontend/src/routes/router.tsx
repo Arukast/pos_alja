@@ -58,7 +58,7 @@ export const router = createBrowserRouter([
             { path: 'orders/:id/ticket', element: <TicketPage /> },
             {
                 path: 'orders/:id/receipt',
-                element: <RequireRole roles={['owner', 'manager', 'cashier', 'designer']} />,
+                element: <RequireRole roles={['owner', 'manager', 'cashier']} />,
                 children: [{ index: true, element: <ReceiptPage /> }],
             },
             {

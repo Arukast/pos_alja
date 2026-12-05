@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { api } from '../../api/queries';
@@ -22,7 +22,6 @@ import { CustomerCreateModal } from '../customers/CustomerCreateModal';
 import {
     activeQuoteRequest,
     cartLineTotal,
-    createDebouncer,
     dimensionDisplay,
     dimensionLimitMessage,
     dimensionToMeters,
@@ -45,6 +44,7 @@ import {
 } from './attributeQuantities';
 import { selectableAttributes, selectedAttributeId, setSelectedAttribute, typesForSelection } from './attributeOptions';
 import { materialForProduct } from './materialOptions';
+import { useDebouncedValue } from './quotePreview';
 
 /**
  * State notifikasi toast beserta tingkat nadanya.
@@ -52,20 +52,6 @@ import { materialForProduct } from './materialOptions';
 interface NoticeState {
     message: string;
     tone: ToastTone;
-}
-
-/** Nilai yang baru berubah setelah jeda; timer lama selalu dibatalkan. */
-function useDebouncedValue<T>(value: T, delay: number): T {
-    const [debounced, setDebounced] = useState(value);
-
-    useEffect(() => {
-        const debouncer = createDebouncer<T>(delay, setDebounced);
-        debouncer.push(value);
-
-        return () => debouncer.cancel();
-    }, [value, delay]);
-
-    return debounced;
 }
 
 /**

@@ -6,6 +6,7 @@ import type { Expense } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
 import { PageBanner } from '../../components/PageBanner';
 import { ReportFilterBar, type ReportDraft } from '../../components/ReportFilterBar';
+import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -141,11 +142,30 @@ export function ExpensesPage() {
                                     ) : (
                                         query.data.expenses.map((expense) => (
                                             <TableRow key={expense.id}>
-                                                <TableCell>{formatDate(expense.incurred_at)}</TableCell>
+                                                <TableCell>
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <span>{formatDate(expense.incurred_at)}</span>
+                                                        {expense.voided_at !== null ? (
+                                                            <Badge tone="danger">Dibatalkan</Badge>
+                                                        ) : null}
+                                                    </div>
+                                                </TableCell>
                                                 <TableCell>{expense.cashier_name ?? '-'}</TableCell>
                                                 <TableCell>{expenseCategoryLabel(expense.category)}</TableCell>
                                                 <TableCell>{paymentMethodLabel(expense.payment_method)}</TableCell>
-                                                <TableCell>{expense.description ?? '-'}</TableCell>
+                                                <TableCell>
+                                                    <div>{expense.description ?? '-'}</div>
+                                                    {expense.void_reason ? (
+                                                        <div className="text-light-muted text-xs dark:text-gray-400">
+                                                            Alasan: {expense.void_reason}
+                                                        </div>
+                                                    ) : null}
+                                                    {expense.voided_by ? (
+                                                        <div className="text-light-muted text-xs dark:text-gray-400">
+                                                            Dibatalkan oleh {expense.voided_by.name}
+                                                        </div>
+                                                    ) : null}
+                                                </TableCell>
                                                 <TableCell className="text-right tabular-nums whitespace-nowrap">
                                                     {formatMoney(expense.amount)}
                                                 </TableCell>

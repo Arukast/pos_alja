@@ -307,4 +307,42 @@ final class ProductQuantityDiscountApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.min_qty', 9);
     }
+
+    public function test_manager_only_sees_tiers_of_own_branch_products(): void
+    {
+        $otherBranch = Branch::create([
+            'name' => 'Branch Two',
+            'code' => Str::upper(Str::random(6)),
+        ]);
+
+        $foreignProduct = Product::forceCreate([
+            'branch_id' => $otherBranch->id,
+            'name' => 'Foreign Banner',
+            'selling_unit' => 'm2',
+            'product_category_id' => $this->product->product_category_id,
+        ]);
+
+        ProductQuantityDiscount::create([
+            'product_id' => $this->product->id,
+            'min_qty' => 5,
+            'discount_percent' => 10,
+        ]);
+
+        ProductQuantityDiscount::create([
+            'product_id' => $foreignProduct->id,
+            'min_qty' => 5,
+            'discount_percent' => 20,
+        ]);
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/product-quantity-discounts')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.product.id', $this->product->id);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/product-quantity-discounts')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+    }
 }

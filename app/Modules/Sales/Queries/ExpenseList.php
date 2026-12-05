@@ -17,7 +17,7 @@ final class ExpenseList
      */
     public function paginate(User $actor, array $filters): LengthAwarePaginator
     {
-        $query = Expense::query()->with('branch');
+        $query = Expense::query()->with(['branch', 'voidedByUser']);
 
         if ($actor->role === 'owner') {
             $branchId = $filters['branch_id'] ?? null;

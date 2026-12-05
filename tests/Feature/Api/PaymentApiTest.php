@@ -213,6 +213,44 @@ class PaymentApiTest extends TestCase
             ->assertJsonPath('invoice.status', 2);
     }
 
+    public function test_settlement_discount_can_make_total_profit_negative(): void
+    {
+        $this->invoice->update([
+            'total_cost' => 90000,
+            'total_profit' => 10000,
+            'grand_total' => 100000,
+            'accounts_receivable' => 100000,
+        ]);
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
+                'discount' => 25000,
+                'cash_received' => 75000,
+                'payment_method' => 'Cash',
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('invoices', [
+            'id' => $this->invoice->id,
+            'total_profit' => -15000,
+            'grand_total' => 75000,
+            'status' => 2,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/invoices/{$this->invoice->id}")
+            ->assertOk()
+            ->assertJsonPath('invoice.total_profit', '-15000.00');
+
+        $log = ActivityLog::query()
+            ->where('action', 'PAYMENT')
+            ->where('model_type', Payment::class)
+            ->latest('created_at')
+            ->firstOrFail();
+
+        $this->assertSame('25000.00', $log->payload['discount']);
+    }
+
     public function test_settlement_persists_cash_received_and_returns_change_amount(): void
     {
         $this->actingAs($this->cashier)->postJson(

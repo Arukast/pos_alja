@@ -84,6 +84,13 @@ final class UpdateInvoiceItems
             }
 
             if ($existingOrders->contains(
+                static fn (Order $order): bool => $order->design_approved_at !== null
+                    || ((bool) $order->requires_design && (int) $order->design_status === 2)
+            )) {
+                throw new HttpException(409, 'Invoice tidak dapat diubah karena desain sudah disetujui pelanggan.');
+            }
+
+            if ($existingOrders->contains(
                 static fn (Order $order): bool => (bool) $order->is_manual_price
             )) {
                 throw new HttpException(409, 'Invoice dengan harga manual tidak dapat diubah.');
@@ -107,6 +114,14 @@ final class UpdateInvoiceItems
 
                 if ($materialId !== null) {
                     $material = Material::query()->withTrashed()->findOrFail($materialId);
+                }
+
+                $product = Product::query()->find($item['product_id']);
+
+                if (! $product instanceof Product || $product->branch_id !== $branchId) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.product_id" => 'Produk tidak tersedia di cabang ini.',
+                    ]);
                 }
 
                 $selectedAttributes = is_array($item['selected_attributes'] ?? null)
@@ -163,6 +178,9 @@ final class UpdateInvoiceItems
                     && $this->normalizeAttributeSet($existingOrder->selected_attributes)
                         === $this->normalizeAttributeSet($selectedAttributes)
                     && $existingQuantities === $quantities
+                    && $this->normalizeText($existingOrder->file_name) === $this->normalizeText($item['file_name'] ?? null)
+                    && $this->normalizeText($existingOrder->notes) === $this->normalizeText($item['notes'] ?? null)
+                    && (int) $existingOrder->priority === (array_key_exists('priority', $item) ? (int) $item['priority'] : (int) $existingOrder->priority)
                     && $suppliedDesignMode === $storedDesignMode
                     && $suppliedDesignFee === $storedDesignFee;
 
@@ -220,19 +238,16 @@ final class UpdateInvoiceItems
                     ]);
                 }
 
-                // The quote already validated the product; only a changed line needs its design flag.
-                $product = $unchanged ? null : Product::query()->findOrFail($item['product_id']);
-
                 if ($designModeSupplied) {
                     $designMode = (string) $item['design_mode'];
                 } elseif ($unchanged) {
                     $designMode = $storedDesignMode;
                 } else {
-                    $designMode = (bool) $product?->requires_design ? 'design_service' : 'file_ready';
+                    $designMode = (bool) $product->requires_design ? 'design_service' : 'file_ready';
                 }
 
                 if (! in_array($designMode, ['file_ready', 'design_service'], true)) {
-                    $designMode = (bool) $product?->requires_design ? 'design_service' : 'file_ready';
+                    $designMode = (bool) $product->requires_design ? 'design_service' : 'file_ready';
                 }
 
                 if ($designMode === 'file_ready') {
@@ -410,6 +425,8 @@ final class UpdateInvoiceItems
                             'length' => $order->length,
                             'selected_attributes' => $order->selected_attributes ?? [],
                             'attribute_quantities' => $order->attribute_quantities ?? [],
+                            'design_mode' => $order->design_mode,
+                            'design_fee' => Decimal::money($order->design_fee),
                         ])->all(),
                     ],
                 ],

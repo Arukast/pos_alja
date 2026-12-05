@@ -22,11 +22,19 @@ final class CatalogQueries
      * @param  array{sort?: mixed, direction?: mixed}  $filters
      * @return Collection<int, ProductCategory>
      */
-    public function categories(array $filters = []): Collection
+    public function categories(User $actor, array $filters = []): Collection
     {
         $sort = Sorting::resolve($filters, '', ['name', 'description', 'is_active'], []);
 
-        $query = ProductCategory::query()->withCount('products');
+        $query = ProductCategory::query();
+
+        if ($actor->role === 'owner') {
+            $query->withCount('products');
+        } else {
+            $query->withCount([
+                'products' => static fn (Builder $productQuery) => $productQuery->where('branch_id', $actor->branch_id),
+            ]);
+        }
 
         if ($sort === null) {
             $query->orderBy('name');

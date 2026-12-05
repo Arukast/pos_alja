@@ -956,4 +956,54 @@ class CatalogApiTest extends TestCase
         $this->assertNotContains($this->attributeTwo->id, $quoteIds);
         $this->assertNotContains($thirdAttribute->id, $quoteIds);
     }
+
+    public function test_manager_category_product_count_is_branch_scoped(): void
+    {
+        Product::forceCreate([
+            'branch_id' => $this->branchTwo->id,
+            'name' => 'Foreign Category Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->category->id,
+        ]);
+
+        $managerCategory = collect(
+            $this->actingAs($this->manager)
+                ->getJson('/api/v1/categories')
+                ->assertOk()
+                ->json('data')
+        )->firstWhere('id', $this->category->id);
+
+        $this->assertNotNull($managerCategory);
+        $this->assertSame(2, $managerCategory['products_count']);
+
+        $ownerCategory = collect(
+            $this->actingAs($this->owner)
+                ->getJson('/api/v1/categories')
+                ->assertOk()
+                ->json('data')
+        )->firstWhere('id', $this->category->id);
+
+        $this->assertNotNull($ownerCategory);
+        $this->assertSame(3, $ownerCategory['products_count']);
+    }
+
+    public function test_branchless_manager_is_denied_stock_ledgers(): void
+    {
+        $this->actingAs($this->user('manager', null))
+            ->getJson('/api/v1/stock-ledgers')
+            ->assertForbidden();
+    }
+
+    public function test_stock_ledgers_reject_a_malformed_branch_id(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/stock-ledgers?branch_id=not-a-uuid')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/stock-ledgers?branch_id=not-a-uuid')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+    }
 }

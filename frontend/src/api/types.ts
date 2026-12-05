@@ -331,6 +331,7 @@ export interface Expense {
     category: string;
     payment_method: string;
     voided_at: string | null;
+    voided_by: { id: string; name: string } | null;
     void_reason: string | null;
 }
 
@@ -484,7 +485,8 @@ export interface OwnerDashboard {
     role: 'owner';
     period: DashboardPeriod;
     finance: {
-        gross_revenue: string;
+        revenue: string;
+        cash_collected: string;
         total_cost: string;
         net_profit: string;
         expenses: string;
@@ -499,7 +501,8 @@ export interface ManagerDashboard {
     role: 'manager';
     period: DashboardPeriod;
     finance: {
-        gross_revenue: string;
+        revenue: string;
+        cash_collected: string;
         expenses: string;
         receivables: string;
     };
@@ -591,7 +594,8 @@ export interface BaseCostReport {
 
 export interface NetProfitReport {
     net_profit: string;
-    gross_revenue: string;
+    revenue: string;
+    cash_collected: string;
     total_hpp: string;
     expenses_total: string;
     margin_rate: number;

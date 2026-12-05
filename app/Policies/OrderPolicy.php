@@ -16,7 +16,7 @@ final class OrderPolicy
 
     public function viewQueue(User $user): bool
     {
-        return true;
+        return $user->role === 'owner' || $user->branch_id !== null;
     }
 
     public function viewSummary(User $user): bool
@@ -60,8 +60,16 @@ final class OrderPolicy
             return true;
         }
 
-        return in_array($user->role, ['manager', 'designer'], true)
-            && $this->sameBranch($user, $order);
+        if (! $this->sameBranch($user, $order)) {
+            return false;
+        }
+
+        if ($user->role === 'manager') {
+            return true;
+        }
+
+        return $user->role === 'designer'
+            && ($order->designer_id === null || $order->designer_id === $user->id);
     }
 
     public function claimDesign(User $user, Order $order): bool

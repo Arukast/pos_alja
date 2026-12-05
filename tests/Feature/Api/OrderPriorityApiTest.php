@@ -114,6 +114,33 @@ class OrderPriorityApiTest extends TestCase
         $this->assertSame(3, (int) $other->fresh()->priority);
     }
 
+    public function test_designer_cannot_raise_priority_on_another_designers_claimed_order(): void
+    {
+        $order = $this->order($this->invoice($this->branchOne, 'INV-CLAIMED'));
+        $order->forceFill(['designer_id' => $this->designer->id])->save();
+
+        $this->actingAs($this->user('designer', $this->branchOne))
+            ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => 3])
+            ->assertForbidden();
+
+        $this->assertSame(1, (int) $order->fresh()->priority);
+
+        $this->actingAs($this->designer)
+            ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => 2])
+            ->assertOk()
+            ->assertJsonPath('order.priority', 2);
+
+        $this->actingAs($this->manager)
+            ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => 3])
+            ->assertOk()
+            ->assertJsonPath('order.priority', 3);
+
+        $this->actingAs($this->owner)
+            ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => 1])
+            ->assertOk()
+            ->assertJsonPath('order.priority', 1);
+    }
+
     public function test_cross_branch_cashier_production_and_guests_are_denied(): void
     {
         $order = $this->order($this->invoice($this->branchOne, 'INV-DENIED'));
@@ -150,6 +177,42 @@ class OrderPriorityApiTest extends TestCase
             OrderUpdated::class,
             fn (OrderUpdated $event): bool => $event->branchId === $this->branchOne->id
         );
+    }
+
+    public function test_priority_write_is_rejected_on_completed_or_cancelled_orders(): void
+    {
+        foreach ([2, 4] as $orderStatus) {
+            $order = $this->order($this->invoice($this->branchOne, 'INV-TERMINAL-'.$orderStatus));
+            $order->update(['status' => $orderStatus]);
+
+            $this->actingAs($this->manager)
+                ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => 3])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('status');
+        }
+
+        $cancelled = $this->order($this->invoice($this->branchOne, 'INV-CANCELLED-PRIORITY'));
+        $cancelled->invoice->update(['status' => 3]);
+
+        $this->actingAs($this->manager)
+            ->patchJson("/api/v1/orders/{$cancelled->id}/priority", ['priority' => 3])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('invoice');
+    }
+
+    public function test_priority_change_writes_an_audit_row(): void
+    {
+        $order = $this->order($this->invoice($this->branchOne, 'INV-AUDIT-PRIORITY'));
+
+        $this->actingAs($this->manager)
+            ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => 3])
+            ->assertOk();
+
+        $this->assertDatabaseHas('activity_logs', [
+            'action' => 'ORDER_PRIORITY',
+            'model_id' => $order->id,
+            'user_id' => $this->manager->id,
+        ]);
     }
 
     public function test_production_queue_default_order_is_priority_then_deadline_then_created_at(): void

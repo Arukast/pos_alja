@@ -101,7 +101,7 @@ final class LogWaste
 
             $this->audit->record(
                 $operator,
-                'STOCK_USAGE',
+                AuditLogger::STOCK_USAGE,
                 "Mencatat sisa bahan: {$material->name}",
                 $material,
                 [

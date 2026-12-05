@@ -15,8 +15,7 @@ final class ExpensesQuery
     public function get(?string $branchId, string $startDate, string $endDate): array
     {
         $query = Expense::query()
-            ->notVoided()
-            ->with('branch')
+            ->with(['branch', 'voidedByUser'])
             ->whereDate('incurred_at', '>=', $startDate)
             ->whereDate('incurred_at', '<=', $endDate);
 
@@ -24,15 +23,17 @@ final class ExpensesQuery
             $query->where('branch_id', $branchId);
         }
 
-        $expenses = $query->orderByDesc('incurred_at')->get();
-        $total = (float) $expenses->sum('amount');
+        $active = (clone $query)->notVoided()->get();
+        $expenses = (clone $query)->orderByDesc('incurred_at')->get();
 
-        $byCategory = $expenses
+        $total = (float) $active->sum('amount');
+
+        $byCategory = $active
             ->groupBy('category')
             ->map(fn (Collection $rows): float => (float) $rows->sum('amount'))
             ->toArray();
 
-        $byPaymentMethod = $expenses
+        $byPaymentMethod = $active
             ->groupBy('payment_method')
             ->map(fn (Collection $rows): float => (float) $rows->sum('amount'))
             ->toArray();

@@ -16,10 +16,11 @@ import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { priorityLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
 import { selectableAttributes, selectedAttributeId, setSelectedAttribute, typesForSelection } from './attributeOptions';
-import { PRIORITY_OPTIONS } from './attributeQuantities';
+import { PRIORITY_OPTIONS, QUOTE_DEBOUNCE_MS } from './attributeQuantities';
 import { editEligibility } from './editEligibility';
 import { materialForProduct, materialOptionsForEdit } from './materialOptions';
 import { isOrderEditable } from './orderSpecs';
+import { invoiceItemPreviewRequest, useDebouncedValue } from './quotePreview';
 
 interface EditableOrderItem {
     id?: string;
@@ -32,6 +33,8 @@ interface EditableOrderItem {
     length: string;
     selected_attributes: string[];
     priority: number;
+    design_mode: 'file_ready' | 'design_service';
+    design_fee: string;
 }
 
 /** Creates a safe draft from a persisted order, preserving dimensions and selected attributes. */
@@ -50,6 +53,8 @@ function editableItem(order: Order): EditableOrderItem {
         length,
         selected_attributes: order.selected_attributes ?? [],
         priority: order.priority ?? 1,
+        design_mode: order.design_mode ?? (order.requires_design ? 'design_service' : 'file_ready'),
+        design_fee: String(order.design_fee ?? '0'),
     };
 }
 
@@ -73,7 +78,7 @@ export function DesignerEditOrderPage() {
     }
 
     if (eligibility !== null && !canEdit) {
-        return <EmptyState title="Invoice tidak dapat diubah" description="Invoice sudah lunas, item sudah masuk produksi, atau data tarif item belum tersedia untuk dihitung ulang." action={<Link className="text-brand-fill-hover font-semibold hover:underline" to="/designer/orders">Kembali ke pesanan</Link>} />;
+        return <EmptyState title="Invoice tidak dapat diubah" description={`Invoice tidak dapat diubah: ${eligibility.reason}.`} action={<Link className="text-brand-fill-hover font-semibold hover:underline" to="/designer/orders">Kembali ke pesanan</Link>} />;
     }
 
     return <DesignerEditOrderForm key={invoice.id} invoice={invoice} invoiceId={id} />;
@@ -89,6 +94,31 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
     const [notice, setNotice] = useState<string | null>(null);
     const optionsQuery = useQuery({ queryKey: ['quote-options', 'edit'], queryFn: () => api.quoteOptions({ include_inactive_attributes: 1 }) });
 
+    const previewRequests = items.map((item) => invoiceItemPreviewRequest(
+        item,
+        invoice.orders?.find((order) => order.id === item.id)?.attribute_quantities ?? {},
+        invoice.customer?.type ?? 'Reguler'
+    ));
+    const previewKey = JSON.stringify(previewRequests);
+    const debouncedKey = useDebouncedValue(previewKey, QUOTE_DEBOUNCE_MS);
+    const previewReady = debouncedKey === previewKey
+        && previewRequests.every((request) => request.product_id !== '' && request.quantity > 0);
+    const previewQuery = useQuery({
+        queryKey: ['invoice-items-preview', debouncedKey],
+        queryFn: ({ signal }) => Promise.all(previewRequests.map((request) => api.quote(request, { signal }))),
+        enabled: previewReady,
+        retry: false,
+    });
+    const previewDesignFees = items.map((item) =>
+        item.design_mode === 'design_service' ? Number(item.design_fee) || 0 : 0
+    );
+    const previewTotal = previewQuery.data === undefined
+        ? null
+        : previewQuery.data.reduce(
+            (sum, result, index) => sum + Number(result.quote.subtotal) + previewDesignFees[index],
+            0
+        );
+
     const update = useMutation({
         mutationFn: () => api.updateInvoiceItems(invoiceId, {
             deadline: deadline || null,
@@ -97,14 +127,15 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                 quantity: Number(item.quantity),
                 width: Number(item.width) > 0 ? Number(item.width) : undefined,
                 length: Number(item.length) > 0 ? Number(item.length) : undefined,
+                design_mode: item.design_mode,
+                design_fee: item.design_mode === 'file_ready' ? 0 : Number(item.design_fee) || 0,
             })),
         }),
-        onSuccess: (response) => {
+        onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: ['invoice', 'detail', invoiceId] });
             void queryClient.invalidateQueries({ queryKey: ['invoices'] });
             void queryClient.invalidateQueries({ queryKey: ['designer', 'invoices'] });
             void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-            setNotice(`Invoice diperbarui. Total baru ${formatMoney(response.invoice.grand_total)}.`);
             navigate('/designer/orders');
         },
         onError: (error) => {
@@ -252,6 +283,20 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                                             <option key={priority} value={priority}>{priority} {priorityLabel(priority)}</option>
                                         ))}
                                     </Select>
+                                    <Select label="Mode desain" value={item.design_mode} error={errors[`items.${index}.design_mode`]} onChange={(event) => {
+                                        const designMode = event.target.value as EditableOrderItem['design_mode'];
+
+                                        handleItemChange(index, {
+                                            design_mode: designMode,
+                                            ...(designMode === 'file_ready' ? { design_fee: '0' } : {}),
+                                        });
+                                    }}>
+                                        <option value="design_service">Jasa desain</option>
+                                        <option value="file_ready">File siap cetak</option>
+                                    </Select>
+                                    {item.design_mode === 'design_service' ? (
+                                        <Input label="Biaya desain" type="number" min="0" step="0.01" value={item.design_fee} error={errors[`items.${index}.design_fee`]} onChange={(event) => handleItemChange(index, { design_fee: event.target.value })} />
+                                    ) : null}
                                     <Input label="Lebar (m)" type="number" min="0.01" step="0.01" value={item.width} error={errors[`items.${index}.width`]} onChange={(event) => handleItemChange(index, { width: event.target.value })} />
                                     <Input label="Panjang (m)" type="number" min="0.01" step="0.01" value={item.length} error={errors[`items.${index}.length`]} onChange={(event) => handleItemChange(index, { length: event.target.value })} />
                                     {meta?.uses_attributes === false ? null : typesForSelection(
@@ -291,6 +336,15 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                         );
                     })}
                     <Input label="Tenggat" type="date" value={deadline} error={errors.deadline} onChange={(event) => setDeadline(event.target.value)} />
+                    <div aria-live="polite" className="text-sm">
+                        {previewQuery.isFetching && previewQuery.data === undefined ? (
+                            <p className="text-light-muted-strong dark:text-gray-400">Menunggu penawaran...</p>
+                        ) : previewQuery.isError ? (
+                            <p role="alert" className="text-red-600 dark:text-red-400">{errorMessage(previewQuery.error)}</p>
+                        ) : previewTotal !== null ? (
+                            <p className="text-light-text dark:text-gray-100">Perkiraan total: <strong>{formatMoney(previewTotal)}</strong></p>
+                        ) : null}
+                    </div>
                     {notice ? <p role="alert" className="text-sm text-red-600">{notice}</p> : null}
                     {errors.items ? <p role="alert" className="text-sm text-red-600">{errors.items}</p> : null}
                     <div className="flex flex-wrap gap-3"><Button variant="secondary" onClick={() => navigate('/designer/orders')}>Batal</Button><Button loading={update.isPending} onClick={handleSave}>Simpan perubahan</Button></div>

@@ -591,8 +591,7 @@ class DesignClaimApiTest extends TestCase
 
         Order::query()->whereKey($orderId)->update([
             'designer_id' => $this->designer->id,
-            'design_status' => 2,
-            'design_approved_at' => now(),
+            'design_status' => 1,
         ]);
 
         $this->actingAs($this->designer)
@@ -653,6 +652,33 @@ class DesignClaimApiTest extends TestCase
                 $this->assertArrayNotHasKey($key, $response->json('invoice.orders.0'));
             }
         }
+    }
+
+    public function test_release_is_rejected_on_completed_or_cancelled_orders(): void
+    {
+        foreach ([2, 4] as $orderStatus) {
+            $order = $this->order([
+                'claimant' => $this->designer,
+                'design_status' => 1,
+                'status' => $orderStatus,
+            ]);
+
+            $this->actingAs($this->manager)
+                ->deleteJson("/api/v1/orders/{$order->id}/design-claim")
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('status');
+        }
+
+        $cancelled = $this->order([
+            'claimant' => $this->designer,
+            'design_status' => 1,
+            'invoice_status' => 3,
+        ]);
+
+        $this->actingAs($this->manager)
+            ->deleteJson("/api/v1/orders/{$cancelled->id}/design-claim")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('invoice');
     }
 
     private function logs(string $action, Order $order): Collection

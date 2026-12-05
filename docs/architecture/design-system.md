@@ -152,8 +152,8 @@ The design source is light-only. Dark mode is a required variant of the same sys
   rather than truncate.
 - There is no A4 customer invoice layout. The print outputs are the money-free production work ticket and
   the product-first 80 mm nota; A4 output exists only for report export (FR24).
-- Production is denied the receipt because it contains money; the money-free production ticket is
-  available to every role. Its work list is the production queue, which contains no money field.
+- Production and Designer are denied the receipt because it contains money; the money-free production ticket is
+  available to every role. Their work lists are the production queue and the designer order list, which contain no cost or profit field.
 - Receipt: 80 mm wide, `@page size: 80mm auto`, about 72 mm content width (80 mm minus 4 mm padding per side).
 - Paper is always white, including print output where the dark backdrop is dropped. The on-screen backdrop is
   `brand-dark`; `@media print` forces it white.
@@ -204,7 +204,7 @@ The design source is light-only. Dark mode is a required variant of the same sys
   a control stay inline instead: login and form submit errors render a red alert or field-level text because
   there is no panel to replace.
 - Production screens never show price, cost, profit, discount, receivable, or payment fields. Invoice and
-  receipt print are denied to production; production uses the queue.
+  receipt print are denied to production, and the receipt is denied to designer; both use the money-free ticket.
 - The production queue table shows `Area` (m²) and `Operator`. Failed print (waste) is
   recorded from the queue row and shows a quantity, never money.
 - Money is transported as decimal strings with two places and displayed through `formatMoney`; the SPA never
