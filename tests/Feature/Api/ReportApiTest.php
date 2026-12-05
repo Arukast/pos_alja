@@ -12,7 +12,9 @@ use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductQuantityDiscount;
 use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Modules\Reporting\Actions\ExportReport;
@@ -803,6 +805,80 @@ class ReportApiTest extends TestCase
             ->getJson("/api/v1/reports/net-profit?branch_id={$this->branchOne->id}&start_date={$date}&end_date={$date}")
             ->assertOk()
             ->assertJsonPath('expenses_total', '35000.00');
+    }
+
+    public function test_manager_dashboard_counts_only_own_branch_tiers(): void
+    {
+        $category = ProductCategory::create([
+            'name' => 'Tier Category',
+            'calculation_archetype' => 'per_piece',
+        ]);
+
+        $ownProduct = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Own Tier Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $category->id,
+        ]);
+
+        $foreignProduct = Product::forceCreate([
+            'branch_id' => $this->branchTwo->id,
+            'name' => 'Foreign Tier Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $category->id,
+        ]);
+
+        ProductQuantityDiscount::create([
+            'product_id' => $ownProduct->id,
+            'min_qty' => 5,
+            'discount_percent' => 10,
+        ]);
+
+        ProductQuantityDiscount::create([
+            'product_id' => $foreignProduct->id,
+            'min_qty' => 5,
+            'discount_percent' => 20,
+        ]);
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/dashboard')
+            ->assertOk()
+            ->assertJsonPath('counts.product_quantity_discounts', 1);
+    }
+
+    public function test_branchless_manager_is_denied_the_leaderboard(): void
+    {
+        $this->actingAs($this->user('manager', null))
+            ->getJson('/api/v1/reports/designer-leaderboard')
+            ->assertForbidden();
+    }
+
+    public function test_manager_leaderboard_rejects_foreign_or_all_branch_filters(): void
+    {
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard?branch_id=all')
+            ->assertForbidden();
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard?branch_id='.$this->branchTwo->id)
+            ->assertForbidden();
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard?branch_id='.$this->branchOne->id)
+            ->assertOk();
+    }
+
+    public function test_manager_leaderboard_rejects_malformed_or_unknown_branch_ids(): void
+    {
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard?branch_id=not-a-uuid')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard?branch_id='.(string) Str::uuid())
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
     }
 
     private function invoice(

@@ -35,6 +35,7 @@ describe('ProductMaterialYieldField', () => {
         expect(html).toContain('Hasil per bahan (lembar)');
         expect(html).toContain('Jumlah produk dari 1 satuan bahan');
         expect(html).toContain('value="2"');
+        expect(html).toContain('min="0.0001"');
     });
 
     it('defaults the yield to one', () => {

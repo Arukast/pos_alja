@@ -38,6 +38,10 @@ final class ProductQuantityDiscountController extends Controller
 
         $query = ProductQuantityDiscount::query()->with('product');
 
+        if ($actor->role !== 'owner') {
+            $query->whereHas('product', static fn ($productQuery) => $productQuery->where('branch_id', $actor->branch_id));
+        }
+
         if ($sort === null) {
             $query->orderBy('product_id')->orderBy('min_qty');
         } else {

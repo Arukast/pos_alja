@@ -26,6 +26,18 @@ final class ReleaseDesign
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            if ($locked->invoice === null || (int) $locked->invoice->status === 3) {
+                throw ValidationException::withMessages([
+                    'invoice' => 'Invoice pesanan ini sudah dibatalkan.',
+                ]);
+            }
+
+            if (in_array((int) $locked->status, [2, 4], true)) {
+                throw ValidationException::withMessages([
+                    'status' => 'Pesanan ini tidak dapat dilepas pada status ini.',
+                ]);
+            }
+
             $releasedId = $locked->designer_id;
 
             if ($releasedId === null) {

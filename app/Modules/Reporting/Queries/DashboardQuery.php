@@ -106,7 +106,11 @@ final class DashboardQuery
                 ->where('is_active', true)
                 ->whereIn('role', ['cashier', 'designer', 'production'])
                 ->count(),
-            'product_quantity_discounts' => ProductQuantityDiscount::query()->count(),
+            'product_quantity_discounts' => $branchId === null
+                ? 0
+                : ProductQuantityDiscount::query()
+                    ->whereHas('product', static fn ($productQuery) => $productQuery->where('branch_id', $branchId))
+                    ->count(),
         ];
 
         $stockLedgers = $branchId === null

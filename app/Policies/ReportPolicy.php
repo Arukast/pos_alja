@@ -21,11 +21,11 @@ final class ReportPolicy
     public function viewFinancialReports(User $user): bool
     {
         return $user->role === 'owner'
-            || ($user->role === 'manager' && $user->branch_id !== null);
+            || ($user->role === 'manager' && filled($user->branch_id));
     }
 
     public function viewLeaderboard(User $user): bool
     {
-        return $user->role === 'manager';
+        return $user->role === 'manager' && filled($user->branch_id);
     }
 }

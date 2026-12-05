@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Reporting\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\Branch;
 use App\Models\Payment;
 use App\Models\User;
 use App\Models\WastedMaterial;
@@ -28,6 +29,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class ReportController extends Controller
@@ -122,6 +125,24 @@ final class ReportController extends Controller
 
         if (! $actor instanceof User) {
             abort(401);
+        }
+
+        $branchId = $request->query('branch_id');
+
+        if ($branchId === 'all') {
+            abort(403);
+        }
+
+        if ($branchId !== null) {
+            if (! is_string($branchId) || ! Str::isUuid($branchId) || ! Branch::query()->whereKey($branchId)->exists()) {
+                throw ValidationException::withMessages([
+                    'branch_id' => 'The selected branch id is invalid.',
+                ]);
+            }
+
+            if ($branchId !== (string) $actor->branch_id) {
+                abort(403);
+            }
         }
 
         return response()->json($query->forManager($actor));

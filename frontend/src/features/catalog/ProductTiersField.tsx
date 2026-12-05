@@ -28,7 +28,7 @@ export function ProductTiersField({
     };
 
     const addRow = () => {
-        onChange([...value, { min_qty: '', discount_percent: '' }]);
+        onChange([...value, { min_qty: 1, discount_percent: '0' }]);
     };
 
     return (

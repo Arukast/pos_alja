@@ -152,6 +152,42 @@ class OrderPriorityApiTest extends TestCase
         );
     }
 
+    public function test_priority_write_is_rejected_on_completed_or_cancelled_orders(): void
+    {
+        foreach ([2, 4] as $orderStatus) {
+            $order = $this->order($this->invoice($this->branchOne, 'INV-TERMINAL-'.$orderStatus));
+            $order->update(['status' => $orderStatus]);
+
+            $this->actingAs($this->manager)
+                ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => 3])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('status');
+        }
+
+        $cancelled = $this->order($this->invoice($this->branchOne, 'INV-CANCELLED-PRIORITY'));
+        $cancelled->invoice->update(['status' => 3]);
+
+        $this->actingAs($this->manager)
+            ->patchJson("/api/v1/orders/{$cancelled->id}/priority", ['priority' => 3])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('invoice');
+    }
+
+    public function test_priority_change_writes_an_audit_row(): void
+    {
+        $order = $this->order($this->invoice($this->branchOne, 'INV-AUDIT-PRIORITY'));
+
+        $this->actingAs($this->manager)
+            ->patchJson("/api/v1/orders/{$order->id}/priority", ['priority' => 3])
+            ->assertOk();
+
+        $this->assertDatabaseHas('activity_logs', [
+            'action' => 'ORDER_PRIORITY',
+            'model_id' => $order->id,
+            'user_id' => $this->manager->id,
+        ]);
+    }
+
     public function test_production_queue_default_order_is_priority_then_deadline_then_created_at(): void
     {
         $branch = $this->branch('Priority Queue Branch');
