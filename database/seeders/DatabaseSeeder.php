@@ -27,24 +27,40 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $type = 'minimal';
+        if (app()->environment('production')) {
+            if (isset($this->command)) {
+                $this->command->warn('Seeding is disabled in production.');
+            }
 
-        if (isset($this->command)) {
-            $type = $this->command->choice(
-                'Which seeder type would you like to run?',
-                [
-                    'minimal' => 'Minimal (1 user per role, 1 branch)',
-                    'huge' => 'Huge Dataset (3 branches, larger team, 1,000+ invoices/payments/expenses/waste logs)',
-                    'original' => 'Original Standard (Jakarta & Bandung, 1 user per role, some demo data)',
-                ],
-                'minimal'
-            );
+            return;
+        }
+
+        $type = env('SEED_MODE');
+        $valid = ['minimal', 'original', 'qa', 'huge'];
+
+        if (! is_string($type) || ! in_array($type, $valid, true)) {
+            $type = 'minimal';
+
+            if (isset($this->command)) {
+                $type = $this->command->choice(
+                    'Which seeder type would you like to run?',
+                    [
+                        'minimal' => 'Minimal (1 user per role, 1 branch)',
+                        'huge' => 'Huge Dataset (3 branches, larger team, 1,000+ invoices/payments/expenses/waste logs)',
+                        'original' => 'Original Standard (Jakarta & Bandung, 1 user per role, some demo data)',
+                        'qa' => 'QA Scenario (multi-role, deterministic)',
+                    ],
+                    'minimal'
+                );
+            }
         }
 
         if ($type === 'huge') {
             HugeDatasetSeeder::fromEnvironment()->run();
         } elseif ($type === 'original') {
             $this->seedOriginal();
+        } elseif ($type === 'qa') {
+            $this->call(QaScenarioSeeder::class);
         } else {
             $this->call(MinimalUserSeeder::class);
         }
