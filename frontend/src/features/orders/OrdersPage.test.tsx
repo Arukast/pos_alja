@@ -132,6 +132,18 @@ describe('OrdersPage cancel action', () => {
         expect(html).toContain('>Terkunci<');
         expect(html).toContain('title="Hanya invoice yang belum dibayar dapat dibatalkan."');
     });
+
+    it('hides cancellation when a down payment already exists', () => {
+        const downPaid = invoice({ dp_amount: '50000.00' });
+        const html = renderOrdersPage(downPaid);
+
+        expect(cancelEligibility(downPaid)).toEqual({
+            allowed: false,
+            reason: 'Hanya invoice yang belum dibayar dapat dibatalkan.',
+        });
+        expect(html).not.toContain('>Batalkan<');
+        expect(html).toContain('title="Hanya invoice yang belum dibayar dapat dibatalkan."');
+    });
 });
 
 describe('OrdersPage follow-up toggle', () => {

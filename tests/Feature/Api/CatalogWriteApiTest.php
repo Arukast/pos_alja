@@ -19,7 +19,6 @@ use App\Models\ProductQuantityDiscount;
 use App\Models\StockLedger;
 use App\Models\User;
 use App\Support\Decimal;
-use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -1931,37 +1930,51 @@ class CatalogWriteApiTest extends TestCase
         $this->assertSame([10], $this->product->quantityDiscounts()->pluck('min_qty')->all());
     }
 
-    public function test_tier_write_failure_rolls_back_product_and_tier_changes(): void
+    public function test_swapping_retained_tier_min_qty_succeeds_and_preserves_ids(): void
     {
-        $low = ProductQuantityDiscount::query()->create([
+        $tierA = ProductQuantityDiscount::query()->create([
             'product_id' => $this->product->id, 'min_qty' => 10, 'discount_percent' => 5,
         ]);
-        $high = ProductQuantityDiscount::query()->create([
+        $tierB = ProductQuantityDiscount::query()->create([
             'product_id' => $this->product->id, 'min_qty' => 20, 'discount_percent' => 8,
         ]);
 
-        $thrown = false;
-        try {
-            $this->withoutExceptionHandling()->actingAs($this->owner)
-                ->putJson("/api/v1/products/{$this->product->id}", [
-                    'name' => 'Nama Yang Tidak Tersimpan',
-                    'product_category_id' => $this->category->id,
-                    'selling_unit' => 'pcs',
-                    'tiers' => [
-                        ['id' => $low->id, 'min_qty' => 20, 'discount_percent' => '6.00'],
-                        ['id' => $high->id, 'min_qty' => 10, 'discount_percent' => '9.00'],
-                    ],
-                ]);
-        } catch (QueryException) {
-            $thrown = true;
-        }
+        $put = fn (array $tiers): TestResponse => $this->actingAs($this->owner)->putJson(
+            "/api/v1/products/{$this->product->id}",
+            [
+                'name' => $this->product->name,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+                'tiers' => $tiers,
+            ]
+        );
 
-        $this->assertTrue($thrown);
-        $this->assertSame($this->product->name, $this->product->fresh()->name);
-        $this->assertSame([10 => '5.00', 20 => '8.00'], $this->product->quantityDiscounts()
-            ->orderBy('min_qty')->get()->mapWithKeys(
-                static fn (ProductQuantityDiscount $tier): array => [$tier->min_qty => Decimal::money($tier->discount_percent)]
-            )->all());
+        $swap = [
+            ['id' => $tierA->id, 'min_qty' => 20, 'discount_percent' => '6.00'],
+            ['id' => $tierB->id, 'min_qty' => 10, 'discount_percent' => '9.00'],
+        ];
+
+        $put($swap)->assertOk()
+            ->assertJsonPath('product.tiers.0.min_qty', 10)
+            ->assertJsonPath('product.tiers.1.min_qty', 20);
+
+        $this->assertSame(20, (int) $tierA->fresh()->min_qty);
+        $this->assertSame(10, (int) $tierB->fresh()->min_qty);
+        $this->assertSame(2, $this->product->quantityDiscounts()->count());
+
+        // Replay is stable: the same PUT preserves IDs and row count.
+        $put($swap)->assertOk();
+        $this->assertSame(2, $this->product->quantityDiscounts()->count());
+        $this->assertEqualsCanonicalizing(
+            [$tierA->id, $tierB->id],
+            ProductQuantityDiscount::query()->where('product_id', $this->product->id)->pluck('id')->all()
+        );
+
+        // Removing one tier frees its min_qty for a retained tier to move into.
+        $put([['id' => $tierA->id, 'min_qty' => 10, 'discount_percent' => '6.00']])->assertOk();
+        $this->assertSame(1, $this->product->quantityDiscounts()->count());
+        $this->assertDatabaseHas('product_quantity_discounts', ['id' => $tierA->id, 'min_qty' => 10]);
+        $this->assertDatabaseMissing('product_quantity_discounts', ['id' => $tierB->id]);
     }
 
     public function test_product_audit_snapshot_includes_tiers(): void

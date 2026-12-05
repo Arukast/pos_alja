@@ -27,6 +27,7 @@ use App\Services\AuditLogger;
 use App\Services\QuotePricingService;
 use App\Support\AttributeTypeBackfill;
 use App\Support\Decimal;
+use App\Support\MaterialPricing;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -233,7 +234,7 @@ class HugeDatasetSeeder extends Seeder
                         $this->recordScenarioAudit(
                             $audit,
                             $staff[$code]['manager'][0],
-                            'UPDATE',
+                            AuditLogger::UPDATE,
                             'Atribut dinonaktifkan: '.$attribute['name'],
                             $attributeModel,
                             $simulation->startDate()->copy()->setHour(10),
@@ -402,7 +403,7 @@ class HugeDatasetSeeder extends Seeder
                             $this->recordScenarioAudit(
                                 $audit,
                                 $staff[$code]['manager'][0],
-                                'PURCHASE',
+                                AuditLogger::CREATE,
                                 'Pembelian bahan cetak dari '.$purchase->supplier,
                                 $purchase,
                                 $simulatedDate->copy()->setHour(9),
@@ -479,7 +480,7 @@ class HugeDatasetSeeder extends Seeder
                                 $this->recordScenarioAudit(
                                     $audit,
                                     $designer,
-                                    'INVOICE',
+                                    AuditLogger::CREATE,
                                     'Invoice dibuat: '.$invoice->invoice_number,
                                     $invoice,
                                     $createdTime,
@@ -649,6 +650,7 @@ class HugeDatasetSeeder extends Seeder
                                             'designer_id' => $designer->id,
                                             'operator_id' => $operator->id ?? null,
                                             'quantity' => 1 + $simulation->random()->int(0, 2),
+                                            'unit_cost' => Decimal::money(MaterialPricing::effective($material->id, $branch->id, true)['cost']),
                                             'dimensions' => $material->dimensions,
                                             'notes' => 'Cetakan gagal, warna tidak presisi',
                                         ]
@@ -670,7 +672,7 @@ class HugeDatasetSeeder extends Seeder
                                         $this->recordScenarioAudit(
                                             $audit,
                                             $designer,
-                                            'WASTE',
+                                            AuditLogger::STOCK_USAGE,
                                             'Bahan cetak terbuang pada pesanan',
                                             $waste,
                                             $simulatedDate->copy()->setHour(15),
@@ -713,7 +715,7 @@ class HugeDatasetSeeder extends Seeder
                                     $this->recordScenarioAudit(
                                         $audit,
                                         $cashier,
-                                        'PAYMENT',
+                                        AuditLogger::PAYMENT,
                                         'Pembayaran uang muka invoice '.$invoice->invoice_number,
                                         $downPayment,
                                         $createdTime,
@@ -741,7 +743,7 @@ class HugeDatasetSeeder extends Seeder
                                     $this->recordScenarioAudit(
                                         $audit,
                                         $cashier,
-                                        'PAYMENT',
+                                        AuditLogger::PAYMENT,
                                         'Pembayaran pelunasan invoice '.$invoice->invoice_number,
                                         $settlement,
                                         $settlementTime,
@@ -775,7 +777,7 @@ class HugeDatasetSeeder extends Seeder
                                     $this->recordScenarioAudit(
                                         $audit,
                                         $cashier,
-                                        'PAYMENT',
+                                        AuditLogger::PAYMENT,
                                         'Pembayaran pelunasan invoice '.$invoice->invoice_number,
                                         $settlement,
                                         $createdTime,
@@ -805,7 +807,7 @@ class HugeDatasetSeeder extends Seeder
                                     $this->recordScenarioAudit(
                                         $audit,
                                         $cashier,
-                                        'PAYMENT',
+                                        AuditLogger::PAYMENT,
                                         'Pembayaran uang muka invoice '.$invoice->invoice_number,
                                         $downPayment,
                                         $createdTime,
@@ -845,7 +847,7 @@ class HugeDatasetSeeder extends Seeder
                     $this->recordScenarioAudit(
                         $audit,
                         $manager,
-                        'DELETE',
+                        AuditLogger::DELETE,
                         'Produk dihapus: '.$deletedProduct->name,
                         $deletedProduct,
                         $simulation->startDate()->copy()->setHour(16),

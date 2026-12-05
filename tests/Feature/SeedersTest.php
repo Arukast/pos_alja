@@ -31,6 +31,7 @@ use Database\Seeders\MinimalUserSeeder;
 use Database\Seeders\PrintShopCatalog;
 use Database\Seeders\SeededRandom;
 use Database\Seeders\SeedSimulation;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -456,6 +457,7 @@ class SeedersTest extends TestCase
                 ->join('invoices', 'invoices.id', '=', 'orders.invoice_id')
                 ->whereNotNull('orders.width')
                 ->whereNotNull('orders.length')
+                ->whereHas('product', fn (Builder $query) => $query->where('uses_attributes', true))
                 ->orderBy('invoices.invoice_number')
                 ->get(['orders.*'])
                 ->first();
@@ -1410,7 +1412,7 @@ class SeedersTest extends TestCase
         $args = ['days' => 2, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
         (new HugeDatasetSeeder(...$args))->run();
 
-        $logs = ActivityLog::query()->whereIn('action', ['PURCHASE', 'INVOICE', 'PAYMENT', 'WASTE', 'UPDATE', 'DELETE'])->get();
+        $logs = ActivityLog::query()->whereIn('action', ['CREATE', 'PAYMENT', 'STOCK_USAGE', 'UPDATE', 'DELETE'])->get();
         $this->assertNotEmpty($logs);
 
         foreach ($logs as $log) {
@@ -1423,7 +1425,7 @@ class SeedersTest extends TestCase
             ]);
         }
 
-        foreach (['PURCHASE', 'INVOICE', 'PAYMENT', 'WASTE', 'UPDATE', 'DELETE'] as $action) {
+        foreach (['CREATE', 'PAYMENT', 'STOCK_USAGE', 'UPDATE', 'DELETE'] as $action) {
             $this->assertTrue($logs->pluck('action')->contains($action), "Missing {$action} audit row");
         }
     }

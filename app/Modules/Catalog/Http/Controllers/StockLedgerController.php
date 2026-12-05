@@ -12,6 +12,8 @@ use App\Modules\Catalog\Queries\CatalogQueries;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 final class StockLedgerController extends Controller
 {
@@ -26,6 +28,14 @@ final class StockLedgerController extends Controller
         Gate::authorize('viewStockLedgers', StockLedger::class);
 
         $branchId = $request->query('branch_id');
+
+        if ($branchId !== null && $branchId !== '' && $branchId !== 'all') {
+            if (! is_string($branchId) || ! Str::isUuid($branchId)) {
+                throw ValidationException::withMessages([
+                    'branch_id' => 'The selected branch id is invalid.',
+                ]);
+            }
+        }
 
         return StockLedgerResource::collection($queries->stockLedgers($actor, [
             'branch_id' => is_string($branchId) ? $branchId : null,

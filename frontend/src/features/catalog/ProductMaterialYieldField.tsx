@@ -63,7 +63,7 @@ export function ProductMaterialYieldField({
                             label={`Hasil per bahan (${unitLabel(material.unit)})`}
                             hint="Jumlah produk dari 1 satuan bahan"
                             type="number"
-                            min={0}
+                            min={0.0001}
                             step="0.0001"
                             value={yieldQuantity === undefined ? '1' : String(yieldQuantity)}
                             error={errors[`material_yields.${material.id}`]}

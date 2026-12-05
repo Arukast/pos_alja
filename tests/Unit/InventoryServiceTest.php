@@ -233,7 +233,8 @@ class InventoryServiceTest extends TestCase
             'type' => 'adjustment',
             'reason' => 'Stock opname',
             'initial_stock' => 10,
-            'added_stock' => -3,
+            'added_stock' => 0,
+            'used_stock' => 3,
             'remaining_stock' => 7,
         ]);
     }
@@ -249,7 +250,8 @@ class InventoryServiceTest extends TestCase
         $this->assertDatabaseHas('stock_ledgers', [
             'material_id' => $material->id,
             'type' => 'adjustment',
-            'added_stock' => -4,
+            'added_stock' => 0,
+            'used_stock' => 4,
             'remaining_stock' => 6,
         ]);
     }

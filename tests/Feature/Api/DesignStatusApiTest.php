@@ -358,6 +358,27 @@ class DesignStatusApiTest extends TestCase
             ->assertJsonPath('order.status', 1);
     }
 
+    public function test_design_status_write_is_rejected_on_completed_cancelled_or_failed_orders(): void
+    {
+        foreach ([2, 3, 4] as $orderStatus) {
+            $order = $this->order(0);
+            $order->update(['status' => $orderStatus]);
+
+            $this->actingAs($this->manager)
+                ->patchJson("/api/v1/orders/{$order->id}/design-status", ['status' => 2])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('status');
+        }
+
+        $cancelled = $this->order(0);
+        $cancelled->invoice->update(['status' => 3]);
+
+        $this->actingAs($this->manager)
+            ->patchJson("/api/v1/orders/{$cancelled->id}/design-status", ['status' => 2])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('invoice');
+    }
+
     private function order(
         int $designStatus,
         bool $requiresDesign = true,
