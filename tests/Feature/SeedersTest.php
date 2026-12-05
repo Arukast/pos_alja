@@ -18,6 +18,7 @@ use App\Models\Payment;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductQuantityDiscount;
+use App\Models\Purchase;
 use App\Models\StockLedger;
 use App\Models\User;
 use App\Models\WastedMaterial;
@@ -29,6 +30,7 @@ use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\HugeDatasetSeeder;
 use Database\Seeders\MinimalUserSeeder;
 use Database\Seeders\PrintShopCatalog;
+use Database\Seeders\QaScenarioSeeder;
 use Database\Seeders\SeededRandom;
 use Database\Seeders\SeedSimulation;
 use Illuminate\Database\Eloquent\Builder;
@@ -36,6 +38,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Ramsey\Uuid\Uuid;
 use ReflectionMethod;
 use Tests\TestCase;
@@ -1200,6 +1203,14 @@ class SeedersTest extends TestCase
             $this->assertNotNull($user->branch_id);
             $this->assertSame($branchId, $user->branch_id);
         }
+
+        $before = [Branch::sole()->id, User::query()->orderBy('username')->pluck('id', 'username')->all()];
+        $this->seed(MinimalUserSeeder::class);
+
+        $this->assertSame($before, [Branch::sole()->id, User::query()->orderBy('username')->pluck('id', 'username')->all()]);
+        $this->assertSame(1, Branch::query()->count());
+        $this->assertSame(5, User::query()->count());
+        $this->assertSame('MAIN', Branch::sole()->code);
     }
 
     public function test_print_shop_catalog_data_is_realistic_and_pricing_safe(): void
@@ -1561,5 +1572,239 @@ class SeedersTest extends TestCase
 
         $this->assertSame(0, Product::onlyTrashed()->where('name', $simulation->softDeletedProduct)->count());
         $this->assertSame(0, ActivityLog::query()->where('description', 'Produk dihapus: '.$simulation->softDeletedProduct)->count());
+    }
+
+    public function test_database_seeder_honours_seed_mode_env_without_a_command(): void
+    {
+        foreach (['original', 'minimal', 'bogus'] as $mode) {
+            $this->clearSeededTables();
+            $this->withSeedMode($mode, function (): void {
+                $this->app->make(DatabaseSeeder::class)->run();
+            });
+
+            if ($mode === 'original') {
+                $this->assertTrue(Branch::query()->where('code', 'JKT')->exists());
+            } else {
+                $this->assertSame('MAIN', Branch::sole()->code);
+                $this->assertSame(5, User::query()->count());
+            }
+        }
+    }
+
+    public function test_database_seeder_does_not_seed_in_production(): void
+    {
+        $this->withSeedMode('original', function (): void {
+            $previous = $this->app['env'];
+            $this->app['env'] = 'production';
+            try {
+                $this->app->make(DatabaseSeeder::class)->run();
+            } finally {
+                $this->app['env'] = $previous;
+            }
+        });
+
+        $this->assertSame(0, Branch::query()->count());
+        $this->assertSame(0, User::query()->count());
+    }
+
+    public function test_qa_seeder_is_idempotent_and_creates_login_scenario(): void
+    {
+        (new QaScenarioSeeder)->run();
+        $before = $this->qaSnapshot();
+        (new QaScenarioSeeder)->run();
+
+        $this->assertSame($before, $this->qaSnapshot());
+
+        $this->travel(1)->days();
+        (new QaScenarioSeeder)->run();
+
+        $this->assertSame($before, $this->qaSnapshot());
+        $this->assertSame(3, Branch::query()->count());
+        $this->assertSame(10, User::query()->count());
+        $this->assertSame(8, Invoice::query()->count());
+        $this->assertSame('10.00', Decimal::money(Branch::query()->where('code', 'BDG')->sole()->reseller_discount_percent));
+        $this->assertFalse((bool) Branch::query()->where('code', 'SUB')->sole()->is_active);
+        $this->assertNull(User::query()->where('email', 'owner@alja.test')->sole()->branch_id);
+        foreach (User::query()->get() as $user) {
+            $this->assertTrue(Hash::check('password', $user->password), $user->email);
+        }
+    }
+
+    public function test_qa_seeder_populates_order_and_financial_states(): void
+    {
+        (new QaScenarioSeeder)->run();
+
+        $this->assertSame([0, 1, 2, 3], Invoice::query()->pluck('status')->unique()->sort()->values()->all());
+        $this->assertSame(8, Invoice::query()->count());
+        foreach (['QA-BDG-0001', 'QA-BDG-0002', 'QA-BDG-0003', 'QA-BDG-0004', 'QA-BDG-0005', 'QA-BDG-0006', 'QA-BDG-0007', 'QA-BDG-0008'] as $number) {
+            $this->assertTrue(Invoice::query()->where('invoice_number', $number)->exists());
+        }
+        $unpaid = Invoice::query()->where('invoice_number', 'QA-BDG-0001')->sole();
+        $this->assertSame(0, $unpaid->status);
+        $this->assertSame('25000.00', Decimal::money($unpaid->orders()->sole()->design_fee));
+        $this->assertSame('design_service', $unpaid->orders()->sole()->design_mode);
+        $this->assertSame(0, $unpaid->orders()->sole()->design_status);
+
+        $fileReady = Invoice::query()->where('invoice_number', 'QA-BDG-0003')->sole()->orders()->sole();
+        $this->assertSame('file_ready', $fileReady->design_mode);
+        $this->assertFalse((bool) $fileReady->requires_design);
+        $this->assertSame(2, $fileReady->design_status);
+        $this->assertSame('0.00', Decimal::money($fileReady->design_fee));
+
+        $this->assertSame(1, Order::query()->where('status', 1)->count());
+        $this->assertSame(1, Order::query()->where('status', 3)->count());
+        $this->assertSame(1, Invoice::query()->where('status', 2)->where('pickup_status', 0)->count());
+        $settled = Invoice::query()->where('invoice_number', 'QA-BDG-0007')->sole();
+        $this->assertSame(2, $settled->status);
+        $this->assertSame(1, $settled->pickup_status);
+        $this->assertGreaterThan(0.0, (float) $settled->discount);
+        $this->assertNotNull($settled->payment_date);
+        $this->assertNotNull($settled->pickup_date);
+
+        $cancelled = Invoice::query()->where('invoice_number', 'QA-BDG-0008')->sole();
+        $this->assertSame(3, $cancelled->status);
+        $this->assertNotNull($cancelled->cancelled_at);
+        $this->assertNotNull($cancelled->cancel_reason);
+
+        $dp = Payment::query()->where('type', 'down_payment')->get();
+        $this->assertNotEmpty($dp);
+        foreach ($dp as $payment) {
+            $this->assertNotNull($payment->cash_received);
+        }
+        $this->assertGreaterThan(0, StockLedger::query()->where('type', 'usage')->count());
+        $this->assertGreaterThan(0, StockLedger::query()->where('type', 'usage_reversal')->count());
+        $this->assertSame(1, Expense::query()->whereNotNull('voided_at')->count());
+        $this->assertGreaterThan(0, Expense::query()->whereNull('voided_at')->count());
+        $this->assertSame(1, Purchase::query()->count());
+        $this->assertSame(2, WastedMaterial::query()->count());
+        $this->assertTrue(WastedMaterial::query()->whereHas('material', fn ($q) => $q->whereNotNull('materials.deleted_at'))->exists());
+        $this->assertTrue(Material::withTrashed()->whereNotNull('deleted_at')->exists());
+        $this->assertTrue(MaterialBranchStock::query()->whereColumn('current_stock', '<', 'min_stock')->exists());
+        $this->assertSame(0, DB::table('attribute_product')
+            ->join('products', 'products.id', '=', 'attribute_product.product_id')
+            ->join('attributes', 'attributes.id', '=', 'attribute_product.attribute_id')
+            ->whereColumn('products.branch_id', '!=', 'attributes.branch_id')->count());
+    }
+
+    public function test_qa_seeder_report_totals_and_exclusions(): void
+    {
+        (new QaScenarioSeeder)->run();
+        $branch = Branch::query()->where('code', 'BDG')->sole();
+        $today = now()->toDateString();
+        $report = (new NetProfitQuery)->get($branch->id, $today, $today);
+
+        $this->assertGreaterThan(0.0, $report['revenue']);
+        $this->assertGreaterThan(0.0, $report['cash_collected']);
+        $this->assertGreaterThan(0.0, $report['total_hpp']);
+        $this->assertGreaterThan(0.0, $report['net_profit']);
+        $this->assertFalse($report['invoices']->pluck('id')->contains(Invoice::query()->where('status', 3)->sole()->id));
+        $this->assertFalse($report['expenses']->pluck('id')->contains(Expense::query()->whereNotNull('voided_at')->sole()->id));
+    }
+
+    public function test_database_seeder_honours_seed_mode_qa(): void
+    {
+        $this->withSeedMode('qa', function (): void {
+            $this->app->make(DatabaseSeeder::class)->run();
+        });
+
+        $this->assertTrue(User::query()->where('email', 'cashier.jkt@alja.test')->exists());
+        $this->assertTrue(Invoice::query()->where('invoice_number', 'QA-BDG-0007')->exists());
+    }
+
+    public function test_qa_seeder_reuses_masters_created_by_original_seeder(): void
+    {
+        $this->app->make(DatabaseSeeder::class)->seedOriginal();
+        $branchesBefore = Branch::query()->count();
+        $productsBefore = Product::query()->count();
+
+        (new QaScenarioSeeder)->run();
+        (new QaScenarioSeeder)->run();
+
+        $this->assertSame($branchesBefore, Branch::query()->count());
+        $this->assertSame($productsBefore + 6, Product::query()->count());
+        $this->assertSame(8, Invoice::query()->where('invoice_number', 'LIKE', 'QA-BDG-%')->count());
+    }
+
+    public function test_huge_seeded_orders_and_payments_populate_design_and_cash_fields(): void
+    {
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
+
+        foreach (Order::query()->get() as $order) {
+            $this->assertSame($order->requires_design ? 'design_service' : 'file_ready', $order->design_mode);
+            $this->assertSame('0.00', Decimal::money($order->design_fee));
+        }
+        $this->assertGreaterThan(0, Payment::query()->where('payment_method', 'Cash')->whereNotNull('cash_received')->count());
+        foreach (Payment::query()->get() as $payment) {
+            if ($payment->payment_method === 'Cash') {
+                $this->assertSame(Decimal::money($payment->amount), Decimal::money($payment->cash_received));
+            } else {
+                $this->assertNull($payment->cash_received);
+            }
+        }
+    }
+
+    private function qaSnapshot(): array
+    {
+        $rows = static fn (iterable $rows): array => array_map(
+            static fn (object $row): array => (array) $row,
+            is_array($rows) ? $rows : $rows->all()
+        );
+
+        return [
+            'branches' => $rows(DB::table('branches')->orderBy('id')->get(['code', 'name', 'is_active', 'reseller_discount_percent'])),
+            'users' => $rows(DB::table('users')->orderBy('id')->get(['username', 'email', 'role', 'branch_id'])),
+            'invoices' => $rows(DB::table('invoices')->orderBy('id')->get(['invoice_number', 'status', 'discount', 'grand_total', 'pickup_status', 'cancelled_at'])),
+            'orders' => $rows(DB::table('orders')
+                ->join('invoices', 'invoices.id', '=', 'orders.invoice_id')
+                ->orderBy('orders.id')
+                ->get(['invoices.invoice_number', 'orders.file_name', 'orders.status', 'orders.design_mode', 'orders.design_fee', 'orders.design_status'])),
+            'payments' => $rows(DB::table('payments')->orderBy('id')->get(['type', 'amount', 'cash_received'])),
+            'material_branch_stock' => $rows(DB::table('material_branch_stock')->orderBy('id')->get(['material_id', 'branch_id', 'current_stock', 'min_stock', 'cost', 'price'])),
+            'stock_ledgers' => $rows(DB::table('stock_ledgers')->orderBy('id')->get(['type', 'used_stock', 'added_stock', 'initial_stock', 'remaining_stock'])),
+            'expenses' => $rows(DB::table('expenses')->orderBy('id')->get(['description', 'amount', 'voided_at'])),
+            'wastes' => $rows(DB::table('wasted_materials')->orderBy('id')->get(['material_id', 'unit_cost'])),
+            'purchases' => $rows(DB::table('purchases')->orderBy('id')->get(['idempotency_key'])),
+            'activity_logs' => $rows(DB::table('activity_logs')->orderBy('id')->get(['description', 'model_id', 'created_at'])),
+        ];
+    }
+
+    private function withSeedMode(?string $mode, callable $callback): void
+    {
+        $original = [$_SERVER['SEED_MODE'] ?? null, $_ENV['SEED_MODE'] ?? null, getenv('SEED_MODE')];
+
+        $apply = static function (?string $value): void {
+            if ($value === null) {
+                unset($_SERVER['SEED_MODE'], $_ENV['SEED_MODE']);
+                putenv('SEED_MODE');
+
+                return;
+            }
+
+            $_SERVER['SEED_MODE'] = $value;
+            $_ENV['SEED_MODE'] = $value;
+            putenv('SEED_MODE='.$value);
+        };
+
+        $apply($mode);
+
+        try {
+            $callback();
+        } finally {
+            [$server, $env, $process] = $original;
+
+            if ($server === null) {
+                unset($_SERVER['SEED_MODE']);
+            } else {
+                $_SERVER['SEED_MODE'] = $server;
+            }
+
+            if ($env === null) {
+                unset($_ENV['SEED_MODE']);
+            } else {
+                $_ENV['SEED_MODE'] = $env;
+            }
+
+            putenv($process === false ? 'SEED_MODE' : 'SEED_MODE='.$process);
+        }
     }
 }
