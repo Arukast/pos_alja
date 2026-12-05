@@ -129,6 +129,7 @@ export function ManagerUsersPage() {
                 ]}
                 fields={fields}
                 rowLabel={(user) => user.name}
+                canEditRow={(user) => user.id !== authUser?.id}
                 create={(values) =>
                     api.admin.createUser({ ...values, branch_id: authUser?.branch?.id })
                 }

@@ -24,6 +24,7 @@ describe('quantity discount contract', () => {
     it('types the published quote fields', () => {
         const quote = {
             unit_price: '25000.00',
+            charge_multiplier: 10,
             area: 6,
             quantity: 10,
             subtotal: '2250000.00',
@@ -53,9 +54,11 @@ describe('quantity discount contract', () => {
             selected_attributes: [],
             attribute_quantities: {},
             ordered_at: '2026-11-27',
+            designer_id: null,
             status: 0,
             pickup_status: 0,
             requires_design: false,
+            design_mode: 'design_service',
             design_status: 2,
             design_approved_at: null,
             priority: 1,
@@ -79,7 +82,9 @@ describe('quantity discount contract', () => {
             ordered_at: '2026-11-27',
             deadline: '2026-12-01',
             priority: 1,
+            invoice_status: 0,
             design_status: 0,
+            designer_id: null,
         } satisfies DesignQueueItem;
 
         expect(item.design_status).toBe(0);

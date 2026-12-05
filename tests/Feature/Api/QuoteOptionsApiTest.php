@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Models\Attribute;
 use App\Models\Branch;
 use App\Models\Product;
 use App\Models\ProductCategory;
@@ -56,5 +57,52 @@ final class QuoteOptionsApiTest extends TestCase
 
         $this->assertContains($own->id, $ids);
         $this->assertNotContains($other->id, $ids);
+    }
+
+    public function test_quote_options_attributes_are_branch_scoped_and_expose_pricing_unit(): void
+    {
+        $branchOne = Branch::create([
+            'name' => 'Branch One',
+            'code' => Str::upper(Str::random(6)),
+        ]);
+        $branchTwo = Branch::create([
+            'name' => 'Branch Two',
+            'code' => Str::upper(Str::random(6)),
+        ]);
+
+        $designer = User::factory()->create([
+            'role' => 'designer',
+            'branch_id' => $branchOne->id,
+        ]);
+
+        $own = Attribute::create([
+            'branch_id' => $branchOne->id,
+            'name' => 'Own Laminate',
+            'type' => 'finishing',
+            'price' => 1000,
+            'cost' => 500,
+            'pricing_unit' => 'per_m2',
+            'material_usage_per_unit' => '0.0200',
+            'is_active' => true,
+        ]);
+        $foreign = Attribute::create([
+            'branch_id' => $branchTwo->id,
+            'name' => 'Foreign Laminate',
+            'type' => 'finishing',
+            'price' => 1000,
+            'cost' => 500,
+            'is_active' => true,
+        ]);
+
+        $rows = collect($this->actingAs($designer)
+            ->getJson('/api/v1/quotes/options')
+            ->assertOk()
+            ->json('attributes'));
+        $ids = $rows->pluck('id')->all();
+
+        $this->assertContains($own->id, $ids);
+        $this->assertNotContains($foreign->id, $ids);
+        $this->assertSame('per_m2', $rows->firstWhere('id', $own->id)['pricing_unit']);
+        $this->assertArrayNotHasKey('material_usage_per_unit', $rows->firstWhere('id', $own->id));
     }
 }

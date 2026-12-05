@@ -130,6 +130,72 @@ class AuditApiTest extends TestCase
             ->assertJsonPath('meta.total', 21);
     }
 
+    public function test_branch_filter_scopes_owner_results_and_rejects_unknown_branch(): void
+    {
+        $secondBranch = Branch::create([
+            'name' => 'Branch Two',
+            'code' => Str::upper(Str::random(6)),
+        ]);
+
+        $secondBranchLog = ActivityLog::create([
+            'branch_id' => $secondBranch->id,
+            'user_id' => $this->manager->id,
+            'username' => 'manager',
+            'role' => 'manager',
+            'action' => 'DELETE',
+            'description' => 'Deleted an invoice',
+            'model_type' => 'App\\Models\\Invoice',
+            'model_id' => (string) Str::uuid(),
+            'payload' => [],
+        ]);
+
+        $globalLog = ActivityLog::create([
+            'branch_id' => null,
+            'user_id' => $this->owner->id,
+            'username' => 'owner',
+            'role' => 'owner',
+            'action' => 'UPDATE',
+            'description' => 'Updated global settings',
+            'model_type' => 'App\\Models\\Setting',
+            'model_id' => (string) Str::uuid(),
+            'payload' => [],
+        ]);
+
+        $all = $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?branch_id=all')
+            ->assertOk()
+            ->assertJsonCount(4, 'data');
+
+        $this->assertEqualsCanonicalizing(
+            [$this->createLog->id, $this->paymentLog->id, $secondBranchLog->id, $globalLog->id],
+            collect($all->json('data'))->pluck('id')->all()
+        );
+
+        $branchOne = $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?branch_id='.$this->createLog->branch_id)
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $this->assertEqualsCanonicalizing(
+            [$this->createLog->id, $this->paymentLog->id],
+            collect($branchOne->json('data'))->pluck('id')->all()
+        );
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?branch_id='.Str::uuid())
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?branch_id=not-a-uuid')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/audit-logs?branch_id=all')
+            ->assertForbidden();
+    }
+
     public function test_owner_can_view_audit_detail(): void
     {
         $this->actingAs($this->owner)

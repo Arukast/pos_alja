@@ -18,6 +18,7 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductQuantityDiscount;
 use App\Models\User;
+use App\Modules\Sales\Actions\UpdateInvoiceItems;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -283,7 +284,7 @@ class CreateInvoiceApiTest extends TestCase
 
         $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$invoiceId}/down-payments", [
-                'amount' => 100000,
+                'amount' => 210000,
                 'payment_method' => 'Cash',
             ])
             ->assertCreated();
@@ -300,8 +301,8 @@ class CreateInvoiceApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('invoice.status', 1)
             ->assertJsonPath('invoice.grand_total', '450000.00')
-            ->assertJsonPath('invoice.dp_amount', '100000.00')
-            ->assertJsonPath('invoice.accounts_receivable', '350000.00')
+            ->assertJsonPath('invoice.dp_amount', '210000.00')
+            ->assertJsonPath('invoice.accounts_receivable', '240000.00')
             ->assertJsonPath('invoice.orders.0.id', $orderId)
             ->assertJsonPath('invoice.orders.0.file_name', 'banner-revisi.pdf');
         $this->assertDatabaseHas('orders', ['id' => $orderId, 'quantity' => 3]);
@@ -449,8 +450,8 @@ class CreateInvoiceApiTest extends TestCase
                 'items' => [$this->item(['selected_attributes' => [$attribute->id]])],
             ]))
             ->assertCreated()
-            ->assertJsonPath('invoice.orders.0.unit_price', '30000.00')
-            ->assertJsonPath('invoice.grand_total', '360000.00')
+            ->assertJsonPath('invoice.orders.0.unit_price', '25833.33')
+            ->assertJsonPath('invoice.grand_total', '310000.00')
             ->assertJsonPath('invoice.orders.0.selected_attributes.0', $attribute->id);
 
         $order = Order::query()->where('invoice_id', $response->json('invoice.id'))->firstOrFail();
@@ -732,7 +733,7 @@ class CreateInvoiceApiTest extends TestCase
 
         $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$invoiceId}/down-payments", [
-                'amount' => 100000,
+                'amount' => 210000,
                 'payment_method' => 'Cash',
             ])
             ->assertCreated();
@@ -744,16 +745,16 @@ class CreateInvoiceApiTest extends TestCase
             ->assertOk()
             ->assertJsonCount(2, 'invoice.orders')
             ->assertJsonPath('invoice.grand_total', '450000.00')
-            ->assertJsonPath('invoice.accounts_receivable', '350000.00');
+            ->assertJsonPath('invoice.accounts_receivable', '240000.00');
 
         $this->actingAs($this->designer)
             ->putJson("/api/v1/invoices/{$invoiceId}/items", [
-                'items' => [$this->item(['id' => $existingOrderId, 'quantity' => 1])],
+                'items' => [$this->item(['id' => $existingOrderId, 'quantity' => 2])],
             ])
             ->assertOk()
             ->assertJsonCount(1, 'invoice.orders')
-            ->assertJsonPath('invoice.grand_total', '150000.00')
-            ->assertJsonPath('invoice.accounts_receivable', '50000.00');
+            ->assertJsonPath('invoice.grand_total', '300000.00')
+            ->assertJsonPath('invoice.accounts_receivable', '90000.00');
 
         $this->assertDatabaseCount('payments', 1);
         $this->assertDatabaseCount('orders', 1);
@@ -817,7 +818,7 @@ class CreateInvoiceApiTest extends TestCase
 
         $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$invoiceId}/down-payments", [
-                'amount' => 200000,
+                'amount' => 210000,
                 'payment_method' => 'Cash',
             ])
             ->assertCreated();
@@ -830,7 +831,7 @@ class CreateInvoiceApiTest extends TestCase
             ->assertJsonValidationErrors('items');
 
         $this->assertDatabaseCount('payments', 1);
-        $this->assertEquals(100000, Invoice::query()->findOrFail($invoiceId)->accounts_receivable);
+        $this->assertEquals(90000, Invoice::query()->findOrFail($invoiceId)->accounts_receivable);
     }
 
     public function test_cross_branch_material_is_rejected(): void
@@ -1247,6 +1248,52 @@ class CreateInvoiceApiTest extends TestCase
             ->assertJsonValidationErrors('items.0.material_id');
     }
 
+    public function test_invoice_creation_rejects_product_from_another_branch(): void
+    {
+        $foreignProduct = Product::forceCreate([
+            'branch_id' => $this->branchTwo->id,
+            'name' => 'Other Branch Banner',
+            'selling_unit' => 'm2',
+            'product_category_id' => $this->product->product_category_id,
+        ]);
+
+        $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item(['product_id' => $foreignProduct->id])],
+            ]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['items.0.product_id' => 'Produk tidak tersedia di cabang ini.']);
+    }
+
+    public function test_invoice_item_update_rejects_product_from_another_branch(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload())
+            ->assertCreated();
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+        $beforeTotal = (string) Invoice::query()->findOrFail($invoiceId)->grand_total;
+
+        $foreignProduct = Product::forceCreate([
+            'branch_id' => $this->branchTwo->id,
+            'name' => 'Other Branch Banner',
+            'selling_unit' => 'm2',
+            'product_category_id' => $this->product->product_category_id,
+        ]);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item([
+                    'id' => $orderId,
+                    'product_id' => $foreignProduct->id,
+                ])],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['items.0.product_id' => 'Produk tidak tersedia di cabang ini.']);
+
+        $this->assertSame($beforeTotal, (string) Invoice::query()->findOrFail($invoiceId)->grand_total);
+    }
+
     public function test_create_invoice_writes_full_line_snapshot_and_ignores_client_money(): void
     {
         $this->branchOne->update(['settings' => ['reseller_discount_percent' => 10]]);
@@ -1338,7 +1385,7 @@ class CreateInvoiceApiTest extends TestCase
 
         $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$invoiceId}/down-payments", [
-                'amount' => 100000,
+                'amount' => 210000,
                 'payment_method' => 'Cash',
             ])
             ->assertCreated();
@@ -1371,7 +1418,7 @@ class CreateInvoiceApiTest extends TestCase
         $this->assertDatabaseHas('payments', [
             'id' => $paymentId,
             'invoice_id' => $invoiceId,
-            'amount' => 100000,
+            'amount' => 210000,
         ]);
         $this->assertDatabaseCount('payments', 1);
     }
@@ -1399,6 +1446,7 @@ class CreateInvoiceApiTest extends TestCase
             ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item(['priority' => 3])]]))
             ->assertCreated()
             ->assertJsonPath('invoice.orders.0.requires_design', true)
+            ->assertJsonPath('invoice.orders.0.designer_id', null)
             ->assertJsonPath('invoice.orders.0.design_status', 0)
             ->assertJsonPath('invoice.orders.0.design_approved_at', null)
             ->assertJsonPath('invoice.orders.0.priority', 3);
@@ -1418,21 +1466,21 @@ class CreateInvoiceApiTest extends TestCase
                     'product_id' => $noDesignProduct->id,
                     'width' => null,
                     'length' => null,
-                    'priority' => 5,
+                    'priority' => 3,
                 ])],
             ]))
             ->assertCreated()
             ->assertJsonPath('invoice.orders.0.requires_design', false)
             ->assertJsonPath('invoice.orders.0.design_status', 2)
             ->assertJsonPath('invoice.orders.0.design_approved_at', null)
-            ->assertJsonPath('invoice.orders.0.priority', 5);
+            ->assertJsonPath('invoice.orders.0.priority', 3);
 
         $this->assertDatabaseHas('orders', [
             'invoice_id' => $created->json('invoice.id'),
             'requires_design' => false,
             'design_status' => 2,
             'design_approved_at' => null,
-            'priority' => 5,
+            'priority' => 3,
         ]);
     }
 
@@ -1444,14 +1492,14 @@ class CreateInvoiceApiTest extends TestCase
             ->assertJsonPath('invoice.orders.0.priority', 1);
     }
 
-    public function test_invoice_items_reject_priority_outside_one_to_five(): void
+    public function test_invoice_items_reject_priority_outside_one_to_three(): void
     {
         $created = $this->actingAs($this->designer)
             ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item()]]))
             ->assertCreated();
         $invoiceId = (string) $created->json('invoice.id');
 
-        foreach ([0, -1, 6] as $priority) {
+        foreach ([0, -1, 4, 5, 6] as $priority) {
             $this->actingAs($this->designer)
                 ->postJson('/api/v1/invoices', $this->payload([
                     'items' => [$this->item(['priority' => $priority])],
@@ -1476,24 +1524,25 @@ class CreateInvoiceApiTest extends TestCase
         $invoiceId = (string) $created->json('invoice.id');
         $orderId = (string) $created->json('invoice.orders.0.id');
 
-        $approvedAt = now()->subHour()->startOfSecond();
         Order::query()->whereKey($orderId)->update([
-            'design_status' => 2,
-            'design_approved_at' => $approvedAt,
-            'priority' => 4,
+            'designer_id' => $this->designer->id,
+            'design_status' => 1,
+            'priority' => 3,
         ]);
 
         $this->actingAs($this->designer)
             ->putJson("/api/v1/invoices/{$invoiceId}/items", [
                 'items' => [$this->item(['id' => $orderId])],
             ])
-            ->assertOk();
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.designer_id', $this->designer->id);
 
         $order = Order::query()->findOrFail($orderId);
 
-        $this->assertSame(2, (int) $order->design_status);
-        $this->assertSame($approvedAt->toDateTimeString(), $order->design_approved_at?->toDateTimeString());
-        $this->assertSame(4, (int) $order->priority);
+        $this->assertSame($this->designer->id, $order->designer_id);
+        $this->assertSame(1, (int) $order->design_status);
+        $this->assertNull($order->design_approved_at);
+        $this->assertSame(3, (int) $order->priority);
     }
 
     public function test_invoice_edit_resets_design_snapshot_for_changed_and_new_lines(): void
@@ -1505,9 +1554,9 @@ class CreateInvoiceApiTest extends TestCase
         $orderId = (string) $created->json('invoice.orders.0.id');
 
         Order::query()->whereKey($orderId)->update([
-            'design_status' => 2,
-            'design_approved_at' => now(),
-            'priority' => 4,
+            'designer_id' => $this->designer->id,
+            'design_status' => 1,
+            'priority' => 3,
         ]);
 
         $designProduct = Product::forceCreate([
@@ -1536,6 +1585,7 @@ class CreateInvoiceApiTest extends TestCase
 
         $changed = Order::query()->findOrFail($orderId);
 
+        $this->assertNull($changed->designer_id);
         $this->assertSame(0, (int) $changed->design_status);
         $this->assertNull($changed->design_approved_at);
         $this->assertSame(1, (int) $changed->priority);
@@ -1560,9 +1610,210 @@ class CreateInvoiceApiTest extends TestCase
             ->firstOrFail();
 
         $this->assertFalse((bool) $newLine->requires_design);
+        $this->assertNull($newLine->designer_id);
         $this->assertSame(2, (int) $newLine->design_status);
         $this->assertNull($newLine->design_approved_at);
         $this->assertSame(2, (int) $newLine->priority);
+    }
+
+    public function test_non_claimant_designer_cannot_evict_a_claim_by_editing_a_changed_line(): void
+    {
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId] = $this->claimedInvoice();
+        $otherDesigner = $this->user('designer', $this->branchOne);
+
+        $this->actingAs($otherDesigner)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item([
+                    'id' => $orderId,
+                    'product_id' => $this->designProduct('Other Designer Banner')->id,
+                ])],
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Desain sudah diambil oleh '.$this->designer->name.'.');
+
+        $fresh = Order::query()->findOrFail($orderId);
+        $this->assertSame($this->designer->id, $fresh->designer_id);
+        $this->assertSame(1, (int) $fresh->design_status);
+        $this->assertNull($fresh->design_approved_at);
+    }
+
+    public function test_claimant_designer_can_edit_a_changed_line_and_clears_the_claim(): void
+    {
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId] = $this->claimedInvoice();
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item([
+                    'id' => $orderId,
+                    'product_id' => $this->designProduct('Claimant Banner')->id,
+                ])],
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $orderId,
+            'designer_id' => null,
+            'design_status' => 0,
+            'design_approved_at' => null,
+        ]);
+    }
+
+    public function test_manager_can_edit_a_claimed_line_and_clears_the_claim(): void
+    {
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId] = $this->claimedInvoice();
+        $manager = $this->user('manager', $this->branchOne);
+
+        // InvoicePolicy::update is designer-only; exercise the action so the policy stays unchanged.
+        $this->actingAs($manager)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", ['items' => [$this->item(['id' => $orderId])]])
+            ->assertForbidden();
+        app(UpdateInvoiceItems::class)->execute(
+            Invoice::query()->findOrFail($invoiceId),
+            ['items' => [$this->item([
+                'id' => $orderId,
+                'product_id' => $this->designProduct('Manager Banner')->id,
+            ])]],
+            $manager,
+        );
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $orderId,
+            'designer_id' => null,
+            'design_status' => 0,
+            'design_approved_at' => null,
+        ]);
+    }
+
+    public function test_non_claimant_designer_cannot_delete_a_claimed_line_by_omitting_it(): void
+    {
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId] = $this->claimedInvoice();
+        $otherDesigner = $this->user('designer', $this->branchOne);
+
+        $this->actingAs($otherDesigner)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", ['items' => [$this->item()]])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Desain sudah diambil oleh '.$this->designer->name.'.');
+
+        $claimed = Order::query()->findOrFail($orderId);
+        $this->assertSame($this->designer->id, $claimed->designer_id);
+        $this->assertSame(1, (int) $claimed->design_status);
+        $this->assertNull($claimed->design_approved_at);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", ['items' => [$this->item()]])
+            ->assertOk();
+
+        $this->assertDatabaseMissing('orders', ['id' => $orderId]);
+    }
+
+    public function test_non_claimant_designer_can_edit_an_unchanged_line_of_a_claimed_order(): void
+    {
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId] = $this->claimedInvoice();
+        $otherDesigner = $this->user('designer', $this->branchOne);
+
+        $this->actingAs($otherDesigner)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId])],
+            ])
+            ->assertOk();
+
+        $fresh = Order::query()->findOrFail($orderId);
+        $this->assertSame($this->designer->id, $fresh->designer_id);
+        $this->assertSame(1, (int) $fresh->design_status);
+        $this->assertNull($fresh->design_approved_at);
+    }
+
+    public function test_non_claimant_designer_cannot_change_file_name_notes_or_priority_on_a_claimed_line(): void
+    {
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId] = $this->claimedInvoice();
+        $otherDesigner = $this->user('designer', $this->branchOne);
+
+        foreach ([
+            ['file_name' => 'other.pdf'],
+            ['notes' => 'other'],
+            ['priority' => 2],
+        ] as $payload) {
+            $this->actingAs($otherDesigner)
+                ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                    'items' => [$this->item(['id' => $orderId] + $payload)],
+                ])
+                ->assertStatus(409)
+                ->assertJsonPath('message', 'Desain sudah diambil oleh '.$this->designer->name.'.');
+
+            $fresh = Order::query()->findOrFail($orderId);
+            $this->assertSame('banner.pdf', $fresh->file_name);
+            $this->assertSame('Test item', $fresh->notes);
+            $this->assertSame(1, (int) $fresh->priority);
+        }
+    }
+
+    public function test_invoice_creation_adds_design_fee_and_keeps_it_out_of_production_responses(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item(['design_fee' => 5000])],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.orders.0.design_mode', 'design_service')
+            ->assertJsonPath('invoice.orders.0.design_fee', '5000.00')
+            // (0 product + 25000 material) * 12 = 300000, plus the flat design fee.
+            ->assertJsonPath('invoice.orders.0.subtotal', '305000.00')
+            ->assertJsonPath('invoice.orders.0.unit_price', '25000.00')
+            ->assertJsonPath('invoice.grand_total', '305000.00');
+
+        $invoiceId = (string) $created->json('invoice.id');
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/invoices/{$invoiceId}")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.design_fee', '5000.00')
+            ->assertJsonPath('invoice.orders.0.cost', '240000.00')
+            ->assertJsonPath('invoice.orders.0.profit', '65000.00');
+
+        foreach ([
+            "/api/v1/invoices/{$invoiceId}",
+            "/api/v1/invoices/{$invoiceId}/ticket",
+        ] as $endpoint) {
+            $this->actingAs($this->user('production', $this->branchOne))
+                ->getJson($endpoint)
+                ->assertOk()
+                ->assertJsonMissingPath('invoice.orders.0.design_fee')
+                ->assertJsonMissingPath('invoice.orders.0.unit_cost')
+                ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown');
+        }
+    }
+
+    /**
+     * @return array{invoice_id: string, order_id: string}
+     */
+    private function claimedInvoice(): array
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload())
+            ->assertCreated();
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        Order::query()->whereKey($orderId)->update([
+            'designer_id' => $this->designer->id,
+            'design_status' => 1,
+        ]);
+
+        return ['invoice_id' => $invoiceId, 'order_id' => $orderId];
+    }
+
+    private function designProduct(string $name): Product
+    {
+        $product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => $name,
+            'selling_unit' => 'm2',
+            'product_category_id' => $this->material->product_category_id,
+            'requires_design' => true,
+        ]);
+        $product->materials()->sync([$this->material->id]);
+
+        return $product;
     }
 
     private function makeAttribute(string $name, string $type): Attribute

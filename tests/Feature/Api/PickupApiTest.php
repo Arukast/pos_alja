@@ -122,6 +122,43 @@ class PickupApiTest extends TestCase
         $this->assertSame(0, $this->invoice->fresh()->pickup_status);
     }
 
+    public function test_pickup_date_from_iso_z_client_is_stored_as_jakarta_wall_clock(): void
+    {
+        $this->invoice->update(['status' => 2, 'accounts_receivable' => 0]);
+
+        // Relative instant so the test does not rot: 07:30 Asia/Jakarta yesterday.
+        $clientWallClock = now()->subDay()->setTime(7, 30);
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/pickup", [
+                'pickup_date' => $clientWallClock->copy()->utc()->toISOString(),
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.pickup_status', 1);
+
+        $stored = $this->invoice->fresh()->pickup_date;
+
+        $this->assertNotNull($stored);
+        // Without the action's ->timezone() the stored value would be the UTC hour (00:30).
+        $this->assertStringStartsWith($clientWallClock->toDateTimeString(), $stored);
+    }
+
+    public function test_down_payment_invoice_cannot_be_picked_up(): void
+    {
+        $this->invoice->update([
+            'status' => 1,
+            'dp_amount' => 50000,
+            'accounts_receivable' => 50000,
+        ]);
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/pickup")
+            ->assertStatus(422)
+            ->assertJsonPath('errors.invoice.0', 'Hanya invoice yang sudah lunas yang dapat diambil.');
+
+        $this->assertSame(0, $this->invoice->fresh()->pickup_status);
+    }
+
     public function test_unpaid_invoice_cannot_be_picked_up(): void
     {
         $this->actingAs($this->cashier)

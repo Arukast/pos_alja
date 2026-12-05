@@ -48,7 +48,7 @@ export function NetProfitPage() {
             <PageBanner
                 eyebrow={isOwner ? 'Analitik Pemilik' : 'Analitik Cabang'}
                 title="Rincian Laba Bersih"
-                description="Pendapatan dikurangi HPP dan biaya operasional, beserta catatan pendukungnya."
+                description="Laba bersih akrual: pendapatan invoice aktif dikurangi HPP dan biaya operasional; kas diterima ditampilkan terpisah."
             />
             <ReportFilterBar
                 draft={draft}
@@ -83,17 +83,31 @@ export function NetProfitPage() {
 
             {query.data ? (
                 <>
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
                         <StatCard
                             label="Laba Bersih"
                             value={formatMoney(query.data.net_profit)}
-                            hint={`${query.data.margin_rate.toFixed(2)}% margin`}
+                            hint={`${query.data.margin_rate.toFixed(2)}% margin dari pendapatan akrual`}
                         />
-                        <StatCard label="Pendapatan Bruto" value={formatMoney(query.data.gross_revenue)} />
-                        <StatCard label="Total HPP" value={formatMoney(query.data.total_hpp)} />
+                        <StatCard
+                            label="Pendapatan Akrual"
+                            value={formatMoney(query.data.revenue)}
+                            hint="Total invoice aktif pada periode ini"
+                        />
+                        <StatCard
+                            label="Kas Diterima"
+                            value={formatMoney(query.data.cash_collected)}
+                            hint="Pembayaran yang diterima pada periode ini"
+                        />
+                        <StatCard
+                            label="Total HPP"
+                            value={formatMoney(query.data.total_hpp)}
+                            hint="HPP invoice ditambah bahan terbuang"
+                        />
                         <StatCard
                             label="Pengeluaran"
                             value={formatMoney(query.data.expenses_total)}
+                            hint="Biaya operasional tanpa yang dibatalkan"
                         />
                     </div>
 

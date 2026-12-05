@@ -18,10 +18,19 @@ import { formatDate } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { priorityLabel } from '../../lib/labels';
 import { formatMoney, formatQuantity } from '../../lib/money';
+import {
+    attributePriceRows,
+    basePriceRow,
+    designFeeRow,
+    modalDimensionLabel,
+    pelunasanAmount,
+    receiptTotals,
+    specLine,
+} from '../../lib/receipt';
 import { CancelInvoiceDialog } from './CancelInvoiceDialog';
 import { FollowUpDialog } from './FollowUpDialog';
 
-const priorityValues = [1, 2, 3, 4, 5];
+const priorityValues = [1, 2, 3];
 
 /**
  * The server accepts cancellation only while the invoice is unpaid and every order is
@@ -33,6 +42,10 @@ export function cancelEligibility(invoice: Invoice): { allowed: boolean; reason:
     }
 
     if (invoice.status !== 0) {
+        return { allowed: false, reason: 'Hanya invoice yang belum dibayar dapat dibatalkan.' };
+    }
+
+    if (Number(invoice.dp_amount ?? 0) > 0) {
         return { allowed: false, reason: 'Hanya invoice yang belum dibayar dapat dibatalkan.' };
     }
 
@@ -137,9 +150,11 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                     <span className="text-light-muted mt-1 block text-xs lg:hidden">
                         {invoice.customer?.name ?? '-'}
                     </span>
-                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
-                        Desainer: {invoice.designer?.name ?? '-'}
-                    </span>
+                    {invoice.designer?.name ? (
+                        <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                            Diinput oleh: {invoice.designer.name}
+                        </span>
+                    ) : null}
                     <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
                         <InvoiceStatusBadge status={invoice.status} />
                         <PickupStatusBadge status={invoice.pickup_status} />
@@ -162,7 +177,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
             cell: (invoice) => invoice.customer?.name ?? '-',
         },
         {
-            header: 'Desainer',
+            header: 'Diinput oleh',
             className: 'hidden lg:table-cell',
             cell: (invoice) => invoice.designer?.name ?? '-',
         },
@@ -213,6 +228,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
     });
 
     const detail = detailQuery.data?.invoice;
+    const totals = detail ? receiptTotals(detail) : null;
 
     return (
         <div className="space-y-6">
@@ -327,10 +343,12 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                     {detail.customer?.phone ? `(${detail.customer.phone})` : ''}
                                 </dd>
                             </div>
-                            <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Desainer</dt>
-                                <dd className="font-medium">{detail.designer?.name ?? '-'}</dd>
-                            </div>
+                            {detail.designer?.name ? (
+                                <div>
+                                    <dt className="text-light-muted text-xs dark:text-gray-400">Diinput oleh</dt>
+                                    <dd className="font-medium">{detail.designer.name}</dd>
+                                </div>
+                            ) : null}
                             <div>
                                 <dt className="text-light-muted text-xs dark:text-gray-400">Tenggat</dt>
                                 <dd className="font-medium">{formatDate(detail.deadline ?? '-')}</dd>
@@ -351,12 +369,6 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                     {detail.follow_up_note ? ` — ${detail.follow_up_note}` : ''}
                                 </dd>
                             </div>
-                            <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Total</dt>
-                                <dd className="font-semibold tabular-nums">
-                                    {formatMoney(detail.grand_total)}
-                                </dd>
-                            </div>
                         </dl>
 
                         {/* The shared Table sets min-w-full; the important flag lets the scroll region keep columns readable. */}
@@ -375,57 +387,129 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                 {(detail.orders ?? []).length === 0 ? (
                                     <TableEmpty colSpan={6}>Belum ada item.</TableEmpty>
                                 ) : (
-                                    (detail.orders ?? []).map((order) => (
-                                        <TableRow key={order.id}>
-                                            <TableCell className="[overflow-wrap:anywhere]">
-                                                <p className="font-medium">{order.file_name ?? 'Item'}</p>
-                                                {order.product || order.material ? (
-                                                    <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                        {[order.product, order.material]
-                                                            .filter(Boolean)
-                                                            .join(' · ')}
-                                                    </p>
-                                                ) : null}
-                                            </TableCell>
-                                            <TableCell>
-                                                <OrderStatusBadge status={order.status} />
-                                            </TableCell>
-                                            <TableCell>
-                                                <Select
-                                                    label="Prioritas"
-                                                    value={String(order.priority)}
-                                                    onChange={(event) =>
-                                                        updatePriority.mutate({
-                                                            orderId: order.id,
-                                                            priority: Number(event.target.value),
-                                                        })
-                                                    }
-                                                >
-                                                    {priorityValues.map((value) => (
-                                                        <option key={value} value={value}>
-                                                            {value} {priorityLabel(value)}
-                                                        </option>
+                                    (detail.orders ?? []).map((order) => {
+                                        const baseRow = basePriceRow(order);
+                                        const attributeRows = attributePriceRows(order);
+                                        const designFee = designFeeRow(order);
+                                        const spec = attributeRows.length > 0
+                                            ? (order.material ?? '')
+                                            : specLine(order, false);
+                                        const dimensions = modalDimensionLabel(order);
+
+                                        return (
+                                            <TableRow key={order.id}>
+                                                <TableCell className="[overflow-wrap:anywhere]">
+                                                    <p className="font-medium">{order.product ?? 'Item'}</p>
+                                                    {order.file_name ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {order.file_name}
+                                                        </p>
+                                                    ) : null}
+                                                    {spec ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {spec}
+                                                        </p>
+                                                    ) : null}
+                                                    {dimensions ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {dimensions}
+                                                        </p>
+                                                    ) : null}
+                                                    {baseRow ? (
+                                                        <p className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400">
+                                                            <span>{baseRow.label}</span>
+                                                            <span className="text-right whitespace-nowrap">{baseRow.amount}</span>
+                                                        </p>
+                                                    ) : null}
+                                                    {attributeRows.map((row, index) => (
+                                                        <p
+                                                            key={`${row.label}-${index}`}
+                                                            className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"
+                                                        >
+                                                            <span>{row.label}</span>
+                                                            <span className="text-right whitespace-nowrap">{row.amount}</span>
+                                                        </p>
                                                     ))}
-                                                </Select>
-                                            </TableCell>
-                                            <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                {formatQuantity(order.quantity)}
-                                            </TableCell>
-                                            <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                {order.unit_price != null
-                                                    ? formatMoney(order.unit_price)
-                                                    : '-'}
-                                            </TableCell>
-                                            <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                {order.subtotal != null
-                                                    ? formatMoney(order.subtotal)
-                                                    : '-'}
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
+                                                    {designFee ? (
+                                                        <p className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400">
+                                                            <span>{designFee.label}</span>
+                                                            <span className="text-right whitespace-nowrap">{designFee.amount}</span>
+                                                        </p>
+                                                    ) : null}
+                                                    {order.requires_design && order.designer?.name ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            Desainer: {order.designer.name}
+                                                        </p>
+                                                    ) : null}
+                                                    {order.notes ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            Catatan: {order.notes}
+                                                        </p>
+                                                    ) : null}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <OrderStatusBadge status={order.status} />
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Select
+                                                        label="Prioritas"
+                                                        value={String(order.priority)}
+                                                        onChange={(event) =>
+                                                            updatePriority.mutate({
+                                                                orderId: order.id,
+                                                                priority: Number(event.target.value),
+                                                            })
+                                                        }
+                                                    >
+                                                        {priorityValues.map((value) => (
+                                                            <option key={value} value={value}>
+                                                                {value} {priorityLabel(value)}
+                                                            </option>
+                                                        ))}
+                                                    </Select>
+                                                </TableCell>
+                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                                    {formatQuantity(order.quantity)}
+                                                </TableCell>
+                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                                    {order.unit_price != null
+                                                        ? formatMoney(order.unit_price)
+                                                        : '-'}
+                                                </TableCell>
+                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                                    {order.subtotal != null
+                                                        ? formatMoney(order.subtotal)
+                                                        : '-'}
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })
                                 )}
                             </TableBody>
                         </Table>
+
+                        <div className="border-light-border dark:border-surface-300 space-y-0.5 border-t pt-3 text-sm">
+                            {totals ? (
+                                ([
+                                    ['Harga Jual', totals.hargaJual],
+                                    ['Diskon', totals.diskon],
+                                    ['Total', totals.total],
+                                    ['DP', totals.dp],
+                                    ...(Number(detail.dp_amount) > 0
+                                        && Number(detail.accounts_receivable) === 0
+                                        ? [['Pelunasan', pelunasanAmount(detail)] as [string, string]]
+                                        : []),
+                                    ['Sisa', totals.sisa],
+                                ] as Array<[string, string]>).map(([label, value]) => (
+                                    <p key={label} className="flex justify-between gap-2">
+                                        <span>{label}</span>
+                                        <span className="text-right font-semibold whitespace-nowrap tabular-nums">
+                                            {value}
+                                        </span>
+                                    </p>
+                                ))
+                            ) : null}
+                        </div>
                     </div>
                 )}
             </Modal>

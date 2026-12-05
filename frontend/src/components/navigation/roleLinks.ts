@@ -53,6 +53,7 @@ export const roleLinks: Record<string, NavGroup[]> = {
             label: 'Administrasi',
             links: [
                 { to: '/owner/orders', label: 'Pesanan', icon: ClipboardList },
+                { to: '/designer/designs', label: 'Antrean Desain', icon: Palette },
                 { to: '/owner/users', label: 'Manajemen Pengguna', icon: Users },
                 { to: '/customers', label: 'Pelanggan', icon: Users },
                 { to: '/owner/branches', label: 'Manajemen Cabang', icon: Building2 },
@@ -103,6 +104,7 @@ export const roleLinks: Record<string, NavGroup[]> = {
             links: [
                 { to: '/manager/users', label: 'Manajemen Pengguna', icon: Users },
                 { to: '/manager/orders', label: 'Pesanan', icon: ClipboardList },
+                { to: '/designer/designs', label: 'Antrean Desain', icon: Palette },
                 { to: '/customers', label: 'Pelanggan', icon: Users },
             ],
         },

@@ -18,7 +18,13 @@ final class InvoiceList
      */
     public function paginate(User $actor, array $filters): LengthAwarePaginator
     {
-        $query = Invoice::query()->with(['customer', 'designer', 'branch', 'orders']);
+        $relations = ['customer', 'designer', 'branch', 'orders'];
+
+        if ($actor->role === 'production') {
+            $relations['orders.product'] = fn ($query) => $query->withTrashed();
+        }
+
+        $query = Invoice::query()->with($relations);
 
         if ($actor->role === 'owner') {
             $branchId = $filters['branch_id'] ?? null;

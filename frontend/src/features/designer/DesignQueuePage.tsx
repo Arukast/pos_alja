@@ -3,9 +3,11 @@ import { useState } from 'react';
 
 import { api } from '../../api/queries';
 import type { DesignQueueItem } from '../../api/types';
+import { useAuth } from '../../auth/useAuth';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
-import { DesignStatusBadge, PriorityBadge } from '../../components/StatusBadge';
+import { DesignStatusBadge, InvoiceStatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { Button } from '../../components/ui/Button';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
@@ -14,6 +16,7 @@ import { Toast, type ToastTone } from '../../components/ui/Toast';
 import { formatDate } from '../../lib/dates';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { formatQuantity } from '../../lib/money';
+import { releaseDescription } from './designQueueCopy';
 
 interface NoticeState {
     message: string;
@@ -22,14 +25,16 @@ interface NoticeState {
 
 function invalidateDesignQueries(queryClient: QueryClient) {
     void queryClient.invalidateQueries({ queryKey: ['design'] });
+    void queryClient.invalidateQueries({ queryKey: ['invoice'] });
     void queryClient.invalidateQueries({ queryKey: ['production'] });
     void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
 }
 
 function itemLabel(item: DesignQueueItem): string {
     const invoiceNumber = item.invoice_number ?? '-';
+    const detail = item.product_name ?? item.file_name ?? '';
 
-    return item.file_name ? `${invoiceNumber} ${item.file_name}` : invoiceNumber;
+    return detail ? `${invoiceNumber} ${detail}` : invoiceNumber;
 }
 
 /** Revisi returns an approved design to the in-progress state, so it requires a note. */
@@ -119,11 +124,15 @@ function RevisionModal({
 /** Branch-scoped design queue for the designer role (FR8). */
 export function DesignQueuePage() {
     const queryClient = useQueryClient();
+    const { user } = useAuth();
     const [statusFilter, setStatusFilter] = useState('');
     const [search, setSearch] = useState('');
     const [notice, setNotice] = useState<NoticeState | null>(null);
     const [revision, setRevision] = useState<DesignQueueItem | null>(null);
+    const [releaseTarget, setReleaseTarget] = useState<DesignQueueItem | null>(null);
+    const [releaseDialogOpen, setReleaseDialogOpen] = useState(false);
     const trimmedSearch = search.trim();
+    const isDesigner = user?.role === 'designer';
 
     const update = useMutation({
         mutationFn: ({ id, status }: { id: string; status: number }) =>
@@ -135,44 +144,121 @@ export function DesignQueuePage() {
                 tone: 'success',
             });
         },
-        onError: (error) => setNotice({ message: errorMessage(error), tone: 'error' }),
+        onError: (error) => {
+            void queryClient.invalidateQueries({ queryKey: ['design'] });
+            setNotice({ message: errorMessage(error), tone: 'error' });
+        },
     });
 
-    const renderActions = (item: DesignQueueItem) => (
-        <>
-            {item.design_status === 0 ? (
-                <Button
-                    size="sm"
-                    aria-label={`Mulai ${itemLabel(item)}`}
-                    loading={update.isPending && update.variables?.id === item.id}
-                    onClick={() => update.mutate({ id: item.id, status: 1 })}
-                >
-                    Mulai
-                </Button>
-            ) : null}
-            {item.design_status === 1 ? (
-                <Button
-                    size="sm"
-                    variant="secondary"
-                    aria-label={`Setujui ${itemLabel(item)}`}
-                    loading={update.isPending && update.variables?.id === item.id}
-                    onClick={() => update.mutate({ id: item.id, status: 2 })}
-                >
-                    Setujui
-                </Button>
-            ) : null}
-            {item.design_status === 2 ? (
-                <Button
-                    size="sm"
-                    variant="secondary"
-                    aria-label={`Revisi ${itemLabel(item)}`}
-                    onClick={() => setRevision(item)}
-                >
-                    Revisi
-                </Button>
-            ) : null}
-        </>
-    );
+    const claim = useMutation({
+        mutationFn: ({ id }: { id: string; status: number }) => api.claimDesign(id),
+        onSuccess: (_data, variables) => {
+            invalidateDesignQueries(queryClient);
+            setNotice({
+                message:
+                    variables.status === 0
+                        ? 'Desain diambil. Status berubah menjadi Sedang Desain.'
+                        : 'Desain diambil. Pesanan kini terkunci untuk Anda.',
+                tone: 'success',
+            });
+        },
+        onError: (error) => {
+            void queryClient.invalidateQueries({ queryKey: ['design'] });
+            setNotice({ message: errorMessage(error), tone: 'error' });
+        },
+    });
+
+    const release = useMutation({
+        mutationFn: (item: DesignQueueItem) => api.releaseDesign(item.id),
+        onSuccess: (_data, item) => {
+            invalidateDesignQueries(queryClient);
+            setNotice({
+                message: item.design_status === 2
+                    ? 'Persetujuan desain dibatalkan. Pesanan kembali ke antrean menunggu desain.'
+                    : 'Klaim desain dilepas. Pesanan kembali ke antrean.',
+                tone: 'success',
+            });
+        },
+        onError: (error) => {
+            void queryClient.invalidateQueries({ queryKey: ['design'] });
+            setNotice({ message: errorMessage(error), tone: 'error' });
+        },
+        onSettled: () => setReleaseTarget(null),
+    });
+
+    const renderActions = (item: DesignQueueItem) => {
+        const isClaimant = Boolean(user && item.designer && item.designer.id === user.id);
+        const claimed = item.designer_id != null;
+        const lockedByOther = isDesigner && claimed && !isClaimant;
+
+        return (
+            <>
+                {lockedByOther ? (
+                    <span className="text-light-muted dark:text-gray-400 text-xs">
+                        Dikerjakan oleh {item.designer?.name ?? 'desainer ini'}
+                    </span>
+                ) : null}
+                {isDesigner &&
+                !lockedByOther &&
+                !isClaimant &&
+                (item.design_status === 0 || item.design_status === 1) ? (
+                    <Button
+                        size="sm"
+                        aria-label={`Ambil desain ${itemLabel(item)}`}
+                        loading={claim.isPending && claim.variables?.id === item.id}
+                        onClick={() => claim.mutate({ id: item.id, status: item.design_status })}
+                    >
+                        Ambil Desain
+                    </Button>
+                ) : null}
+                {item.design_status === 0 && !isDesigner ? (
+                    <Button
+                        size="sm"
+                        aria-label={`Mulai ${itemLabel(item)}`}
+                        loading={update.isPending && update.variables?.id === item.id}
+                        onClick={() => update.mutate({ id: item.id, status: 1 })}
+                    >
+                        Mulai
+                    </Button>
+                ) : null}
+                {item.design_status === 1 && (!isDesigner || isClaimant) ? (
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={`Setujui ${itemLabel(item)}`}
+                        loading={update.isPending && update.variables?.id === item.id}
+                        onClick={() => update.mutate({ id: item.id, status: 2 })}
+                    >
+                        Setujui
+                    </Button>
+                ) : null}
+                {item.design_status === 2 && (!isDesigner || isClaimant) ? (
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={`Revisi ${itemLabel(item)}`}
+                        onClick={() => setRevision(item)}
+                    >
+                        Revisi
+                    </Button>
+                ) : null}
+                {claimed && !isDesigner ? (
+                    <Button
+                        size="sm"
+                        variant="danger-outline"
+                        aria-label={`Lepas ${itemLabel(item)}`}
+                        loading={release.isPending && releaseTarget?.id === item.id}
+                        onClick={() => {
+                            setReleaseTarget(item);
+                            setReleaseDialogOpen(true);
+                        }}
+                    >
+                        Lepas
+                    </Button>
+                ) : null}
+            </>
+        );
+    };
 
     const columns: Array<ResourceColumn<DesignQueueItem>> = [
         {
@@ -181,24 +267,40 @@ export function DesignQueuePage() {
             cell: (item) => (
                 <>
                     {item.invoice_number ?? '-'}
-                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
-                        {item.customer_name ?? '-'}
-                    </span>
-                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
-                        {item.file_name ?? item.product_name ?? '-'}
-                    </span>
-                    {item.product_name && item.file_name ? (
-                        <span className="text-light-muted mt-1 block text-xs lg:hidden">
-                            {item.product_name}
+                    {item.invoice_designer?.name ? (
+                        <span className="text-light-muted dark:text-gray-400 mt-1 hidden text-xs lg:block">
+                            Diinput oleh {item.invoice_designer.name}
                         </span>
                     ) : null}
-                    <span className="text-light-muted mt-1 block text-xs tabular-nums lg:hidden">
+                    <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs lg:hidden">
+                        {item.customer_name ?? '-'}
+                    </span>
+                    <span className="mt-1 block text-xs lg:hidden">
+                        {item.product_name ?? item.file_name ?? '-'}
+                    </span>
+                    {item.product_name && item.file_name ? (
+                        <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs lg:hidden">
+                            {item.file_name}
+                        </span>
+                    ) : null}
+                    {item.designer?.name && item.designer.id !== item.invoice_designer?.id ? (
+                        <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs lg:hidden">
+                            Desainer: {item.designer.name}
+                        </span>
+                    ) : null}
+                    {item.invoice_designer?.name ? (
+                        <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs lg:hidden">
+                            Diinput oleh: {item.invoice_designer.name}
+                        </span>
+                    ) : null}
+                    <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs tabular-nums lg:hidden">
                         Jml: {formatQuantity(item.quantity)}
                     </span>
                     <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
                         <PriorityBadge priority={item.priority} />
+                        <InvoiceStatusBadge status={item.invoice_status ?? 0} />
                     </span>
-                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap lg:hidden">
+                    <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs whitespace-nowrap lg:hidden">
                         Tenggat: {item.deadline ? formatDate(item.deadline) : '-'}
                     </span>
                     <span className="mt-1 block lg:hidden">
@@ -217,14 +319,22 @@ export function DesignQueuePage() {
             className: 'hidden xl:table-cell',
             cell: (item) => (
                 <>
-                    <span className="block max-w-[10rem] truncate" title={item.file_name ?? undefined}>
-                        {item.file_name ?? item.product_name ?? '-'}
+                    <span
+                        className="block max-w-[10rem] truncate"
+                        title={item.product_name ?? item.file_name ?? undefined}
+                    >
+                        {item.product_name ?? item.file_name ?? '-'}
                     </span>
                     {item.product_name && item.file_name ? (
-                        <span className="text-light-muted block text-xs">{item.product_name}</span>
+                        <span className="text-light-muted block text-xs">{item.file_name}</span>
                     ) : null}
                 </>
             ),
+        },
+        {
+            header: 'Desainer',
+            className: 'hidden xl:table-cell',
+            cell: (item) => item.designer?.name ?? '-',
         },
         {
             header: 'Jml',
@@ -244,6 +354,11 @@ export function DesignQueuePage() {
             cell: (item) => <PriorityBadge priority={item.priority} />,
         },
         {
+            header: 'Pembayaran',
+            className: 'hidden lg:table-cell',
+            cell: (item) => <InvoiceStatusBadge status={item.invoice_status ?? 0} />,
+        },
+        {
             header: 'Status Desain',
             sortKey: 'design_status',
             className: 'hidden lg:table-cell',
@@ -257,7 +372,7 @@ export function DesignQueuePage() {
                 eyebrow="Desainer"
                 title="Antrean Desain"
                 heading="Pekerjaan desain"
-                description="Antrean desain cabang Anda diurutkan berdasarkan prioritas dan tenggat."
+                description="Antrean desain diurutkan berdasarkan prioritas dan tenggat."
                 queryKey={['design', 'queue', statusFilter, trimmedSearch]}
                 queryFn={({ page, sort, direction }) =>
                     api.designQueue({
@@ -298,6 +413,21 @@ export function DesignQueuePage() {
                 }
             />
 
+            <ConfirmDialog
+                open={releaseDialogOpen}
+                onClose={() => setReleaseDialogOpen(false)}
+                onConfirm={() => {
+                    const item = releaseTarget;
+                    setReleaseDialogOpen(false);
+                    if (item) {
+                        release.mutate(item);
+                    }
+                }}
+                title="Lepas desain?"
+                description={releaseTarget ? releaseDescription(releaseTarget, releaseTarget.designer) : undefined}
+                confirmLabel="Lepas"
+                loading={release.isPending}
+            />
             {notice ? (
                 <Toast message={notice.message} tone={notice.tone} onClose={() => setNotice(null)} />
             ) : null}

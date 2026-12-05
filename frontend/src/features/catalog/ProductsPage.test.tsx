@@ -24,9 +24,16 @@ vi.mock('../../components/ui/Modal', () => ({
     ),
 }));
 
+const authState = vi.hoisted(() => ({ role: 'manager' }));
+
 vi.mock('../../auth/useAuth', () => ({
     useAuth: () => ({
-        user: { role: 'manager', branch: { id: 'b1', name: 'Cabang Satu', code: null } },
+        user: {
+            role: authState.role,
+            branch: authState.role === 'owner'
+                ? null
+                : { id: 'b1', name: 'Cabang Satu', code: null },
+        },
     }),
 }));
 
@@ -65,12 +72,118 @@ vi.mock('../../components/ui/ConfirmDialog', () => ({
 }));
 
 import { api } from '../../api/queries';
+import type { Attribute, AttributeType, Branch, Material } from '../../api/types';
+import { ProductAttributeOverridesField } from './ProductAttributeOverridesField';
+import { ProductMaterialYieldField } from './ProductMaterialYieldField';
 import { ProductTiersField, productPayload } from './ProductTiersField';
 import { ManagerProductsPage } from '../manager/AdminPages';
 import { OwnerProductsPage } from '../owner/AdminPages';
 
+const branchOne: Branch = {
+    id: 'b1',
+    name: 'Cabang Satu',
+    code: null,
+    address: null,
+    phone: null,
+    is_active: true,
+    reseller_discount_percent: '0.00',
+    settings: null,
+};
+const branchTwo: Branch = { ...branchOne, id: 'b2', name: 'Cabang Dua' };
+const finishingType: AttributeType = {
+    id: 'at1',
+    name: 'Finishing',
+    slug: 'finishing',
+    sort_order: 1,
+    is_active: true,
+};
+const cutType: AttributeType = {
+    id: 'at2',
+    name: 'Cut',
+    slug: 'cut',
+    sort_order: 2,
+    is_active: true,
+};
+const glossyAttribute: Attribute = {
+    id: 'a1',
+    name: 'Glossy',
+    type: 'finishing',
+    type_name: 'Finishing',
+    price: '3000.00',
+    cost: '1500.00',
+    is_active: true,
+    branch_id: 'b1',
+    branch: { id: 'b1', name: 'Cabang Satu' },
+    material_id: 'm1',
+    pricing_unit: 'per_m2',
+    material_usage_per_unit: '0.0200',
+};
+const cutAttribute: Attribute = {
+    ...glossyAttribute,
+    id: 'a2',
+    name: 'Potong Custom',
+    type: 'cut',
+    type_name: 'Cut',
+    material_id: null,
+    pricing_unit: 'per_sheet',
+    material_usage_per_unit: null,
+};
+const otherBranchAttribute: Attribute = {
+    ...glossyAttribute,
+    id: 'a3',
+    name: 'Glossy Dua',
+    branch_id: 'b2',
+    branch: { id: 'b2', name: 'Cabang Dua' },
+};
+const laminatingMaterial: Material = {
+    id: 'm1',
+    name: 'Laminating Cair',
+    type: null,
+    dimensions: null,
+    unit: 'liter',
+    cost: '45000.00',
+    price: '90000.00',
+    is_active: true,
+    category: null,
+    current_stock: null,
+    min_stock: null,
+    is_low_stock: null,
+    stocks: [],
+};
+const paperMaterial: Material = {
+    ...laminatingMaterial,
+    id: 'm2',
+    name: 'Art Paper 150g A4',
+    unit: 'lembar',
+    cost: '600.00',
+    price: '1800.00',
+};
+
+function renderWithOptions(role: 'owner' | 'manager') {
+    authState.role = role;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['categories'], { data: [] });
+    client.setQueryData(['materials', 'all-options'], [laminatingMaterial, paperMaterial]);
+    client.setQueryData(['attribute-types', 'product-options'], {
+        data: [finishingType, cutType],
+    });
+    client.setQueryData(['attributes', 'product-options'], {
+        data: [glossyAttribute, cutAttribute, otherBranchAttribute],
+    });
+    client.setQueryData(['branches', 'selector'], { data: [branchOne, branchTwo] });
+
+    renderToStaticMarkup(
+        <QueryClientProvider client={client}>
+            {role === 'owner' ? <OwnerProductsPage /> : <ManagerProductsPage />}
+        </QueryClientProvider>
+    );
+
+    return crudProps.fields as Array<Record<string, unknown>>;
+}
+
 describe('products page', () => {
     beforeEach(() => {
+        authState.role = 'manager';
         confirmProps.length = 0;
         vi.mocked(api.admin.createProduct).mockClear();
         vi.mocked(api.admin.updateProduct).mockClear();
@@ -268,5 +381,144 @@ describe('products page', () => {
             ...productPayload(withoutStatus),
             branch_id: 'b1',
         });
+    });
+
+    it('test_owner_branch_field_can_be_edited_and_clears_attributes_on_change', () => {
+        const fields = renderWithOptions('owner');
+        const branchField = fields.find((field) => field.key === 'branch_id') as {
+            hideOnEdit?: boolean;
+            onChange?: (value: unknown, values: FormValues) => FormValues;
+        };
+
+        expect(branchField.hideOnEdit).toBeFalsy();
+
+        const values: FormValues = {
+            branch_id: 'b1',
+            material_ids: ['m1', 'm2'],
+            material_yields: [{ material_id: 'm1', yield_quantity: '2' }],
+            attribute_ids: ['a1'],
+            attribute_overrides: [{ attribute_id: 'a1', pricing_unit: 'per_pcs' }],
+        };
+
+        expect(branchField.onChange?.('b2', values)).toEqual({
+            ...values,
+            branch_id: 'b2',
+            attribute_ids: [],
+            attribute_overrides: [],
+        });
+    });
+
+    it('test_attribute_options_filter_by_branch_and_checked_types_with_unit_labels', () => {
+        const fields = renderWithOptions('owner');
+        const attributeField = fields.find((field) => field.key === 'attribute_ids') as {
+            options: (row: unknown, values: FormValues) => Array<{ value: string; label: string }>;
+        };
+
+        const filtered = attributeField.options(null, {
+            branch_id: 'b1',
+            attribute_type_ids: ['at1'],
+            attribute_ids: [],
+        });
+
+        expect(filtered).toEqual([
+            { value: 'a1', label: 'Glossy · Finishing · per m2' },
+        ]);
+
+        const allBranchAttributes = attributeField.options(null, {
+            branch_id: 'b1',
+            attribute_type_ids: [],
+            attribute_ids: [],
+        });
+        expect(allBranchAttributes.map((option) => option.value)).toEqual(['a1', 'a2']);
+
+        const otherBranch = attributeField.options(null, {
+            branch_id: 'b2',
+            attribute_type_ids: [],
+            attribute_ids: [],
+        });
+        expect(otherBranch.map((option) => option.value)).toEqual(['a3']);
+    });
+
+    it('test_type_change_prunes_attribute_ids_and_overrides', () => {
+        const fields = renderWithOptions('owner');
+        const typeField = fields.find((field) => field.key === 'attribute_type_ids') as {
+            onChange?: (value: unknown, values: FormValues) => FormValues;
+        };
+
+        const values: FormValues = {
+            attribute_type_ids: ['at1'],
+            attribute_ids: ['a1', 'a2'],
+            attribute_overrides: [
+                { attribute_id: 'a1', pricing_unit: 'per_pcs' },
+                { attribute_id: 'a2', pricing_unit: 'per_sheet' },
+            ],
+        };
+
+        expect(typeField.onChange?.(['at2'], values)).toEqual({
+            ...values,
+            attribute_type_ids: ['at2'],
+            attribute_ids: ['a2'],
+            attribute_overrides: [{ attribute_id: 'a2', pricing_unit: 'per_sheet' }],
+        });
+    });
+
+    it('test_product_payload_sends_override_and_yield_arrays', () => {
+        const payload = productPayload({
+            name: 'Brosur A5',
+            product_category_id: 'cat-1',
+            selling_unit: 'pcs',
+            material_ids: ['m2'],
+            attribute_ids: ['a1'],
+            material_yields: [{ material_id: 'm2', yield_quantity: '2' }],
+            attribute_overrides: [
+                {
+                    attribute_id: 'a1',
+                    pricing_unit: 'per_pcs',
+                    material_usage_per_unit: '0.0005',
+                },
+            ],
+            tiers: [],
+        });
+
+        expect(payload.material_yields).toEqual([
+            { material_id: 'm2', yield_quantity: 2 },
+        ]);
+        expect(payload.attribute_overrides).toEqual([
+            {
+                attribute_id: 'a1',
+                pricing_unit: 'per_pcs',
+                material_usage_per_unit: 0.0005,
+            },
+        ]);
+    });
+
+    it('test_override_and_yield_fields_render_defaults_and_warn_for_per_m2_on_non_m2', () => {
+        const overrides = renderToStaticMarkup(
+            <ProductAttributeOverridesField
+                attributeIds={['a1']}
+                overrides={[]}
+                attributes={[glossyAttribute]}
+                materials={[laminatingMaterial]}
+                sellingUnit="pcs"
+                errors={{}}
+                onChange={vi.fn()}
+            />
+        );
+        expect(overrides).toContain('Satuan harga');
+        expect(overrides).toContain('Ikuti default (per m2)');
+        expect(overrides).toContain('Pemakaian bahan per satuan (liter)');
+        expect(overrides).toContain('Atribut per m2');
+
+        const yields = renderToStaticMarkup(
+            <ProductMaterialYieldField
+                materialIds={['m2']}
+                yields={[{ material_id: 'm2', yield_quantity: '2' }]}
+                materials={[paperMaterial]}
+                errors={{}}
+                onChange={vi.fn()}
+            />
+        );
+        expect(yields).toContain('Hasil per bahan (lembar)');
+        expect(yields).toContain('value="2"');
     });
 });

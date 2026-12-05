@@ -16,12 +16,12 @@ final class OrderPolicy
 
     public function viewQueue(User $user): bool
     {
-        return true;
+        return $this->hasBranchAccess($user);
     }
 
     public function viewSummary(User $user): bool
     {
-        return $user->role === 'production';
+        return $user->role === 'production' && $this->hasBranchAccess($user);
     }
 
     public function start(User $user, Order $order): bool
@@ -60,8 +60,30 @@ final class OrderPolicy
             return true;
         }
 
-        return in_array($user->role, ['manager', 'designer'], true)
-            && $this->sameBranch($user, $order);
+        if (! $this->sameBranch($user, $order)) {
+            return false;
+        }
+
+        if ($user->role === 'manager') {
+            return true;
+        }
+
+        return $user->role === 'designer'
+            && ($order->designer_id === null || $order->designer_id === $user->id);
+    }
+
+    public function claimDesign(User $user, Order $order): bool
+    {
+        return $user->role === 'designer' && $this->sameBranch($user, $order);
+    }
+
+    public function releaseDesign(User $user, Order $order): bool
+    {
+        if ($user->role === 'owner') {
+            return true;
+        }
+
+        return $user->role === 'manager' && $this->sameBranch($user, $order);
     }
 
     public function viewDesignQueue(User $user): bool
@@ -72,6 +94,11 @@ final class OrderPolicy
 
         return in_array($user->role, ['manager', 'designer'], true)
             && $user->branch_id !== null;
+    }
+
+    private function hasBranchAccess(User $user): bool
+    {
+        return $user->role === 'owner' || filled($user->branch_id);
     }
 
     private function sameBranch(User $user, Order $order): bool

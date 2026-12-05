@@ -3,7 +3,6 @@ import { Fragment, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { api } from '../../api/queries';
-import type { Quote } from '../../api/queries';
 import { CUSTOMER_INSTITUTIONS, type Attribute, type Customer } from '../../api/types';
 import { PageBanner } from '../../components/PageBanner';
 import { Badge } from '../../components/ui/Badge';
@@ -19,17 +18,33 @@ import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { defaultInstitution, institutionOptions } from '../../lib/institutions';
 import { priorityLabel } from '../../lib/labels';
 import { formatMoney, quantityDiscountLabel } from '../../lib/money';
+import { CustomerCreateModal } from '../customers/CustomerCreateModal';
 import {
+    activeQuoteRequest,
+    cartLineTotal,
+    dimensionDisplay,
+    dimensionLimitMessage,
+    dimensionToMeters,
+    draftValidationError,
     emptyItem,
+    geometricArea,
     invoiceItemRequestBody,
+    isValidDimension,
     normalizeAttributeCount,
     PRIORITY_OPTIONS,
+    QUOTE_DEBOUNCE_MS,
     quoteRequestBody,
+    sameQuoteRequest,
     type CartLine,
+    type DesignMode,
+    type DimensionUnit,
     type DraftItemState,
+    type QuoteFlags,
+    type QuoteRequest,
 } from './attributeQuantities';
 import { selectableAttributes, selectedAttributeId, setSelectedAttribute, typesForSelection } from './attributeOptions';
 import { materialForProduct } from './materialOptions';
+import { useDebouncedValue } from './quotePreview';
 
 /**
  * State notifikasi toast beserta tingkat nadanya.
@@ -85,20 +100,20 @@ export function DesignerNewOrderPage() {
 
     const [item, setItem] = useState<DraftItemState>(emptyItem);
     const [itemError, setItemError] = useState<string | null>(null);
-    const [quote, setQuote] = useState<Quote | null>(null);
     const [cart, setCart] = useState<CartLine[]>([]);
     const [deadline, setDeadline] = useState('');
     const [source, setSource] = useState<'Offline' | 'Online'>('Offline');
     const [notice, setNotice] = useState<NoticeState | null>(null);
     const [submitErrors, setSubmitErrors] = useState<Record<string, string>>({});
-
-    const customersQuery = useQuery({
-        queryKey: ['customers', 'search', customerSearch.trim()],
-        queryFn: () => api.customers({ search: customerSearch.trim() }),
-        enabled: !customer && customerSearch.trim() !== '',
-    });
+    const [productCategoryId, setProductCategoryId] = useState('');
+    const [customerModalOpen, setCustomerModalOpen] = useState(false);
+    const [dimensionUnit, setDimensionUnit] = useState<DimensionUnit>('m');
+    const [manualRequest, setManualRequest] = useState<QuoteRequest | null>(null);
 
     const options = optionsQuery.data;
+    const filteredProducts = (options?.products ?? []).filter(
+        (product) => productCategoryId === '' || product.category?.id === productCategoryId
+    );
     const selectedProduct = (options?.products ?? []).find((product) => product.id === item.product_id);
     const isAreaProduct = selectedProduct?.selling_unit === 'm2';
     const needsWidth = isAreaProduct;
@@ -112,12 +127,58 @@ export function DesignerNewOrderPage() {
         (material) => mappedMaterialIds.length === 0 || mappedMaterialIds.includes(material.id)
     );
 
+    const quoteFlags: QuoteFlags = { requiresMaterial, needsWidth, needsLength };
+    const validationError = draftValidationError(item, quoteFlags, dimensionUnit);
+    const quoteRequest = validationError === null
+        ? quoteRequestBody(item, quoteFlags, customer?.type ?? 'Reguler')
+        : null;
+    const requestKey = quoteRequest === null ? null : JSON.stringify(quoteRequest);
+    const debouncedKey = useDebouncedValue(requestKey, QUOTE_DEBOUNCE_MS);
+    const debouncedRequest = debouncedKey !== null && debouncedKey === requestKey ? quoteRequest : null;
+    const currentActiveRequest = activeQuoteRequest(manualRequest, debouncedRequest, quoteRequest);
+
+    const quoteQuery = useQuery({
+        queryKey: ['quote-preview', currentActiveRequest],
+        queryFn: ({ signal }) => api.quote(currentActiveRequest!, { signal }),
+        enabled: currentActiveRequest !== null,
+        retry: false,
+    });
+
+    const customersQuery = useQuery({
+        queryKey: ['customers', 'search', customerSearch.trim()],
+        queryFn: () => api.customers({ search: customerSearch.trim() }),
+        enabled: !customer && customerSearch.trim() !== '',
+    });
+
+    const quoteIsCurrent = sameQuoteRequest(currentActiveRequest, quoteRequest)
+        && quoteQuery.data !== undefined;
+    const currentQuote = quoteIsCurrent ? quoteQuery.data?.quote ?? null : null;
+    const liveArea = needsWidth ? geometricArea(item.width, item.length) : null;
+    const draftDesignFee = item.design_mode === 'design_service' ? item.design_fee : 0;
+    const widthError = needsWidth && !isValidDimension(item.width)
+        ? dimensionLimitMessage('Lebar', dimensionUnit)
+        : undefined;
+    const lengthError = needsLength && !isValidDimension(item.length)
+        ? dimensionLimitMessage('Panjang', dimensionUnit)
+        : undefined;
+    const queryError = quoteQuery.error instanceof Error && quoteQuery.error.name === 'AbortError'
+        ? null
+        : quoteQuery.isError ? errorMessage(quoteQuery.error) : null;
+    const previewError = itemError ?? queryError;
+    const subtotalText = currentQuote
+        ? formatMoney(Number(currentQuote.subtotal) + draftDesignFee)
+        : validationError === null ? 'Menghitung...' : '-';
+    const quotePending = validationError === null && previewError === null && !quoteIsCurrent;
+    const areaText = currentQuote
+        ? `${currentQuote.area} m²`
+        : liveArea !== null ? `${liveArea} m²` : '-';
+
     const attributeTypes = typesForSelection(options?.attribute_types ?? [], [], [], false, allowedTypeIds);
 
     const customerList = customersQuery.data?.data ?? [];
 
     /**
-     * Memilih pelanggan dari hasil pencarian atau pembuatan baru serta menyetel ulang penawaran stale.
+     * Memilih pelanggan dari hasil pencarian atau pembuatan baru.
      */
     const handleSelectCustomer = (selected: Customer) => {
         if (cart.length > 0 && selected.type !== customer?.type) {
@@ -128,56 +189,37 @@ export function DesignerNewOrderPage() {
         }
         setCustomer(selected);
         setInstitution(defaultInstitution(selected));
-        setQuote(null);
         setSubmitErrors({});
     };
 
     /**
-     * Memperbarui state draf item dan menghapus penawaran lama saat parameter harga berubah.
+     * Memperbarui state draf item; penawaran lama otomatis tidak lagi dianggap milik draf saat ini.
      */
     const updateDraftItem = (patch: Partial<DraftItemState>) => {
         setItem((current) => ({ ...current, ...patch }));
-        setQuote(null);
         setItemError(null);
     };
 
-    const calculate = useMutation({
-        mutationFn: () => {
-            if (!item.product_id || (requiresMaterial && !item.material_id)) {
-                throw new Error('Pilih produk dan bahan terlebih dahulu.');
-            }
+    /**
+     * Tombol manual memakai validasi yang sama dengan pratinjau otomatis.
+     */
+    const handleManualQuote = () => {
+        const error = draftValidationError(item, quoteFlags, dimensionUnit);
 
-            if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
-                throw new Error('Jumlah pesanan harus lebih besar dari nol.');
-            }
+        if (error) {
+            setItemError(error);
+            return;
+        }
 
-            if (needsWidth && (!Number.isFinite(item.width) || item.width <= 0)) {
-                throw new Error('Lebar harus lebih besar dari nol untuk produk berbasis luas.');
-            }
+        setItemError(null);
 
-            if (needsLength && (!Number.isFinite(item.length) || item.length <= 0)) {
-                throw new Error('Panjang harus lebih besar dari nol untuk produk ini.');
-            }
+        if (quoteRequest !== null && sameQuoteRequest(currentActiveRequest, quoteRequest)) {
+            void quoteQuery.refetch();
+            return;
+        }
 
-            return api.quote(
-                quoteRequestBody(
-                    item,
-                    { requiresMaterial, needsWidth, needsLength },
-                    customer?.type ?? 'Reguler'
-                )
-            );
-        },
-        onSuccess: (response) => {
-            setItemError(null);
-            setQuote(response.quote);
-        },
-        onError: (error) => {
-            const message = errorMessage(error);
-            setQuote(null);
-            setItemError(message);
-            setNotice({ message, tone: 'error' });
-        },
-    });
+        setManualRequest(quoteRequest);
+    };
 
     const submit = useMutation({
         mutationFn: () => {
@@ -208,7 +250,6 @@ export function DesignerNewOrderPage() {
                 tone: 'success',
             });
             setCart([]);
-            setQuote(null);
             setItem(emptyItem);
             setDeadline('');
             setSource('Offline');
@@ -225,8 +266,8 @@ export function DesignerNewOrderPage() {
      * Menambahkan hasil kalkulasi penawaran saat ini ke dalam daftar keranjang pesanan.
      */
     const addLine = () => {
-        if (!quote) {
-            setNotice({ message: 'Hitung penawaran sebelum menambah item.', tone: 'error' });
+        if (!currentQuote) {
+            setNotice({ message: 'Tunggu penawaran terbaru sebelum menambah item.', tone: 'error' });
             return;
         }
 
@@ -247,7 +288,7 @@ export function DesignerNewOrderPage() {
         setCart((current) => [
             ...current,
             {
-                quote,
+                quote: currentQuote,
                 product_id: item.product_id,
                 material_id: item.material_id,
                 product_name: productName,
@@ -261,9 +302,11 @@ export function DesignerNewOrderPage() {
                 length: needsLength ? item.length : 0,
                 quantity: item.quantity,
                 priority: item.priority,
+                design_mode: item.design_mode,
+                design_fee: draftDesignFee,
             },
         ]);
-        setQuote(null);
+        setManualRequest(null);
         setItemError(null);
         setSubmitErrors({});
         setItem({ ...emptyItem, file_name: '', notes: '' });
@@ -276,7 +319,7 @@ export function DesignerNewOrderPage() {
         setCart((current) => current.filter((_, position) => position !== index));
     };
 
-    const cartTotal = cart.reduce((total, line) => total + Number(line.quote.subtotal), 0);
+    const cartTotal = cart.reduce((total, line) => total + cartLineTotal(line), 0);
 
     return (
         <div className="space-y-6">
@@ -293,9 +336,9 @@ export function DesignerNewOrderPage() {
                             <h2 className="font-semibold">Pelanggan</h2>
                             {!customer ? (
                                 <Button
-                                    variant="ghost"
+                                    variant="secondary"
                                     size="sm"
-                                    onClick={() => navigate('/customers')}
+                                    onClick={() => setCustomerModalOpen(true)}
                                 >
                                     Tambah Pelanggan
                                 </Button>
@@ -323,7 +366,6 @@ export function DesignerNewOrderPage() {
                                             onClick={() => {
                                                 setCustomer(null);
                                                 setInstitution('');
-                                                setQuote(null);
                                             }}
                                         >
                                             Ubah
@@ -379,7 +421,7 @@ export function DesignerNewOrderPage() {
                                             <Button
                                                 variant="secondary"
                                                 size="sm"
-                                                onClick={() => navigate('/customers')}
+                                                onClick={() => setCustomerModalOpen(true)}
                                             >
                                                 Buat pelanggan baru
                                             </Button>
@@ -446,23 +488,63 @@ export function DesignerNewOrderPage() {
                                 <>
                                     <div className="grid gap-3 sm:grid-cols-2">
                                         <Select
+                                            label="Kategori Produk"
+                                            value={productCategoryId}
+                                            onChange={(event) => {
+                                                const nextCategoryId = event.target.value;
+                                                const productStillVisible = (options?.products ?? []).some(
+                                                    (product) =>
+                                                        product.id === item.product_id &&
+                                                        (nextCategoryId === '' || product.category?.id === nextCategoryId)
+                                                );
+
+                                                if (item.product_id !== '' && !productStillVisible) {
+                                                    updateDraftItem({
+                                                        product_id: '',
+                                                        material_id: '',
+                                                        selected_attributes: [],
+                                                        attribute_quantities: {},
+                                                        design_mode: emptyItem.design_mode,
+                                                        design_fee: 0,
+                                                    });
+                                                }
+                                                setProductCategoryId(nextCategoryId);
+                                            }}
+                                        >
+                                            <option value="">Semua kategori</option>
+                                            {(options?.categories ?? []).map((category) => (
+                                                <option key={category.id} value={category.id}>
+                                                    {category.name}
+                                                </option>
+                                            ))}
+                                        </Select>
+                                        <Select
                                             label="Produk"
+                                            hint={
+                                                productCategoryId !== '' && filteredProducts.length === 0
+                                                    ? 'Tidak ada produk pada kategori ini.'
+                                                    : undefined
+                                            }
                                             value={item.product_id}
                                             onChange={(event) => {
                                                 const nextProductId = event.target.value;
                                                 const nextProduct = (options?.products ?? []).find(
                                                     (product) => product.id === nextProductId
                                                 );
+                                                const nextDesignMode: DesignMode =
+                                                    nextProduct?.requires_design ? 'design_service' : 'file_ready';
                                                 updateDraftItem({
                                                     product_id: nextProductId,
                                                     material_id: materialForProduct(nextProduct, item.material_id) ?? '',
                                                     selected_attributes: [],
                                                     attribute_quantities: {},
+                                                    design_mode: nextDesignMode,
+                                                    design_fee: 0,
                                                 });
                                             }}
                                         >
                                             <option value="">Pilih produk</option>
-                                            {(options?.products ?? []).map((product) => (
+                                            {filteredProducts.map((product) => (
                                                 <option key={product.id} value={product.id}>
                                                     {product.name}
                                                 </option>
@@ -471,6 +553,8 @@ export function DesignerNewOrderPage() {
                                         {requiresMaterial ? (
                                             <Select
                                                 label="Bahan"
+                                                hint={!item.product_id ? 'Pilih produk terlebih dahulu.' : undefined}
+                                                disabled={!item.product_id}
                                                 value={item.material_id}
                                                 onChange={(event) =>
                                                     updateDraftItem({ material_id: event.target.value })
@@ -498,6 +582,7 @@ export function DesignerNewOrderPage() {
                                                 <Fragment key={type.slug}>
                                                     <Select
                                                         label={type.name}
+                                                        disabled={!item.product_id}
                                                         value={selectedId}
                                                         onChange={(event) => {
                                                             const nextQuantities = { ...item.attribute_quantities };
@@ -564,27 +649,73 @@ export function DesignerNewOrderPage() {
                                                 </option>
                                             ))}
                                         </Select>
+                                        {needsWidth || needsLength ? (
+                                            <Select
+                                                label="Satuan dimensi"
+                                                value={dimensionUnit}
+                                                onChange={(event) =>
+                                                    setDimensionUnit(event.target.value === 'cm' ? 'cm' : 'm')
+                                                }
+                                            >
+                                                <option value="m">m</option>
+                                                <option value="cm">cm</option>
+                                            </Select>
+                                        ) : null}
                                         {needsWidth ? (
                                             <Input
-                                                label="Lebar (m)"
+                                                label={`Lebar (${dimensionUnit})`}
                                                 type="number"
-                                                min="0.01"
-                                                step="0.01"
-                                                value={item.width}
+                                                min="0"
+                                                step={dimensionUnit === 'cm' ? '0.1' : '0.001'}
+                                                value={dimensionDisplay(item.width, dimensionUnit)}
+                                                error={widthError}
                                                 onChange={(event) =>
-                                                    updateDraftItem({ width: Number(event.target.value) })
+                                                    updateDraftItem({
+                                                        width: dimensionToMeters(Number(event.target.value), dimensionUnit),
+                                                    })
                                                 }
                                             />
                                         ) : null}
                                         {needsLength ? (
                                             <Input
-                                                label="Panjang (m)"
+                                                label={`Panjang (${dimensionUnit})`}
                                                 type="number"
-                                                min="0.01"
-                                                step="0.01"
-                                                value={item.length}
+                                                min="0"
+                                                step={dimensionUnit === 'cm' ? '0.1' : '0.001'}
+                                                value={dimensionDisplay(item.length, dimensionUnit)}
+                                                error={lengthError}
                                                 onChange={(event) =>
-                                                    updateDraftItem({ length: Number(event.target.value) })
+                                                    updateDraftItem({
+                                                        length: dimensionToMeters(Number(event.target.value), dimensionUnit),
+                                                    })
+                                                }
+                                            />
+                                        ) : null}
+                                        <Select
+                                            label="Mode desain"
+                                            disabled={!item.product_id}
+                                            value={item.design_mode}
+                                            onChange={(event) =>
+                                                updateDraftItem({
+                                                    design_mode: event.target.value as DesignMode,
+                                                })
+                                            }
+                                        >
+                                            <option value="design_service">Jasa desain</option>
+                                            <option value="file_ready">File siap cetak</option>
+                                        </Select>
+                                        {item.design_mode === 'design_service' ? (
+                                            <Input
+                                                label="Biaya desain (flat per baris)"
+                                                type="number"
+                                                min="0"
+                                                step="0.01"
+                                                disabled={!item.product_id}
+                                                value={item.design_fee}
+                                                onChange={(event) =>
+                                                    updateDraftItem({
+                                                        design_fee: Math.max(0, Number(event.target.value) || 0),
+                                                    })
                                                 }
                                             />
                                         ) : null}
@@ -604,9 +735,9 @@ export function DesignerNewOrderPage() {
                                         />
                                     </div>
 
-                                    {itemError ? (
+                                    {previewError ? (
                                         <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-                                            {itemError}
+                                            {previewError}
                                         </p>
                                     ) : null}
 
@@ -617,8 +748,11 @@ export function DesignerNewOrderPage() {
                                                     <dt className="text-light-muted text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
                                                         Subtotal
                                                     </dt>
-                                                    <dd className="text-light-text text-lg font-extrabold tabular-nums dark:text-gray-100">
-                                                        {quote ? formatMoney(quote.subtotal) : '-'}
+                                                    <dd
+                                                        className="text-light-text text-lg font-extrabold tabular-nums dark:text-gray-100"
+                                                        aria-live="polite"
+                                                    >
+                                                        {subtotalText}
                                                     </dd>
                                                 </div>
                                                 <div>
@@ -626,24 +760,44 @@ export function DesignerNewOrderPage() {
                                                         Area
                                                     </dt>
                                                     <dd className="text-light-muted-strong text-sm font-semibold tabular-nums dark:text-gray-300">
-                                                        {quote ? `${quote.area} m²` : '-'}
+                                                        {areaText}
                                                     </dd>
                                                 </div>
-                                                {quantityDiscountLabel(quote?.quantity_discount_percent) ? (
+                                                {draftDesignFee > 0 ? (
+                                                    <div>
+                                                        <dt className="text-light-muted text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                                                            Jasa desain
+                                                        </dt>
+                                                        <dd className="text-light-muted-strong text-sm font-semibold tabular-nums dark:text-gray-300">
+                                                            {formatMoney(draftDesignFee)}
+                                                        </dd>
+                                                    </div>
+                                                ) : null}
+                                                {draftDesignFee > 0 ? (
                                                     <div className="text-light-muted-strong w-full text-xs dark:text-gray-400">
-                                                        {quantityDiscountLabel(quote?.quantity_discount_percent)}
+                                                        termasuk jasa desain
+                                                    </div>
+                                                ) : null}
+                                                {quantityDiscountLabel(currentQuote?.quantity_discount_percent) ? (
+                                                    <div className="text-light-muted-strong w-full text-xs dark:text-gray-400">
+                                                        {quantityDiscountLabel(currentQuote?.quantity_discount_percent)}
                                                     </div>
                                                 ) : null}
                                             </dl>
                                             <div className="flex flex-wrap items-center gap-2">
+                                                {quotePending ? (
+                                                    <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                        Menunggu penawaran
+                                                    </p>
+                                                ) : null}
                                                 <Button
                                                     variant="secondary"
-                                                    loading={calculate.isPending}
-                                                    onClick={() => calculate.mutate()}
+                                                    loading={quoteQuery.isFetching}
+                                                    onClick={handleManualQuote}
                                                 >
                                                     Hitung penawaran
                                                 </Button>
-                                                <Button onClick={addLine} disabled={!quote}>
+                                                <Button onClick={addLine} disabled={!quoteIsCurrent}>
                                                     Tambah ke keranjang
                                                 </Button>
                                             </div>
@@ -694,42 +848,54 @@ export function DesignerNewOrderPage() {
                                 {cart.length === 0 ? (
                                     <TableEmpty colSpan={4}>Tambahkan minimal satu item.</TableEmpty>
                                 ) : (
-                                    cart.map((line, index) => (
-                                        <TableRow key={`${line.product_id}-${index}`}>
-                                            <TableCell>
-                                                <p className="font-medium">
-                                                    {line.file_name || line.product_name}
-                                                </p>
-                                                <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                    {line.product_name}
-                                                    {line.material_name ? ` · ${line.material_name}` : ''}
-                                                    {line.attribute_labels.length > 0
-                                                        ? ` · ${line.attribute_labels.join(', ')}`
-                                                        : ''}
-                                                </p>
-                                                {quantityDiscountLabel(line.quote.quantity_discount_percent) ? (
-                                                    <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                        {quantityDiscountLabel(line.quote.quantity_discount_percent)}
-                                                    </p>
-                                                ) : null}
-                                            </TableCell>
-                                            <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                {line.quantity}
-                                            </TableCell>
-                                            <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                {formatMoney(line.quote.subtotal)}
-                                            </TableCell>
-                                            <TableCell>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    onClick={() => removeLine(index)}
-                                                >
-                                                    Hapus
-                                                </Button>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
+                                    cart.map((line, index) => {
+                                        const details = [line.material_name, ...line.attribute_labels]
+                                            .filter(Boolean)
+                                            .join(' · ');
+
+                                        return (
+                                            <TableRow key={`${line.product_id}-${index}`}>
+                                                <TableCell>
+                                                    <p className="font-medium">{line.product_name}</p>
+                                                    {details ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {details}
+                                                        </p>
+                                                    ) : null}
+                                                    {line.file_name ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {line.file_name}
+                                                        </p>
+                                                    ) : null}
+                                                    {quantityDiscountLabel(line.quote.quantity_discount_percent) ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {quantityDiscountLabel(line.quote.quantity_discount_percent)}
+                                                        </p>
+                                                    ) : null}
+                                                    {line.design_mode === 'design_service' && line.design_fee > 0 ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            Jasa desain · {formatMoney(line.design_fee)}
+                                                        </p>
+                                                    ) : null}
+                                                </TableCell>
+                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                                    {line.quantity}
+                                                </TableCell>
+                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                                    {formatMoney(cartLineTotal(line))}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        onClick={() => removeLine(index)}
+                                                    >
+                                                        Hapus
+                                                    </Button>
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })
                                 )}
                             </TableBody>
                             <tfoot className="border-light-border dark:border-surface-300 border-t">
@@ -765,6 +931,12 @@ export function DesignerNewOrderPage() {
                     </CardBody>
                 </Card>
             </div>
+
+            <CustomerCreateModal
+                open={customerModalOpen}
+                onClose={() => setCustomerModalOpen(false)}
+                onCreated={handleSelectCustomer}
+            />
 
             {notice ? (
                 <Toast message={notice.message} tone={notice.tone} onClose={() => setNotice(null)} />

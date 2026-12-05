@@ -16,6 +16,7 @@ class Payment extends Model
         'invoice_id',
         'user_id',
         'amount',
+        'cash_received',
         'payment_method',
         'type', // down_payment, settlement, partial
         'cashier_name',

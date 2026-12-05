@@ -22,10 +22,12 @@ use App\Models\PurchaseItem;
 use App\Models\StockLedger;
 use App\Models\User;
 use App\Models\WastedMaterial;
+use App\Modules\Catalog\Support\ProductComposition;
 use App\Services\AuditLogger;
 use App\Services\QuotePricingService;
 use App\Support\AttributeTypeBackfill;
 use App\Support\Decimal;
+use App\Support\MaterialPricing;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -127,10 +129,17 @@ class HugeDatasetSeeder extends Seeder
 
             $categoriesMap = [];
             foreach (PrintShopCatalog::categories() as $key => $category) {
-                $categoriesMap[$key] = ProductCategory::firstOrCreate(
+                $categoryModel = ProductCategory::firstOrCreate(
                     ['name' => $category['name']],
-                    ['calculation_archetype' => $category['calculation_archetype']]
+                    [
+                        'calculation_archetype' => $category['calculation_archetype'],
+                        'description' => $category['description'],
+                    ]
                 );
+                if (trim((string) $categoryModel->description) === '') {
+                    $categoryModel->update(['description' => $category['description']]);
+                }
+                $categoriesMap[$key] = $categoryModel;
             }
 
             $catalogProducts = PrintShopCatalog::products();
@@ -139,10 +148,9 @@ class HugeDatasetSeeder extends Seeder
             $branchCatalogProducts = array_fill_keys($branchCodes, []);
             foreach ($catalogProducts as $index => $product) {
                 $code = $branchCodes[$index % count($branchCodes)];
-                $productModels[$product['name']] = Product::firstOrCreate(
-                    ['name' => $product['name']],
+                $productModel = Product::firstOrCreate(
+                    ['branch_id' => $branches[$code]->id, 'name' => $product['name']],
                     [
-                        'branch_id' => $branches[$code]->id,
                         'selling_unit' => $product['selling_unit'],
                         'product_category_id' => $categoriesMap[$product['category']]->id,
                         'price' => $product['price'],
@@ -152,6 +160,8 @@ class HugeDatasetSeeder extends Seeder
                         'uses_attributes' => $product['uses_attributes'],
                     ]
                 );
+                $productModel->update(['uses_attributes' => $product['uses_attributes']]);
+                $productModels[$product['name']] = $productModel;
                 $branchCatalogProducts[$code][] = $product;
             }
 
@@ -178,12 +188,23 @@ class HugeDatasetSeeder extends Seeder
                 }
             }
 
+            $composition = new ProductComposition;
+            $yields = PrintShopCatalog::materialYields();
             foreach ($catalogProducts as $product) {
-                $materialIds = array_map(
-                    static fn (string $name): string => $materialModels[$name]->id,
-                    $product['materials']
-                );
-                $productModels[$product['name']]->materials()->sync($materialIds);
+                $materialIds = [];
+                $materialYields = [];
+                foreach ($product['materials'] as $materialName) {
+                    $materialIds[] = $materialModels[$materialName]->id;
+                    $materialYields[] = [
+                        'material_id' => $materialModels[$materialName]->id,
+                        'yield_quantity' => $yields[$product['name']][$materialName] ?? '1.0000',
+                    ];
+                }
+
+                $composition->sync($productModels[$product['name']], [
+                    'material_ids' => $materialIds,
+                    'material_yields' => $materialYields,
+                ]);
             }
 
             AttributeTypeBackfill::run();
@@ -191,25 +212,29 @@ class HugeDatasetSeeder extends Seeder
             $attributeModels = [];
             foreach ($branches as $code => $branch) {
                 foreach (PrintShopCatalog::attributes() as $attribute) {
+                    $values = [
+                        'type' => $attribute['type'],
+                        'price' => $attribute['price'],
+                        'cost' => $attribute['cost'],
+                        'material_id' => $attribute['material'] === null
+                            ? null
+                            : $materialModels[$attribute['material']]->id,
+                        'pricing_unit' => $attribute['pricing_unit'],
+                        'material_usage_per_unit' => $attribute['material_usage_per_unit'],
+                        'is_active' => true,
+                    ];
                     $attributeModel = Attribute::firstOrCreate(
                         ['branch_id' => $branch->id, 'name' => $attribute['name']],
-                        [
-                            'type' => $attribute['type'],
-                            'price' => $attribute['price'],
-                            'cost' => $attribute['cost'],
-                            'material_id' => $attribute['material'] === null
-                                ? null
-                                : $materialModels[$attribute['material']]->id,
-                            'is_active' => true,
-                        ]
+                        $values
                     );
+                    $attributeModel->update($values);
 
                     if ($simulation->isDeactivatedAttribute($code, $attribute['name']) && $attributeModel->is_active) {
                         $attributeModel->update(['is_active' => false]);
                         $this->recordScenarioAudit(
                             $audit,
                             $staff[$code]['manager'][0],
-                            'UPDATE',
+                            AuditLogger::UPDATE,
                             'Atribut dinonaktifkan: '.$attribute['name'],
                             $attributeModel,
                             $simulation->startDate()->copy()->setHour(10),
@@ -217,28 +242,36 @@ class HugeDatasetSeeder extends Seeder
                         );
                     }
 
-                    $attributeModels[$code][$attribute['name']] = $attributeModel;
+                    $attributeModels[$branch->id][$attribute['name']] = $attributeModel;
                 }
             }
 
-            $attributeTypeIds = AttributeType::query()
-                ->whereIn('slug', ['finishing', 'cut', 'display'])
-                ->pluck('id')
-                ->all();
+            foreach ($catalogProducts as $product) {
+                $productModel = $productModels[$product['name']];
+                $mapping = PrintShopCatalog::productAttributes()[$product['name']];
+                $localAttributes = $attributeModels[$productModel->branch_id];
+                $attributeIds = [];
+                $attributeOverrides = [];
+                $typeSlugs = [];
 
-            foreach ($productModels as $product) {
-                if (! $product->uses_attributes) {
-                    continue;
+                foreach ($mapping as $attributeName => $overrides) {
+                    $localAttribute = $localAttributes[$attributeName];
+                    $attributeIds[] = $localAttribute->id;
+                    $attributeOverrides[] = ['attribute_id' => $localAttribute->id] + $overrides;
+                    $typeSlugs[] = $localAttribute->type;
                 }
 
-                $product->attributeTypes()->sync($attributeTypeIds);
-                foreach ($attributeModels as $branchAttributes) {
-                    $attributeIds = array_map(
-                        static fn (Attribute $attribute): string => $attribute->id,
-                        array_values($branchAttributes)
-                    );
-                    $product->compatibleAttributes()->syncWithoutDetaching($attributeIds);
-                }
+                $typeIds = AttributeType::query()
+                    ->whereIn('slug', array_values(array_unique($typeSlugs)))
+                    ->pluck('id')
+                    ->all();
+                $productModel->attributeTypes()->sync($typeIds);
+
+                $composition->sync($productModel, [
+                    'attribute_ids' => $attributeIds,
+                    'attribute_type_ids' => $typeIds,
+                    'attribute_overrides' => $attributeOverrides,
+                ]);
             }
 
             foreach (PrintShopCatalog::quantityDiscounts() as $tier) {
@@ -370,7 +403,7 @@ class HugeDatasetSeeder extends Seeder
                             $this->recordScenarioAudit(
                                 $audit,
                                 $staff[$code]['manager'][0],
-                                'PURCHASE',
+                                AuditLogger::CREATE,
                                 'Pembelian bahan cetak dari '.$purchase->supplier,
                                 $purchase,
                                 $simulatedDate->copy()->setHour(9),
@@ -447,7 +480,7 @@ class HugeDatasetSeeder extends Seeder
                                 $this->recordScenarioAudit(
                                     $audit,
                                     $designer,
-                                    'INVOICE',
+                                    AuditLogger::CREATE,
                                     'Invoice dibuat: '.$invoice->invoice_number,
                                     $invoice,
                                     $createdTime,
@@ -483,18 +516,21 @@ class HugeDatasetSeeder extends Seeder
                                 $selectedMaterials = [];
 
                                 if ($product->uses_attributes) {
-                                    if ($isArea) {
-                                        $attribute = $attributeModels[$code]['Laminating Glossy'];
-                                    } else {
-                                        $attribute = $simulation->pick(array_values(array_filter(
-                                            $attributeModels[$code],
-                                            static fn (Attribute $candidate): bool => ! $simulation->isDeactivatedAttribute($code, $candidate->name)
-                                        )));
-                                    }
+                                    $compatibleNames = array_keys(PrintShopCatalog::productAttributes()[$catalogProduct['name']]);
+                                    $candidates = array_filter(
+                                        $attributeModels[$branch->id],
+                                        static fn (Attribute $candidate): bool => in_array($candidate->name, $compatibleNames, true)
+                                            && ! $simulation->isDeactivatedAttribute($code, $candidate->name)
+                                    );
+                                    $attribute = $isArea && isset($candidates['Laminating Glossy'])
+                                        ? $candidates['Laminating Glossy']
+                                        : ($candidates === [] ? null : $simulation->pick(array_values($candidates)));
 
-                                    $selectedAttributes[] = $attribute->id;
-                                    $attributeQuantities[$attribute->id] = 1 + $simulation->random()->int(0, 2);
-                                    $selectedMaterials[] = $attribute;
+                                    if ($attribute !== null) {
+                                        $selectedAttributes[] = $attribute->id;
+                                        $attributeQuantities[$attribute->id] = 1 + $simulation->random()->int(0, 2);
+                                        $selectedMaterials[] = $attribute;
+                                    }
                                 }
 
                                 $quote = $pricing->calculate([
@@ -523,7 +559,7 @@ class HugeDatasetSeeder extends Seeder
                                     ? 2
                                     : ($orderStatus === 0 ? (int) ['0', '1', '2'][($inv + $item) % 3] : 2);
                                 $designApprovedAt = $requiresDesign && $designStatus === 2 ? $createdTime : null;
-                                $priority = (($inv + $item + $day) % 5) + 1;
+                                $priority = (($inv + $item + $day) % 3) + 1;
 
                                 $order = Order::firstOrCreate(
                                     [
@@ -553,6 +589,8 @@ class HugeDatasetSeeder extends Seeder
                                         'pickup_status' => $orderPickupStatus,
                                         'pickup_date' => $orderPickupDate,
                                         'requires_design' => $requiresDesign,
+                                        'design_mode' => $requiresDesign ? 'design_service' : 'file_ready',
+                                        'design_fee' => '0.00',
                                         'design_status' => $designStatus,
                                         'design_approved_at' => $designApprovedAt,
                                         'priority' => $priority,
@@ -580,6 +618,16 @@ class HugeDatasetSeeder extends Seeder
                                     }
 
                                     $linkedMaterial = $attribute->material;
+                                    $pivot = DB::table('attribute_product')
+                                        ->where('product_id', $product->id)
+                                        ->where('attribute_id', $attribute->id)
+                                        ->first();
+                                    $unit = $pivot?->pricing_unit ?? $attribute->pricing_unit;
+                                    $usage = $pivot?->material_usage_per_unit ?? $attribute->material_usage_per_unit;
+                                    $count = $attributeQuantities[$attribute->id];
+                                    $used = $usage === null
+                                        ? $count * $quantity
+                                        : (float) $usage * $count * ($unit === 'per_m2' ? (float) $quote['area'] : $quantity);
                                     $this->recordMovement(
                                         branchId: $branch->id,
                                         material: $linkedMaterial,
@@ -589,7 +637,7 @@ class HugeDatasetSeeder extends Seeder
                                         referenceId: $order->id,
                                         loggedAt: $loggedAt,
                                         added: 0.0,
-                                        used: $attributeQuantities[$attribute->id] * $quantity,
+                                        used: $used,
                                         wasted: 0.0
                                     );
                                 }
@@ -604,6 +652,7 @@ class HugeDatasetSeeder extends Seeder
                                             'designer_id' => $designer->id,
                                             'operator_id' => $operator->id ?? null,
                                             'quantity' => 1 + $simulation->random()->int(0, 2),
+                                            'unit_cost' => Decimal::money(MaterialPricing::effective($material->id, $branch->id, true)['cost']),
                                             'dimensions' => $material->dimensions,
                                             'notes' => 'Cetakan gagal, warna tidak presisi',
                                         ]
@@ -625,7 +674,7 @@ class HugeDatasetSeeder extends Seeder
                                         $this->recordScenarioAudit(
                                             $audit,
                                             $designer,
-                                            'WASTE',
+                                            AuditLogger::STOCK_USAGE,
                                             'Bahan cetak terbuang pada pesanan',
                                             $waste,
                                             $simulatedDate->copy()->setHour(15),
@@ -659,6 +708,7 @@ class HugeDatasetSeeder extends Seeder
                                         'branch_id' => $branch->id,
                                         'user_id' => $cashier->id,
                                         'amount' => Decimal::money($dpAmount),
+                                        'cash_received' => $paymentMethod === 'Cash' ? Decimal::money($dpAmount) : null,
                                         'payment_method' => $paymentMethod,
                                         'type' => 'down_payment',
                                         'cashier_name' => $cashier->name,
@@ -668,7 +718,7 @@ class HugeDatasetSeeder extends Seeder
                                     $this->recordScenarioAudit(
                                         $audit,
                                         $cashier,
-                                        'PAYMENT',
+                                        AuditLogger::PAYMENT,
                                         'Pembayaran uang muka invoice '.$invoice->invoice_number,
                                         $downPayment,
                                         $createdTime,
@@ -687,6 +737,7 @@ class HugeDatasetSeeder extends Seeder
                                         'branch_id' => $branch->id,
                                         'user_id' => $cashier->id,
                                         'amount' => Decimal::money($receivable),
+                                        'cash_received' => $paymentMethod === 'Cash' ? Decimal::money($receivable) : null,
                                         'payment_method' => $paymentMethod,
                                         'type' => 'settlement',
                                         'cashier_name' => $cashier->name,
@@ -696,7 +747,7 @@ class HugeDatasetSeeder extends Seeder
                                     $this->recordScenarioAudit(
                                         $audit,
                                         $cashier,
-                                        'PAYMENT',
+                                        AuditLogger::PAYMENT,
                                         'Pembayaran pelunasan invoice '.$invoice->invoice_number,
                                         $settlement,
                                         $settlementTime,
@@ -721,6 +772,7 @@ class HugeDatasetSeeder extends Seeder
                                         'branch_id' => $branch->id,
                                         'user_id' => $cashier->id,
                                         'amount' => Decimal::money($grandTotal),
+                                        'cash_received' => $paymentMethod === 'Cash' ? Decimal::money($grandTotal) : null,
                                         'payment_method' => $paymentMethod,
                                         'type' => 'settlement',
                                         'cashier_name' => $cashier->name,
@@ -730,7 +782,7 @@ class HugeDatasetSeeder extends Seeder
                                     $this->recordScenarioAudit(
                                         $audit,
                                         $cashier,
-                                        'PAYMENT',
+                                        AuditLogger::PAYMENT,
                                         'Pembayaran pelunasan invoice '.$invoice->invoice_number,
                                         $settlement,
                                         $createdTime,
@@ -751,6 +803,7 @@ class HugeDatasetSeeder extends Seeder
                                         'branch_id' => $branch->id,
                                         'user_id' => $cashier->id,
                                         'amount' => Decimal::money($dpAmount),
+                                        'cash_received' => $paymentMethod === 'Cash' ? Decimal::money($dpAmount) : null,
                                         'payment_method' => $paymentMethod,
                                         'type' => 'down_payment',
                                         'cashier_name' => $cashier->name,
@@ -760,7 +813,7 @@ class HugeDatasetSeeder extends Seeder
                                     $this->recordScenarioAudit(
                                         $audit,
                                         $cashier,
-                                        'PAYMENT',
+                                        AuditLogger::PAYMENT,
                                         'Pembayaran uang muka invoice '.$invoice->invoice_number,
                                         $downPayment,
                                         $createdTime,
@@ -800,7 +853,7 @@ class HugeDatasetSeeder extends Seeder
                     $this->recordScenarioAudit(
                         $audit,
                         $manager,
-                        'DELETE',
+                        AuditLogger::DELETE,
                         'Produk dihapus: '.$deletedProduct->name,
                         $deletedProduct,
                         $simulation->startDate()->copy()->setHour(16),
@@ -849,6 +902,7 @@ class HugeDatasetSeeder extends Seeder
             ['current_stock' => '0.00', 'min_stock' => '0.00']
         );
         $initialStock = (float) $stock->current_stock;
+        $used = (float) Decimal::money($used);
         $remainingStock = $initialStock + $added - $used - $wasted;
 
         $ledger = StockLedger::firstOrCreate(

@@ -36,10 +36,10 @@ describe('productCompositionLabels', () => {
         expect(
             productCompositionLabels({
                 ...base,
-                materials: [{ id: 'm1', name: 'Vinyl' }],
+                materials: [{ id: 'm1', name: 'Vinyl', yield_quantity: '1' }],
                 attribute_types: [{ id: 't1', name: 'Finishing' }],
                 compatible_attributes: [
-                    { id: 'a1', name: 'Glossy', type: 'finishing', type_name: 'Finishing' },
+                    { id: 'a1', name: 'Glossy', type: 'finishing', type_name: 'Finishing', pricing_unit: 'per_pcs' },
                 ],
             })
         ).toEqual({
@@ -54,7 +54,7 @@ describe('productCompositionLabels', () => {
             productCompositionLabels({
                 ...base,
                 requires_material: false,
-                materials: [{ id: 'm1', name: 'Vinyl' }],
+                materials: [{ id: 'm1', name: 'Vinyl', yield_quantity: '1' }],
             })
         ).toEqual({
             materials: 'Tanpa bahan',
@@ -70,7 +70,7 @@ describe('productCompositionLabels', () => {
                 uses_attributes: false,
                 attribute_types: [{ id: 't1', name: 'Finishing' }],
                 compatible_attributes: [
-                    { id: 'a1', name: 'Glossy', type: 'finishing', type_name: 'Finishing' },
+                    { id: 'a1', name: 'Glossy', type: 'finishing', type_name: 'Finishing', pricing_unit: 'per_pcs' },
                 ],
             })
         ).toEqual({

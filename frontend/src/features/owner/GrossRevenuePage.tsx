@@ -48,8 +48,8 @@ export function GrossRevenuePage() {
         <div className="space-y-6">
             <PageBanner
                 eyebrow={isOwner ? 'Analitik Pemilik' : 'Analitik Cabang'}
-                title="Rincian Pendapatan Bruto"
-                description="Pembayaran yang diterima berdasarkan metode, cabang, dan periode."
+                title="Rincian Kas Diterima"
+                description="Pembayaran yang diterima (Kas Diterima) berdasarkan metode, cabang, dan periode; terpisah dari pendapatan akrual."
             />
             <ReportFilterBar
                 draft={draft}
@@ -72,7 +72,7 @@ export function GrossRevenuePage() {
 
             {query.isError ? (
                 <EmptyState
-                    title="Pendapatan bruto gagal dimuat"
+                    title="Kas diterima gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."
                     action={
                         <Button variant="secondary" onClick={() => query.refetch()}>

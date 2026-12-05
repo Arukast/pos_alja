@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace App\Modules\Catalog\Actions;
 
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductQuantityDiscount;
 use App\Models\User;
 use App\Modules\Catalog\Support\ProductComposition;
 use App\Services\AuditLogger;
+use App\Support\CatalogNameConflict;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 final class UpdateProduct
@@ -26,20 +29,44 @@ final class UpdateProduct
      */
     public function execute(Product $product, array $data, User $actor): Product
     {
-        if (($data['branch_id'] ?? null) !== null
-            && (string) $data['branch_id'] !== (string) $product->branch_id
-        ) {
-            abort(403);
+        $targetBranchId = (string) ($data['branch_id'] ?? $product->branch_id);
+        $branchChanged = $targetBranchId !== (string) $product->branch_id;
+
+        if ($branchChanged) {
+            if ($actor->role !== 'owner') {
+                abort(403);
+            }
+
+            if (Order::query()->where('product_id', $product->id)->exists()) {
+                throw ValidationException::withMessages([
+                    'branch_id' => 'Produk yang sudah memiliki pesanan tidak dapat dipindah cabang.',
+                ]);
+            }
+
+            // Stored attribute IDs belong to the old branch; the SPA reloads them after a branch change.
+            $data['attribute_ids'] ??= [];
         }
 
-        $this->composition->validate($data, $product);
+        if (Product::query()
+            ->where('branch_id', $targetBranchId)
+            ->where('name', $data['name'])
+            ->whereKeyNot($product->id)
+            ->exists()
+        ) {
+            throw ValidationException::withMessages([
+                'name' => 'Produk dengan nama ini sudah ada di cabang.',
+            ]);
+        }
+
+        $this->composition->validate($data, $product, $targetBranchId);
 
         try {
-            $updated = DB::transaction(function () use ($product, $data, $actor): Product {
+            $updated = DB::transaction(function () use ($product, $data, $actor, $targetBranchId): Product {
                 $before = array_merge($product->toArray(), $product->auditSnapshot());
 
                 $product->update([
                     'name' => $data['name'],
+                    'branch_id' => $targetBranchId,
                     'product_category_id' => $data['product_category_id'],
                     'selling_unit' => array_key_exists('selling_unit', $data)
                         ? $data['selling_unit']
@@ -73,7 +100,7 @@ final class UpdateProduct
 
                 $this->audit->record(
                     $actor,
-                    'UPDATE',
+                    AuditLogger::UPDATE,
                     "Memperbarui produk: {$product->name}",
                     $product,
                     [
@@ -91,7 +118,11 @@ final class UpdateProduct
                 'product_id' => $product->id,
                 'exception' => $exception->getMessage(),
             ]);
-            throw $exception;
+            CatalogNameConflict::rethrow(
+                $exception,
+                'name',
+                'Nama produk sudah digunakan di cabang ini.'
+            );
         }
 
         SafeBroadcast::orderUpdated($actor->branch_id, $actor);
@@ -104,28 +135,64 @@ final class UpdateProduct
      */
     private function syncTiers(Product $product, array $tiers): void
     {
-        $ids = array_filter(array_column($tiers, 'id'));
-
-        // shortcut: swapping min_qty between two retained ids still hits the unique index; use two-phase temporary values if that case ever needs support.
-        ProductQuantityDiscount::query()
+        $existing = ProductQuantityDiscount::query()
             ->where('product_id', $product->id)
-            ->whereNotIn('id', $ids)
-            ->delete();
+            ->get()
+            ->keyBy('id');
+
+        $keepIds = array_filter(array_column($tiers, 'id'));
+        $modifiedIds = [];
+        $modifiedRows = [];
+        $newRows = [];
 
         foreach ($tiers as $tier) {
-            if (! empty($tier['id'])) {
-                ProductQuantityDiscount::query()
-                    ->whereKey($tier['id'])
-                    ->where('product_id', $product->id)
-                    ->update([
-                        'min_qty' => (int) $tier['min_qty'],
-                        'discount_percent' => $tier['discount_percent'],
-                    ]);
+            $id = $tier['id'] ?? null;
+            $row = $id !== null ? $existing->get($id) : null;
+
+            if ($row === null) {
+                $newRows[] = $tier;
 
                 continue;
             }
 
+            if ((int) $tier['min_qty'] !== (int) $row->min_qty) {
+                $modifiedIds[] = $id;
+                $modifiedRows[] = $tier;
+
+                continue;
+            }
+
+            ProductQuantityDiscount::query()
+                ->whereKey($id)
+                ->where('product_id', $product->id)
+                ->update(['discount_percent' => $tier['discount_percent']]);
+        }
+
+        // Removed tiers plus retained tiers whose min_qty moved are deleted before any insert,
+        // so the unique (product_id, min_qty) index is never transiently violated.
+        ProductQuantityDiscount::query()
+            ->where('product_id', $product->id)
+            ->whereNotIn('id', $keepIds)
+            ->delete();
+
+        if ($modifiedIds !== []) {
+            ProductQuantityDiscount::query()
+                ->where('product_id', $product->id)
+                ->whereIn('id', $modifiedIds)
+                ->delete();
+        }
+
+        foreach ($newRows as $tier) {
             ProductQuantityDiscount::query()->create([
+                'product_id' => $product->id,
+                'min_qty' => (int) $tier['min_qty'],
+                'discount_percent' => $tier['discount_percent'],
+            ]);
+        }
+
+        foreach ($modifiedRows as $tier) {
+            ProductQuantityDiscount::query()->forceCreate([
+                'id' => $tier['id'],
                 'product_id' => $product->id,
                 'min_qty' => (int) $tier['min_qty'],
                 'discount_percent' => $tier['discount_percent'],

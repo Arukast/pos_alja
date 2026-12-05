@@ -25,8 +25,10 @@ class AttributeSortingTest extends TestCase
             'branch_id' => null,
         ]);
 
+        $branch = Branch::create(['name' => 'Attribute Sorting Branch']);
+
         Attribute::create([
-            'branch_id' => null,
+            'branch_id' => $branch->id,
             'name' => 'Alpha',
             'type' => 'finishing',
             'price' => 900,
@@ -35,7 +37,7 @@ class AttributeSortingTest extends TestCase
         ]);
 
         Attribute::create([
-            'branch_id' => null,
+            'branch_id' => $branch->id,
             'name' => 'Zeta',
             'type' => 'finishing',
             'price' => 100,

@@ -6,7 +6,9 @@ namespace Tests\Feature\Api;
 
 use App\Models\ActivityLog;
 use App\Models\Branch;
+use App\Modules\Identity\Http\Resources\BranchResource;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 use Tests\Traits\CreatesBranchesAndUsers;
@@ -43,6 +45,24 @@ class BranchApiTest extends TestCase
 
             $this->actingAs($user)->getJson('/api/v1/branches')->assertForbidden();
             $this->actingAs($user)->getJson("/api/v1/branches/{$branch->id}")->assertForbidden();
+        }
+    }
+
+    public function test_branch_resource_omits_reseller_discount_percent_for_production(): void
+    {
+        $branch = $this->branch('Main Branch');
+        $branch->update(['reseller_discount_percent' => 12.5]);
+
+        foreach (['owner', 'manager', 'cashier', 'designer', 'production'] as $role) {
+            $request = Request::create('/');
+            $request->setUserResolver(fn () => $this->user($role, $role === 'owner' ? null : $branch));
+            $data = (new BranchResource($branch))->resolve($request);
+
+            if ($role === 'production') {
+                $this->assertArrayNotHasKey('reseller_discount_percent', $data);
+            } else {
+                $this->assertSame('12.50', $data['reseller_discount_percent']);
+            }
         }
     }
 
@@ -162,6 +182,8 @@ class BranchApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('branch.name', 'Renamed Branch');
 
+        $this->branch('Second Branch', 'SECOND');
+
         $this->actingAs($owner)
             ->patchJson("/api/v1/branches/{$branchId}/status")
             ->assertOk()
@@ -185,6 +207,47 @@ class BranchApiTest extends TestCase
             ->assertNoContent();
 
         $this->assertSoftDeleted('branches', ['id' => $branchId]);
+    }
+
+    public function test_last_active_branch_cannot_be_deactivated_or_deleted(): void
+    {
+        $owner = $this->user('owner', null);
+        $first = $this->branch('First Branch', 'FIRST');
+        $second = $this->branch('Second Branch', 'SECOND');
+
+        $this->actingAs($owner)
+            ->patchJson("/api/v1/branches/{$first->id}/status")
+            ->assertOk()
+            ->assertJsonPath('branch.is_active', false);
+
+        $this->actingAs($owner)
+            ->patchJson("/api/v1/branches/{$second->id}/status")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'is_active' => 'Cabang aktif terakhir tidak dapat dinonaktifkan.',
+            ]);
+
+        $this->actingAs($owner)
+            ->putJson("/api/v1/branches/{$second->id}", [
+                'name' => 'Second Branch',
+                'is_active' => false,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('is_active');
+
+        $this->actingAs($owner)
+            ->deleteJson("/api/v1/branches/{$second->id}")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'branch' => 'Cabang aktif terakhir tidak dapat dihapus.',
+            ]);
+
+        $this->actingAs($owner)
+            ->deleteJson("/api/v1/branches/{$first->id}")
+            ->assertNoContent();
+
+        $this->assertSoftDeleted('branches', ['id' => $first->id]);
+        $this->assertTrue($second->fresh()->is_active);
     }
 
     public function test_non_owner_cannot_write_branches(): void

@@ -146,17 +146,51 @@ The design source is light-only. Dark mode is a required variant of the same sys
 
 ## Print
 
-- `PrintHeader` renders four CMYK squares and the wordmark with `print-color-exact`, so the marks survive the
-  browser's print colour handling.
+- `PrintHeader` keeps four CMYK squares in C, M, Y, K order and the `Alja Digital Printing` wordmark with
+  `print-color-exact` on the money-free production ticket only. The thermal nota replaces that header with a
+  centered `/images/logo-alja-print.png` at about 55 mm and the branch identity below; long product names wrap
+  rather than truncate.
 - There is no A4 customer invoice layout. The print outputs are the money-free production work ticket and
-  the 80 mm payment receipt; A4 output exists only for report export (FR24).
-- Production is denied the receipt because it contains money; the money-free production ticket is
-  available to every role. Its work list is the production queue, which contains no money field.
-- Receipt: 80mm wide, `@page size: 80mm auto`.
+  the product-first 80 mm nota; A4 output exists only for report export (FR24).
+- Production and Designer are denied the receipt because it contains money; the money-free production ticket is
+  available to every role. Their work lists are the production queue and the designer order list, which contain no cost or profit field.
+- Receipt: 80 mm wide, `@page size: 80mm auto`, about 72 mm content width (80 mm minus 4 mm padding per side).
 - Paper is always white, including print output where the dark backdrop is dropped. The on-screen backdrop is
   `brand-dark`; `@media print` forces it white.
-- Receipt totals show three rows when there is no discount (`Total`, `Dibayar`, `Sisa Tagihan`) and five with
-  one (`Subtotal`, `Diskon`, `Total`, `Dibayar`, `Sisa Tagihan`). Payment lines list each DP or settlement.
+- The nota opens with `Tgl. Pesan`, then `Invoice` and `Pelanggan`. Each item prints bahan plus dimensions on
+  one line, `material | width x length m` (or `area m2`), and attributes on the next pipe-separated line:
+  no file name and no `0 m2` ever print, and a quantity above 1 prints as `Name x N`. The billing line
+  reads `qty pcs (area × qty m²) x unit_price` for area lines and `qty {selling_unit || pcs} x unit_price` for
+  unit lines, beside a right-aligned `formatMoney(subtotal)`; a missing `unit_price`/`subtotal` prints no
+  invented billing line. Attribute names come from server-resolved `attribute_names`, and notes print last as
+  `Catatan: ...`. The design queue, designer detail view, order lists, and production ticket also lead with
+  the product name and show the file name only as muted optional secondary text.
+- When the receipt carries `pricing_breakdown.attributes`, the nota and both detail modals add two-column rows:
+  `Harga dasar (produk + bahan)` immediately followed by one row per attribute (`Name x N` for counts
+  above 1). Labels sit left and `formatMoney` amounts right in `tabular-nums` `text-right whitespace-nowrap`
+  spans; the rows precede `Catatan` and the billing line, and the unpriced attribute line is suppressed.
+  The same rows render in the two detail modals after the dimensions line with material-only spec text.
+  Without priced rows the existing unpriced line remains. The 80 mm column keeps these rows inside its
+  width with no horizontal overflow at 390, 768, or 1440 px.
+- Totals print in a fixed order: `Harga Jual` (`grand_total + discount`) and `Diskon` only when the discount is
+  positive, `TOTAL` (`grand_total`) always, `DP` (only when positive), `Pelunasan` (`grand_total - dp_amount`,
+  display-only) when settled with a DP, and `Sisa` when the receivable remains. The old `Dibayar`/`Sisa Tagihan`
+  labels are gone. The DP row uses `DP (QRIS)`, `DP (Tunai)`, or `DP (Transfer)` when all down-payment rows
+  share one method, otherwise plain `DP`.
+- Below the totals there is no tender row. `Kembali` appears only when the latest payment (greatest `created_at`,
+  `id` tie-break) has a derived positive `change_amount`; a legacy null cash row or zero change prints no
+  `Kembali`. No payments means no row here. The payment block prints `Pembayaran: {method} - {type}` with a
+  hyphen separator, `Kasir`, and `Waktu Bayar` from that same payment; `Waktu Bayar` is hidden when it formats
+  exactly like `Tgl. Pesan`. `Diinput oleh` prints only when the creator id differs from that payment's
+  `cashier_id`; the block never lists every DP or settlement.
+- The footer centers `Status: {BELUM DIBAYAR|DP|LUNAS|DIBATALKAN}`, then a left-aligned `Syarat & Ketentuan:`
+  block with exactly six lines: `1. Pesanan ACC & DP tidak dapat dibatalkan.`, `2. Kesalahan desain/ketik pada
+  file siap cetak di luar tanggung jawab kami.`, `3. Toleransi perbedaan warna layar & cetak.`, `4. Komplain
+  maks. 1x24 jam setelah ambil.`, `5. Batas simpan barang maks. 30 hari.`, `6. Wajib tunjukkan nota saat
+  pengambilan.`, followed by a centered `Terima kasih atas pesanan Anda.`
+- The designer and owner/manager detail modals mirror the nota's item order: product name, file name on its own
+  muted line, the pipe-joined spec, labelled dimensions (`Lebar ... x Panjang ... m` or `Luas ... m2`),
+  `Desainer:` only when `requires_design`, and `Catatan:` last. Both modals print the full totals rows.
 
 ## Data honesty
 
@@ -170,7 +204,7 @@ The design source is light-only. Dark mode is a required variant of the same sys
   a control stay inline instead: login and form submit errors render a red alert or field-level text because
   there is no panel to replace.
 - Production screens never show price, cost, profit, discount, receivable, or payment fields. Invoice and
-  receipt print are denied to production; production uses the queue.
+  receipt print are denied to production, and the receipt is denied to designer; both use the money-free ticket.
 - The production queue table shows `Area` (m²) and `Operator`. Failed print (waste) is
   recorded from the queue row and shows a quantity, never money.
 - Money is transported as decimal strings with two places and displayed through `formatMoney`; the SPA never
@@ -188,8 +222,7 @@ needed to state them honestly:
 - File upload.
 - Attendance and on-shift state.
 - User last-active timestamp.
-- Cash-drawer balance.
-- Persisted cash tendered.
+- Cash-drawer balance. Cash tendered is persisted on `payments.cash_received`, but the nota prints no tender row: only `Kembali` prints, and only when the latest payment has positive derived change. No drawer balance appears.
 
 Order priority and design status are now implemented (2026-11-30); the invoice print was removed from scope instead, and per-order finishing/display remains future work.
 

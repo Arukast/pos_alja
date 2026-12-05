@@ -21,6 +21,7 @@ class Order extends Model
         'quantity_discount_percent',
         'discount_amount',
         'operator_id',
+        'designer_id',
         'file_name',
         'file_path',
         'preview_path',
@@ -41,6 +42,8 @@ class Order extends Model
         'pickup_date',
         'is_manual_price',
         'requires_design',
+        'design_mode',
+        'design_fee',
         'design_status',
         'design_approved_at',
         'priority',
@@ -53,6 +56,8 @@ class Order extends Model
         'quantity_discount_percent' => 'decimal:2',
         'customer_type' => 'string',
         'requires_design' => 'boolean',
+        'design_mode' => 'string',
+        'design_fee' => 'decimal:2',
         'design_status' => 'integer',
         'design_approved_at' => 'datetime',
         'priority' => 'integer',
@@ -88,6 +93,14 @@ class Order extends Model
     public function operator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'operator_id');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function designer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'designer_id');
     }
 
     /**

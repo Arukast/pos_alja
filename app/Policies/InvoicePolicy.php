@@ -71,7 +71,7 @@ final class InvoicePolicy
 
     public function receipt(User $user, Invoice $invoice): bool
     {
-        return in_array($user->role, ['owner', 'manager', 'cashier', 'designer'], true)
+        return in_array($user->role, ['owner', 'manager', 'cashier'], true)
             && $this->sameBranch($user, $invoice);
     }
 

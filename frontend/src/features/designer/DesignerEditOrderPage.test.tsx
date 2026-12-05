@@ -3,10 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
-import type { QuoteOptions } from '../../api/queries';
+import type { Quote, QuoteOptions } from '../../api/queries';
 import type { Invoice } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { DesignerEditOrderPage } from './DesignerEditOrderPage';
+import { invoiceItemPreviewRequest } from './quotePreview';
 
 const invoice: Invoice = {
     id: 'inv-1',
@@ -43,9 +44,11 @@ const invoice: Invoice = {
         quantity: '1',
         selected_attributes: [],
         ordered_at: '2026-11-27',
+        designer_id: null,
         status: 0,
         pickup_status: 0,
         requires_design: false,
+        design_mode: 'design_service',
         design_status: 2,
         design_approved_at: null,
         priority: 1,
@@ -64,7 +67,7 @@ const options: QuoteOptions = {
         branch_name: null,
         is_active: true,
         category: null,
-        materials: [{ id: 'm-flexy', name: 'Flexy' }],
+        materials: [{ id: 'm-flexy', name: 'Flexy', yield_quantity: '1' }],
         material_ids: ['m-flexy'],
         requires_material: true,
         requires_design: true,
@@ -79,10 +82,18 @@ const options: QuoteOptions = {
     attribute_types: [],
 };
 
-function renderEditPage(currentInvoice: Invoice = invoice, currentOptions: QuoteOptions = options): string {
+function renderEditPage(
+    currentInvoice: Invoice = invoice,
+    currentOptions: QuoteOptions = options,
+    preview?: { key: string; data: Array<{ quote: Quote }> }
+): string {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     queryClient.setQueryData(['invoice', 'detail', 'inv-1'], { invoice: currentInvoice });
     queryClient.setQueryData(['quote-options', 'edit'], currentOptions);
+
+    if (preview) {
+        queryClient.setQueryData(['invoice-items-preview', preview.key], preview.data);
+    }
 
     return renderToStaticMarkup(
         <QueryClientProvider client={queryClient}>
@@ -143,6 +154,90 @@ describe('DesignerEditOrderPage', () => {
         const html = renderEditPage(prioritizedInvoice);
 
         expect(html).toContain('>Prioritas<');
-        expect(html).toMatch(/<option value="3" selected="">3 Sedang<\/option>/);
+        expect(html).toMatch(/<option value="3" selected="">3 Urgent<\/option>/);
+    });
+
+    it('offers design mode and fee controls and hides the fee for a file-ready line', () => {
+        const designInvoice: Invoice = {
+            ...invoice,
+            orders: [{
+                ...(invoice.orders ?? [])[0],
+                requires_design: true,
+                design_mode: 'design_service',
+                design_status: 0,
+                design_approved_at: null,
+            }],
+        };
+
+        const html = renderEditPage(designInvoice);
+
+        expect(html).toContain('>Mode desain<');
+        expect(html).toContain('>Biaya desain<');
+        expect(html).toContain('>Jasa desain<');
+        expect(html).toContain('>File siap cetak<');
+
+        const fileReadyInvoice: Invoice = {
+            ...designInvoice,
+            orders: [{ ...(designInvoice.orders ?? [])[0], design_mode: 'file_ready' }],
+        };
+
+        const fileReadyHtml = renderEditPage(fileReadyInvoice);
+
+        expect(fileReadyHtml).toContain('>Mode desain<');
+        expect(fileReadyHtml).not.toContain('>Biaya desain<');
+        expect(fileReadyHtml).toMatch(/<option value="file_ready" selected="">File siap cetak<\/option>/);
+    });
+
+    it('shows the debounced recalculated total before saving', () => {
+        const order = (invoice.orders ?? [])[0];
+        const requests = [invoiceItemPreviewRequest(
+            {
+                product_id: order.product_id ?? '',
+                material_id: order.material_id,
+                selected_attributes: order.selected_attributes,
+                quantity: order.quantity,
+                width: order.width ?? '',
+                length: order.length ?? '',
+            },
+            order.attribute_quantities ?? {},
+            invoice.customer?.type ?? 'Reguler'
+        )];
+
+        const html = renderEditPage(invoice, options, {
+            key: JSON.stringify(requests),
+            data: [{
+                quote: {
+                    subtotal: '90000.00',
+                    area: 2,
+                    quantity: 1,
+                    unit_price: '45000.00',
+                    charge_multiplier: 1,
+                    quantity_discount_percent: '0.00',
+                    discount_amount: '0.00',
+                },
+            }],
+        });
+
+        expect(html).toContain('Perkiraan total');
+        expect(html).toContain('Rp 90.000');
+    });
+
+    it('shows the lock reason instead of the edit form after design approval', () => {
+        const approvedInvoice: Invoice = {
+            ...invoice,
+            orders: [{
+                ...(invoice.orders ?? [])[0],
+                requires_design: true,
+                design_mode: 'design_service',
+                design_status: 2,
+                design_approved_at: '2026-11-28T10:00:00',
+            }],
+        };
+
+        const html = renderEditPage(approvedInvoice);
+
+        expect(html).toContain('Invoice tidak dapat diubah');
+        expect(html).toContain('desain sudah disetujui pelanggan');
+        expect(html).not.toContain('>Mode desain<');
     });
 });

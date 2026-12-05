@@ -15,7 +15,12 @@ import { errorMessage } from '../../lib/errors';
 import { formatMoney } from '../../lib/money';
 import { collectionAsPage } from '../../lib/pagination';
 import type { TableQueryParams } from '../../lib/sorting';
+import { unitLabel } from '../../lib/units';
 import { attributePayload } from './attributePayload';
+import {
+    PRICING_UNIT_OPTIONS,
+    pricingUnitLabel,
+} from './ProductAttributeOverridesField';
 import { useDeactivationConfirm } from './useDeactivationConfirm';
 
 async function fetchAllMaterials(): Promise<Material[]> {
@@ -30,7 +35,13 @@ async function fetchAllMaterials(): Promise<Material[]> {
     return rows;
 }
 
-export function attributeColumns(materials: Material[]): Array<ResourceColumn<Attribute>> {
+export function attributeColumns(
+    materials: Material[],
+    showUsage = true
+): Array<ResourceColumn<Attribute>> {
+    const materialFor = (attribute: Attribute) =>
+        materials.find((material) => material.id === attribute.material_id);
+
     return [
         {
             header: 'Nama',
@@ -41,15 +52,36 @@ export function attributeColumns(materials: Material[]): Array<ResourceColumn<At
         {
             header: 'Cabang',
             className: 'hidden sm:table-cell',
-            cell: (attribute) => attribute.branch?.name ?? 'Global',
+            cell: (attribute) => attribute.branch?.name ?? '-',
         },
         {
             header: 'Bahan',
             className: 'hidden sm:table-cell',
-            cell: (attribute) =>
-                materials.find((material) => material.id === attribute.material_id)?.name
-                ?? 'Tanpa bahan',
+            cell: (attribute) => materialFor(attribute)?.name ?? 'Tanpa bahan',
         },
+        {
+            header: 'Satuan',
+            className: 'hidden sm:table-cell',
+            cell: (attribute) => pricingUnitLabel(attribute.pricing_unit),
+        },
+        ...(showUsage
+            ? [{
+                  header: 'Pemakaian',
+                  className: 'hidden md:table-cell',
+                  cell: (attribute: Attribute) => {
+                      if (attribute.material_usage_per_unit === null
+                          || attribute.material_usage_per_unit === undefined) {
+                          return '-';
+                      }
+
+                      const material = materialFor(attribute);
+
+                      return material
+                          ? `${attribute.material_usage_per_unit} ${unitLabel(material.unit)}`
+                          : attribute.material_usage_per_unit;
+                  },
+              }]
+            : []),
         {
             header: 'Harga',
             sortKey: 'price',
@@ -225,8 +257,8 @@ export function AttributesPage({
         key: 'branch_id',
         label: 'Cabang',
         type: 'select',
+        required: true,
         options: branchOptions,
-        emptyOptionLabel: 'Global (semua cabang)',
         getValue: (attribute) => attribute.branch?.id ?? '',
         hideOnEdit: true,
     };
@@ -254,6 +286,38 @@ export function AttributesPage({
             })),
             emptyOptionLabel: 'Tanpa bahan',
             getValue: (attribute) => attribute.material_id ?? '',
+            onChange: (value, values) => ({
+                ...values,
+                material_id: String(value),
+                ...(value ? {} : { material_usage_per_unit: '' }),
+            }),
+        },
+        {
+            key: 'pricing_unit',
+            label: 'Satuan harga',
+            type: 'select',
+            defaultValue: 'per_pcs',
+            options: PRICING_UNIT_OPTIONS,
+            emptyOptionLabel: 'Pilih satuan',
+            getValue: (attribute) => attribute.pricing_unit,
+        },
+        {
+            key: 'material_usage_per_unit',
+            label: 'Pemakaian bahan per satuan',
+            type: 'number',
+            defaultValue: '',
+            min: 0,
+            hideWhen: (values) => !values.material_id,
+            getValue: (attribute) => attribute.material_usage_per_unit ?? '',
+            labelFor: (values) => {
+                const material = (materials.data ?? []).find(
+                    (item) => item.id === values.material_id
+                );
+
+                return material
+                    ? `Pemakaian bahan per satuan (${unitLabel(material.unit)})`
+                    : 'Pemakaian bahan per satuan';
+            },
         },
         {
             key: 'price',
@@ -376,7 +440,7 @@ export function AttributesPage({
                     create={async (values) => {
                         const result = await api.admin.createAttribute({
                             ...attributePayload(values),
-                            ...(isManager ? {} : { branch_id: values.branch_id || null }),
+                            ...(isManager ? {} : { branch_id: String(values.branch_id ?? '') }),
                         });
                         await invalidateAttributeData();
                         return result;

@@ -1,5 +1,8 @@
 import type { Quote } from '../../api/queries';
 
+export type DimensionUnit = 'm' | 'cm';
+export type DesignMode = 'design_service' | 'file_ready';
+
 /** Representasi satu baris item pesanan yang sudah dihitung penawarannya di keranjang. */
 export interface CartLine {
     quote: Quote;
@@ -16,6 +19,8 @@ export interface CartLine {
     length: number;
     quantity: number;
     priority: number;
+    design_mode: DesignMode;
+    design_fee: number;
 }
 
 /** State formulir draf item sebelum ditambahkan ke keranjang. */
@@ -30,9 +35,14 @@ export interface DraftItemState {
     file_name: string;
     notes: string;
     priority: number;
+    design_mode: DesignMode;
+    design_fee: number;
 }
 
-export const PRIORITY_OPTIONS = [1, 2, 3, 4, 5];
+export const PRIORITY_OPTIONS = [1, 2, 3];
+
+/** Batas API untuk lebar/panjang dalam meter. */
+export const DIMENSION_MAX_METERS = 999;
 
 export const emptyItem: DraftItemState = {
     product_id: '',
@@ -45,7 +55,42 @@ export const emptyItem: DraftItemState = {
     file_name: '',
     notes: '',
     priority: 1,
+    design_mode: 'design_service',
+    design_fee: 0,
 };
+
+function round3(value: number): number {
+    return Math.round(value * 1000) / 1000;
+}
+
+/** Nilai input tampilan (m atau cm) menjadi meter tersimpan. */
+export function dimensionToMeters(value: number, unit: DimensionUnit): number {
+    return round3(unit === 'cm' ? value / 100 : value);
+}
+
+/** Meter tersimpan menjadi nilai input tampilan pada satuan terpilih. */
+export function dimensionDisplay(meters: number, unit: DimensionUnit): number {
+    return round3(unit === 'cm' ? meters * 100 : meters);
+}
+
+/** Lebar/panjang harus positif dan tidak melewati batas API. */
+export function isValidDimension(meters: number): boolean {
+    return Number.isFinite(meters) && meters > 0 && meters <= DIMENSION_MAX_METERS;
+}
+
+/** Pesan batas dimensi memakai satuan input aktif, bukan selalu meter. */
+export function dimensionLimitMessage(side: 'Lebar' | 'Panjang', unit: DimensionUnit): string {
+    const limit = unit === 'cm'
+        ? `${new Intl.NumberFormat('id-ID').format(DIMENSION_MAX_METERS * 100)} cm`
+        : `${DIMENSION_MAX_METERS} meter`;
+
+    return `${side} harus lebih dari 0 dan paling besar ${limit}.`;
+}
+
+/** Luas geometris langsung dari input; null saat salah satu sisi belum diisi. */
+export function geometricArea(width: number, length: number): number | null {
+    return width > 0 && length > 0 ? round3(width * length) : null;
+}
 
 /** Input number menghasilkan string; API menolak string numerik, jadi jumlah dinormalisasi ke integer 1..1000. */
 export function normalizeAttributeCount(raw: string | number): number {
@@ -60,7 +105,7 @@ function normalizeAttributeCounts(quantities: Record<string, number>): Record<st
     );
 }
 
-interface QuoteFlags {
+export interface QuoteFlags {
     requiresMaterial: boolean;
     needsWidth: boolean;
     needsLength: boolean;
@@ -79,6 +124,72 @@ export function quoteRequestBody(item: DraftItemState, flags: QuoteFlags, custom
     };
 }
 
+export type QuoteRequest = ReturnType<typeof quoteRequestBody>;
+
+export const QUOTE_DEBOUNCE_MS = 350;
+
+/** Menunda pemanggilan terakhir; perubahan cepat hanya menghasilkan satu permintaan. */
+export function createDebouncer<T>(delay: number, run: (value: T) => void) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    return {
+        push(value: T) {
+            if (timer !== undefined) {
+                clearTimeout(timer);
+            }
+            timer = setTimeout(() => {
+                timer = undefined;
+                run(value);
+            }, delay);
+        },
+        cancel() {
+            if (timer !== undefined) {
+                clearTimeout(timer);
+            }
+            timer = undefined;
+        },
+    };
+}
+
+/** Permintaan harus identik agar penawaran dianggap milik draf saat ini. */
+export function sameQuoteRequest(a: QuoteRequest | null, b: QuoteRequest | null): boolean {
+    return a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** Tombol manual memakai permintaan saat ini, bukan kunci debounce yang mungkin stale. */
+export function activeQuoteRequest(
+    manual: QuoteRequest | null,
+    debounced: QuoteRequest | null,
+    current: QuoteRequest | null
+): QuoteRequest | null {
+    return sameQuoteRequest(manual, current) ? manual : debounced;
+}
+
+/** Validasi bersama untuk pratinjau otomatis dan tombol Hitung penawaran. */
+export function draftValidationError(
+    item: DraftItemState,
+    flags: QuoteFlags,
+    dimensionUnit: DimensionUnit = 'm'
+): string | null {
+    if (!item.product_id || (flags.requiresMaterial && !item.material_id)) {
+        return 'Pilih produk dan bahan terlebih dahulu.';
+    }
+
+    if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
+        return 'Jumlah pesanan harus lebih besar dari nol.';
+    }
+
+    if (flags.needsWidth && !isValidDimension(item.width)) {
+        return dimensionLimitMessage('Lebar', dimensionUnit);
+    }
+
+    if (flags.needsLength && !isValidDimension(item.length)) {
+        return dimensionLimitMessage('Panjang', dimensionUnit);
+    }
+
+    return null;
+}
+
 export function invoiceItemRequestBody(line: CartLine) {
     return {
         product_id: line.product_id,
@@ -92,5 +203,12 @@ export function invoiceItemRequestBody(line: CartLine) {
         attribute_quantities: normalizeAttributeCounts(line.attribute_quantities),
         priority: line.priority,
         is_manual_price: false,
+        design_mode: line.design_mode,
+        design_fee: line.design_mode === 'design_service' ? line.design_fee : 0,
     };
+}
+
+/** Total baris keranjang: subtotal server ditambah biaya desain sekali per baris. */
+export function cartLineTotal(line: CartLine): number {
+    return Number(line.quote.subtotal) + (line.design_mode === 'design_service' ? line.design_fee : 0);
 }

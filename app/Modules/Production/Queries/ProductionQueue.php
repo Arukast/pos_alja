@@ -6,6 +6,7 @@ namespace App\Modules\Production\Queries;
 
 use App\Models\Order;
 use App\Models\User;
+use App\Support\BranchScope;
 use App\Support\OrderDeadlineSort;
 use App\Support\Sorting;
 use Illuminate\Database\Eloquent\Builder;
@@ -63,22 +64,12 @@ final class ProductionQueue
             });
         }
 
-        if ($actor->role === 'owner') {
-            $branchId = $filters['branch_id'] ?? null;
+        $query->whereHas('invoice', fn (Builder $query) => BranchScope::apply($query, $actor));
 
-            if (is_string($branchId) && $branchId !== '' && $branchId !== 'all') {
-                $query->whereHas(
-                    'invoice',
-                    fn (Builder $query) => $query->where('branch_id', $branchId)
-                );
-            }
-        } elseif ($actor->branch_id === null) {
-            $query->whereRaw('1 = 0');
-        } else {
-            $query->whereHas(
-                'invoice',
-                fn (Builder $query) => $query->where('branch_id', $actor->branch_id)
-            );
+        $branchId = $filters['branch_id'] ?? null;
+
+        if ($actor->role === 'owner' && is_string($branchId) && $branchId !== '' && $branchId !== 'all') {
+            $query->whereHas('invoice', fn (Builder $query) => $query->where('branch_id', $branchId));
         }
 
         $sort = Sorting::resolve(

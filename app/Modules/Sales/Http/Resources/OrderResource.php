@@ -18,23 +18,27 @@ final class OrderResource extends JsonResource
     public function toArray(Request $request): array
     {
         $role = $request->user()?->role;
-        $showSell = in_array($role, ['owner', 'manager', 'designer'], true);
+        $roleSell = in_array($role, ['owner', 'manager', 'designer'], true);
         $showCost = in_array($role, ['owner', 'manager'], true);
+        $receiptSell = ($this->getAttributes()['receipt_sell_visibility'] ?? false) === true;
+        $showSell = $roleSell || $receiptSell;
 
         return [
             'id' => $this->id,
             'product_id' => $this->product_id,
             'product' => $this->when($this->relationLoaded('product'),
                 fn (): ?string => $this->product?->name),
+            'selling_unit' => $this->when($this->relationLoaded('product'),
+                fn (): ?string => $this->product?->selling_unit),
             'material_id' => $this->material_id,
             'material' => $this->when($this->relationLoaded('material'),
                 fn (): ?string => $this->material?->name),
             'customer_type' => $this->customer_type,
             'quantity_discount_percent' => $this->when(
-                $showSell,
+                $roleSell,
                 fn (): string => Decimal::money($this->quantity_discount_percent)
             ),
-            'discount_amount' => $this->when($showSell, fn (): string => Decimal::money($this->discount_amount)),
+            'discount_amount' => $this->when($roleSell, fn (): string => Decimal::money($this->discount_amount)),
             'file_name' => $this->file_name,
             'notes' => $this->notes,
             'area' => $this->area,
@@ -42,14 +46,29 @@ final class OrderResource extends JsonResource
             'length' => $this->length,
             'quantity' => $this->quantity,
             'selected_attributes' => $this->selected_attributes ?? [],
+            'attribute_names' => $this->when(
+                array_key_exists('attribute_names', $this->getAttributes()),
+                fn (): array => $this->attribute_names ?? []
+            ),
+            'pricing_breakdown' => $this->when(
+                array_key_exists('pricing_breakdown', $this->getAttributes()) && $showSell,
+                fn () => $this->getAttributes()['pricing_breakdown'] ?? null
+            ),
             'attribute_quantities' => $this->attribute_quantities ?? [],
             'unit_price' => $this->when($showSell, fn (): string => Decimal::money($this->unit_price)),
             'subtotal' => $this->when($showSell, fn (): string => Decimal::money($this->subtotal)),
             'cost' => $this->when($showCost, fn (): string => Decimal::money($this->cost)),
             'profit' => $this->when($showCost, fn (): string => Decimal::money($this->profit)),
             'ordered_at' => $this->ordered_at,
+            'designer_id' => $this->designer_id,
+            'designer' => $this->whenLoaded('designer', fn (): ?array => $this->designer ? [
+                'id' => $this->designer->id,
+                'name' => $this->designer->name,
+            ] : null),
             'status' => $this->status,
             'pickup_status' => $this->pickup_status,
+            'design_mode' => $this->design_mode ?: 'design_service',
+            'design_fee' => $this->when($showSell, fn (): string => Decimal::money($this->design_fee)),
             'requires_design' => (bool) $this->requires_design,
             'design_status' => (int) $this->design_status,
             'design_approved_at' => $this->design_approved_at,

@@ -17,6 +17,7 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductQuantityDiscount;
 use App\Models\User;
+use App\Modules\Catalog\Support\ProductComposition;
 use App\Services\QuotePricingService;
 use App\Support\AttributeTypeBackfill;
 use App\Support\Decimal;
@@ -26,24 +27,40 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $type = 'minimal';
+        if (app()->environment('production')) {
+            if (isset($this->command)) {
+                $this->command->warn('Seeding is disabled in production.');
+            }
 
-        if (isset($this->command)) {
-            $type = $this->command->choice(
-                'Which seeder type would you like to run?',
-                [
-                    'minimal' => 'Minimal (1 user per role, 1 branch)',
-                    'huge' => 'Huge Dataset (3 branches, larger team, 1,000+ invoices/payments/expenses/waste logs)',
-                    'original' => 'Original Standard (Jakarta & Bandung, 1 user per role, some demo data)',
-                ],
-                'minimal'
-            );
+            return;
+        }
+
+        $type = env('SEED_MODE');
+        $valid = ['minimal', 'original', 'qa', 'huge'];
+
+        if (! is_string($type) || ! in_array($type, $valid, true)) {
+            $type = 'minimal';
+
+            if (isset($this->command)) {
+                $type = $this->command->choice(
+                    'Which seeder type would you like to run?',
+                    [
+                        'minimal' => 'Minimal (1 user per role, 1 branch)',
+                        'huge' => 'Huge Dataset (3 branches, larger team, 1,000+ invoices/payments/expenses/waste logs)',
+                        'original' => 'Original Standard (Jakarta & Bandung, 1 user per role, some demo data)',
+                        'qa' => 'QA Scenario (multi-role, deterministic)',
+                    ],
+                    'minimal'
+                );
+            }
         }
 
         if ($type === 'huge') {
             HugeDatasetSeeder::fromEnvironment()->run();
         } elseif ($type === 'original') {
             $this->seedOriginal();
+        } elseif ($type === 'qa') {
+            $this->call(QaScenarioSeeder::class);
         } else {
             $this->call(MinimalUserSeeder::class);
         }
@@ -85,20 +102,26 @@ class DatabaseSeeder extends Seeder
         // 3a. Product Categories
         $categoriesMap = [];
         foreach (PrintShopCatalog::categories() as $key => $category) {
-            $categoriesMap[$key] = ProductCategory::firstOrCreate(
+            $categoryModel = ProductCategory::firstOrCreate(
                 ['name' => $category['name']],
-                ['calculation_archetype' => $category['calculation_archetype']]
+                [
+                    'calculation_archetype' => $category['calculation_archetype'],
+                    'description' => $category['description'],
+                ]
             );
+            if (trim((string) $categoryModel->description) === '') {
+                $categoryModel->update(['description' => $category['description']]);
+            }
+            $categoriesMap[$key] = $categoryModel;
         }
 
         // 3. Products
         $catalogProducts = PrintShopCatalog::products();
         $productModels = [];
         foreach ($catalogProducts as $product) {
-            $productModels[$product['name']] = Product::firstOrCreate(
-                ['name' => $product['name']],
+            $productModel = Product::firstOrCreate(
+                ['branch_id' => $branchMain->id, 'name' => $product['name']],
                 [
-                    'branch_id' => $branchMain->id,
                     'selling_unit' => $product['selling_unit'],
                     'product_category_id' => $categoriesMap[$product['category']]->id,
                     'price' => $product['price'],
@@ -108,6 +131,8 @@ class DatabaseSeeder extends Seeder
                     'uses_attributes' => $product['uses_attributes'],
                 ]
             );
+            $productModel->update(['uses_attributes' => $product['uses_attributes']]);
+            $productModels[$product['name']] = $productModel;
         }
 
         // 4. Materials and their stock in every branch
@@ -138,12 +163,23 @@ class DatabaseSeeder extends Seeder
         }
 
         // Each product carries only the materials named by the catalog.
+        $composition = new ProductComposition;
+        $yields = PrintShopCatalog::materialYields();
         foreach ($catalogProducts as $product) {
-            $materialIds = array_map(
-                static fn (string $name): string => $materialModels[$name]->id,
-                $product['materials']
-            );
-            $productModels[$product['name']]->materials()->sync($materialIds);
+            $materialIds = [];
+            $materialYields = [];
+            foreach ($product['materials'] as $materialName) {
+                $materialIds[] = $materialModels[$materialName]->id;
+                $materialYields[] = [
+                    'material_id' => $materialModels[$materialName]->id,
+                    'yield_quantity' => $yields[$product['name']][$materialName] ?? '1.0000',
+                ];
+            }
+
+            $composition->sync($productModels[$product['name']], [
+                'material_ids' => $materialIds,
+                'material_yields' => $materialYields,
+            ]);
         }
 
         // 5. Attributes (Finishing, Cuts, Displays)
@@ -151,33 +187,51 @@ class DatabaseSeeder extends Seeder
 
         $attributeModels = [];
         foreach (PrintShopCatalog::attributes() as $attribute) {
-            $attributeModels[$attribute['name']] = Attribute::firstOrCreate(
+            $values = [
+                'type' => $attribute['type'],
+                'price' => $attribute['price'],
+                'cost' => $attribute['cost'],
+                'material_id' => $attribute['material'] === null
+                    ? null
+                    : $materialModels[$attribute['material']]->id,
+                'pricing_unit' => $attribute['pricing_unit'],
+                'material_usage_per_unit' => $attribute['material_usage_per_unit'],
+                'is_active' => true,
+            ];
+            $attributeModel = Attribute::firstOrCreate(
                 ['branch_id' => $branchMain->id, 'name' => $attribute['name']],
-                [
-                    'type' => $attribute['type'],
-                    'price' => $attribute['price'],
-                    'cost' => $attribute['cost'],
-                    'material_id' => $attribute['material'] === null
-                        ? null
-                        : $materialModels[$attribute['material']]->id,
-                ]
+                $values
             );
+            $attributeModel->update($values);
+            $attributeModels[$branchMain->id][$attribute['name']] = $attributeModel;
         }
 
-        $attributeIds = collect($attributeModels)->pluck('id')->values()->all();
-        $attributeTypeIds = AttributeType::query()
-            ->whereIn('slug', collect($attributeModels)->pluck('type')->unique()->values()->all())
-            ->pluck('id')
-            ->values()
-            ->all();
+        foreach ($catalogProducts as $product) {
+            $productModel = $productModels[$product['name']];
+            $mapping = PrintShopCatalog::productAttributes()[$product['name']];
+            $localAttributes = $attributeModels[$productModel->branch_id];
+            $attributeIds = [];
+            $attributeOverrides = [];
+            $typeSlugs = [];
 
-        foreach ($productModels as $productModel) {
-            if (! $productModel->uses_attributes) {
-                continue;
+            foreach ($mapping as $attributeName => $overrides) {
+                $localAttribute = $localAttributes[$attributeName];
+                $attributeIds[] = $localAttribute->id;
+                $attributeOverrides[] = ['attribute_id' => $localAttribute->id] + $overrides;
+                $typeSlugs[] = $localAttribute->type;
             }
 
-            $productModel->attributeTypes()->sync($attributeTypeIds);
-            $productModel->compatibleAttributes()->sync($attributeIds);
+            $typeIds = AttributeType::query()
+                ->whereIn('slug', array_values(array_unique($typeSlugs)))
+                ->pluck('id')
+                ->all();
+            $productModel->attributeTypes()->sync($typeIds);
+
+            $composition->sync($productModel, [
+                'attribute_ids' => $attributeIds,
+                'attribute_type_ids' => $typeIds,
+                'attribute_overrides' => $attributeOverrides,
+            ]);
         }
 
         // 6. Customers
@@ -211,6 +265,8 @@ class DatabaseSeeder extends Seeder
         $designerUser = User::where('role', 'designer')->first();
         $cashierUser = User::where('role', 'cashier')->first();
         $pricing = new QuotePricingService;
+        $glossyAttribute = $attributeModels[$branchMain->id]['Laminating Glossy'];
+        $eyeletAttribute = $attributeModels[$branchMain->id]['Mata Ayam (Eyelets)'];
 
         $samples = [
             [
@@ -223,8 +279,8 @@ class DatabaseSeeder extends Seeder
                 'quantity' => 1,
                 'width' => 2.5,
                 'length' => 2.0,
-                'selected_attributes' => [$attributeModels['Laminating Glossy']->id],
-                'attribute_quantities' => [$attributeModels['Laminating Glossy']->id => 2],
+                'selected_attributes' => [$glossyAttribute->id, $eyeletAttribute->id],
+                'attribute_quantities' => [$glossyAttribute->id => 1, $eyeletAttribute->id => 4],
                 'file_name' => 'spanduk_toko.pdf',
             ],
             [
@@ -310,7 +366,7 @@ class DatabaseSeeder extends Seeder
                     'requires_design' => $productModels[$sample['product']]->requires_design,
                     'design_status' => 2,
                     'design_approved_at' => $productModels[$sample['product']]->requires_design ? $referenceDay : null,
-                    'priority' => (($index * 3) % 5) + 1,
+                    'priority' => ($index % 3) + 1,
                 ]
             );
 

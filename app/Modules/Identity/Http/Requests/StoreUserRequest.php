@@ -33,7 +33,7 @@ final class StoreUserRequest extends FormRequest
                 'uuid',
                 Rule::exists('branches', 'id')->where(
                     function (Builder $query): void {
-                        $query->whereNull('deleted_at');
+                        $query->whereNull('deleted_at')->where('is_active', true);
                     }
                 ),
             ],

@@ -29,7 +29,12 @@ class AttributeTypeBackfillTest extends TestCase
 
     public function test_backfill_uses_the_exact_slug_and_a_headline_name(): void
     {
-        $attribute = Attribute::create(['name' => 'Legacy Custom', 'type' => 'custom-type']);
+        $branch = Branch::create(['name' => 'Custom Type Branch']);
+        $attribute = Attribute::create([
+            'branch_id' => $branch->id,
+            'name' => 'Legacy Custom',
+            'type' => 'custom-type',
+        ]);
 
         AttributeTypeBackfill::run();
 
@@ -42,8 +47,17 @@ class AttributeTypeBackfillTest extends TestCase
 
     public function test_backfill_suffixes_a_colliding_headline_name(): void
     {
-        Attribute::create(['name' => 'Spaced', 'type' => 'custom type']);
-        Attribute::create(['name' => 'Hyphenated', 'type' => 'custom-type']);
+        $branch = Branch::create(['name' => 'Type Collision Branch']);
+        Attribute::create([
+            'branch_id' => $branch->id,
+            'name' => 'Spaced',
+            'type' => 'custom type',
+        ]);
+        Attribute::create([
+            'branch_id' => $branch->id,
+            'name' => 'Hyphenated',
+            'type' => 'custom-type',
+        ]);
 
         AttributeTypeBackfill::run();
 
@@ -75,7 +89,12 @@ class AttributeTypeBackfillTest extends TestCase
 
     public function test_backfill_ignores_empty_type_values(): void
     {
-        Attribute::create(['name' => 'No Type', 'type' => '']);
+        $branch = Branch::create(['name' => 'Empty Type Branch']);
+        Attribute::create([
+            'branch_id' => $branch->id,
+            'name' => 'No Type',
+            'type' => '',
+        ]);
 
         AttributeTypeBackfill::run();
 

@@ -134,6 +134,29 @@ class DesignQueueApiTest extends TestCase
             ->json('data'));
     }
 
+    public function test_owner_sees_every_branch_and_manager_sees_only_its_own(): void
+    {
+        $branchOneOrder = $this->order($this->invoice($this->branchOne, 'INV-SCOPE-B1'));
+        $branchTwoOrder = $this->order($this->invoice($this->branchTwo, 'INV-SCOPE-B2'));
+
+        $ownerIds = $this->ids($this->actingAs($this->owner)
+            ->getJson('/api/v1/design/queue')
+            ->assertOk()
+            ->json('data'));
+        $expected = [$branchOneOrder->id, $branchTwoOrder->id];
+        sort($ownerIds);
+        sort($expected);
+        $this->assertSame($expected, $ownerIds);
+
+        $this->assertSame(
+            [$branchOneOrder->id],
+            $this->ids($this->actingAs($this->manager)
+                ->getJson('/api/v1/design/queue')
+                ->assertOk()
+                ->json('data'))
+        );
+    }
+
     public function test_default_queue_returns_only_actionable_design_statuses(): void
     {
         $pending = $this->order($this->invoice($this->branchOne, 'INV-DESIGN-0'), 0, true, 0, 0, '2026-01-01');
@@ -418,6 +441,39 @@ class DesignQueueApiTest extends TestCase
         );
     }
 
+    public function test_invoice_status_is_exposed_without_money_or_gating_change(): void
+    {
+        $this->order($this->invoice($this->branchOne, 'INV-STATUS-UNPAID', 0));
+        $this->order($this->invoice($this->branchOne, 'INV-STATUS-DP', 1));
+        $this->order($this->invoice($this->branchOne, 'INV-STATUS-PAID', 2));
+        $this->order($this->invoice($this->branchTwo, 'INV-STATUS-OTHER', 2));
+
+        $this->getJson('/api/v1/design/queue')->assertUnauthorized();
+        $this->actingAs($this->cashier)
+            ->getJson('/api/v1/design/queue')
+            ->assertForbidden();
+
+        $rows = $this->actingAs($this->designer)
+            ->getJson('/api/v1/design/queue')
+            ->assertOk()
+            ->assertJsonCount(3, 'data')
+            ->json('data');
+
+        $statuses = [];
+        foreach ($rows as $row) {
+            $statuses[$row['invoice_number']] = $row['invoice_status'];
+
+            foreach (self::MONEY_KEYS as $key) {
+                $this->assertArrayNotHasKey($key, $row);
+            }
+        }
+
+        $this->assertSame(0, $statuses['INV-STATUS-UNPAID']);
+        $this->assertSame(1, $statuses['INV-STATUS-DP']);
+        $this->assertSame(2, $statuses['INV-STATUS-PAID']);
+        $this->assertArrayNotHasKey('INV-STATUS-OTHER', $statuses);
+    }
+
     public function test_response_has_no_money_keys(): void
     {
         $product = Product::create([
@@ -425,8 +481,11 @@ class DesignQueueApiTest extends TestCase
             'name' => 'Banner Queue',
         ]);
 
+        $invoice = $this->invoice($this->branchOne, 'INV-QUEUE-MONEY');
+        $invoice->update(['designer_id' => null]);
+
         $order = $this->order(
-            $this->invoice($this->branchOne, 'INV-QUEUE-MONEY'),
+            $invoice,
             0,
             true,
             0,
@@ -445,6 +504,9 @@ class DesignQueueApiTest extends TestCase
 
         $this->assertSame([
             'id',
+            'designer_id',
+            'designer',
+            'invoice_designer',
             'invoice_number',
             'customer_name',
             'product_name',
@@ -455,7 +517,10 @@ class DesignQueueApiTest extends TestCase
             'ordered_at',
             'deadline',
             'priority',
+            'invoice_status',
             'design_status',
+            'design_mode',
+            'design_fee',
         ], array_keys($rows[0]));
 
         foreach ($rows as $row) {
@@ -469,6 +534,84 @@ class DesignQueueApiTest extends TestCase
         $this->assertSame('Queue Customer', $rows[0]['customer_name']);
         $this->assertSame('Banner Queue', $rows[0]['product_name']);
         $this->assertSame('money.pdf', $rows[0]['file_name']);
+        $this->assertNull($rows[0]['designer_id']);
+        $this->assertNull($rows[0]['designer']);
+        $this->assertNull($rows[0]['invoice_designer']);
+    }
+
+    public function test_queue_exposes_designer_id_for_unclaimed_and_claimed_orders(): void
+    {
+        $unclaimed = $this->order($this->invoice($this->branchOne, 'INV-QUEUE-ID-NULL'));
+        $claimed = $this->order($this->invoice($this->branchOne, 'INV-QUEUE-ID-CLAIMED'));
+        $claimed->update(['designer_id' => $this->manager->id]);
+
+        $rows = $this->actingAs($this->owner)
+            ->getJson('/api/v1/design/queue')
+            ->assertOk()
+            ->json('data');
+
+        $byInvoice = [];
+        foreach ($rows as $row) {
+            $byInvoice[$row['invoice_number']] = $row;
+        }
+
+        $this->assertSame($unclaimed->id, $byInvoice['INV-QUEUE-ID-NULL']['id']);
+        $this->assertNull($byInvoice['INV-QUEUE-ID-NULL']['designer_id']);
+        $this->assertSame($claimed->id, $byInvoice['INV-QUEUE-ID-CLAIMED']['id']);
+        $this->assertSame($this->manager->id, $byInvoice['INV-QUEUE-ID-CLAIMED']['designer_id']);
+    }
+
+    public function test_queue_exposes_claimant_and_submitter_identities(): void
+    {
+        $invoice = $this->invoice($this->branchOne, 'INV-QUEUE-IDENTITY');
+        $order = $this->order($invoice);
+        $order->update(['designer_id' => $this->manager->id]);
+
+        $rows = $this->actingAs($this->designer)
+            ->getJson('/api/v1/design/queue')
+            ->assertOk()
+            ->json('data');
+
+        $this->assertCount(1, $rows);
+        $this->assertSame([
+            'id' => $this->manager->id,
+            'name' => $this->manager->name,
+        ], $rows[0]['designer']);
+        $this->assertSame([
+            'id' => $this->designer->id,
+            'name' => $this->designer->name,
+        ], $rows[0]['invoice_designer']);
+    }
+
+    public function test_file_ready_orders_are_excluded_and_design_service_orders_are_included(): void
+    {
+        $fileReady = $this->order($this->invoice($this->branchOne, 'INV-QUEUE-FILE-READY'), 2, false);
+        $fileReady->update(['design_mode' => 'file_ready']);
+
+        $service = $this->order($this->invoice($this->branchOne, 'INV-QUEUE-DESIGN-SERVICE'));
+        $service->update(['design_mode' => 'design_service']);
+
+        $this->actingAs($this->designer)
+            ->getJson('/api/v1/design/queue')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $service->id)
+            ->assertJsonPath('data.0.design_mode', 'design_service');
+    }
+
+    public function test_status_2_excludes_file_ready_orders_even_when_requires_design_is_true(): void
+    {
+        $fileReady = $this->order($this->invoice($this->branchOne, 'INV-QUEUE-FILE-READY-APPROVED'), 2, true);
+        $fileReady->update(['design_mode' => 'file_ready']);
+
+        $service = $this->order($this->invoice($this->branchOne, 'INV-QUEUE-SERVICE-APPROVED'), 2, true);
+        $service->update(['design_mode' => 'design_service']);
+
+        $response = $this->actingAs($this->designer)
+            ->getJson('/api/v1/design/queue?status=2')
+            ->assertOk();
+
+        $this->assertSame([$service->id], $this->ids($response->json('data')));
     }
 
     /**

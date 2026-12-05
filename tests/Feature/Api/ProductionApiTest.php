@@ -10,10 +10,13 @@ use App\Models\Invoice;
 use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\Order;
+use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\StockLedger;
 use App\Models\User;
 use App\Models\WastedMaterial;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 use Tests\Traits\CreatesBranchesAndUsers;
 
@@ -260,19 +263,76 @@ class ProductionApiTest extends TestCase
 
         $this->actingAs($unassigned)
             ->getJson('/api/v1/production/queue')
-            ->assertOk()
-            ->assertJsonCount(0, 'data');
+            ->assertForbidden();
 
         $this->actingAs($unassigned)
             ->getJson('/api/v1/production/summary')
-            ->assertOk()
-            ->assertJsonPath('queued', 0)
-            ->assertJsonPath('waiting_payment', 0)
-            ->assertJsonPath('waiting_design', 0)
-            ->assertJsonPath('processing', 0)
-            ->assertJsonPath('completed_today', 0)
-            ->assertJsonPath('failed', 0)
-            ->assertJsonPath('waste_today_by_unit', []);
+            ->assertForbidden();
+
+        $this->actingAs($this->user('owner', null))
+            ->getJson('/api/v1/production/queue')
+            ->assertOk();
+    }
+
+    public function test_non_owner_cannot_escape_branch_or_pass_all_to_the_queue(): void
+    {
+        $branchOneIds = $this->queueOrderIds($this->branchOne);
+        $branchTwoIds = $this->queueOrderIds($this->branchTwo);
+        $allIds = array_merge($branchOneIds, $branchTwoIds);
+
+        $this->assertCount(3, $branchOneIds);
+        $this->assertCount(2, $branchTwoIds);
+
+        foreach ([$this->production, $this->cashier] as $actor) {
+            $this->actingAs($actor)
+                ->getJson('/api/v1/production/queue?branch_id=all')
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('branch_id');
+
+            $this->actingAs($actor)
+                ->getJson('/api/v1/production/queue?branch_id='.$this->branchTwo->id)
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('branch_id');
+
+            $ownBranch = $this->actingAs($actor)
+                ->getJson('/api/v1/production/queue?branch_id='.$this->branchOne->id)
+                ->assertOk();
+
+            $this->assertEqualsCanonicalizing($branchOneIds, $this->queueIds($ownBranch));
+
+            $omitted = $this->actingAs($actor)
+                ->getJson('/api/v1/production/queue')
+                ->assertOk();
+
+            $this->assertEqualsCanonicalizing($branchOneIds, $this->queueIds($omitted));
+            $this->assertMoneyFree($omitted->json('data'));
+        }
+
+        $ownerBranchTwo = $this->actingAs($this->owner)
+            ->getJson('/api/v1/production/queue?branch_id='.$this->branchTwo->id)
+            ->assertOk();
+
+        $this->assertEqualsCanonicalizing($branchTwoIds, $this->queueIds($ownerBranchTwo));
+
+        $ownerAll = $this->actingAs($this->owner)
+            ->getJson('/api/v1/production/queue?branch_id=all')
+            ->assertOk();
+
+        $this->assertEqualsCanonicalizing($allIds, $this->queueIds($ownerAll));
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/production/queue?branch_id=not-a-uuid')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/production/queue?branch_id=00000000-0000-0000-0000-000000000000')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->actingAs($this->user('production', null))
+            ->getJson('/api/v1/production/queue')
+            ->assertForbidden();
     }
 
     public function test_queue_searches_invoice_number_and_file_name(): void
@@ -416,16 +476,19 @@ class ProductionApiTest extends TestCase
         }
     }
 
-    public function test_waste_list_returns_a_null_material_when_it_is_soft_deleted(): void
+    public function test_waste_list_resolves_a_soft_deleted_material(): void
     {
         $this->materialOne->delete();
 
         $response = $this->actingAs($this->production)
             ->getJson('/api/v1/waste')
-            ->assertOk();
+            ->assertOk()
+            ->assertJsonMissingPath('data.0.material.cost');
 
         $this->assertCount(1, $response->json('data'));
-        $this->assertNull($response->json('data.0.material'));
+        $this->assertSame($this->materialOne->id, $response->json('data.0.material.id'));
+        $this->assertSame('Vinyl Roll', $response->json('data.0.material.name'));
+        $this->assertSame('m2', $response->json('data.0.material.unit'));
     }
 
     public function test_queue_marks_a_failed_order_without_waste_as_has_waste_false(): void
@@ -642,6 +705,136 @@ class ProductionApiTest extends TestCase
         $this->assertEquals(9, $descending);
     }
 
+    public function test_main_m2_material_deducts_area_times_quantity_divided_by_yield(): void
+    {
+        $product = $this->product('Yield Banner', 'm2');
+        $product->materials()->sync([$this->materialOne->id => ['yield_quantity' => '2.0000']]);
+
+        $order = $this->order($this->invoiceOne(), 0, [
+            'product_id' => $product->id,
+            'material_id' => $this->materialOne->id,
+            'area' => 2,
+            'quantity' => 3,
+        ]);
+
+        $this->startOrder($order)->assertOk();
+
+        $this->assertSame(7.0, $this->stock($this->materialOne));
+        $this->assertEquals(3, (float) StockLedger::query()
+            ->where('material_id', $this->materialOne->id)
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage')
+            ->value('used_stock'));
+    }
+
+    public function test_pcs_product_with_m2_material_deducts_quantity_divided_by_yield(): void
+    {
+        $product = $this->product('Yield X Banner', 'pcs');
+        $product->materials()->sync([$this->materialOne->id => ['yield_quantity' => '2.0000']]);
+
+        $order = $this->order($this->invoiceOne(), 0, [
+            'product_id' => $product->id,
+            'material_id' => $this->materialOne->id,
+            'area' => 0,
+            'quantity' => 2,
+        ]);
+
+        $this->startOrder($order)->assertOk();
+
+        $this->assertSame(9.0, $this->stock($this->materialOne));
+        $this->assertEquals(1, (float) StockLedger::query()
+            ->where('material_id', $this->materialOne->id)
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage')
+            ->value('used_stock'));
+    }
+
+    public function test_non_positive_yield_falls_back_to_one(): void
+    {
+        $product = $this->product('Zero Yield Banner', 'm2');
+        $product->materials()->sync([$this->materialOne->id => ['yield_quantity' => '0']]);
+
+        $order = $this->order($this->invoiceOne(), 0, [
+            'product_id' => $product->id,
+            'material_id' => $this->materialOne->id,
+            'area' => 2,
+            'quantity' => 1,
+        ]);
+
+        $this->startOrder($order)->assertOk();
+
+        $this->assertSame(8.0, $this->stock($this->materialOne));
+    }
+
+    public function test_production_responses_have_no_design_fee(): void
+    {
+        $queue = $this->actingAs($this->production)
+            ->getJson('/api/v1/production/queue')
+            ->assertOk();
+
+        foreach ($queue->json('data') as $row) {
+            $this->assertArrayNotHasKey('design_fee', $row);
+            $this->assertArrayNotHasKey('design_fee', $row['invoice'] ?? []);
+        }
+
+        $order = $this->order($this->invoiceOne(), 0, [
+            'material_id' => null,
+            'quantity' => 1,
+        ]);
+
+        $started = $this->startOrder($order)->assertOk();
+
+        $this->assertArrayNotHasKey('design_fee', $started->json('order'));
+    }
+
+    private function product(string $name, string $sellingUnit): Product
+    {
+        return Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => $name,
+            'selling_unit' => $sellingUnit,
+            'product_category_id' => $this->materialOne->product_category_id,
+        ]);
+    }
+
+    private function invoiceOne(): Invoice
+    {
+        return Invoice::query()->where('invoice_number', 'INV-B1-001')->firstOrFail();
+    }
+
+    private function startOrder(Order $order): TestResponse
+    {
+        return $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/start");
+    }
+
+    private function stock(Material $material): float
+    {
+        return (float) $material->stocks()
+            ->where('branch_id', $this->branchOne->id)
+            ->value('current_stock');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function queueOrderIds(Branch $branch): array
+    {
+        return Order::query()
+            ->whereHas('invoice', fn ($query) => $query->where('branch_id', $branch->id))
+            ->whereIn('status', [0, 1, 3])
+            ->pluck('id')
+            ->all();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function queueIds(TestResponse $response): array
+    {
+        return collect($response->json('data'))->pluck('id')->values()->all();
+    }
+
     private function assertMoneyFree(mixed $payload): void
     {
         if (! is_array($payload)) {
@@ -681,9 +874,12 @@ class ProductionApiTest extends TestCase
         ]);
     }
 
-    private function order(Invoice $invoice, int $status): Order
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    private function order(Invoice $invoice, int $status, array $overrides = []): Order
     {
-        return Order::create([
+        return Order::create(array_merge([
             'invoice_id' => $invoice->id,
             'file_name' => 'job-'.$status.'.pdf',
             'notes' => 'Production job',
@@ -699,6 +895,6 @@ class ProductionApiTest extends TestCase
             'is_manual_price' => false,
             'requires_design' => false,
             'design_status' => 2,
-        ]);
+        ], $overrides));
     }
 }

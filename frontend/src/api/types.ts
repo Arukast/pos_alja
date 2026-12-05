@@ -93,6 +93,8 @@ export interface Attribute {
     branch_id: string | null;
     branch: { id: string; name: string } | null;
     material_id: string | null;
+    pricing_unit: string;
+    material_usage_per_unit?: string | null;
 }
 
 export interface Product {
@@ -106,8 +108,9 @@ export interface Product {
     is_active: boolean;
     deleted_at?: string | null;
     category: { id: string; name: string; is_active: boolean } | null;
-    materials: Array<{ id: string; name: string }>;
+    materials: Array<{ id: string; name: string; yield_quantity: string }>;
     material_ids: string[];
+    material_yields?: Array<{ material_id: string; yield_quantity: string }>;
     requires_material: boolean;
     requires_design: boolean;
     uses_attributes: boolean;
@@ -118,8 +121,16 @@ export interface Product {
         name: string;
         type: string;
         type_name: string;
+        pricing_unit: string;
+        pricing_unit_override?: string | null;
+        material_usage_per_unit_override?: string | null;
     }>;
     attribute_ids: string[];
+    attribute_overrides?: Array<{
+        attribute_id: string;
+        pricing_unit: string | null;
+        material_usage_per_unit: string | null;
+    }>;
     tiers?: Array<{ id: string; min_qty: number; discount_percent: string }>;
 }
 
@@ -209,12 +220,29 @@ export interface Purchase {
     created_at: string;
 }
 
+export interface OrderPricingBreakdown {
+    base_amount: string;
+    /** Present on new breakdowns; older stored breakdowns omit it. */
+    design_fee?: string;
+    attributes: Array<{
+        id: string;
+        name: string;
+        quantity: number;
+        amount: string;
+        /** Present on new breakdowns; older stored breakdowns omit both. */
+        pricing_unit?: string;
+        multiplier?: number;
+    }>;
+    line_total: string;
+}
+
 export interface Order {
     id: string;
     product_id: string | null;
     product?: string | null;
     material_id: string | null;
     material: string | null;
+    selling_unit?: string | null;
     customer_type: string;
     quantity_discount_percent?: string;
     discount_amount?: string;
@@ -225,15 +253,21 @@ export interface Order {
     length: string | null;
     quantity: string;
     selected_attributes: string[];
+    attribute_names?: string[];
     attribute_quantities?: Record<string, number>;
+    pricing_breakdown?: OrderPricingBreakdown | null;
     unit_price?: string;
     subtotal?: string;
     cost?: string;
     profit?: string;
     ordered_at: string;
+    designer_id: string | null;
+    designer?: { id: string; name: string } | null;
     status: number;
     pickup_status: number;
     requires_design: boolean;
+    design_mode: 'file_ready' | 'design_service';
+    design_fee?: string;
     design_status: number;
     design_approved_at: string | null;
     priority: number;
@@ -243,9 +277,12 @@ export interface Order {
 export interface Payment {
     id: string;
     amount: string;
+    cash_received: string | null;
+    change_amount: string | null;
     payment_method: string;
     type: string;
     cashier_name: string;
+    cashier_id?: string | null;
     created_at: string;
 }
 
@@ -294,6 +331,7 @@ export interface Expense {
     category: string;
     payment_method: string;
     voided_at: string | null;
+    voided_by: { id: string; name: string } | null;
     void_reason: string | null;
 }
 
@@ -335,7 +373,11 @@ export interface DesignQueueItem {
     ordered_at: string;
     deadline: string | null;
     priority: number;
+    invoice_status: number | null;
     design_status: number;
+    designer?: { id: string; name: string } | null;
+    designer_id: string | null;
+    invoice_designer?: { id: string; name: string } | null;
 }
 
 export interface Waste {
@@ -443,7 +485,8 @@ export interface OwnerDashboard {
     role: 'owner';
     period: DashboardPeriod;
     finance: {
-        gross_revenue: string;
+        revenue: string;
+        cash_collected: string;
         total_cost: string;
         net_profit: string;
         expenses: string;
@@ -458,7 +501,8 @@ export interface ManagerDashboard {
     role: 'manager';
     period: DashboardPeriod;
     finance: {
-        gross_revenue: string;
+        revenue: string;
+        cash_collected: string;
         expenses: string;
         receivables: string;
     };
@@ -550,7 +594,8 @@ export interface BaseCostReport {
 
 export interface NetProfitReport {
     net_profit: string;
-    gross_revenue: string;
+    revenue: string;
+    cash_collected: string;
     total_hpp: string;
     expenses_total: string;
     margin_rate: number;

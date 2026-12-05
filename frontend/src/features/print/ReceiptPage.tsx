@@ -2,12 +2,27 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router';
 
 import { api } from '../../api/queries';
-import { PrintHeader } from '../../components/PrintHeader';
 import { Button } from '../../components/ui/Button';
 import { Spinner } from '../../components/ui/Spinner';
-import { formatDate } from '../../lib/dates';
-import { paymentMethodLabel } from '../../lib/labels';
+import { formatDateTime } from '../../lib/dates';
+import { paymentMethodLabel, paymentTypeLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
+import {
+    attributeLine,
+    attributePriceRows,
+    basePriceRow,
+    billingLine,
+    designFeeRow,
+    downPaymentLabel,
+    latestPayment,
+    materialLine,
+    pelunasanAmount,
+    receiptStatusLabel,
+    receiptTotals,
+    sameFormattedTime,
+    showInputter,
+    tenderedAndChange,
+} from '../../lib/receipt';
 
 export function ReceiptPage() {
     const { id = '' } = useParams();
@@ -35,13 +50,9 @@ export function ReceiptPage() {
     }
 
     const orders = invoice.orders ?? [];
-    const showLineTotals = orders.some((order) => order.subtotal != null);
-    const payments = [...(invoice.payments ?? [])].sort((a, b) =>
-        a.created_at.localeCompare(b.created_at)
-    );
-    const paid = payments.reduce((total, payment) => total + Number(payment.amount), 0);
-    const hasDiscount = Number(invoice.discount) > 0;
-    const subtotal = Math.round((Number(invoice.grand_total) + Number(invoice.discount)) * 100) / 100;
+    const totals = receiptTotals(invoice);
+    const payment = latestPayment(invoice);
+    const tendered = tenderedAndChange(invoice);
 
     return (
         <main className="print-backdrop min-h-screen p-4 text-white sm:p-6 print:min-h-0 print:p-0">
@@ -56,107 +67,166 @@ export function ReceiptPage() {
             <article className="mx-auto w-[80mm] break-words bg-white p-4 text-[11px] leading-snug text-black shadow-2xl print:shadow-none">
                 <style>{`@media print { .no-print { display: none !important; } @page { size: 80mm auto; margin: 0; } }`}</style>
                 <header className="text-center">
-                    <PrintHeader className="justify-center" />
+                    <img
+                        src="/images/logo-alja-print.png"
+                        alt="Alja Digital Printing"
+                        className="mx-auto w-[55mm]"
+                    />
                     {invoice.branch?.name ? <p className="mt-1">{invoice.branch.name}</p> : null}
+                    {invoice.branch?.address ? <p>{invoice.branch.address}</p> : null}
                     {invoice.branch?.phone ? <p>{invoice.branch.phone}</p> : null}
                 </header>
 
                 <div className="my-2 border-y border-dashed border-black py-1.5">
                     <p>Invoice: {invoice.invoice_number}</p>
-                    <p>Tanggal: {formatDate(invoice.created_date)}</p>
+                    <p>Tgl. Pesan: {formatDateTime(invoice.created_date)}</p>
                     <p>Pelanggan: {invoice.customer?.name ?? '-'}</p>
                 </div>
 
-                <table className="w-full table-fixed border-collapse">
-                    <thead>
-                        <tr className="border-b border-black text-left">
-                            <th className="py-0.5">Item</th>
-                            <th className="w-7 py-0.5 text-right">Jml</th>
-                            {showLineTotals ? <th className="w-[84px] py-0.5 text-right">Total</th> : null}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {orders.length === 0 ? (
-                            <tr>
-                                <td colSpan={showLineTotals ? 3 : 2} className="py-1 text-center">
-                                    Belum ada item.
-                                </td>
-                            </tr>
-                        ) : (
-                            orders.map((order) => (
-                                <tr key={order.id} className="align-top">
-                                    <td className="py-0.5 pr-1">{order.file_name ?? 'Item'}</td>
-                                    <td className="py-0.5 text-right whitespace-nowrap tabular-nums">
-                                        {order.quantity}
-                                    </td>
-                                    {showLineTotals ? (
-                                        <td className="py-0.5 text-right whitespace-nowrap tabular-nums">
-                                            {order.subtotal == null ? '-' : formatMoney(order.subtotal)}
-                                        </td>
-                                    ) : null}
-                                </tr>
-                            ))
-                        )}
-                    </tbody>
-                </table>
+                {invoice.status === 3 ? (
+                    <p
+                        data-testid="cancelled-banner"
+                        className="my-2 border-2 border-black py-2 text-center text-base font-bold tracking-[0.2em]"
+                    >
+                        DIBATALKAN
+                    </p>
+                ) : null}
+
+                <section>
+                    <p className="font-semibold">ITEM</p>
+                    {orders.length === 0 ? (
+                        <p className="py-1 text-center">Belum ada item.</p>
+                    ) : (
+                        <ul className="space-y-2">
+                            {orders.map((order) => {
+                                const primary = order.product ?? order.material ?? 'Item';
+                                const material = materialLine(order, Boolean(order.product));
+                                const attributes = attributeLine(order);
+                                const baseRow = basePriceRow(order);
+                                const attributeRows = attributePriceRows(order);
+                                const designFee = designFeeRow(order);
+                                const billing = billingLine(order);
+
+                                return (
+                                    <li key={order.id} className="break-words">
+                                        <p className="font-semibold">{primary}</p>
+                                        {material ? <p>{material}</p> : null}
+                                        {baseRow ? (
+                                            <p className="flex justify-between gap-2 tabular-nums">
+                                                <span>{baseRow.label}</span>
+                                                <span className="text-right whitespace-nowrap">{baseRow.amount}</span>
+                                            </p>
+                                        ) : null}
+                                        {attributeRows.map((row, index) => (
+                                            <p
+                                                key={`${row.label}-${index}`}
+                                                className="flex justify-between gap-2 tabular-nums"
+                                            >
+                                                <span>{row.label}</span>
+                                                <span className="text-right whitespace-nowrap">{row.amount}</span>
+                                            </p>
+                                        ))}
+                                        {attributeRows.length === 0 && attributes ? <p>{attributes}</p> : null}
+                                        {designFee ? (
+                                            <p className="flex justify-between gap-2 tabular-nums">
+                                                <span>{designFee.label}</span>
+                                                <span className="text-right whitespace-nowrap">
+                                                    {designFee.amount}
+                                                </span>
+                                            </p>
+                                        ) : null}
+                                        {order.notes ? <p>Catatan: {order.notes}</p> : null}
+                                        {billing !== null ? (
+                                            <p className="flex justify-between gap-2 tabular-nums">
+                                                <span>{billing}</span>
+                                                <span className="text-right whitespace-nowrap">
+                                                    {formatMoney(order.subtotal ?? '0')}
+                                                </span>
+                                            </p>
+                                        ) : null}
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    )}
+                </section>
 
                 <div className="mt-2 space-y-0.5 border-t border-dashed border-black pt-2">
-                    {hasDiscount ? (
-                        <>
-                            <p className="flex justify-between gap-2">
-                                <span>Subtotal</span>
-                                <span className="text-right tabular-nums">{formatMoney(subtotal)}</span>
-                            </p>
-                            <p className="flex justify-between gap-2">
-                                <span>Diskon</span>
-                                <span className="text-right tabular-nums">{formatMoney(invoice.discount)}</span>
-                            </p>
-                        </>
+                    {Number(invoice.discount) > 0 ? (
+                        <p className="flex justify-between gap-2">
+                            <span>Harga Jual</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">{totals.hargaJual}</span>
+                        </p>
+                    ) : null}
+                    {Number(invoice.discount) > 0 ? (
+                        <p className="flex justify-between gap-2">
+                            <span>Diskon</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">{totals.diskon}</span>
+                        </p>
                     ) : null}
                     <p className="flex justify-between gap-2">
-                        <span>Total</span>
-                        <span className="text-right tabular-nums">{formatMoney(invoice.grand_total)}</span>
+                        <span>TOTAL</span>
+                        <span className="text-right whitespace-nowrap tabular-nums">{totals.total}</span>
                     </p>
-                    <p className="flex justify-between gap-2">
-                        <span>Dibayar</span>
-                        <span className="text-right tabular-nums">{formatMoney(paid)}</span>
-                    </p>
-                    <p className="flex justify-between gap-2 border-t border-dashed border-black pt-1 font-bold">
-                        <span>Sisa Tagihan</span>
-                        <span className="text-right tabular-nums">
-                            {formatMoney(invoice.accounts_receivable)}
-                        </span>
-                    </p>
+                    {Number(invoice.dp_amount) > 0 ? (
+                        <p className="flex justify-between gap-2">
+                            <span>{downPaymentLabel(invoice)}</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">{totals.dp}</span>
+                        </p>
+                    ) : null}
+                    {Number(invoice.dp_amount) > 0 && Number(invoice.accounts_receivable) === 0 ? (
+                        <p className="flex justify-between gap-2">
+                            <span>Pelunasan</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">
+                                {pelunasanAmount(invoice)}
+                            </span>
+                        </p>
+                    ) : null}
+                    {Number(invoice.accounts_receivable) > 0 && invoice.status !== 3 ? (
+                        <p className="flex justify-between gap-2">
+                            <span>Sisa</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">{totals.sisa}</span>
+                        </p>
+                    ) : null}
+                    {tendered?.change != null && payment?.change_amount != null && Number(payment.change_amount) > 0 ? (
+                        <p className="flex justify-between gap-2">
+                            <span>Kembali</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">{tendered.change}</span>
+                        </p>
+                    ) : null}
                 </div>
 
                 <div className="mt-2 border-t border-dashed border-black pt-2">
-                    <p className="font-semibold">Pembayaran</p>
-                    {payments.length === 0 ? (
+                    {payment ? (
+                        <>
+                            <p>
+                                Pembayaran: {paymentMethodLabel(payment.payment_method)} -{' '}
+                                {paymentTypeLabel(payment.type)}
+                            </p>
+                            <p>Kasir: {payment.cashier_name}</p>
+                            {!sameFormattedTime(invoice.created_date, payment.created_at) ? (
+                                <p>Waktu Bayar: {formatDateTime(payment.created_at)}</p>
+                            ) : null}
+                        </>
+                    ) : invoice.status !== 3 ? (
                         <p>Belum ada pembayaran.</p>
-                    ) : (
-                        <ul className="space-y-0.5">
-                            {payments.map((payment) => (
-                                <li key={payment.id} className="flex justify-between gap-2">
-                                    <span>
-                                        <span className="font-semibold">
-                                            {payment.type === 'down_payment' ? 'DP' : 'Pelunasan'}
-                                        </span>{' '}
-                                        · {paymentMethodLabel(payment.payment_method)}
-                                    </span>
-                                    <span className="text-right whitespace-nowrap tabular-nums">
-                                        {formatMoney(payment.amount)}
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
+                    ) : null}
+                    {showInputter(invoice, payment) && invoice.designer?.name ? (
+                        <p>Diinput oleh: {invoice.designer.name}</p>
+                    ) : null}
                 </div>
 
                 <footer className="mt-3 border-t border-dashed border-black pt-2 text-center">
-                    <p className="font-semibold">
-                        Status:{' '}
-                        {invoice.status === 2 ? 'LUNAS' : invoice.status === 1 ? 'DP' : 'BELUM DIBAYAR'}
-                    </p>
+                    <p className="font-semibold">Status: {receiptStatusLabel(invoice.status)}</p>
+                    <div className="mt-1 text-left">
+                        <p className="font-semibold">Syarat &amp; Ketentuan:</p>
+                        <p>1. Pesanan ACC &amp; DP tidak dapat dibatalkan.</p>
+                        <p>2. Kesalahan desain/ketik pada file siap cetak di luar tanggung jawab kami.</p>
+                        <p>3. Toleransi perbedaan warna layar &amp; cetak.</p>
+                        <p>4. Komplain maks. 1x24 jam setelah ambil.</p>
+                        <p>5. Batas simpan barang maks. 30 hari.</p>
+                        <p>6. Wajib tunjukkan nota saat pengambilan.</p>
+                    </div>
                     <p className="mt-1">Terima kasih atas pesanan Anda.</p>
                 </footer>
             </article>

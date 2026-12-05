@@ -14,9 +14,20 @@ import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
-import { formatDate } from '../../lib/dates';
+import { formatDate, formatDateTime } from '../../lib/dates';
 import { paymentMethodLabel, paymentTypeLabel } from '../../lib/labels';
 import { formatMoney, formatQuantity, quantityDiscountLabel } from '../../lib/money';
+import {
+    attributeLabelsWithCounts,
+    attributePriceRows,
+    basePriceRow,
+    designFeeRow,
+    latestPayment,
+    modalDimensionLabel,
+    pelunasanAmount,
+    receiptTotals,
+    sortedPayments,
+} from '../../lib/receipt';
 import { selectedAttributeNames } from './attributeOptions';
 import { designSummary } from './designSummary';
 import { editEligibility } from './editEligibility';
@@ -25,7 +36,7 @@ import { editEligibility } from './editEligibility';
  * Halaman daftar pesanan dan invoice cabang untuk peran desainer (FR8 / PB-02).
  *
  * Menyediakan pencarian berdasarkan nomor invoice/pelanggan, penyaringan status pembayaran,
- * pratinjau detail item pesanan beserta harga jual, serta tautan cetak tiket dan nota.
+ * pratinjau detail item pesanan beserta harga jual, serta tautan cetak tiket.
  */
 export function DesignerOrdersPage() {
     const navigate = useNavigate();
@@ -87,9 +98,9 @@ export function DesignerOrdersPage() {
             </button>
             <Link
                 className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                to={`/orders/${invoice.id}/receipt`}
+                to={`/orders/${invoice.id}/ticket`}
             >
-                Nota
+                Tiket
             </Link>
         </>
     );
@@ -199,6 +210,9 @@ export function DesignerOrdersPage() {
     const handleStatusChange = (value: string) => setStatusFilter(value);
 
     const detail = detailQuery.data?.invoice;
+    const totals = detail ? receiptTotals(detail) : null;
+    const payments = detail ? sortedPayments(detail) : [];
+    const payment = detail ? latestPayment(detail) : null;
 
     return (
         <div className="space-y-6">
@@ -260,9 +274,9 @@ export function DesignerOrdersPage() {
                             <>
                                 <Link
                                     className="border-light-muted bg-light-surface text-light-text hover:bg-light-surface-2 dark:bg-surface-600 dark:hover:bg-surface-500 inline-flex h-10 items-center rounded-xl border px-4 text-sm font-semibold dark:text-gray-100"
-                                    to={`/orders/${detail.id}/receipt`}
+                                    to={`/orders/${detail.id}/ticket`}
                                 >
-                                    Cetak Nota
+                                    Cetak Tiket
                                 </Link>
                             </>
                         ) : null}
@@ -302,10 +316,12 @@ export function DesignerOrdersPage() {
                                     {detail.created_date ? formatDate(detail.created_date) : '-'}
                                 </dd>
                             </div>
-                            <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Desainer</dt>
-                                <dd className="font-medium">{detail.designer?.name ?? '-'}</dd>
-                            </div>
+                            {detail.designer?.name ? (
+                                <div>
+                                    <dt className="text-light-muted text-xs dark:text-gray-400">Diinput oleh</dt>
+                                    <dd className="font-medium">{detail.designer.name}</dd>
+                                </div>
+                            ) : null}
                             <div>
                                 <dt className="text-light-muted text-xs dark:text-gray-400">Tenggat</dt>
                                 <dd className="font-medium">{formatDate(detail.deadline ?? '-')}</dd>
@@ -316,46 +332,94 @@ export function DesignerOrdersPage() {
                                     {detail.source === 1 ? 'Online' : 'Offline'}
                                 </dd>
                             </div>
-                            <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Status</dt>
-                                <dd className="mt-0.5 flex flex-wrap gap-2">
-                                    <InvoiceStatusBadge status={detail.status} />
-                                    <PickupStatusBadge status={detail.pickup_status} />
-                                </dd>
-                            </div>
                         </dl>
 
-                        {/* The shared Table sets min-w-full; the important flag lets the scroll region keep columns readable. */}
-                        <Table ariaLabel="Item pesanan" className="min-w-[36rem]!">
+                        <Table ariaLabel="Item pesanan">
                             <TableHead>
                                 <TableRow>
                                     <TableHeaderCell>Item</TableHeaderCell>
-                                    <TableHeaderCell>Status</TableHeaderCell>
                                     <TableHeaderCell className="text-right">Jml</TableHeaderCell>
-                                    <TableHeaderCell className="text-right">Harga satuan</TableHeaderCell>
                                     <TableHeaderCell className="text-right">Subtotal</TableHeaderCell>
                                 </TableRow>
                             </TableHead>
                             <TableBody>
                                 {(detail.orders ?? []).length === 0 ? (
-                                    <TableEmpty colSpan={5}>Belum ada item.</TableEmpty>
+                                    <TableEmpty colSpan={3}>Belum ada item.</TableEmpty>
                                 ) : (
                                     (detail.orders ?? []).map((order) => {
-                                        const dimensions = order.length != null && order.width != null
-                                            ? `${formatQuantity(order.length)} x ${formatQuantity(order.width)}`
-                                            : formatQuantity(order.area);
+                                        const primary = order.product ?? 'Item';
+                                        const baseRow = basePriceRow(order);
+                                        const attributeRows = attributePriceRows(order);
+                                        const designFee = designFeeRow(order);
                                         const attributeNames = selectedAttributeNames(
                                             optionsQuery.data?.attributes ?? [],
                                             order.selected_attributes ?? []
                                         );
+                                        const spec = [
+                                            order.material,
+                                            ...(attributeRows.length > 0
+                                                ? []
+                                                : attributeLabelsWithCounts(
+                                                    attributeNames,
+                                                    order.selected_attributes ?? [],
+                                                    order.attribute_quantities ?? {}
+                                                )),
+                                        ]
+                                            .filter(Boolean)
+                                            .join(' | ');
+                                        const dimensions = modalDimensionLabel(order);
 
                                         return (
                                             <TableRow key={order.id}>
                                                 <TableCell className="[overflow-wrap:anywhere]">
-                                                    <p className="font-medium">{order.file_name ?? 'Item'}</p>
-                                                    {order.product || order.material ? (
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <span className="font-medium">{primary}</span>
+                                                        <OrderStatusBadge status={order.status} />
+                                                    </div>
+                                                    {order.file_name ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                            {[order.product, order.material].filter(Boolean).join(' · ')}
+                                                            {order.file_name}
+                                                        </p>
+                                                    ) : null}
+                                                    {order.unit_price != null ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {`${formatQuantity(order.quantity)} x ${formatMoney(order.unit_price)}`}
+                                                        </p>
+                                                    ) : null}
+                                                    {spec ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {spec}
+                                                        </p>
+                                                    ) : null}
+                                                    {dimensions ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            {dimensions}
+                                                        </p>
+                                                    ) : null}
+                                                    {baseRow ? (
+                                                        <p className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400">
+                                                            <span>{baseRow.label}</span>
+                                                            <span className="text-right whitespace-nowrap">{baseRow.amount}</span>
+                                                        </p>
+                                                    ) : null}
+                                                    {attributeRows.map((row, index) => (
+                                                        <p
+                                                            key={`${row.label}-${index}`}
+                                                            className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"
+                                                        >
+                                                            <span>{row.label}</span>
+                                                            <span className="text-right whitespace-nowrap">{row.amount}</span>
+                                                        </p>
+                                                    ))}
+                                                    {designFee ? (
+                                                        <p className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400">
+                                                            <span>{designFee.label}</span>
+                                                            <span className="text-right whitespace-nowrap">{designFee.amount}</span>
+                                                        </p>
+                                                    ) : null}
+                                                    {order.requires_design && order.designer?.name ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            Desainer: {order.designer.name}
                                                         </p>
                                                     ) : null}
                                                     {quantityDiscountLabel(order.quantity_discount_percent) ? (
@@ -363,28 +427,14 @@ export function DesignerOrdersPage() {
                                                             {quantityDiscountLabel(order.quantity_discount_percent)}
                                                         </p>
                                                     ) : null}
-                                                    <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                        {dimensions}
-                                                    </p>
-                                                    {attributeNames.length > 0 ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                            {attributeNames.join(', ')}
-                                                        </p>
-                                                    ) : null}
                                                     {order.notes ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                            {order.notes}
+                                                            Catatan: {order.notes}
                                                         </p>
                                                     ) : null}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <OrderStatusBadge status={order.status} />
                                                 </TableCell>
                                                 <TableCell className="text-right whitespace-nowrap tabular-nums">
                                                     {formatQuantity(order.quantity)}
-                                                </TableCell>
-                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                    {order.unit_price != null ? formatMoney(order.unit_price) : '-'}
                                                 </TableCell>
                                                 <TableCell className="text-right whitespace-nowrap tabular-nums">
                                                     {order.subtotal != null ? formatMoney(order.subtotal) : '-'}
@@ -396,52 +446,58 @@ export function DesignerOrdersPage() {
                             </TableBody>
                         </Table>
 
-                        <Table ariaLabel="Pembayaran">
-                            <TableHead>
-                                <TableRow>
-                                    <TableHeaderCell>Jumlah</TableHeaderCell>
-                                    <TableHeaderCell>Metode</TableHeaderCell>
-                                    <TableHeaderCell>Jenis</TableHeaderCell>
-                                    <TableHeaderCell>Kasir</TableHeaderCell>
-                                    <TableHeaderCell>Waktu</TableHeaderCell>
-                                </TableRow>
-                            </TableHead>
-                            <TableBody>
-                                {(detail.payments ?? []).length === 0 ? (
-                                    <TableEmpty colSpan={5}>Belum ada pembayaran.</TableEmpty>
-                                ) : (
-                                    (detail.payments ?? []).map((payment) => (
-                                        <TableRow key={payment.id}>
-                                            <TableCell className="whitespace-nowrap tabular-nums">
-                                                {formatMoney(payment.amount)}
-                                            </TableCell>
-                                            <TableCell>{paymentMethodLabel(payment.payment_method || '-')}</TableCell>
-                                            <TableCell>{paymentTypeLabel(payment.type)}</TableCell>
-                                            <TableCell>{payment.cashier_name || '-'}</TableCell>
-                                            <TableCell className="whitespace-nowrap">
-                                                {payment.created_at ? formatDate(payment.created_at) : '-'}
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
-                                )}
-                            </TableBody>
-                        </Table>
+                        <div className="border-light-border dark:border-surface-300 space-y-0.5 border-t pt-3 text-sm">
+                            {totals ? (
+                                <>
+                                    {([
+                                        ['Harga Jual', totals.hargaJual],
+                                        ['Diskon', totals.diskon],
+                                        ['Total', totals.total],
+                                        ['DP', totals.dp],
+                                        ...(Number(detail.dp_amount) > 0
+                                            && Number(detail.accounts_receivable) === 0
+                                            ? [['Pelunasan', pelunasanAmount(detail)] as [string, string]]
+                                            : []),
+                                        ['Sisa', totals.sisa],
+                                    ] as Array<[string, string]>).map(([label, value]) => (
+                                        <p key={label} className="flex justify-between gap-2">
+                                            <span>{label}</span>
+                                            <span className="text-right font-semibold whitespace-nowrap tabular-nums">{value}</span>
+                                        </p>
+                                    ))}
+                                </>
+                            ) : null}
+                        </div>
 
-                        <div className="border-light-border dark:border-surface-300 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                                <span className="text-light-muted-strong dark:text-gray-400">
-                                    Diskon: {formatMoney(detail.discount)}
-                                </span>
-                                <span className="text-light-muted-strong dark:text-gray-400">
-                                    DP: {formatMoney(detail.dp_amount)}
-                                </span>
-                                <span className="text-light-muted-strong dark:text-gray-400">
-                                    Sisa tagihan: {formatMoney(detail.accounts_receivable)}
-                                </span>
-                            </div>
-                            <span className="text-base font-bold tabular-nums">
-                                Total: {formatMoney(detail.grand_total)}
-                            </span>
+                        <div className="border-light-border dark:border-surface-300 space-y-2 border-t pt-3 text-sm">
+                            {payments.length === 0 ? (
+                                <p>Belum ada pembayaran.</p>
+                            ) : (
+                                <>
+                                    {payment ? (
+                                        <p className="text-light-muted-strong dark:text-gray-400">
+                                            {`Pembayaran: ${paymentMethodLabel(payment.payment_method)} · ${paymentTypeLabel(payment.type)} · ${formatMoney(payment.amount)} · ${payment.cashier_name || '-'} · ${payment.created_at ? formatDateTime(payment.created_at) : '-'}`}
+                                        </p>
+                                    ) : null}
+                                    {payments.length > 1 ? (
+                                        <details className="border-light-border dark:border-surface-300 rounded-lg border px-3 py-2">
+                                            <summary className="cursor-pointer font-medium">Riwayat pembayaran ({payments.length})</summary>
+                                            <ul className="text-light-muted-strong mt-2 space-y-1 dark:text-gray-400">
+                                                {payments.filter((item) => item.id !== payment?.id).map((item) => (
+                                                    <li key={item.id}>
+                                                        {`${paymentMethodLabel(item.payment_method)} · ${paymentTypeLabel(item.type)} · ${formatMoney(item.amount)} · ${item.cashier_name || '-'} · ${item.created_at ? formatDateTime(item.created_at) : '-'}`}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </details>
+                                    ) : null}
+                                </>
+                            )}
+                        </div>
+
+                        <div className="border-light-border dark:border-surface-300 flex flex-wrap items-center gap-2 border-t pt-3">
+                            <InvoiceStatusBadge status={detail.status} />
+                            <PickupStatusBadge status={detail.pickup_status} />
                         </div>
                     </div>
                 )}

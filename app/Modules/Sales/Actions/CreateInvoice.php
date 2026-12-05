@@ -81,6 +81,13 @@ final class CreateInvoice
 
             foreach ($data['items'] as $index => $item) {
                 $product = Product::query()->with(['category'])->findOrFail($item['product_id']);
+
+                if ($product->branch_id !== $branchId) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.product_id" => 'Produk tidak tersedia di cabang ini.',
+                    ]);
+                }
+
                 $materialId = $item['material_id'] ?? null;
 
                 if ($materialId !== null) {
@@ -166,6 +173,22 @@ final class CreateInvoice
                     ]);
                 }
 
+                $designMode = is_string($item['design_mode'] ?? null)
+                    ? $item['design_mode']
+                    : ((bool) $product->requires_design ? 'design_service' : 'file_ready');
+
+                if (! in_array($designMode, ['file_ready', 'design_service'], true)) {
+                    $designMode = (bool) $product->requires_design ? 'design_service' : 'file_ready';
+                }
+
+                // A file-ready line never charges a design fee.
+                $designFee = $designMode === 'design_service'
+                    ? round(max(0.0, (float) ($item['design_fee'] ?? 0)), 2)
+                    : 0.0;
+
+                $lineSubtotal = round((float) $quote['subtotal'] + $designFee, 2);
+                $lineProfit = round($lineSubtotal - (float) $quote['cost'], 2);
+
                 $lines[] = [
                     'product_id' => $quote['product_id'],
                     'material_id' => $quote['material_id'],
@@ -182,17 +205,19 @@ final class CreateInvoice
                     'attribute_quantities' => $quantities,
                     'quantity' => $quote['quantity'],
                     'unit_price' => $quote['unit_price'],
-                    'subtotal' => $quote['subtotal'],
+                    'subtotal' => Decimal::money($lineSubtotal),
                     'cost' => $quote['cost'],
-                    'profit' => $quote['profit'],
+                    'profit' => Decimal::money($lineProfit),
                     'is_manual_price' => $isManual,
-                    'requires_design' => (bool) $product->requires_design,
-                    'design_status' => (bool) $product->requires_design ? 0 : 2,
+                    'design_mode' => $designMode,
+                    'design_fee' => Decimal::money($designFee),
+                    'requires_design' => $designMode === 'design_service',
+                    'design_status' => $designMode === 'design_service' ? 0 : 2,
                     'design_approved_at' => null,
                     'priority' => (int) ($item['priority'] ?? 1),
                 ];
 
-                $subtotal += (float) $quote['subtotal'];
+                $subtotal += $lineSubtotal;
                 $totalCost += (float) $quote['cost'];
             }
 
@@ -251,6 +276,7 @@ final class CreateInvoice
                     'quantity_discount_percent' => $line['quantity_discount_percent'],
                     'discount_amount' => $line['discount_amount'],
                     'operator_id' => null,
+                    'designer_id' => null,
                     'file_name' => $line['file_name'],
                     'notes' => $line['notes'],
                     'area' => $line['area'],
@@ -267,6 +293,8 @@ final class CreateInvoice
                     'status' => 0,
                     'pickup_status' => 0,
                     'is_manual_price' => $line['is_manual_price'],
+                    'design_mode' => $line['design_mode'],
+                    'design_fee' => $line['design_fee'],
                     'requires_design' => $line['requires_design'],
                     'design_status' => $line['design_status'],
                     'design_approved_at' => $line['design_approved_at'],

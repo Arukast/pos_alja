@@ -58,6 +58,10 @@ final class UpdateInvoiceItems
                 ->firstOrFail();
             $existingOrders = $lockedInvoice->orders()->with(['product', 'material'])->lockForUpdate()->get();
 
+            if ($designer->role === 'designer') {
+                $existingOrders->load('designer');
+            }
+
             // Invoice-wide allowance: any attribute already stored on this invoice may be kept.
             $invoiceAttributeIds = $existingOrders
                 ->flatMap(static fn (Order $order): array => is_array($order->selected_attributes)
@@ -77,6 +81,13 @@ final class UpdateInvoiceItems
                 static fn (Order $order): bool => $order->status !== 0
             )) {
                 throw new HttpException(409, 'Invoice lunas atau pesanan sudah masuk produksi.');
+            }
+
+            if ($existingOrders->contains(
+                static fn (Order $order): bool => $order->design_approved_at !== null
+                    || ((bool) $order->requires_design && (int) $order->design_status === 2)
+            )) {
+                throw new HttpException(409, 'Invoice tidak dapat diubah karena desain sudah disetujui pelanggan.');
             }
 
             if ($existingOrders->contains(
@@ -105,6 +116,14 @@ final class UpdateInvoiceItems
                     $material = Material::query()->withTrashed()->findOrFail($materialId);
                 }
 
+                $product = Product::query()->find($item['product_id']);
+
+                if (! $product instanceof Product || $product->branch_id !== $branchId) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.product_id" => 'Produk tidak tersedia di cabang ini.',
+                    ]);
+                }
+
                 $selectedAttributes = is_array($item['selected_attributes'] ?? null)
                     ? array_values($item['selected_attributes'])
                     : [];
@@ -131,13 +150,50 @@ final class UpdateInvoiceItems
                     : AttributeQuantities::normalize($storedQuantities, $selectedAttributes);
                 $existingQuantities = AttributeQuantities::normalize($storedQuantities, $selectedAttributes);
 
+                $storedDesignMode = $existingOrder instanceof Order
+                    ? (string) ($existingOrder->design_mode ?: 'design_service')
+                    : null;
+                $storedDesignFee = $existingOrder instanceof Order
+                    ? round((float) $existingOrder->design_fee, 2)
+                    : 0.0;
+
+                $designModeSupplied = is_string($item['design_mode'] ?? null) && $item['design_mode'] !== '';
+                $designFeeSupplied = array_key_exists('design_fee', $item)
+                    && $item['design_fee'] !== null
+                    && $item['design_fee'] !== '';
+
+                $suppliedDesignMode = $designModeSupplied ? $item['design_mode'] : $storedDesignMode;
+                $suppliedDesignFee = $designFeeSupplied
+                    ? round((float) $item['design_fee'], 2)
+                    : $storedDesignFee;
+
+                if ($suppliedDesignMode === 'file_ready') {
+                    $suppliedDesignFee = 0.0;
+                }
+
                 // C2: only a whole unchanged line is grandfathered; no client flag widens this.
                 $unchanged = $existingOrder instanceof Order
                     && strtolower($existingOrder->product_id ?? '') === strtolower((string) $item['product_id'])
                     && strtolower($existingOrder->material_id ?? '') === strtolower((string) ($item['material_id'] ?? ''))
                     && $this->normalizeAttributeSet($existingOrder->selected_attributes)
                         === $this->normalizeAttributeSet($selectedAttributes)
-                    && $existingQuantities === $quantities;
+                    && $existingQuantities === $quantities
+                    && $this->normalizeText($existingOrder->file_name) === $this->normalizeText($item['file_name'] ?? null)
+                    && $this->normalizeText($existingOrder->notes) === $this->normalizeText($item['notes'] ?? null)
+                    && (int) $existingOrder->priority === (array_key_exists('priority', $item) ? (int) $item['priority'] : (int) $existingOrder->priority)
+                    && $suppliedDesignMode === $storedDesignMode
+                    && $suppliedDesignFee === $storedDesignFee;
+
+                if (! $unchanged
+                    && $designer->role === 'designer'
+                    && $existingOrder instanceof Order
+                    && $existingOrder->designer_id !== null
+                    && $existingOrder->designer_id !== $designer->id) {
+                    throw new HttpException(
+                        409,
+                        'Desain sudah diambil oleh '.(optional($existingOrder->designer)->name ?? 'desainer lain').'.'
+                    );
+                }
 
                 if ($materialId !== null
                     && ! $this->availability->isAvailable($material, $branchId)
@@ -182,8 +238,30 @@ final class UpdateInvoiceItems
                     ]);
                 }
 
-                // The quote already validated the product; only a changed line needs its design flag.
-                $product = $unchanged ? null : Product::query()->findOrFail($item['product_id']);
+                if ($designModeSupplied) {
+                    $designMode = (string) $item['design_mode'];
+                } elseif ($unchanged) {
+                    $designMode = $storedDesignMode;
+                } else {
+                    $designMode = (bool) $product->requires_design ? 'design_service' : 'file_ready';
+                }
+
+                if (! in_array($designMode, ['file_ready', 'design_service'], true)) {
+                    $designMode = (bool) $product->requires_design ? 'design_service' : 'file_ready';
+                }
+
+                if ($designMode === 'file_ready') {
+                    $designFee = 0.0;
+                } elseif ($designFeeSupplied) {
+                    $designFee = round(max(0.0, (float) $item['design_fee']), 2);
+                } elseif ($unchanged) {
+                    $designFee = $storedDesignFee;
+                } else {
+                    $designFee = 0.0;
+                }
+
+                $lineSubtotal = round((float) $quote['subtotal'] + $designFee, 2);
+                $lineProfit = round($lineSubtotal - (float) $quote['cost'], 2);
 
                 $lines[] = [
                     'existing' => $existingOrder,
@@ -202,21 +280,24 @@ final class UpdateInvoiceItems
                     'attribute_quantities' => $quantities,
                     'quantity' => $quote['quantity'],
                     'unit_price' => $quote['unit_price'],
-                    'subtotal' => $quote['subtotal'],
+                    'subtotal' => Decimal::money($lineSubtotal),
                     'cost' => $quote['cost'],
-                    'profit' => $quote['profit'],
+                    'profit' => Decimal::money($lineProfit),
+                    'design_mode' => $designMode,
+                    'design_fee' => Decimal::money($designFee),
                     'requires_design' => $unchanged
                         ? (bool) $existingOrder->requires_design
-                        : (bool) $product?->requires_design,
+                        : $designMode === 'design_service',
                     'design_status' => $unchanged
                         ? (int) $existingOrder->design_status
-                        : ((bool) $product?->requires_design ? 0 : 2),
+                        : ($designMode === 'design_service' ? 0 : 2),
+                    'designer_id' => $unchanged ? $existingOrder->designer_id : null,
                     'design_approved_at' => $unchanged ? $existingOrder->design_approved_at : null,
                     'priority' => array_key_exists('priority', $item)
                         ? (int) $item['priority']
                         : ($unchanged ? (int) $existingOrder->priority : 1),
                 ];
-                $subtotal += (float) $quote['subtotal'];
+                $subtotal += $lineSubtotal;
                 $totalCost += (float) $quote['cost'];
             }
 
@@ -253,6 +334,19 @@ final class UpdateInvoiceItems
                     'attribute_quantities' => $order->attribute_quantities ?? [],
                 ])->all(),
             ];
+
+            if ($designer->role === 'designer') {
+                foreach ($existingOrders as $order) {
+                    if (! in_array($order->id, $retainedIds, true)
+                        && $order->designer_id !== null
+                        && $order->designer_id !== $designer->id) {
+                        throw new HttpException(
+                            409,
+                            'Desain sudah diambil oleh '.(optional($order->designer)->name ?? 'desainer lain').'.'
+                        );
+                    }
+                }
+            }
 
             foreach ($existingOrders as $existingOrder) {
                 if (! in_array($existingOrder->id, $retainedIds, true)) {
@@ -331,6 +425,8 @@ final class UpdateInvoiceItems
                             'length' => $order->length,
                             'selected_attributes' => $order->selected_attributes ?? [],
                             'attribute_quantities' => $order->attribute_quantities ?? [],
+                            'design_mode' => $order->design_mode,
+                            'design_fee' => Decimal::money($order->design_fee),
                         ])->all(),
                     ],
                 ],

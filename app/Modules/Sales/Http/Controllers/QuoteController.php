@@ -85,6 +85,7 @@ final class QuoteController extends Controller
                 'quantity_discount_percent' => Decimal::money($result['quantity_discount_percent']),
                 'discount_amount' => Decimal::money($result['discount_amount']),
                 'subtotal' => Decimal::money($result['subtotal']),
+                'charge_multiplier' => $result['charge_multiplier'],
             ],
         ]);
     }

@@ -212,6 +212,26 @@ class InventoryServiceTest extends TestCase
         ]);
     }
 
+    public function test_apply_movement_rounds_movement_quantity_before_writing_ledger_columns(): void
+    {
+        foreach ([
+            ['usage', 2.344, 'used_stock', 2.34, 7.66],
+            ['waste', 2.344, 'wasted_stock', 2.34, 7.66],
+            ['restock', 2.344, 'added_stock', 2.34, 12.34],
+            ['adjustment', 2.344, 'added_stock', 2.34, 12.34],
+        ] as [$type, $quantity, $column, $expectedMovement, $expectedRemaining]) {
+            $material = $this->material();
+            $this->seedStock($material, 10.0);
+
+            $this->inventoryService->applyMovement($material->id, $this->branchId, $type, $quantity);
+
+            $ledger = DB::table('stock_ledgers')->where('material_id', $material->id)->firstOrFail();
+            $this->assertSame($expectedMovement, (float) $ledger->{$column});
+            $this->assertSame($expectedRemaining, (float) $ledger->remaining_stock);
+            $this->assertSame($expectedRemaining, (float) $this->stockRow($material)->current_stock);
+        }
+    }
+
     public function test_adjustment_absolute_sets_target_and_writes_signed_delta(): void
     {
         $material = $this->material();
@@ -233,7 +253,8 @@ class InventoryServiceTest extends TestCase
             'type' => 'adjustment',
             'reason' => 'Stock opname',
             'initial_stock' => 10,
-            'added_stock' => -3,
+            'added_stock' => 0,
+            'used_stock' => 3,
             'remaining_stock' => 7,
         ]);
     }
@@ -249,7 +270,8 @@ class InventoryServiceTest extends TestCase
         $this->assertDatabaseHas('stock_ledgers', [
             'material_id' => $material->id,
             'type' => 'adjustment',
-            'added_stock' => -4,
+            'added_stock' => 0,
+            'used_stock' => 4,
             'remaining_stock' => 6,
         ]);
     }

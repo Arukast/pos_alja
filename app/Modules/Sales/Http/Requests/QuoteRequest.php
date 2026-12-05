@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Modules\Sales\Http\Requests;
 
+use App\Models\Attribute;
 use App\Models\Invoice;
 use App\Models\Product;
+use App\Support\AttributeQuantities;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 final class QuoteRequest extends FormRequest
@@ -113,6 +116,65 @@ final class QuoteRequest extends FormRequest
 
             if (! $product->requires_material && $hasMaterial) {
                 $validator->errors()->add('material_id', 'Produk ini tidak menggunakan bahan.');
+            }
+        });
+
+        $validator->after(function (Validator $validator): void {
+            $productId = $this->input('product_id');
+
+            if (! is_string($productId)) {
+                return;
+            }
+
+            $product = Product::query()->find($productId);
+
+            if ($product === null) {
+                return;
+            }
+
+            $area = $product->selling_unit === 'm2'
+                ? (float) $this->input('width') * (float) $this->input('length')
+                : 0.0;
+
+            if ($area > 0) {
+                return;
+            }
+
+            $selected = $this->input('selected_attributes');
+
+            if (! is_array($selected) || $selected === []) {
+                return;
+            }
+
+            $ids = array_values(array_filter(array_map(
+                static fn (mixed $id): ?string => is_string($id) && $id !== '' ? strtolower($id) : null,
+                $selected
+            )));
+
+            if ($ids === []) {
+                return;
+            }
+
+            $overrides = DB::table('attribute_product')
+                ->where('product_id', $productId)
+                ->whereIn('attribute_id', $ids)
+                ->pluck('pricing_unit', 'attribute_id');
+
+            foreach (Attribute::query()->whereIn('id', $ids)->get(['id', 'pricing_unit']) as $attribute) {
+                $override = $overrides->get(strtolower($attribute->id));
+                $unit = AttributeQuantities::effectiveUnit(
+                    is_string($override) ? $override : null,
+                    (string) ($attribute->pricing_unit ?: 'per_pcs')
+                );
+
+                if ($unit === 'per_m2') {
+                    $validator->errors()->add(
+                        'selected_attributes',
+                        'Atribut per m2 memerlukan lebar dan panjang.'
+                    );
+
+                    return;
+                }
             }
         });
     }

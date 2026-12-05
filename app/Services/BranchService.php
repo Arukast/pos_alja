@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Models\Branch;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class BranchService
 {
@@ -50,6 +51,10 @@ class BranchService
     public function updateBranch(Branch $branch, array $data, User $actor): Branch
     {
         return DB::transaction(function () use ($branch, $data, $actor): Branch {
+            if (array_key_exists('is_active', $data) && ! (bool) $data['is_active']) {
+                $this->ensureNotLastActiveBranch($branch, 'is_active', 'Cabang aktif terakhir tidak dapat dinonaktifkan.');
+            }
+
             $oldData = $branch->toArray();
 
             $resellerDiscount = array_key_exists('reseller_discount_percent', $data)
@@ -96,6 +101,10 @@ class BranchService
             $oldStatus = $branch->is_active;
             $newStatus = ! $oldStatus;
 
+            if (! $newStatus) {
+                $this->ensureNotLastActiveBranch($branch, 'is_active', 'Cabang aktif terakhir tidak dapat dinonaktifkan.');
+            }
+
             $branch->update(['is_active' => $newStatus]);
 
             $this->audit->record(
@@ -119,6 +128,8 @@ class BranchService
     public function deleteBranch(Branch $branch, User $actor): void
     {
         DB::transaction(function () use ($branch, $actor): void {
+            $this->ensureNotLastActiveBranch($branch, 'branch', 'Cabang aktif terakhir tidak dapat dihapus.');
+
             $this->audit->record(
                 $actor,
                 'DELETE',
@@ -129,5 +140,22 @@ class BranchService
 
             $branch->delete();
         });
+    }
+
+    private function ensureNotLastActiveBranch(Branch $branch, string $key, string $message): void
+    {
+        if (! $branch->is_active || $branch->trashed()) {
+            return;
+        }
+
+        $hasOtherActiveBranch = Branch::query()
+            ->where('is_active', true)
+            ->whereKeyNot($branch->id)
+            ->lockForUpdate()
+            ->exists();
+
+        if (! $hasOtherActiveBranch) {
+            throw ValidationException::withMessages([$key => $message]);
+        }
     }
 }

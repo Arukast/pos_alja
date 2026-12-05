@@ -57,14 +57,12 @@ final class QuoteOptionsController extends Controller
             ->values();
 
         $attributes = Attribute::query()
-            ->with('typeInfo')
+            ->with(['branch', 'typeInfo'])
             ->when(
                 ! $includeInactiveAttributes,
                 fn (Builder $query) => $query->where('is_active', true)
             )
-            ->where(function (Builder $query) use ($branchId): void {
-                $query->where('branch_id', $branchId)->orWhereNull('branch_id');
-            })
+            ->where('branch_id', $branchId)
             ->orderBy('name')
             ->get();
 

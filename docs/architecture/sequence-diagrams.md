@@ -160,7 +160,7 @@ sequenceDiagram
     end
 ```
 
-Categories, products, and attributes are retired with `is_active`; category and attribute delete routes return 404. Managers can manage only own-branch attributes and edit only their own branch's minimum stock; global attributes are read-only. Product quantity tiers are global, unique per `(product_id, min_qty)`, Owner-written and Manager-read; the pricing matrix and category tiers are gone, and all prices compute from material and attribute rows plus the tier and reseller discounts. Tiers are now edited inside the product modal; on PUT an absent or empty `tiers` array clears all rows, and the standalone tier pages are gone in favour of redirects to the products pages (the tier REST endpoints remain).
+Categories, products, and attributes are retired with `is_active`; category and attribute delete routes return 404. Managers can manage only own-branch attributes and edit only their own branch's minimum stock; attributes are branch-scoped and there are no global rows. Product quantity tiers are global, unique per `(product_id, min_qty)`, Owner-written and Manager-read; the pricing matrix and category tiers are gone, and all prices compute from material and attribute rows plus the tier and reseller discounts. Tiers are now edited inside the product modal; on PUT an absent or empty `tiers` array clears all rows, and the standalone tier pages are gone in favour of redirects to the products pages (the tier REST endpoints remain).
 
 ### 2.3 Product Compatibility Write And Read
 
@@ -257,7 +257,7 @@ sequenceDiagram
         API->>R: OrderUpdated on the target branch
     end
 
-    Note over SPA: Copy modals hide the source branch; there is no unique(name, branch_id) index, so the server accepts a same-branch copy. With one branch the modal has no options and submit is disabled.
+    Note over SPA: Copy modals hide the source branch; a same-branch copy is rejected by the partial unique index. With one branch the modal has no options and submit is disabled.
 ```
 
 ### 2.6 Quote Money Resolution (Branch Override)
@@ -286,7 +286,7 @@ sequenceDiagram
             Pricing-->>PriceCalc: Global price/cost
         end
     end
-    PriceCalc->>PriceCalc: Add product base price/cost, apply reseller, charge multiplier, and tier
+    PriceCalc->>PriceCalc: Apply material yield, attribute pricing unit/usage, reseller, charge multiplier, and tier (design fee is added later per line)
     PriceCalc-->>API: Two-decimal money strings; no client price trusted
     API-->>SPA: Quote
 ```
@@ -316,14 +316,15 @@ sequenceDiagram
     SPA->>SPA: Choose institution in the “Institusi pesanan” select from the customer's labels
     SPA->>API: GET /api/v1/quotes/options
     API-->>SPA: Branch catalog, no cost/profit for designer
-    SPA->>API: POST /api/v1/quotes
-    API->>PriceCalc: Enforce active types and one attribute per type; material + selected attribute price, customer type, branch reseller discount
+    SPA->>API: POST /api/v1/quotes (after a 350 ms debounce; stale responses ignored)
+    API->>PriceCalc: Enforce active types and one attribute per type; product + material / yield + attribute pricing unit/usage, customer type, branch reseller discount
     PriceCalc-->>API: Unit price, area, subtotal
     API-->>SPA: Quote
-    SPA->>API: POST /api/v1/invoices (institution = chosen customer label)
+    SPA->>API: POST /api/v1/invoices (institution = chosen customer label; per-line design_mode/design_fee)
     API->>DB: BEGIN, lock branch for numbering, recompute every line
     API->>API: Validate institution against customer.institutions; default to first label when omitted
-    API->>DB: Create invoice (institution snapshot), orders (with selected_attributes), status logs, audit
+    API->>API: Derive requires_design/design_status from design_mode; add design_fee once per line; force 0 for file_ready
+    API->>DB: Create invoice (institution snapshot), orders (with selected_attributes, design fields), status logs, audit
     API->>DB: COMMIT
     API-->>SPA: 201 invoice
     API->>R: OrderUpdated on branch/owners
@@ -331,7 +332,7 @@ sequenceDiagram
     API-->>SPA: Money-free production ticket data
 ```
 
-The institution shown on the invoice comes from the `invoices.institution` snapshot, never from the customer's live labels, so a later `PUT /api/v1/customers/{customer}` does not change past invoices. A label outside the customer's `institutions` list is rejected with 422 on `institution` before the invoice transaction commits.
+The institution shown on the invoice comes from the `invoices.institution` snapshot, never from the customer's live labels, so a later `PUT /api/v1/customers/{customer}` does not change past invoices. A label outside the customer's `institutions` list is rejected with 422 on `institution` before the invoice transaction commits. Each line also snapshots `design_mode` and `design_fee` (FR8): `design_service` starts at `design_status = 0` and charges the fee once per line after discounts, while `file_ready` stores `0.00`, starts at `design_status = 2`, and never enters the design queue. The live preview request/cancel flow is 3.8.
 
 ### 3.2 Update Order Before Production
 
@@ -356,6 +357,8 @@ sequenceDiagram
     API->>DB: Require every order status = 0 and invoice status 0 or 1
     alt Any order in production or invoice fully paid
         API-->>SPA: 409 cannot change
+    else Any existing order has design_approved_at set, or requires_design with design_status 2
+        API-->>SPA: 409 Invoice tidak dapat diubah karena desain sudah disetujui pelanggan.
     else Any order uses a manual price
         API-->>SPA: 409 manual lines are not repriced
     else New total below total paid
@@ -387,11 +390,21 @@ sequenceDiagram
     API->>DB: BEGIN, lock order
     alt requires_design = false
         API-->>SPA: 422 Pesanan ini tidak memerlukan desain.
+    else Designer actor, order claimed by another designer
+        API-->>SPA: 409 Desain sudah diambil oleh {name}.
+    else Designer actor, unclaimed, not 0 -> 1
+        API-->>SPA: 409 Desain belum diambil. Ambil desain terlebih dahulu.
+    else Designer actor, unclaimed 0 -> 1
+        API->>DB: Set designer_id to actor (implicit claim)
+        API->>DB: Set design_status to 1
+        API->>DB: Insert DESIGN_STATUS audit row (before, after, note), COMMIT
+        API-->>SPA: Order
+        API->>R: OrderUpdated
     else Designer moves more than one step forward or backward outside 2 -> 1
         API-->>SPA: 422
     else Backward move without a note of 3-255 characters
         API-->>SPA: 422 on note
-    else Valid
+    else Valid (claimant, or owner/manager override)
         API->>DB: Set design_status; set design_approved_at on 2, clear it when leaving 2
         API->>DB: Insert DESIGN_STATUS audit row (before, after, note), COMMIT
         API-->>SPA: Order
@@ -399,7 +412,7 @@ sequenceDiagram
     end
 ```
 
-Production start later requires `design_status = 2` when the order requires design. No `design_approved_by` column and no `order_status_logs` row are written; the acting user is only in the audit row. `GET /api/v1/design/queue` lists design-required orders at status `0` and `1` by default, ordered by `priority DESC`, `deadline ASC` (nulls last), then `ordered_at`.
+A designer must be the claimant for every move; owner/manager overrides keep the existing `designer_id`. Production start later requires `design_status = 2` when the order requires design. No `design_approved_by` column and no `order_status_logs` row are written; the acting user is only in the audit row. `GET /api/v1/design/queue` lists design-required orders at status `0` and `1` by default, ordered by `priority DESC`, `deadline ASC` (nulls last), then `ordered_at`, and exposes `designer_id`, `designer`, and `invoice_designer` for the two identities.
 
 ### 3.4 No-Material Quote And Invoice Create
 
@@ -493,9 +506,9 @@ sequenceDiagram
     participant R as Reverb
 
     U->>SPA: Change the priority of one order
-    SPA->>API: PATCH /api/v1/orders/{id}/priority (integer 1-5)
-    API->>Policy: updatePriority: owner any branch, manager/designer own branch
-    alt Priority outside 1-5, or role/branch not allowed
+    SPA->>API: PATCH /api/v1/orders/{id}/priority (integer 1-3)
+    API->>Policy: updatePriority: owner any branch; manager own branch; designer own branch and unclaimed or own claim
+    alt Priority outside 1-3, or role/branch not allowed
         API-->>SPA: 422 or 403
     else Valid
         API->>DB: BEGIN, lock order, set orders.priority, COMMIT
@@ -505,6 +518,92 @@ sequenceDiagram
 ```
 
 Priority is also set per line by `items.{index}.priority` on invoice create and item updates. Both queues sort by `priority DESC`, `deadline ASC` (nulls last), then the creation/order timestamp, so a higher priority moves the order to the front.
+
+### 3.7 Claim And Release Design
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor D as Designer
+    actor M as Owner or Manager
+    participant SPA
+    participant API
+    participant Policy
+    participant DB as Order row
+    participant A as AuditLogger
+    participant R as Reverb
+
+    Note over D,SPA: Claim (designer, own branch, unclaimed status 0 or 1)
+    D->>SPA: Klik Ambil Desain
+    SPA->>API: POST /api/v1/orders/{id}/design-claim
+    API->>Policy: claimDesign: designer and same branch
+    alt Guest / wrong role / other branch
+        API-->>SPA: 401 or 403
+    else requires_design=false, cancelled invoice, or order status 2/4
+        API-->>SPA: 422
+    else design_status = 2
+        API-->>SPA: 409 Desain sudah disetujui dan tidak dapat diambil.
+    else Claimed by the same designer
+        API-->>SPA: 200 unchanged order, no audit row or action-level broadcast (middleware still emits OrderUpdated)
+    else Claimed by another designer
+        API-->>SPA: 409 Desain sudah diambil oleh {name}.
+    else Unclaimed
+        API->>DB: BEGIN, lock order
+        API->>DB: Set designer_id = actor; status 0 -> 1 (status 1 stays 1); clear design_approved_at
+        API->>A: DESIGN_CLAIM before/after, actor and branch, COMMIT
+        API-->>SPA: Order
+        API->>R: OrderUpdated after commit
+    end
+
+    Note over M,SPA: Release (owner any branch, manager own branch, any design status)
+    M->>SPA: Klik Lepas dan konfirmasi
+    SPA->>API: DELETE /api/v1/orders/{id}/design-claim
+    API->>Policy: releaseDesign: owner all, manager own branch
+    alt Guest / wrong role / other branch
+        API-->>SPA: 401 or 403
+    else designer_id is null
+        API-->>SPA: 422 Pesanan ini belum diambil desainer.
+    else Claimed
+        API->>DB: BEGIN, lock order
+        API->>DB: Clear designer_id and design_approved_at; set design_status = 0
+        API->>A: DESIGN_RELEASE before (claimant id/name and status), after, COMMIT
+        API-->>SPA: Order
+        API->>R: OrderUpdated after commit
+    end
+```
+
+`orders.designer_id` is nullable with `nullOnDelete` and no backfill, so legacy approved orders stay unclaimed. An owner or manager moves such an order `2 -> 1` with a revision note before a designer can claim it at status `1`. A designer's invoice edit clears the claim on a changed line and returns 409 when changing or dropping another designer's claimed line. The SPA invalidates `['design']`, `['invoice']`, `['production']`, and `['dashboard']` after each successful claim, release, or status move.
+
+### 3.8 Live Quote Preview (Debounced, Cancellable)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor D as Designer
+    participant SPA
+    participant API
+    participant PriceCalc as QuotePricingService
+    participant DB
+
+    D->>SPA: Change product, material, attributes/counts, quantity, width/length, or customer type
+    SPA->>SPA: Validate the draft (product/material, quantity > 0, 0 < metres <= 999); clear the displayed SUBTOTAL and show Menghitung...
+    SPA->>SPA: AREA = width * length locally; wait 350 ms for the latest input
+    SPA->>API: POST /api/v1/quotes (latest request only; earlier fetch aborted)
+    API->>PriceCalc: priceLine() with product, material/yield, attribute pricing unit/usage, counts
+    PriceCalc->>DB: Resolve product by branch, material branch override with global fallback, tier and reseller
+    PriceCalc-->>API: unit_price, area, subtotal, discount_amount
+    API-->>SPA: quote
+    alt Response belongs to the current request key
+        SPA->>SPA: Replace SUBTOTAL/AREA with the server values; enable Tambah ke keranjang
+    else Stale or aborted response
+        SPA->>SPA: Ignore it; keep the current draft and Menghitung...
+    end
+    D->>SPA: Klik Hitung penawaran
+    SPA->>API: POST /api/v1/quotes with the current request immediately
+    API-->>SPA: quote or a 422 shown inline
+```
+
+Only the server `subtotal` is authoritative; `AREA` may update client-side while a request is in flight. `Tambah ke keranjang` stays disabled until the current quote resolves, and the cart line total adds `design_fee` once per line. A `cm` selection is converted to metres before the request; an invalid or over-limit dimension makes no request.
 
 ## 4. Payments And Pickup
 
@@ -521,20 +620,29 @@ sequenceDiagram
     participant R as Reverb
 
     loop Until paid
-        C->>SPA: Enter DP amount and method
-        SPA->>API: POST /api/v1/invoices/{id}/down-payments
+        C->>SPA: Enter DP amount and method (cash received only for Cash)
+        SPA->>API: POST /api/v1/invoices/{id}/down-payments (amount, method, optional cash_received)
         API->>Policy: Authorize cashier, same branch
         API->>DB: BEGIN, lock invoice
-        alt Amount <= 0 or above receivable
+        alt Amount <= 0
+            API-->>SPA: 422
+        else First DP (no prior payments row) below round(grand_total * 0.7, 2)
+            API-->>SPA: 422 DP pertama minimal 70% dari total pesanan.
+        else Amount above receivable
+            API-->>SPA: 422
+        else Cash received below amount for Cash
             API-->>SPA: 422
         else Valid
-            API->>DB: Create payment, recalculate receivable and status
+            API->>DB: Create payment with normalized cash_received, recalculate receivable and status
             API->>DB: Insert audit log, COMMIT
             API-->>SPA: Payment and invoice
             API->>R: OrderUpdated
         end
+        Note over API,DB: Later DPs (dp_amount > 0) skip the 70% floor and only need amount > 0 within the receivable.
     end
 ```
+
+The 70% check runs inside the locked transaction after the greater-than-zero check and before the receivable cap; it is keyed on the absence of any prior `payments` row, not on invoice status.
 
 ### 4.2 Settlement And Receipt
 
@@ -549,20 +657,38 @@ sequenceDiagram
 
     C->>SPA: Enter discount, cash received, method
     SPA->>API: POST /api/v1/invoices/{id}/settlements
-    API->>DB: BEGIN, lock invoice
-    API->>DB: Validate discount <= receivable
-    API->>DB: amount = receivable - discount, validate cash received
-    alt Invalid discount or cash
-        API-->>SPA: 422
-    else Valid
-        API->>DB: Update discount/totals, create settlement, recalc
-        API->>DB: Insert audit log, COMMIT
-        API-->>SPA: Payment and invoice
-        API->>R: OrderUpdated
-        SPA->>API: GET /api/v1/invoices/{id}/receipt
-        API-->>SPA: Receipt with DP history and remaining receivable
+    API->>API: FormRequest requires cash_received (required|numeric|min:0) for every method
+    alt Cash received missing
+        API-->>SPA: 422 Kolom uang diterima wajib diisi.
+    else Cash received present
+        API->>DB: BEGIN, lock invoice
+        API->>DB: Validate discount <= receivable
+        API->>DB: amount = max(0, receivable - discount), validate cash_received >= amount
+        alt Invalid discount
+            API-->>SPA: 422
+        else Cash received below amount
+            API-->>SPA: 422 Uang diterima kurang dari jumlah pelunasan.
+        else Valid
+            API->>DB: Update discount/totals, create settlement with persisted cash_received, recalc
+            API->>DB: Insert audit log, COMMIT
+            API-->>SPA: Payment (cash_received, change_amount) and invoice
+            API->>R: OrderUpdated
+            SPA->>API: GET /api/v1/invoices/{id}/receipt
+            API->>DB: Load order product/material withTrashed, resolve attribute_names in one query
+            API-->>SPA: Product-first nota payload: totals, latest payment block, conditional DP/Kembali labels, attribute names, status incl. DIBATALKAN
+        end
     end
 ```
+
+`cash_received` is required and persisted for every method: Cash keeps the tendered value, while
+`Transfer`/`QRIS` store the nominal with `change_amount` `0.00`; a legacy null row still returns null/null.
+The nota prints only the latest payment (greatest `created_at`, `id` tie-break) in its payment block;
+there is no tender row, and `Kembali` appears only when that payment's derived `change_amount` is
+positive. The DP line uses a shared down-payment method (`DP (QRIS)`, `DP (Tunai)`, `DP (Transfer)`) or
+plain `DP` for mixed methods; `Diskon` is printed only when positive, and item file names are omitted.
+Older DPs are no longer listed in the payment block. Cashier receives per-line `unit_price`/`subtotal` on
+this endpoint only, and the footer maps status `3` to `DIBATALKAN`. The design-before-DP production gate
+is unchanged by these print and payment changes.
 
 ### 4.3 Pickup With Order Propagation
 
@@ -804,7 +930,7 @@ sequenceDiagram
     API->>Policy: Authorize production, same branch
     API->>DB: BEGIN, lock order, require status 0
     API->>Inventory: Record order-linked usage
-    Inventory->>DB: Lock stock; deduct area * quantity for m2 (422 when area <= 0), otherwise quantity; ledger type usage with order reference
+    Inventory->>DB: Lock stock; deduct area * quantity / yield for an area m2 order (422 when area <= 0), quantity / yield otherwise, plus each selected attribute's usage-based line; ledger type usage with order reference
     API->>DB: Set status 1, operator, status log, audit, COMMIT
     API-->>SPA: Order
     API->>R: OrderUpdated
@@ -924,8 +1050,8 @@ sequenceDiagram
     SPA->>API: POST /api/v1/orders/{id}/start
     API->>DB: BEGIN, lock order, require status 0
     API->>Usage: usageLines(order, branch)
-    Usage->>DB: Load the order material by unit; load selected attributes withTrashed() and their linked materials
-    Usage->>Usage: One line per attribute at its count (default 1); aggregate with the order material per (branch, material); sort by material id
+    Usage->>DB: Load the order material with its yield; load selected attributes withTrashed() and their linked materials
+    Usage->>Usage: Main material /= yield; each attribute line = usage * countFactor * stockMultiplier (null usage: count * quantity; zero usage skipped); aggregate per (branch, material); sort by material id
     alt A linked material is soft-deleted, inactive, branch-inactive, or has no branch-stock row
         Usage-->>API: 422 attributes "Bahan atribut pada pesanan ini tidak tersedia."
         API-->>SPA: 422; status, stock, and ledgers unchanged
@@ -955,7 +1081,7 @@ sequenceDiagram
     Note over P,API: Reopen (3 -> 0) clears the operator; the next start recomputes and deducts the same aggregated lines again.
 ```
 
-The count map is set by the Designer (`Jumlah <name>` inputs for linked attributes) and persisted on the order, but no new production write permission is introduced. Attribute-linked quantities are consumed as-is rather than multiplied by `m2` area, and two attributes that share a material produce one ledger and one audit entry because the lines are aggregated before deduction.
+The count map is set by the Designer (`Jumlah <name>` inputs for linked attributes) and persisted on the order, but no new production write permission is introduced. With a usage, `per_pcs`/`per_sheet` consume `usage * count * quantity`, `per_m2` consumes `usage * count * raw area * quantity`, and `flat` consumes `usage` once; a null usage keeps the legacy `count * quantity` fallback, and a zero usage skips the line. The 1 m² charge floor never applies to stock, and two attributes that share a material produce one ledger and one audit entry because the lines are aggregated before deduction.
 
 ## 7. Reporting And System
 
@@ -1229,4 +1355,4 @@ Every request shown above:
 5. Denies the 80 mm receipt to production because it contains money; the money-free production ticket is available to every authenticated role.
 6. Uses private Reverb channels for branch events; the owner channel is separate.
 7. Runs multi-table mutations inside one database transaction with `lockForUpdate()` on invoices, orders, and stock rows.
-8. Follows `docs/requirements/access-matrix.md` for design status, design queue, priority, cancellation, follow-up, and expenses: designer and production are denied expense writes, a cashier creates in their own branch with `payment_method = Cash`, a manager creates and voids in their own branch, and the owner creates and voids in any branch.
+8. Follows `docs/requirements/access-matrix.md` for design status, design claim/release, design queue, priority, cancellation, follow-up, and expenses: only a designer claims (own branch, status `0` or `1`), only owner/manager release (any status), every designer status move requires the claimant, and owner/manager overrides never transfer the claim. Designer and production are denied expense writes, a cashier creates in their own branch with `payment_method = Cash`, a manager creates and voids in their own branch, and the owner creates and voids in any branch.

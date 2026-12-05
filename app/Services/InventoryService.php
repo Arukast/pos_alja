@@ -10,6 +10,8 @@ use App\Models\MaterialBranchStock;
 use App\Models\StockLedger;
 use App\Models\User;
 use App\Models\WastedMaterial;
+use App\Support\Decimal;
+use App\Support\MaterialPricing;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -121,6 +123,8 @@ class InventoryService
             throw new InvalidArgumentException("Unknown stock movement type [{$type}].");
         }
 
+        $magnitude = round(abs((float) $quantity), 2);
+
         $this->ensureStockRow($materialId, $branchId);
 
         $stock = MaterialBranchStock::where('material_id', $materialId)
@@ -134,7 +138,7 @@ class InventoryService
         $wastedStock = 0.0;
 
         if ($type === 'usage' || $type === 'waste') {
-            $newStock = round($oldStock - abs($quantity), 2);
+            $newStock = round($oldStock - $magnitude, 2);
 
             if ($newStock < -self::MAX_STOCK) {
                 throw ValidationException::withMessages([
@@ -143,9 +147,9 @@ class InventoryService
             }
 
             if ($type === 'usage') {
-                $usedStock = abs($quantity);
+                $usedStock = $magnitude;
             } else {
-                $wastedStock = abs($quantity);
+                $wastedStock = $magnitude;
             }
         } elseif ($type === 'adjustment') {
             $newStock = round($absolute ? $quantity : $oldStock + $quantity, 2);
@@ -156,9 +160,15 @@ class InventoryService
                 ]);
             }
 
-            $addedStock = round($newStock - $oldStock, 2);
+            $delta = round($newStock - $oldStock, 2);
+
+            if ($delta >= 0) {
+                $addedStock = $delta;
+            } else {
+                $usedStock = abs($delta);
+            }
         } else {
-            $addedStock = abs($quantity);
+            $addedStock = $magnitude;
             $newStock = round($oldStock + $addedStock, 2);
 
             if ($newStock > self::MAX_STOCK) {
@@ -267,6 +277,12 @@ class InventoryService
                 $notes = $params['notes'] ?? 'Print failure';
                 $actor = ($params['actor'] ?? null) instanceof User ? $params['actor'] : null;
 
+                $unitCost = MaterialPricing::effective(
+                    (string) $materialId,
+                    $branchId,
+                    includeTrashed: true
+                )['cost'];
+
                 $waste = WastedMaterial::create([
                     'id' => (string) Str::uuid(),
                     'branch_id' => $branchId,
@@ -276,6 +292,7 @@ class InventoryService
                     'designer_id' => $designerId,
                     'operator_id' => $operatorId,
                     'quantity' => $quantity,
+                    'unit_cost' => Decimal::money($unitCost),
                     'dimensions' => $dimensions,
                     'notes' => $notes,
                 ]);
