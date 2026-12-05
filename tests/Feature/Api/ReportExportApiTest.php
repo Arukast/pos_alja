@@ -303,6 +303,22 @@ class ReportExportApiTest extends TestCase
         $this->assertTrue(collect($expensesReport['summary'])->contains(
             fn (array $row): bool => $row[0] === 'Metode: Transfer' && $row[1] === '25000.00'
         ));
+
+        // Exported rows must add up to the exported total, so no voided amount sneaks into the detail.
+        $section = collect($expensesReport['sections'])
+            ->first(fn (array $item): bool => str_contains($item['title'], 'Biaya Operasional'));
+
+        $this->assertNotNull($section);
+
+        $exportedRowsTotal = array_sum(array_map(
+            fn (array $row): float => (float) $row[count($row) - 1],
+            $section['rows']
+        ));
+        $summaryTotal = (float) collect($expensesReport['summary'])
+            ->first(fn (array $row): bool => $row[0] === 'Total Pengeluaran')[1];
+
+        $this->assertSame(40000.0, $exportedRowsTotal);
+        $this->assertSame($summaryTotal, $exportedRowsTotal);
     }
 
     private function user(string $role, ?Branch $branch): User

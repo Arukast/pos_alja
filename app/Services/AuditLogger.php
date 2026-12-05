@@ -14,6 +14,16 @@ use Illuminate\Support\Str;
  */
 final class AuditLogger
 {
+    public const CREATE = 'CREATE';
+
+    public const UPDATE = 'UPDATE';
+
+    public const DELETE = 'DELETE';
+
+    public const PAYMENT = 'PAYMENT';
+
+    public const STOCK_USAGE = 'STOCK_USAGE';
+
     /**
      * Payload keys whose values must never reach the audit trail.
      *

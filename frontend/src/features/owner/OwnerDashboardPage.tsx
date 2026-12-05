@@ -20,18 +20,18 @@ const periodLabels: Record<string, string> = {
 };
 
 // Ratio only: amounts keep going through formatMoney. Zero revenue has no share.
-function shareOfRevenue(part: string, gross: string, suffix: string): string {
-    const grossValue = Number(gross);
+function shareOfRevenue(part: string, baseline: string, suffix: string): string {
+    const baselineValue = Number(baseline);
     const partValue = Number(part);
 
-    if (!Number.isFinite(grossValue) || !Number.isFinite(partValue) || grossValue === 0) {
+    if (!Number.isFinite(baselineValue) || !Number.isFinite(partValue) || baselineValue === 0) {
         return '—';
     }
 
     const percent = new Intl.NumberFormat('id-ID', {
         minimumFractionDigits: 1,
         maximumFractionDigits: 1,
-    }).format((partValue / grossValue) * 100);
+    }).format((partValue / baselineValue) * 100);
 
     return `${percent}${suffix}`;
 }
@@ -75,7 +75,7 @@ export function OwnerDashboardPage() {
             <PageBanner
                 eyebrow="Pemilik"
                 title="Dasbor Pemilik"
-                description="Pendapatan, biaya, laba, dan pengeluaran lintas cabang."
+                description="Pendapatan akrual, kas diterima, biaya, laba, dan pengeluaran lintas cabang."
             />
 
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
@@ -131,30 +131,35 @@ export function OwnerDashboardPage() {
 
             {data ? (
                 <>
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
                         <StatCard
-                            label="Pendapatan Bruto"
-                            value={formatMoney(data.finance.gross_revenue)}
+                            label="Pendapatan Akrual"
+                            value={formatMoney(data.finance.revenue)}
                             hint={
                                 branchLabel
-                                    ? `${branchLabel} · Pembayaran yang diterima pada periode ini`
-                                    : 'Pembayaran yang diterima pada periode ini'
+                                    ? `${branchLabel} · Nilai invoice aktif pada periode ini`
+                                    : 'Nilai invoice aktif pada periode ini'
                             }
+                        />
+                        <StatCard
+                            label="Kas Diterima"
+                            value={formatMoney(data.finance.cash_collected)}
+                            hint={`${shareOfRevenue(data.finance.cash_collected, data.finance.revenue, '% dari pendapatan akrual')} · Pembayaran yang diterima pada periode ini`}
                         />
                         <StatCard
                             label="Biaya Dasar"
                             value={formatMoney(data.finance.total_cost)}
-                            hint={`${shareOfRevenue(data.finance.total_cost, data.finance.gross_revenue, '% dari pendapatan bruto')} · HPP invoice ditambah bahan terbuang`}
+                            hint={`${shareOfRevenue(data.finance.total_cost, data.finance.revenue, '% dari pendapatan akrual')} · HPP invoice ditambah bahan terbuang`}
                         />
                         <StatCard
                             label="Laba Bersih"
                             value={formatMoney(data.finance.net_profit)}
-                            hint={`${shareOfRevenue(data.finance.net_profit, data.finance.gross_revenue, '% margin bersih')} · Pendapatan dikurangi HPP dan pengeluaran`}
+                            hint={`${shareOfRevenue(data.finance.net_profit, data.finance.revenue, '% margin bersih')} · Pendapatan akrual dikurangi HPP dan pengeluaran`}
                         />
                         <StatCard
                             label="Pengeluaran"
                             value={formatMoney(data.finance.expenses)}
-                            hint={`${shareOfRevenue(data.finance.expenses, data.finance.gross_revenue, '% dari pendapatan bruto')} · Biaya operasional`}
+                            hint={`${shareOfRevenue(data.finance.expenses, data.finance.revenue, '% dari pendapatan akrual')} · Biaya operasional`}
                         />
                     </div>
 
@@ -239,9 +244,14 @@ export function OwnerDashboardPage() {
                             <div className="divide-light-border dark:divide-surface-300 divide-y">
                                 {[
                                     {
-                                        label: 'Pendapatan Bruto',
+                                        label: 'Pendapatan Akrual',
+                                        to: '/owner/net-profit',
+                                        value: data.finance.revenue,
+                                    },
+                                    {
+                                        label: 'Kas Diterima',
                                         to: '/owner/revenue',
-                                        value: data.finance.gross_revenue,
+                                        value: data.finance.cash_collected,
                                     },
                                     {
                                         label: 'Biaya Dasar',
@@ -260,7 +270,7 @@ export function OwnerDashboardPage() {
                                     },
                                 ].map((row) => (
                                     <Link
-                                        key={row.to}
+                                        key={row.label}
                                         to={row.to}
                                         className="hover:bg-light-surface-2 dark:hover:bg-surface-600 focus-visible:ring-brand-fill flex items-center justify-between gap-3 px-5 py-3 transition focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
                                     >

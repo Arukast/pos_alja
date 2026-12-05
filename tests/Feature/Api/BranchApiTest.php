@@ -162,6 +162,8 @@ class BranchApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('branch.name', 'Renamed Branch');
 
+        $this->branch('Second Branch', 'SECOND');
+
         $this->actingAs($owner)
             ->patchJson("/api/v1/branches/{$branchId}/status")
             ->assertOk()
@@ -185,6 +187,47 @@ class BranchApiTest extends TestCase
             ->assertNoContent();
 
         $this->assertSoftDeleted('branches', ['id' => $branchId]);
+    }
+
+    public function test_last_active_branch_cannot_be_deactivated_or_deleted(): void
+    {
+        $owner = $this->user('owner', null);
+        $first = $this->branch('First Branch', 'FIRST');
+        $second = $this->branch('Second Branch', 'SECOND');
+
+        $this->actingAs($owner)
+            ->patchJson("/api/v1/branches/{$first->id}/status")
+            ->assertOk()
+            ->assertJsonPath('branch.is_active', false);
+
+        $this->actingAs($owner)
+            ->patchJson("/api/v1/branches/{$second->id}/status")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'is_active' => 'Cabang aktif terakhir tidak dapat dinonaktifkan.',
+            ]);
+
+        $this->actingAs($owner)
+            ->putJson("/api/v1/branches/{$second->id}", [
+                'name' => 'Second Branch',
+                'is_active' => false,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('is_active');
+
+        $this->actingAs($owner)
+            ->deleteJson("/api/v1/branches/{$second->id}")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'branch' => 'Cabang aktif terakhir tidak dapat dihapus.',
+            ]);
+
+        $this->actingAs($owner)
+            ->deleteJson("/api/v1/branches/{$first->id}")
+            ->assertNoContent();
+
+        $this->assertSoftDeleted('branches', ['id' => $first->id]);
+        $this->assertTrue($second->fresh()->is_active);
     }
 
     public function test_non_owner_cannot_write_branches(): void

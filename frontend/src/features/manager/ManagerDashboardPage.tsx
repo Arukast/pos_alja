@@ -89,9 +89,9 @@ export function ManagerDashboardPage() {
                 <>
                     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                         <StatCard
-                            label="Pendapatan Bruto"
-                            value={formatMoney(data.finance.gross_revenue)}
-                            hint="Pembayaran yang diterima pada periode ini"
+                            label="Pendapatan Akrual"
+                            value={formatMoney(data.finance.revenue)}
+                            hint="Nilai invoice aktif cabang pada periode ini"
                         />
                         <StatCard
                             label="Pengeluaran"
