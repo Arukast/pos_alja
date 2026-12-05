@@ -61,7 +61,8 @@ final class DashboardQuery
             'role' => 'owner',
             'period' => $period,
             'finance' => [
-                'gross_revenue' => Decimal::money($finance['gross_revenue']),
+                'revenue' => Decimal::money($finance['revenue']),
+                'cash_collected' => Decimal::money($finance['cash_collected']),
                 'total_cost' => Decimal::money($finance['total_hpp']),
                 'net_profit' => Decimal::money($finance['net_profit']),
                 'expenses' => Decimal::money($finance['expenses_total']),
@@ -83,7 +84,7 @@ final class DashboardQuery
         $range = $this->range($period);
 
         $finance = $branchId === null
-            ? ['gross_revenue' => 0.0, 'expenses_total' => 0.0]
+            ? ['revenue' => 0.0, 'cash_collected' => 0.0, 'expenses_total' => 0.0]
             : $this->netProfit->get($branchId, $range['start'], $range['end']);
 
         $orders = $branchId === null
@@ -105,7 +106,11 @@ final class DashboardQuery
                 ->where('is_active', true)
                 ->whereIn('role', ['cashier', 'designer', 'production'])
                 ->count(),
-            'product_quantity_discounts' => ProductQuantityDiscount::query()->count(),
+            'product_quantity_discounts' => $branchId === null
+                ? 0
+                : ProductQuantityDiscount::query()
+                    ->whereHas('product', static fn ($productQuery) => $productQuery->where('branch_id', $branchId))
+                    ->count(),
         ];
 
         $stockLedgers = $branchId === null
@@ -121,7 +126,7 @@ final class DashboardQuery
             ? Expense::query()->whereRaw('1 = 0')->get()
             : Expense::query()
                 ->notVoided()
-                ->with('branch')
+                ->with(['branch', 'voidedByUser'])
                 ->where('branch_id', $branchId)
                 ->orderByDesc('incurred_at')
                 ->limit(8)
@@ -133,7 +138,8 @@ final class DashboardQuery
             'role' => 'manager',
             'period' => $period,
             'finance' => [
-                'gross_revenue' => Decimal::money($finance['gross_revenue']),
+                'revenue' => Decimal::money($finance['revenue']),
+                'cash_collected' => Decimal::money($finance['cash_collected']),
                 'expenses' => Decimal::money($finance['expenses_total']),
                 'receivables' => $branchId === null ? '0.00' : $this->receivables($branchId),
             ],
@@ -178,7 +184,7 @@ final class DashboardQuery
             ? Expense::query()->whereRaw('1 = 0')->get()
             : Expense::query()
                 ->notVoided()
-                ->with('branch')
+                ->with(['branch', 'voidedByUser'])
                 ->where('branch_id', $branchId)
                 ->orderByDesc('incurred_at')
                 ->limit(10)
@@ -340,27 +346,36 @@ final class DashboardQuery
      */
     private function orderSummary(?string $branchId, string $startDate, string $endDate): array
     {
+        $onPaidInvoicesInRange = function ($query) use ($branchId, $startDate, $endDate): void {
+            $query->whereBetween('created_date', [$startDate, $endDate]);
+            $query->whereIn('status', [1, 2]);
+
+            if ($branchId !== null && $branchId !== '' && $branchId !== 'all') {
+                $query->where('branch_id', $branchId);
+            }
+        };
+
         $rows = Order::query()
             ->selectRaw('status, count(*) as total')
-            ->whereHas('invoice', function ($query) use ($branchId, $startDate, $endDate): void {
-                $query->whereBetween('created_date', [$startDate, $endDate]);
-                $query->whereIn('status', [1, 2]);
-
-                if ($branchId !== null && $branchId !== '' && $branchId !== 'all') {
-                    $query->where('branch_id', $branchId);
-                }
-            })
+            ->whereHas('invoice', $onPaidInvoicesInRange)
             ->groupBy('status')
             ->pluck('total', 'status')
             ->all();
 
-        $queued = (int) ($rows[0] ?? 0);
+        $queued = Order::query()
+            ->where('status', 0)
+            ->where(function ($query): void {
+                $query->where('requires_design', false)->orWhere('design_status', 2);
+            })
+            ->whereHas('invoice', $onPaidInvoicesInRange)
+            ->count();
+
         $processing = (int) ($rows[1] ?? 0);
         $completed = (int) ($rows[2] ?? 0);
         $failed = (int) ($rows[3] ?? 0);
 
         return [
-            'order_count' => $queued + $processing + $completed + $failed,
+            'order_count' => (int) ($rows[0] ?? 0) + $processing + $completed + $failed,
             'production' => [
                 'queued' => $queued,
                 'processing' => $processing,

@@ -6,7 +6,7 @@ namespace App\Modules\Reporting\Queries;
 
 use App\Models\Invoice;
 use App\Models\WastedMaterial;
-use App\Support\MaterialPricing;
+use App\Modules\Reporting\Support\WasteCost;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -35,11 +35,7 @@ final class BaseCostQuery
         $this->scopeBranch($wasteQuery, $branchId);
 
         $wastedMaterials = $wasteQuery->orderByDesc('logged_at')->get();
-        $wastedCost = $wastedMaterials->sum(
-            fn (WastedMaterial $waste): float => $waste->material === null
-                ? 0.0
-                : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id, true)['cost']
-        );
+        $wastedCost = WasteCost::sum($wastedMaterials);
 
         return [
             'total_hpp' => $invoiceCost + $wastedCost,

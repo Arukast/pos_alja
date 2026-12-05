@@ -388,6 +388,22 @@ describe('ReceiptPage', () => {
         }
     });
 
+    it('prints a DIBATALKAN banner and hides balance rows on a cancelled receipt', () => {
+        const html = renderReceipt({
+            status: 3,
+            dp_amount: '30000.00',
+            accounts_receivable: '70000.00',
+            payments: [],
+        });
+
+        expect(html).toContain('data-testid="cancelled-banner"');
+        expect(html).toContain('DIBATALKAN');
+        expect(html).not.toContain('>Sisa<');
+        expect(html).not.toContain('Belum ada pembayaran.');
+        expect(html).toContain('Status: DIBATALKAN');
+        expect(html).toContain('Terima kasih atas pesanan Anda.');
+    });
+
     it('prints the six terms lines before the closing thank-you line', () => {
         const html = renderReceipt();
 

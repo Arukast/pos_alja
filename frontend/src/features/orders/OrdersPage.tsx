@@ -45,6 +45,10 @@ export function cancelEligibility(invoice: Invoice): { allowed: boolean; reason:
         return { allowed: false, reason: 'Hanya invoice yang belum dibayar dapat dibatalkan.' };
     }
 
+    if (Number(invoice.dp_amount ?? 0) > 0) {
+        return { allowed: false, reason: 'Hanya invoice yang belum dibayar dapat dibatalkan.' };
+    }
+
     if ((invoice.orders ?? []).some((order) => order.status !== 0)) {
         return {
             allowed: false,

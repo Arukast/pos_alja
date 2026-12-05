@@ -227,7 +227,8 @@ class MaterialAdjustmentApiTest extends TestCase
             'branch_id' => $this->branchOne->id,
             'type' => 'adjustment',
             'initial_stock' => 10,
-            'added_stock' => -6,
+            'added_stock' => 0,
+            'used_stock' => 6,
             'remaining_stock' => 4,
         ]);
         $this->assertDatabaseCount('activity_logs', 1);
@@ -255,10 +256,12 @@ class MaterialAdjustmentApiTest extends TestCase
         $this->assertDatabaseCount('stock_ledgers', 2);
         $this->assertDatabaseHas('stock_ledgers', [
             'added_stock' => 2.5,
+            'used_stock' => 0,
             'remaining_stock' => 12.5,
         ]);
         $this->assertDatabaseHas('stock_ledgers', [
-            'added_stock' => -4,
+            'added_stock' => 0,
+            'used_stock' => 4,
             'remaining_stock' => 8.5,
         ]);
         $this->assertDatabaseCount('activity_logs', 2);
@@ -273,7 +276,8 @@ class MaterialAdjustmentApiTest extends TestCase
         $this->assertEquals(0, (float) $response->json('material.current_stock'));
         $this->assertStock(0);
         $this->assertDatabaseHas('stock_ledgers', [
-            'added_stock' => -10,
+            'added_stock' => 0,
+            'used_stock' => 10,
             'remaining_stock' => 0,
         ]);
         $this->assertDatabaseCount('activity_logs', 1);
@@ -432,7 +436,8 @@ class MaterialAdjustmentApiTest extends TestCase
             'reason' => 'Koreksi stok',
             'user_id' => $this->manager->id,
             'initial_stock' => 10,
-            'added_stock' => -3.5,
+            'added_stock' => 0,
+            'used_stock' => 3.5,
             'remaining_stock' => 6.5,
             'reference_type' => null,
             'reference_id' => null,

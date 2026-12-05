@@ -8,73 +8,141 @@ use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\WastedMaterial;
-use App\Support\MaterialPricing;
+use App\Modules\Reporting\Support\WasteCost;
+use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 
 final class NetProfitQuery
 {
     /**
-     * @return array{net_profit: float, gross_revenue: float, total_hpp: float, expenses_total: float, margin_rate: float, invoices: Collection<int, Invoice>, wasted_materials: Collection<int, WastedMaterial>, expenses: Collection<int, Expense>}
+     * @return array{revenue: float, cash_collected: float, total_hpp: float, expenses_total: float, net_profit: float, margin_rate: float}
+     */
+    public function totals(?string $branchId, CarbonInterface $start, CarbonInterface $end): array
+    {
+        $wholeDays = $start->equalTo($start->copy()->startOfDay())
+            && $end->equalTo($end->copy()->endOfDay());
+
+        $revenue = (float) $this->invoicesInRange($branchId, $start, $end, $wholeDays)->sum('grand_total');
+        $invoiceCost = (float) $this->invoicesInRange($branchId, $start, $end, $wholeDays)->sum('total_cost');
+        $wasteCost = WasteCost::sum(
+            $this->wasteInRange($branchId, $start, $end)->with('material')->get()
+        );
+        $cashCollected = (float) $this->paymentsInRange($branchId, $start, $end)->sum('amount');
+        $expensesTotal = (float) $this->expensesInRange($branchId, $start, $end, $wholeDays)->sum('amount');
+
+        $totalHpp = $invoiceCost + $wasteCost;
+        $netProfit = $revenue - $totalHpp - $expensesTotal;
+
+        return [
+            'revenue' => $revenue,
+            'cash_collected' => $cashCollected,
+            'total_hpp' => $totalHpp,
+            'expenses_total' => $expensesTotal,
+            'net_profit' => $netProfit,
+            'margin_rate' => $revenue > 0 ? ($netProfit / $revenue) * 100 : 0.0,
+        ];
+    }
+
+    /**
+     * @return array{revenue: float, cash_collected: float, total_hpp: float, expenses_total: float, net_profit: float, margin_rate: float, invoices: Collection<int, Invoice>, wasted_materials: Collection<int, WastedMaterial>, expenses: Collection<int, Expense>}
      */
     public function get(?string $branchId, string $startDate, string $endDate): array
     {
-        $paymentQuery = Payment::query()
-            ->with(['invoice.customer', 'branch'])
-            ->whereDate('created_at', '>=', $startDate)
-            ->whereDate('created_at', '<=', $endDate);
+        $start = Carbon::parse($startDate)->startOfDay();
+        $end = Carbon::parse($endDate)->endOfDay();
 
-        $this->scopeBranch($paymentQuery, $branchId);
-        $grossRevenue = (float) (clone $paymentQuery)->sum('amount');
-
-        $invoiceQuery = Invoice::query()
+        $invoices = $this->invoicesInRange($branchId, $start, $end, true)
             ->with(['customer', 'branch'])
-            ->whereIn('status', [0, 1, 2])
-            ->whereBetween('created_date', [$startDate, $endDate]);
+            ->orderByDesc('created_date')
+            ->get();
 
-        $this->scopeBranch($invoiceQuery, $branchId);
-
-        $invoices = (clone $invoiceQuery)->orderByDesc('created_date')->get();
-        $invoiceCost = (float) (clone $invoiceQuery)->sum('total_cost');
-
-        $wasteQuery = WastedMaterial::query()
+        $wastedMaterials = $this->wasteInRange($branchId, $start, $end)
             ->with(['material', 'branch', 'operator'])
-            ->whereDate('logged_at', '>=', $startDate)
-            ->whereDate('logged_at', '<=', $endDate);
+            ->orderByDesc('logged_at')
+            ->get();
 
-        $this->scopeBranch($wasteQuery, $branchId);
-
-        $wastedMaterials = $wasteQuery->orderByDesc('logged_at')->get();
-        $wasteCost = $wastedMaterials->sum(
-            fn (WastedMaterial $waste): float => $waste->material === null
-                ? 0.0
-                : (float) $waste->quantity * MaterialPricing::effective((string) $waste->material_id, $waste->branch_id, true)['cost']
-        );
-
-        $expenseQuery = Expense::query()
-            ->notVoided()
-            ->with('branch')
-            ->whereDate('incurred_at', '>=', $startDate)
-            ->whereDate('incurred_at', '<=', $endDate);
-
-        $this->scopeBranch($expenseQuery, $branchId);
-
-        $expenses = (clone $expenseQuery)->orderByDesc('incurred_at')->get();
-        $expensesTotal = (float) (clone $expenseQuery)->sum('amount');
-
-        $totalHpp = $invoiceCost + $wasteCost;
-        $netProfit = $grossRevenue - $totalHpp - $expensesTotal;
+        $expenses = $this->expensesInRange($branchId, $start, $end, true)
+            ->with(['branch', 'voidedByUser'])
+            ->orderByDesc('incurred_at')
+            ->get();
 
         return [
-            'net_profit' => $netProfit,
-            'gross_revenue' => $grossRevenue,
-            'total_hpp' => $totalHpp,
-            'expenses_total' => $expensesTotal,
-            'margin_rate' => $grossRevenue > 0 ? ($netProfit / $grossRevenue) * 100 : 0.0,
+            ...$this->totals($branchId, $start, $end),
             'invoices' => $invoices,
             'wasted_materials' => $wastedMaterials,
             'expenses' => $expenses,
         ];
+    }
+
+    /**
+     * @return Builder<Invoice>
+     */
+    private function invoicesInRange(
+        ?string $branchId,
+        CarbonInterface $start,
+        CarbonInterface $end,
+        bool $wholeDays
+    ): Builder {
+        $query = Invoice::query()->whereIn('status', [0, 1, 2]);
+
+        if ($wholeDays) {
+            $query->whereBetween('created_date', [$start->toDateString(), $end->toDateString()]);
+        } else {
+            $query->whereBetween('created_date', [$start, $end]);
+        }
+
+        $this->scopeBranch($query, $branchId);
+
+        return $query;
+    }
+
+    /**
+     * @return Builder<WastedMaterial>
+     */
+    private function wasteInRange(?string $branchId, CarbonInterface $start, CarbonInterface $end): Builder
+    {
+        $query = WastedMaterial::query()->whereBetween('logged_at', [$start, $end]);
+
+        $this->scopeBranch($query, $branchId);
+
+        return $query;
+    }
+
+    /**
+     * @return Builder<Payment>
+     */
+    private function paymentsInRange(?string $branchId, CarbonInterface $start, CarbonInterface $end): Builder
+    {
+        $query = Payment::query()->whereBetween('created_at', [$start, $end]);
+
+        $this->scopeBranch($query, $branchId);
+
+        return $query;
+    }
+
+    /**
+     * @return Builder<Expense>
+     */
+    private function expensesInRange(
+        ?string $branchId,
+        CarbonInterface $start,
+        CarbonInterface $end,
+        bool $wholeDays
+    ): Builder {
+        $query = Expense::query()->notVoided();
+
+        if ($wholeDays) {
+            $query->whereDate('incurred_at', '>=', $start->toDateString())
+                ->whereDate('incurred_at', '<=', $end->toDateString());
+        } else {
+            $query->whereBetween('incurred_at', [$start, $end]);
+        }
+
+        $this->scopeBranch($query, $branchId);
+
+        return $query;
     }
 
     private function scopeBranch(Builder $query, ?string $branchId): void

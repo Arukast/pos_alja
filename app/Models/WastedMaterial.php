@@ -21,6 +21,7 @@ class WastedMaterial extends Model
         'designer_id',
         'operator_id',
         'quantity',
+        'unit_cost',
         'dimensions',
         'notes',
     ];

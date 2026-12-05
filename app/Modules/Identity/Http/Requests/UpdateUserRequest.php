@@ -24,6 +24,7 @@ final class UpdateUserRequest extends FormRequest
     {
         $target = $this->route('user');
         $targetId = $target instanceof User ? $target->id : null;
+        $currentBranchId = $target instanceof User ? $target->branch_id : null;
 
         return [
             'name' => ['required', 'string', 'max:255'],
@@ -35,8 +36,16 @@ final class UpdateUserRequest extends FormRequest
                 'nullable',
                 'uuid',
                 Rule::exists('branches', 'id')->where(
-                    function (Builder $query): void {
-                        $query->whereNull('deleted_at');
+                    function (Builder $query) use ($currentBranchId): void {
+                        $query->whereNull('deleted_at')->where(
+                            function (Builder $query) use ($currentBranchId): void {
+                                $query->where('is_active', true);
+
+                                if ($currentBranchId !== null) {
+                                    $query->orWhere('id', $currentBranchId);
+                                }
+                            }
+                        );
                     }
                 ),
             ],

@@ -9,6 +9,7 @@ use App\Models\ActivityLog;
 use App\Models\User;
 use App\Modules\Audit\Queries\AuditLogList;
 use App\Modules\Reporting\Http\Resources\ActivityLogResource;
+use App\Rules\BranchFilter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -26,10 +27,16 @@ final class AuditController extends Controller
             abort(401);
         }
 
-        $search = trim($request->string('search')->toString());
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'branch_id' => ['sometimes', 'nullable', 'string', new BranchFilter($actor)],
+        ]);
+
+        $search = trim((string) ($validated['search'] ?? ''));
 
         return ActivityLogResource::collection($logs->paginate([
             'search' => $search === '' ? null : $search,
+            'branch_id' => isset($validated['branch_id']) ? (string) $validated['branch_id'] : null,
             'sort' => $request->query('sort'),
             'direction' => $request->query('direction'),
         ], $actor->role));

@@ -28,13 +28,21 @@ export function defaultPickupAt(): string {
     return toDateTimeLocal(new Date());
 }
 
-/** Empty means "let the server stamp now"; otherwise send an unambiguous ISO timestamp. */
+/** Empty means "let the server stamp now"; otherwise send a naive Jakarta wall-clock timestamp. */
 export function buildPickupPayload(value: string): { pickup_date: string } | undefined {
-    if (value.trim() === '') {
+    const trimmed = value.trim();
+
+    if (trimmed === '') {
         return undefined;
     }
 
-    return { pickup_date: new Date(value).toISOString() };
+    const normalized = trimmed.replace('T', ' ');
+
+    return {
+        pickup_date: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(normalized)
+            ? `${normalized}:00`
+            : normalized,
+    };
 }
 
 export function isPickupInFuture(value: string): boolean {

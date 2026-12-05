@@ -64,7 +64,9 @@ final class SettleInvoice
                 ]);
             }
 
-            if ((float) $data['cash_received'] < $amount) {
+            $cashReceivedAmount = round((float) $data['cash_received'], 2);
+
+            if ($cashReceivedAmount + 0.001 < $amount) {
                 throw ValidationException::withMessages([
                     'cash_received' => 'Uang diterima kurang dari jumlah pelunasan.',
                 ]);
@@ -77,7 +79,7 @@ final class SettleInvoice
             if ($discount > 0) {
                 $locked->discount = round((float) $locked->discount + $discount, 2);
                 $locked->grand_total = round(max(0, (float) $locked->grand_total - $discount), 2);
-                $locked->total_profit = round(max(0, (float) $locked->total_profit - $discount), 2);
+                $locked->total_profit = round((float) $locked->total_profit - $discount, 2);
                 $locked->save();
             }
 
@@ -100,7 +102,7 @@ final class SettleInvoice
 
             $this->audit->record(
                 $cashier,
-                'PAYMENT',
+                AuditLogger::PAYMENT,
                 'Melunasi invoice '.$locked->invoice_number,
                 $payment ?? $locked,
                 [

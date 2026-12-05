@@ -12,7 +12,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 final class AuditLogList
 {
     /**
-     * @param  array{search?: string|null, sort?: string|null, direction?: string|null}  $filters
+     * @param  array{branch_id?: string|null, search?: string|null, sort?: string|null, direction?: string|null}  $filters
      */
     public function paginate(array $filters, string $role): LengthAwarePaginator
     {
@@ -32,6 +32,12 @@ final class AuditLogList
                         ->orWhere('description', 'like', "%{$search}%");
                 });
             });
+
+        $branchId = $filters['branch_id'] ?? null;
+
+        if (is_string($branchId) && $branchId !== '' && $branchId !== 'all') {
+            $query->where('branch_id', $branchId);
+        }
 
         if ($sort === null) {
             $query->orderByDesc('created_at');

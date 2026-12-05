@@ -10,6 +10,7 @@ use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\User;
+use App\Support\Decimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -210,6 +211,44 @@ class PaymentApiTest extends TestCase
             ->assertJsonPath('invoice.grand_total', '90000.00')
             ->assertJsonPath('invoice.accounts_receivable', '0.00')
             ->assertJsonPath('invoice.status', 2);
+    }
+
+    public function test_settlement_discount_can_make_total_profit_negative(): void
+    {
+        $this->invoice->update([
+            'total_cost' => 90000,
+            'total_profit' => 10000,
+            'grand_total' => 100000,
+            'accounts_receivable' => 100000,
+        ]);
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
+                'discount' => 25000,
+                'cash_received' => 75000,
+                'payment_method' => 'Cash',
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('invoices', [
+            'id' => $this->invoice->id,
+            'total_profit' => -15000,
+            'grand_total' => 75000,
+            'status' => 2,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/invoices/{$this->invoice->id}")
+            ->assertOk()
+            ->assertJsonPath('invoice.total_profit', '-15000.00');
+
+        $log = ActivityLog::query()
+            ->where('action', 'PAYMENT')
+            ->where('model_type', Payment::class)
+            ->latest('created_at')
+            ->firstOrFail();
+
+        $this->assertSame('25000.00', $log->payload['discount']);
     }
 
     public function test_settlement_persists_cash_received_and_returns_change_amount(): void
@@ -730,6 +769,119 @@ class PaymentApiTest extends TestCase
                 'cash_received' => 100000,
             ])
             ->assertForbidden();
+    }
+
+    public function test_settlement_rejects_negative_discount(): void
+    {
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
+                'discount' => -500,
+                'payment_method' => 'Cash',
+                'cash_received' => 100000,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('discount');
+
+        $this->assertSame('0.00', Decimal::money($this->invoice->fresh()->discount));
+        $this->assertDatabaseCount('payments', 0);
+    }
+
+    public function test_settlement_discount_can_drive_total_profit_negative(): void
+    {
+        $this->invoice->update(['total_cost' => 110000, 'total_profit' => -10000]);
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
+                'discount' => 500,
+                'payment_method' => 'Cash',
+                'cash_received' => 100000,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('invoice.grand_total', '99500.00');
+
+        $this->assertSame('-10500.00', Decimal::money($this->invoice->fresh()->total_profit));
+    }
+
+    public function test_settlement_rounds_three_decimal_cash_received_before_short_cash_check(): void
+    {
+        $this->invoice->update(['grand_total' => 100, 'accounts_receivable' => 100]);
+
+        $response = $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
+                'discount' => 0,
+                'payment_method' => 'Cash',
+                'cash_received' => 99.999,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('payment.amount', '100.00')
+            ->assertJsonPath('payment.cash_received', '100.00');
+
+        $this->assertDatabaseHas('payments', [
+            'id' => $response->json('payment.id'),
+            'amount' => 100,
+            'cash_received' => 100,
+        ]);
+    }
+
+    public function test_down_payment_below_first_dp_floor_is_allowed_when_a_payment_exists(): void
+    {
+        // A partial settlement payment leaves dp_amount at zero, so the first-DP
+        // floor must key off existing payments rather than dp_amount.
+        DB::table('payments')->insert([
+            'id' => (string) Str::uuid(),
+            'branch_id' => $this->branchOne->id,
+            'invoice_id' => $this->invoice->id,
+            'user_id' => $this->cashier->id,
+            'amount' => 50000,
+            'payment_method' => 'Cash',
+            'type' => 'settlement',
+            'cashier_name' => $this->cashier->name,
+        ]);
+        $this->invoice->update(['accounts_receivable' => 50000, 'status' => 1]);
+
+        $this->assertSame('0.00', Decimal::money($this->invoice->fresh()->dp_amount));
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/down-payments", [
+                'amount' => 1000,
+                'payment_method' => 'Cash',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('invoice.dp_amount', '1000.00')
+            ->assertJsonPath('invoice.accounts_receivable', '49000.00');
+    }
+
+    public function test_paid_invoice_rejects_further_settlement_and_down_payment(): void
+    {
+        // SQLite makes lockForUpdate a no-op, so this covers the sequential status
+        // guard only; it is not a concurrency proof.
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
+                'discount' => 0,
+                'payment_method' => 'Cash',
+                'cash_received' => 100000,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('invoice.status', 2);
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/settlements", [
+                'discount' => 0,
+                'payment_method' => 'Cash',
+                'cash_received' => 0,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.amount.0', 'Invoice ini sudah lunas.');
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/down-payments", [
+                'amount' => 100000,
+                'payment_method' => 'Cash',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.amount.0', 'Invoice ini sudah lunas.');
+
+        $this->assertDatabaseCount('payments', 1);
     }
 
     private function invoice(Branch $branch, Customer $customer, string $number): Invoice

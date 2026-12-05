@@ -357,6 +357,8 @@ sequenceDiagram
     API->>DB: Require every order status = 0 and invoice status 0 or 1
     alt Any order in production or invoice fully paid
         API-->>SPA: 409 cannot change
+    else Any existing order has design_approved_at set, or requires_design with design_status 2
+        API-->>SPA: 409 Invoice tidak dapat diubah karena desain sudah disetujui pelanggan.
     else Any order uses a manual price
         API-->>SPA: 409 manual lines are not repriced
     else New total below total paid
@@ -505,7 +507,7 @@ sequenceDiagram
 
     U->>SPA: Change the priority of one order
     SPA->>API: PATCH /api/v1/orders/{id}/priority (integer 1-3)
-    API->>Policy: updatePriority: owner any branch, manager/designer own branch
+    API->>Policy: updatePriority: owner any branch; manager own branch; designer own branch and unclaimed or own claim
     alt Priority outside 1-3, or role/branch not allowed
         API-->>SPA: 422 or 403
     else Valid
@@ -624,7 +626,7 @@ sequenceDiagram
         API->>DB: BEGIN, lock invoice
         alt Amount <= 0
             API-->>SPA: 422
-        else First DP (dp_amount = 0) below round(grand_total * 0.7, 2)
+        else First DP (no prior payments row) below round(grand_total * 0.7, 2)
             API-->>SPA: 422 DP pertama minimal 70% dari total pesanan.
         else Amount above receivable
             API-->>SPA: 422
@@ -640,7 +642,7 @@ sequenceDiagram
     end
 ```
 
-The 70% check runs inside the locked transaction after the greater-than-zero check and before the receivable cap; it is keyed on `dp_amount = 0`, not on invoice status.
+The 70% check runs inside the locked transaction after the greater-than-zero check and before the receivable cap; it is keyed on the absence of any prior `payments` row, not on invoice status.
 
 ### 4.2 Settlement And Receipt
 

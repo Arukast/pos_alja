@@ -274,6 +274,67 @@ class ProductionApiTest extends TestCase
             ->assertOk();
     }
 
+    public function test_non_owner_cannot_escape_branch_or_pass_all_to_the_queue(): void
+    {
+        $branchOneIds = $this->queueOrderIds($this->branchOne);
+        $branchTwoIds = $this->queueOrderIds($this->branchTwo);
+        $allIds = array_merge($branchOneIds, $branchTwoIds);
+
+        $this->assertCount(3, $branchOneIds);
+        $this->assertCount(2, $branchTwoIds);
+
+        foreach ([$this->production, $this->cashier] as $actor) {
+            $this->actingAs($actor)
+                ->getJson('/api/v1/production/queue?branch_id=all')
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('branch_id');
+
+            $this->actingAs($actor)
+                ->getJson('/api/v1/production/queue?branch_id='.$this->branchTwo->id)
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('branch_id');
+
+            $ownBranch = $this->actingAs($actor)
+                ->getJson('/api/v1/production/queue?branch_id='.$this->branchOne->id)
+                ->assertOk();
+
+            $this->assertEqualsCanonicalizing($branchOneIds, $this->queueIds($ownBranch));
+
+            $omitted = $this->actingAs($actor)
+                ->getJson('/api/v1/production/queue')
+                ->assertOk();
+
+            $this->assertEqualsCanonicalizing($branchOneIds, $this->queueIds($omitted));
+            $this->assertMoneyFree($omitted->json('data'));
+        }
+
+        $ownerBranchTwo = $this->actingAs($this->owner)
+            ->getJson('/api/v1/production/queue?branch_id='.$this->branchTwo->id)
+            ->assertOk();
+
+        $this->assertEqualsCanonicalizing($branchTwoIds, $this->queueIds($ownerBranchTwo));
+
+        $ownerAll = $this->actingAs($this->owner)
+            ->getJson('/api/v1/production/queue?branch_id=all')
+            ->assertOk();
+
+        $this->assertEqualsCanonicalizing($allIds, $this->queueIds($ownerAll));
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/production/queue?branch_id=not-a-uuid')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/production/queue?branch_id=00000000-0000-0000-0000-000000000000')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->actingAs($this->user('production', null))
+            ->getJson('/api/v1/production/queue')
+            ->assertForbidden();
+    }
+
     public function test_queue_searches_invoice_number_and_file_name(): void
     {
         $this->actingAs($this->production)
@@ -752,6 +813,26 @@ class ProductionApiTest extends TestCase
         return (float) $material->stocks()
             ->where('branch_id', $this->branchOne->id)
             ->value('current_stock');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function queueOrderIds(Branch $branch): array
+    {
+        return Order::query()
+            ->whereHas('invoice', fn ($query) => $query->where('branch_id', $branch->id))
+            ->whereIn('status', [0, 1, 3])
+            ->pluck('id')
+            ->all();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function queueIds(TestResponse $response): array
+    {
+        return collect($response->json('data'))->pluck('id')->values()->all();
     }
 
     private function assertMoneyFree(mixed $payload): void

@@ -12,7 +12,9 @@ use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductQuantityDiscount;
 use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Modules\Reporting\Actions\ExportReport;
@@ -119,7 +121,7 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('role', 'owner')
             ->assertJsonPath('period', 'daily')
             ->assertJsonStructure([
-                'finance' => ['gross_revenue', 'total_cost', 'net_profit', 'expenses', 'receivables'],
+                'finance' => ['revenue', 'cash_collected', 'total_cost', 'net_profit', 'expenses', 'receivables'],
                 'order_count',
                 'production' => ['queued', 'processing', 'completed', 'failed'],
                 'sparkline' => ['points', 'labels'],
@@ -131,7 +133,7 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('role', 'manager')
             ->assertJsonPath('period', 'daily')
             ->assertJsonStructure([
-                'finance' => ['gross_revenue', 'expenses', 'receivables'],
+                'finance' => ['revenue', 'cash_collected', 'expenses', 'receivables'],
                 'order_count',
                 'production' => ['queued', 'processing', 'completed', 'failed'],
                 'counts',
@@ -200,6 +202,63 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('role', 'manager');
     }
 
+    public function test_dashboard_and_report_filters_keep_cross_branch_403_but_reject_malformed_or_unknown_branches(): void
+    {
+        $today = now()->toDateString();
+        $range = "start_date={$today}&end_date={$today}";
+
+        $endpoints = ['/api/v1/dashboard'];
+        foreach (['gross-revenue', 'base-cost', 'net-profit', 'expenses'] as $report) {
+            $endpoints[] = "/api/v1/reports/{$report}?{$range}";
+        }
+
+        foreach ($endpoints as $endpoint) {
+            $separator = str_contains($endpoint, '?') ? '&' : '?';
+
+            $this->actingAs($this->manager)
+                ->getJson($endpoint.$separator.'branch_id=all')
+                ->assertForbidden();
+
+            $this->actingAs($this->manager)
+                ->getJson($endpoint.$separator.'branch_id='.$this->branchTwo->id)
+                ->assertForbidden();
+
+            $this->actingAs($this->manager)
+                ->getJson($endpoint.$separator.'branch_id=not-a-uuid')
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['branch_id']);
+        }
+
+        $unknown = (string) Str::uuid();
+
+        foreach ($endpoints as $endpoint) {
+            $separator = str_contains($endpoint, '?') ? '&' : '?';
+
+            foreach (['not-a-uuid', $unknown] as $branchId) {
+                $this->actingAs($this->owner)
+                    ->getJson($endpoint.$separator.'branch_id='.$branchId)
+                    ->assertUnprocessable()
+                    ->assertJsonValidationErrors(['branch_id']);
+            }
+
+            $this->actingAs($this->owner)
+                ->getJson($endpoint.$separator.'branch_id=all')
+                ->assertOk();
+
+            $this->actingAs($this->owner)
+                ->getJson($endpoint.$separator.'branch_id='.$this->branchOne->id)
+                ->assertOk();
+        }
+
+        $softDeletedId = $this->branchTwo->id;
+        $this->branchTwo->delete();
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/dashboard?branch_id='.$softDeletedId)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['branch_id']);
+    }
+
     public function test_owner_and_manager_dashboards_compute_receivables_orders_and_production_counts(): void
     {
         $unpaidBranchOne = $this->invoice($this->branchOne, $this->designer, 1, 25000);
@@ -239,7 +298,8 @@ class ReportApiTest extends TestCase
             ->getJson('/api/v1/dashboard')
             ->assertOk()
             ->assertJsonPath('period', 'daily')
-            ->assertJsonPath('finance.gross_revenue', '100000.00')
+            ->assertJsonPath('finance.revenue', '200000.00')
+            ->assertJsonPath('finance.cash_collected', '100000.00')
             ->assertJsonPath('finance.expenses', '10000.00')
             ->assertJsonPath('finance.receivables', '25000.00')
             ->assertJsonPath('order_count', 4)
@@ -255,6 +315,29 @@ class ReportApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('period', 'monthly')
             ->assertJsonPath('order_count', 4);
+    }
+
+    public function test_dashboard_queued_excludes_design_pending_orders(): void
+    {
+        $invoice = $this->invoice($this->branchOne, $this->designer);
+
+        $this->order($invoice, 0, true, 0);
+        $this->order($invoice, 0, true, 2);
+        $this->order($invoice, 0, false, 0);
+        $this->order($invoice, 1);
+        $this->order($invoice, 2);
+        $this->order($invoice, 3);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/dashboard?branch_id=all')
+            ->assertOk()
+            ->assertJsonPath('order_count', 6)
+            ->assertJsonPath('production', [
+                'queued' => 2,
+                'processing' => 1,
+                'completed' => 1,
+                'failed' => 1,
+            ]);
     }
 
     public function test_owner_gross_revenue_report_scopes_by_branch_and_period(): void
@@ -371,7 +454,8 @@ class ReportApiTest extends TestCase
         $response = $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/net-profit?branch_id='.$this->branchOne->id.'&start_date='.now()->toDateString().'&end_date='.now()->toDateString())
             ->assertOk()
-            ->assertJsonPath('gross_revenue', '100000.00')
+            ->assertJsonPath('revenue', '100000.00')
+            ->assertJsonPath('cash_collected', '100000.00')
             ->assertJsonPath('total_hpp', '80000.00')
             ->assertJsonPath('expenses_total', '10000.00')
             ->assertJsonPath('net_profit', '10000.00');
@@ -515,6 +599,83 @@ class ReportApiTest extends TestCase
             ->assertJsonCount(4, 'points');
     }
 
+    public function test_sparkline_last_bucket_matches_net_profit_including_expenses_and_waste(): void
+    {
+        $branch = $this->branch('Branch Sparkline');
+        $designer = $this->user('designer', $branch);
+
+        $invoice = $this->invoice($branch, $designer);
+        $this->payment($invoice, $branch, 40000, 'Cash');
+
+        Expense::create([
+            'branch_id' => $branch->id,
+            'incurred_at' => now()->toDateString(),
+            'amount' => 5000,
+            'description' => 'Sticker paper',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Supplies',
+            'payment_method' => 'Cash',
+        ]);
+
+        WastedMaterial::create([
+            'branch_id' => $branch->id,
+            'logged_at' => now(),
+            'material_id' => $this->material->id,
+            'designer_id' => $designer->id,
+            'operator_id' => $this->production->id,
+            'quantity' => 2,
+            'notes' => 'Failed print',
+        ]);
+
+        $today = now()->toDateString();
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/net-profit?branch_id={$branch->id}&start_date={$today}&end_date={$today}")
+            ->assertOk()
+            ->assertJsonPath('revenue', '100000.00')
+            ->assertJsonPath('cash_collected', '40000.00')
+            ->assertJsonPath('total_hpp', '80000.00')
+            ->assertJsonPath('expenses_total', '5000.00')
+            ->assertJsonPath('net_profit', '15000.00');
+
+        $weekly = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/sparkline?period=weekly&branch_id={$branch->id}")
+            ->assertOk()
+            ->assertJsonCount(7, 'points');
+
+        $this->assertEqualsWithDelta(15000.0, $weekly->json('points.6'), 0.001);
+
+        $voided = Expense::create([
+            'branch_id' => $branch->id,
+            'incurred_at' => now()->toDateString(),
+            'amount' => 7000,
+            'description' => 'Salah input',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Rent',
+            'payment_method' => 'Cash',
+        ]);
+        $voided->voided_at = now();
+        $voided->voided_by = $this->owner->id;
+        $voided->void_reason = 'Salah input nominal';
+        $voided->save();
+
+        $weeklyAfter = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/sparkline?period=weekly&branch_id={$branch->id}")
+            ->assertOk();
+
+        $this->assertEqualsWithDelta(15000.0, $weeklyAfter->json('points.6'), 0.001);
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/sparkline?period=monthly&branch_id={$branch->id}")
+            ->assertOk()
+            ->assertJsonCount(4, 'points');
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/sparkline?period=daily&branch_id={$branch->id}")
+            ->assertOk()
+            ->assertJsonCount(6, 'points');
+    }
+
     public function test_sparkline_labels_are_in_indonesian(): void
     {
         $this->actingAs($this->owner)
@@ -531,6 +692,32 @@ class ReportApiTest extends TestCase
             ->json('labels');
 
         $this->assertContains($labels[6], ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab']);
+    }
+
+    public function test_sparkline_rejects_malformed_or_unknown_branch(): void
+    {
+        $unknown = (string) Str::uuid();
+
+        foreach (['not-a-uuid', $unknown] as $branchId) {
+            $this->actingAs($this->owner)
+                ->getJson('/api/v1/reports/sparkline?branch_id='.$branchId)
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['branch_id']);
+        }
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/reports/sparkline?branch_id=all')
+            ->assertOk()
+            ->assertJsonCount(6, 'points');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/reports/sparkline?branch_id='.$this->branchOne->id)
+            ->assertOk()
+            ->assertJsonCount(6, 'points');
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/sparkline')
+            ->assertForbidden();
     }
 
     public function test_manager_leaderboard_is_branch_scoped(): void
@@ -575,7 +762,7 @@ class ReportApiTest extends TestCase
         );
     }
 
-    public function test_expenses_report_excludes_voided_rows_from_total_breakdowns_and_list(): void
+    public function test_expenses_report_excludes_voided_rows_from_total_breakdowns_but_keeps_them_in_detail(): void
     {
         $active = Expense::create([
             'branch_id' => $this->branchOne->id,
@@ -612,12 +799,90 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('by_payment_method.Transfer', '25000.00');
 
         $this->assertContains($active->id, collect($response->json('expenses'))->pluck('id')->all());
-        $this->assertNotContains($voided->id, collect($response->json('expenses'))->pluck('id')->all());
+
+        $detail = collect($response->json('expenses'))->firstWhere('id', $voided->id);
+        $this->assertNotNull($detail);
+        $this->assertSame($this->owner->id, $detail['voided_by']['id']);
+        $this->assertSame('Salah input nominal', $detail['void_reason']);
 
         $this->actingAs($this->owner)
             ->getJson("/api/v1/reports/net-profit?branch_id={$this->branchOne->id}&start_date={$date}&end_date={$date}")
             ->assertOk()
             ->assertJsonPath('expenses_total', '35000.00');
+    }
+
+    public function test_manager_dashboard_counts_only_own_branch_tiers(): void
+    {
+        $category = ProductCategory::create([
+            'name' => 'Tier Category',
+            'calculation_archetype' => 'per_piece',
+        ]);
+
+        $ownProduct = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Own Tier Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $category->id,
+        ]);
+
+        $foreignProduct = Product::forceCreate([
+            'branch_id' => $this->branchTwo->id,
+            'name' => 'Foreign Tier Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $category->id,
+        ]);
+
+        ProductQuantityDiscount::create([
+            'product_id' => $ownProduct->id,
+            'min_qty' => 5,
+            'discount_percent' => 10,
+        ]);
+
+        ProductQuantityDiscount::create([
+            'product_id' => $foreignProduct->id,
+            'min_qty' => 5,
+            'discount_percent' => 20,
+        ]);
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/dashboard')
+            ->assertOk()
+            ->assertJsonPath('counts.product_quantity_discounts', 1);
+    }
+
+    public function test_branchless_manager_is_denied_the_leaderboard(): void
+    {
+        $this->actingAs($this->user('manager', null))
+            ->getJson('/api/v1/reports/designer-leaderboard')
+            ->assertForbidden();
+    }
+
+    public function test_manager_leaderboard_rejects_foreign_or_all_branch_filters(): void
+    {
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard?branch_id=all')
+            ->assertForbidden();
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard?branch_id='.$this->branchTwo->id)
+            ->assertForbidden();
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard?branch_id='.$this->branchOne->id)
+            ->assertOk();
+    }
+
+    public function test_manager_leaderboard_rejects_malformed_or_unknown_branch_ids(): void
+    {
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard?branch_id=not-a-uuid')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard?branch_id='.(string) Str::uuid())
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
     }
 
     private function invoice(
@@ -645,7 +910,7 @@ class ReportApiTest extends TestCase
         ]);
     }
 
-    private function order(Invoice $invoice, int $status): void
+    private function order(Invoice $invoice, int $status, bool $requiresDesign = false, int $designStatus = 0): void
     {
         Order::create([
             'invoice_id' => $invoice->id,
@@ -659,6 +924,8 @@ class ReportApiTest extends TestCase
             'profit' => 40000,
             'ordered_at' => now()->toDateString(),
             'status' => $status,
+            'requires_design' => $requiresDesign,
+            'design_status' => $designStatus,
             'pickup_status' => 0,
             'is_manual_price' => false,
         ]);

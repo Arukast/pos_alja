@@ -24,7 +24,13 @@ final class CategoryController extends Controller
     {
         Gate::authorize('viewCategories', ProductCategory::class);
 
-        return CategoryResource::collection($queries->categories([
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        return CategoryResource::collection($queries->categories($actor, [
             'sort' => $request->query('sort'),
             'direction' => $request->query('direction'),
         ]));
