@@ -51,7 +51,7 @@ final class RegisterDownPayment
                 ]);
             }
 
-            if ((float) $locked->dp_amount === 0.0) {
+            if (! $locked->payments()->exists()) {
                 $minimum = round((float) $locked->grand_total * self::FIRST_DP_MIN_RATE, 2);
 
                 if ($amount + 0.001 < $minimum) {

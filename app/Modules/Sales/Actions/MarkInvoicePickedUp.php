@@ -42,7 +42,7 @@ final class MarkInvoicePickedUp
 
             $pickupStatusBefore = $locked->pickup_status;
             $pickupDateBefore = $locked->pickup_date;
-            $resolved = Carbon::parse($pickup_date ?? now());
+            $resolved = Carbon::parse($pickup_date ?? now())->timezone(config('app.timezone'));
 
             $locked->pickup_status = 1;
             $locked->pickup_date = $resolved->toDateTimeString();

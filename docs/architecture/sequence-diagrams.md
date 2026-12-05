@@ -626,7 +626,7 @@ sequenceDiagram
         API->>DB: BEGIN, lock invoice
         alt Amount <= 0
             API-->>SPA: 422
-        else First DP (dp_amount = 0) below round(grand_total * 0.7, 2)
+        else First DP (no prior payments row) below round(grand_total * 0.7, 2)
             API-->>SPA: 422 DP pertama minimal 70% dari total pesanan.
         else Amount above receivable
             API-->>SPA: 422
@@ -642,7 +642,7 @@ sequenceDiagram
     end
 ```
 
-The 70% check runs inside the locked transaction after the greater-than-zero check and before the receivable cap; it is keyed on `dp_amount = 0`, not on invoice status.
+The 70% check runs inside the locked transaction after the greater-than-zero check and before the receivable cap; it is keyed on the absence of any prior `payments` row, not on invoice status.
 
 ### 4.2 Settlement And Receipt
 

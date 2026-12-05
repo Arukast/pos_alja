@@ -60,12 +60,11 @@ describe('CashierPickupPage pickup datetime', () => {
         expect(defaultPickupAt()).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
     });
 
-    it('sends a custom local datetime as an ISO pickup_date and omits an empty value', () => {
-        const custom = '2026-11-30T14:30';
+    it('sends a custom local datetime as a wall-clock pickup_date and omits an empty value', () => {
+        const payload = buildPickupPayload('2026-11-30T14:30');
 
-        expect(buildPickupPayload(custom)).toEqual({
-            pickup_date: new Date(custom).toISOString(),
-        });
+        expect(payload).toEqual({ pickup_date: '2026-11-30 14:30:00' });
+        expect(payload?.pickup_date.endsWith('Z')).toBe(false);
         expect(buildPickupPayload('')).toBeUndefined();
     });
 

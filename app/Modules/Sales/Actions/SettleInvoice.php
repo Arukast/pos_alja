@@ -64,7 +64,9 @@ final class SettleInvoice
                 ]);
             }
 
-            if ((float) $data['cash_received'] < $amount) {
+            $cashReceivedAmount = round((float) $data['cash_received'], 2);
+
+            if ($cashReceivedAmount + 0.001 < $amount) {
                 throw ValidationException::withMessages([
                     'cash_received' => 'Uang diterima kurang dari jumlah pelunasan.',
                 ]);
