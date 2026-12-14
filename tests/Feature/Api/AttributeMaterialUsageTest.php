@@ -169,7 +169,7 @@ final class AttributeMaterialUsageTest extends TestCase
         $this->assertEqualsWithDelta(94.0, $this->stock($this->linkedMaterial), 0.0001);
     }
 
-    public function test_zero_usage_still_enforces_material_availability(): void
+    public function test_zero_usage_skips_the_availability_check_and_deduction(): void
     {
         [$product, $mainMaterial] = $this->m2Product();
         $this->attribute->update(['material_usage_per_unit' => '0']);
@@ -190,10 +190,33 @@ final class AttributeMaterialUsageTest extends TestCase
 
         $orderId = (string) $created->json('invoice.orders.0.id');
 
-        $this->start($created, $orderId)
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors('attributes');
+        $this->start($created, $orderId)->assertOk();
 
+        $this->assertEqualsWithDelta(100.0, $this->stock($this->linkedMaterial), 0.0001);
+        $this->assertSame(0, StockLedger::query()
+            ->where('material_id', $this->linkedMaterial->id)
+            ->where('reference_id', $orderId)
+            ->count());
+    }
+
+    public function test_zero_override_writes_no_ledger_rows_for_an_active_material(): void
+    {
+        [$product, $mainMaterial] = $this->m2Product();
+        $this->attachAttribute($product, 'per_m2', '0');
+
+        $created = $this->createInvoice($product, $mainMaterial, [
+            'quantity' => 1,
+            'width' => 3,
+            'length' => 2,
+            'selected_attributes' => [$this->attribute->id],
+            'attribute_quantities' => [$this->attribute->id => 1],
+        ])->assertCreated();
+
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        $this->start($created, $orderId)->assertOk();
+
+        $this->assertEqualsWithDelta(94.0, $this->stock($mainMaterial), 0.0001);
         $this->assertEqualsWithDelta(100.0, $this->stock($this->linkedMaterial), 0.0001);
         $this->assertSame(0, StockLedger::query()
             ->where('material_id', $this->linkedMaterial->id)

@@ -86,6 +86,10 @@ final class ProductionMaterialUsage
                 $attribute->material_usage_per_unit
             );
 
+            if ($usage !== null && (float) $usage === 0.0) {
+                continue;
+            }
+
             $material = Material::withTrashed()->find($attribute->material_id);
 
             if ($material === null

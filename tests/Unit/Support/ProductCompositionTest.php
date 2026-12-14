@@ -253,6 +253,45 @@ class ProductCompositionTest extends TestCase
         }
     }
 
+    public function test_validate_rejects_attached_out_of_type_attribute_when_attribute_ids_is_omitted(): void
+    {
+        $branch = Branch::create(['name' => 'Narrow Omitted Branch']);
+        $category = ProductCategory::create(['name' => 'Narrow Omitted Category']);
+        $product = Product::forceCreate([
+            'branch_id' => $branch->id,
+            'name' => 'Narrow Omitted Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $category->id,
+        ]);
+        $finishing = AttributeType::query()->where('slug', 'finishing')->firstOrFail();
+        $display = AttributeType::query()->where('slug', 'display')->firstOrFail();
+        $attribute = Attribute::create([
+            'branch_id' => $branch->id,
+            'name' => 'Glossy Omitted',
+            'type' => $finishing->slug,
+            'is_active' => true,
+        ]);
+        $product->attributeTypes()->sync([$finishing->id]);
+        $product->compatibleAttributes()->sync([$attribute->id]);
+
+        try {
+            (new ProductComposition)->validate([
+                'attribute_type_ids' => [$display->id],
+            ], $product);
+            $this->fail('An already-attached attribute outside the final types must be rejected.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(
+                ['Atribut harus berada dalam tipe yang diizinkan.'],
+                $exception->errors()['attribute_ids'] ?? null,
+            );
+        }
+
+        $this->assertDatabaseHas('attribute_product', [
+            'product_id' => $product->id,
+            'attribute_id' => $attribute->id,
+        ]);
+    }
+
     public function test_sync_resets_yields_when_material_yields_is_empty_with_material_ids(): void
     {
         $branch = Branch::create(['name' => 'Reset Yield Branch']);

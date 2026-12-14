@@ -13,6 +13,7 @@ use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 final class NetProfitQuery
 {
@@ -28,7 +29,9 @@ final class NetProfitQuery
             (float) $this->invoicesInRange($branchId, $start, $end, $wholeDays)->sum('grand_total'),
             (float) $this->invoicesInRange($branchId, $start, $end, $wholeDays)->sum('total_cost'),
             WasteCost::sum(
-                $this->wasteInRange($branchId, $start, $end)->with('material')->get()
+                $this->wasteInRange($branchId, $start, $end)
+                    ->with($this->wasteMaterialRelations($branchId))
+                    ->get()
             ),
             (float) $this->paymentsInRange($branchId, $start, $end)->sum('amount'),
             (float) $this->expensesInRange($branchId, $start, $end, $wholeDays)->sum('amount'),
@@ -49,7 +52,7 @@ final class NetProfitQuery
             ->get();
 
         $wastedMaterials = $this->wasteInRange($branchId, $start, $end)
-            ->with(['material', 'branch', 'operator'])
+            ->with(array_merge($this->wasteMaterialRelations($branchId), ['branch', 'operator']))
             ->orderByDesc('logged_at')
             ->get();
 
@@ -164,6 +167,25 @@ final class NetProfitQuery
         $this->scopeBranch($query, $branchId);
 
         return $query;
+    }
+
+    /**
+     * @return array<int|string, mixed>
+     */
+    private function wasteMaterialRelations(?string $branchId): array
+    {
+        $wasteBranchId = is_string($branchId) && $branchId !== '' && $branchId !== 'all'
+            ? $branchId
+            : null;
+
+        return [
+            'material',
+            'material.branchStocks' => function (HasMany $query) use ($wasteBranchId): void {
+                if ($wasteBranchId !== null) {
+                    $query->where('branch_id', $wasteBranchId);
+                }
+            },
+        ];
     }
 
     private function scopeBranch(Builder $query, ?string $branchId): void

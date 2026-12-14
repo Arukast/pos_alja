@@ -235,12 +235,51 @@ class ReportWasteCostTest extends TestCase
         );
     }
 
+    public function test_legacy_null_unit_cost_query_count_does_not_grow_with_the_number_of_rows(): void
+    {
+        $this->actingAs($this->owner);
+
+        $range = 'branch_id='.$this->branch->id
+            .'&start_date='.now()->toDateString()
+            .'&end_date='.now()->toDateString();
+        $baseCost = '/api/v1/reports/base-cost?'.$range;
+        $netProfit = '/api/v1/reports/net-profit?'.$range;
+
+        $this->createLegacyWasteRow(1);
+
+        // Warm up lazy-loaded framework state before counting.
+        $this->getJson($baseCost)->assertOk();
+        $this->getJson($netProfit)->assertOk();
+        $baseQueriesWithOneRow = $this->countQueries($baseCost);
+        $netProfitQueriesWithOneRow = $this->countQueries($netProfit);
+
+        foreach (range(1, 4) as $index) {
+            $this->createLegacyWasteRow($index + 1);
+        }
+
+        $this->assertSame(
+            $baseQueriesWithOneRow,
+            $this->countQueries($baseCost),
+            'The base-cost report must not issue per-legacy-row queries.'
+        );
+        $this->assertSame(
+            $netProfitQueriesWithOneRow,
+            $this->countQueries($netProfit),
+            'The net-profit report must not issue per-legacy-row queries.'
+        );
+    }
+
     private function countBaseCostQueries(string $range): int
+    {
+        return $this->countQueries('/api/v1/reports/base-cost?'.$range);
+    }
+
+    private function countQueries(string $uri): int
     {
         DB::enableQueryLog();
         DB::flushQueryLog();
 
-        $this->getJson('/api/v1/reports/base-cost?'.$range)->assertOk();
+        $this->getJson($uri)->assertOk();
 
         $count = count(DB::getQueryLog());
         DB::disableQueryLog();
@@ -257,6 +296,18 @@ class ReportWasteCostTest extends TestCase
             'quantity' => $quantity,
             'unit_cost' => '10.00',
             'notes' => 'Query count fixture',
+        ]);
+    }
+
+    private function createLegacyWasteRow(int $quantity): WastedMaterial
+    {
+        return WastedMaterial::create([
+            'branch_id' => $this->branch->id,
+            'logged_at' => now(),
+            'material_id' => $this->material->id,
+            'quantity' => $quantity,
+            'unit_cost' => null,
+            'notes' => 'Legacy query count fixture',
         ]);
     }
 
