@@ -274,6 +274,72 @@ describe('AttributesPage pricing units and usage', () => {
         expect(renderToStaticMarkup(<>{usageColumn!.cell(attribute)}</>)).toContain('0.0200 pcs');
     });
 
+    it('test_branch_column_is_removed', () => {
+        const columns = attributeColumns([]);
+
+        expect(columns.map((column) => column.header)).not.toContain('Cabang');
+
+        const { html } = renderSortedAttributes('owner');
+        expect(html).not.toContain('>Cabang</th>');
+    });
+
+    it('test_cost_note_hint_renders', () => {
+        const columns = attributeColumns([]);
+        const costColumn = columns.find((column) => column.header === 'Biaya');
+        const attribute = {
+            id: 'a1',
+            name: 'Laminating Glossy',
+            type: 'finishing',
+            type_name: 'Finishing',
+            price: '3000.00',
+            cost: '5000.00',
+            is_active: true,
+            branch_id: 'b1',
+            branch: { id: 'b1', name: 'Cabang Satu' },
+            material_id: null,
+            pricing_unit: 'per_pcs',
+            material_usage_per_unit: null,
+        };
+
+        expect(costColumn).toBeDefined();
+        const excess = renderToStaticMarkup(<>{costColumn!.cell(attribute)}</>);
+        expect(excess).toContain('Biaya dasar lebih besar dari harga dasar — cek kembali');
+        expect(excess).toContain('text-amber-700 dark:text-amber-300');
+
+        const noExcess = renderToStaticMarkup(
+            <>{costColumn!.cell({ ...attribute, cost: '3000.00' })}</>
+        );
+        expect(noExcess).not.toContain('Biaya dasar lebih besar dari harga dasar');
+    });
+
+    it('test_attribute_form_requires_usage_when_material_selected', () => {
+        renderAttributes('owner');
+
+        const fields = crudProps.fields as Array<{
+            key: string;
+            required?: boolean;
+            min?: string | number;
+            step?: string | number;
+            onChange?: (value: FormValues[string], values: FormValues) => FormValues | void;
+        }>;
+        const usageField = fields.find((field) => field.key === 'material_usage_per_unit');
+        const materialField = fields.find((field) => field.key === 'material_id');
+
+        expect(usageField?.required).toBe(true);
+        expect(usageField?.min).toBe('0.0001');
+        expect(usageField?.step).toBe('0.0001');
+
+        expect(
+            materialField?.onChange?.('m-1', { material_id: '', material_usage_per_unit: '' })
+        ).toEqual({ material_id: 'm-1', material_usage_per_unit: '1' });
+        expect(
+            materialField?.onChange?.('m-1', { material_id: '', material_usage_per_unit: '0.5' })
+        ).toEqual({ material_id: 'm-1', material_usage_per_unit: '0.5' });
+        expect(
+            materialField?.onChange?.('', { material_id: 'm-1', material_usage_per_unit: '1' })
+        ).toEqual({ material_id: '', material_usage_per_unit: '' });
+    });
+
     it('sends pricing_unit and material usage in the owner create payload', async () => {
         renderAttributes('owner');
 
@@ -304,7 +370,6 @@ describe('AttributesPage sorting', () => {
     it('pins column sort keys to the backend allow-lists', () => {
         expect(attributeColumns([]).map((column) => column.sortKey ?? null)).toEqual([
             'name',
-            null,
             null,
             null,
             null,
@@ -351,8 +416,8 @@ describe('AttributesPage sorting', () => {
             expect(html).not.toContain('Urutkan Bahan');
             expect(html).not.toContain('Urutkan Aksi');
             expect(html).toMatch(/>Tipe<\/th>/);
-            expect(html).toMatch(/>Cabang<\/th>/);
             expect(html).toMatch(/>Bahan<\/th>/);
+            expect(html).not.toContain('>Cabang</th>');
             expect(html.match(/aria-sort=/g)).toHaveLength(4);
             expect(html.match(/aria-sort="none"/g)).toHaveLength(4);
         }

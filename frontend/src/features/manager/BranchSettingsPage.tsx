@@ -116,7 +116,7 @@ export function BranchSettingsPage() {
                     <div>
                         <h2 className="font-semibold">Informasi Cabang</h2>
                         <p className="text-light-muted text-sm dark:text-gray-400">
-                            Nama, kode, dan status aktif cabang dikelola oleh Owner.
+                            Nama, kode, dan status aktif cabang dikelola oleh Pemilik.
                         </p>
                     </div>
                 </CardHeader>
