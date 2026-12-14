@@ -24,6 +24,22 @@ final class AuditLogger
 
     public const STOCK_USAGE = 'STOCK_USAGE';
 
+    public const LOGIN = 'LOGIN';
+
+    public const LOGIN_FAILED = 'LOGIN_FAILED';
+
+    public const LOGOUT = 'LOGOUT';
+
+    public const PASSWORD_CHANGE = 'PASSWORD_CHANGE';
+
+    public const PASSWORD_RESET = 'PASSWORD_RESET';
+
+    public const SESSION_REVOKE = 'SESSION_REVOKE';
+
+    public const EXPORT = 'EXPORT';
+
+    public const PRUNE = 'PRUNE';
+
     /**
      * Payload keys whose values must never reach the audit trail.
      *
@@ -32,6 +48,8 @@ final class AuditLogger
     private const SENSITIVE_KEYS = [
         'password',
         'password_confirmation',
+        'current_password',
+        'new_password',
         'remember_token',
         'token',
         'secret',
@@ -50,6 +68,8 @@ final class AuditLogger
         array $payload = [],
         ?string $branchId = null,
     ): ActivityLog {
+        $metadata = $this->requestMetadata();
+
         return ActivityLog::create([
             'branch_id' => $branchId ?? $actor?->branch_id,
             'user_id' => $actor?->id,
@@ -60,7 +80,33 @@ final class AuditLogger
             'model_type' => $subject !== null ? $subject::class : null,
             'model_id' => $subject?->getKey(),
             'payload' => $this->scrub($payload),
+            'ip_address' => $metadata['ip_address'],
+            'user_agent' => $metadata['user_agent'],
         ]);
+    }
+
+    /**
+     * @return array{ip_address: string|null, user_agent: string|null}
+     */
+    private function requestMetadata(): array
+    {
+        if (app()->runningInConsole() && ! app()->runningUnitTests()) {
+            return ['ip_address' => null, 'user_agent' => null];
+        }
+
+        if (! app()->bound('request')) {
+            return ['ip_address' => null, 'user_agent' => null];
+        }
+
+        $request = request();
+
+        $ipAddress = substr((string) $request->ip(), 0, 45);
+        $userAgent = Str::limit((string) $request->userAgent(), 512, '');
+
+        return [
+            'ip_address' => $ipAddress === '' ? null : $ipAddress,
+            'user_agent' => $userAgent === '' ? null : $userAgent,
+        ];
     }
 
     /**
