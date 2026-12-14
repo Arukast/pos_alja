@@ -103,4 +103,11 @@ describe('DpOverrideDialog', () => {
 
         expect(saveDisabled(html)).toBe(false);
     });
+
+    it('drops the HTML required flag while the override is being cleared', () => {
+        expect(renderDialog({}, { min_dp_override_percent: '25.00' })).toContain('required=""');
+        expect(renderDialog({ [PERCENT]: '' }, { min_dp_override_percent: '25.00' })).not.toContain(
+            'required=""'
+        );
+    });
 });

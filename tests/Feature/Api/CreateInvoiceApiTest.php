@@ -1962,6 +1962,92 @@ class CreateInvoiceApiTest extends TestCase
         }
     }
 
+    public function test_locked_line_with_a_soft_deleted_product_does_not_block_the_edit(): void
+    {
+        $legacyProduct = $this->designProduct('Legacy Locked Banner');
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [
+                    $this->item(['product_id' => $legacyProduct->id, 'quantity' => 2]),
+                    $this->item(['quantity' => 1]),
+                ],
+            ]))
+            ->assertCreated();
+
+        $invoiceId = (string) $created->json('invoice.id');
+        $lockedId = (string) $created->json('invoice.orders.0.id');
+        $lockedSubtotal = Decimal::money($created->json('invoice.orders.0.subtotal'));
+
+        Order::query()->whereKey($lockedId)->update(['status' => 1]);
+        $legacyProduct->delete();
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [
+                    $this->item(['id' => $lockedId, 'product_id' => $legacyProduct->id]),
+                    $this->item(['id' => (string) $created->json('invoice.orders.1.id'), 'quantity' => 3]),
+                    $this->item(),
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonCount(3, 'invoice.orders');
+
+        $locked = Order::query()->findOrFail($lockedId);
+
+        $this->assertSame($legacyProduct->id, $locked->product_id);
+        $this->assertSame($lockedSubtotal, Decimal::money($locked->subtotal));
+        $this->assertSame(1, (int) $locked->status);
+    }
+
+    public function test_modifying_another_designers_approved_line_returns_the_locked_line_message(): void
+    {
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId] = $this->claimedInvoice();
+        Order::query()->whereKey($orderId)->update(['design_approved_at' => now()]);
+        $otherDesigner = $this->user('designer', $this->branchOne);
+
+        $this->actingAs($otherDesigner)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item([
+                    'id' => $orderId,
+                    'product_id' => $this->designProduct('Approved Banner')->id,
+                ])],
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Item yang sudah masuk produksi atau desainnya disetujui tidak dapat diubah.');
+
+        $fresh = Order::query()->findOrFail($orderId);
+
+        $this->assertSame($this->designer->id, $fresh->designer_id);
+        $this->assertNotNull($fresh->design_approved_at);
+    }
+
+    public function test_non_claimant_designer_cannot_change_quantity_or_dimensions_on_a_claimed_line(): void
+    {
+        ['invoice_id' => $invoiceId, 'order_id' => $orderId] = $this->claimedInvoice();
+        $otherDesigner = $this->user('designer', $this->branchOne);
+
+        foreach ([
+            ['quantity' => 3],
+            ['width' => 4],
+            ['length' => 5],
+        ] as $change) {
+            $this->actingAs($otherDesigner)
+                ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                    'items' => [$this->item(['id' => $orderId] + $change)],
+                ])
+                ->assertStatus(409)
+                ->assertJsonPath('message', 'Desain sudah diambil oleh '.$this->designer->name.'.');
+
+            $fresh = Order::query()->findOrFail($orderId);
+
+            $this->assertSame(2, (int) $fresh->quantity);
+            $this->assertSame(2.0, (float) $fresh->width);
+            $this->assertSame(3.0, (float) $fresh->length);
+            $this->assertSame($this->designer->id, $fresh->designer_id);
+        }
+    }
+
     public function test_invoice_creation_adds_design_fee_and_keeps_it_out_of_production_responses(): void
     {
         $created = $this->actingAs($this->designer)

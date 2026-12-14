@@ -105,18 +105,6 @@ final class UpdateInvoiceItems
                 $materialId = $item['material_id'] ?? null;
                 $material = null;
 
-                if ($materialId !== null) {
-                    $material = Material::query()->withTrashed()->findOrFail($materialId);
-                }
-
-                $product = Product::query()->find($item['product_id']);
-
-                if (! $product instanceof Product || $product->branch_id !== $branchId) {
-                    throw ValidationException::withMessages([
-                        "items.{$index}.product_id" => 'Produk tidak tersedia di cabang ini.',
-                    ]);
-                }
-
                 $selectedAttributes = is_array($item['selected_attributes'] ?? null)
                     ? array_values($item['selected_attributes'])
                     : [];
@@ -171,11 +159,32 @@ final class UpdateInvoiceItems
                     && $this->normalizeAttributeSet($existingOrder->selected_attributes)
                         === $this->normalizeAttributeSet($selectedAttributes)
                     && $existingQuantities === $quantities
+                    && Decimal::money($existingOrder->quantity) === Decimal::money($item['quantity'])
+                    && $this->sameNullableNumber($existingOrder->width, $item['width'] ?? null)
+                    && $this->sameNullableNumber($existingOrder->length, $item['length'] ?? null)
                     && $this->normalizeText($existingOrder->file_name) === $this->normalizeText($item['file_name'] ?? null)
                     && $this->normalizeText($existingOrder->notes) === $this->normalizeText($item['notes'] ?? null)
                     && (int) $existingOrder->priority === (array_key_exists('priority', $item) ? (int) $item['priority'] : (int) $existingOrder->priority)
                     && $suppliedDesignMode === $storedDesignMode
                     && $suppliedDesignFee === $storedDesignFee;
+
+                // A line already in production or with an approved design is preserved verbatim.
+                if ($existingOrder instanceof Order
+                    && $lockedOrders->contains(
+                        static fn (Order $order): bool => $order->id === $existingOrder->id
+                    )) {
+                    if (! $unchanged) {
+                        throw new HttpException(
+                            409,
+                            'Item yang sudah masuk produksi atau desainnya disetujui tidak dapat diubah.'
+                        );
+                    }
+
+                    $subtotal += (float) $existingOrder->subtotal;
+                    $totalCost += (float) $existingOrder->cost;
+
+                    continue;
+                }
 
                 if (! $unchanged
                     && $designer->role === 'designer'
@@ -188,25 +197,16 @@ final class UpdateInvoiceItems
                     );
                 }
 
-                // A line already in production or with an approved design is preserved verbatim.
-                if ($existingOrder instanceof Order
-                    && $lockedOrders->contains(
-                        static fn (Order $order): bool => $order->id === $existingOrder->id
-                    )) {
-                    if (! $unchanged
-                        || Decimal::money($existingOrder->quantity) !== Decimal::money($item['quantity'])
-                        || ! $this->sameNullableNumber($existingOrder->width, $item['width'] ?? null)
-                        || ! $this->sameNullableNumber($existingOrder->length, $item['length'] ?? null)) {
-                        throw new HttpException(
-                            409,
-                            'Item yang sudah masuk produksi atau desainnya disetujui tidak dapat diubah.'
-                        );
-                    }
+                if ($materialId !== null) {
+                    $material = Material::query()->withTrashed()->findOrFail($materialId);
+                }
 
-                    $subtotal += (float) $existingOrder->subtotal;
-                    $totalCost += (float) $existingOrder->cost;
+                $product = Product::query()->find($item['product_id']);
 
-                    continue;
+                if (! $product instanceof Product || $product->branch_id !== $branchId) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.product_id" => 'Produk tidak tersedia di cabang ini.',
+                    ]);
                 }
 
                 if ($materialId !== null

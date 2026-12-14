@@ -346,16 +346,7 @@ final class DashboardQuery
      */
     private function orderSummary(?string $branchId, string $startDate, string $endDate): array
     {
-        $onPaidInvoicesInRange = function ($query) use ($branchId, $startDate, $endDate): void {
-            $query->whereBetween('created_date', [$startDate, $endDate]);
-            $query->whereIn('status', [1, 2]);
-
-            if ($branchId !== null && $branchId !== '' && $branchId !== 'all') {
-                $query->where('branch_id', $branchId);
-            }
-        };
-
-        // The queued metric mirrors the production queue gate, so a zero effective minimum DP clears it.
+        // Both metrics mirror the production gate, so a zero effective minimum DP clears an unpaid invoice.
         $onClearedInvoicesInRange = function ($query) use ($branchId, $startDate, $endDate): void {
             $query->whereBetween('created_date', [$startDate, $endDate]);
             $query->paymentClearedForProduction();
@@ -367,7 +358,7 @@ final class DashboardQuery
 
         $rows = Order::query()
             ->selectRaw('status, count(*) as total')
-            ->whereHas('invoice', $onPaidInvoicesInRange)
+            ->whereHas('invoice', $onClearedInvoicesInRange)
             ->groupBy('status')
             ->pluck('total', 'status')
             ->all();

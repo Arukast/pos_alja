@@ -61,6 +61,13 @@ export function cancelEligibility(invoice: Invoice): { allowed: boolean; reason:
     return { allowed: true, reason: null };
 }
 
+/**
+ * The server accepts an override only while the invoice is unpaid and has no payment.
+ */
+export function dpOverrideEligible(invoice: Invoice): boolean {
+    return invoice.status === 0 && (invoice.payments ?? []).length === 0;
+}
+
 export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?: string }) {
     const queryClient = useQueryClient();
     const [search, setSearch] = useState('');
@@ -117,7 +124,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                 >
                     Tindak Lanjut
                 </button>
-                {invoice.status === 0 && (invoice.payments ?? []).length === 0 ? (
+                {dpOverrideEligible(invoice) ? (
                     <button
                         type="button"
                         className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
@@ -389,6 +396,29 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                 <dd className="font-medium">
                                     {detail.follow_up ? 'Ya' : 'Tidak'}
                                     {detail.follow_up_note ? ` — ${detail.follow_up_note}` : ''}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-light-muted text-xs dark:text-gray-400">
+                                    Minimal DP
+                                </dt>
+                                <dd className="font-medium">
+                                    {`${Number(detail.effective_min_dp_percent ?? 70)}%`}
+                                    {detail.min_dp_override_reason ? (
+                                        <span className="text-light-muted-strong block text-xs dark:text-gray-400">
+                                            Alasan: {detail.min_dp_override_reason}
+                                        </span>
+                                    ) : null}
+                                    {dpOverrideEligible(detail) ? (
+                                        <Button
+                                            size="sm"
+                                            variant="secondary"
+                                            className="mt-2"
+                                            onClick={() => setDpTarget(detail)}
+                                        >
+                                            Atur Minimal DP
+                                        </Button>
+                                    ) : null}
                                 </dd>
                             </div>
                         </dl>

@@ -31,12 +31,17 @@ export function wasteItemsPayload(rows: WasteRow[]): Array<{ material_id: string
         .map((row) => ({ material_id: row.material_id, quantity: Number(row.quantity) }));
 }
 
-export function canSubmitFail(note: string, mode: WasteMode, rows: WasteRow[]): boolean {
-    if (note.trim().length < 3) {
+export function canSubmitFail(note: string, mode: WasteMode | null, rows: WasteRow[]): boolean {
+    if (note.trim().length < 3 || mode === null) {
         return false;
     }
 
-    return mode !== 'partial' || wasteItemsPayload(rows).length > 0;
+    // Every visible row must be complete so its index matches the submitted waste_items index.
+    return (
+        mode !== 'partial' ||
+        (rows.length > 0 &&
+            rows.every((row) => row.material_id !== '' && Number(row.quantity) > 0))
+    );
 }
 
 export function failPayload(note: string, mode: WasteMode, rows: WasteRow[]) {
@@ -129,7 +134,7 @@ export function FailProductionModal({
 }) {
     const queryClient = useQueryClient();
     const [note, setNote] = useState('');
-    const [wasteMode, setWasteMode] = useState<WasteMode>('none');
+    const [wasteMode, setWasteMode] = useState<WasteMode | null>(null);
     const [wasteItems, setWasteItems] = useState<WasteRow[]>([]);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [notice, setNotice] = useState<string | null>(null);
@@ -146,6 +151,10 @@ export function FailProductionModal({
         mutationFn: () => {
             if (!orderId) {
                 throw new Error('Tidak ada pesanan dipilih.');
+            }
+
+            if (!wasteMode) {
+                throw new Error('Pilih kondisi bahan.');
             }
 
             return api.failOrder(orderId, failPayload(note, wasteMode, wasteItems));

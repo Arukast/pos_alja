@@ -136,6 +136,21 @@ describe('InvoiceDiscountDialog', () => {
         expect(renderDialog()).not.toContain('Total setelah diskon lebih kecil dari biaya dasar');
     });
 
+    it('measures the warning against the pre-discount subtotal', () => {
+        // grand_total already carries the stored discount; PATCH replaces it.
+        const stored = { grand_total: '90.00', discount: '10.00', total_cost: '85.00' };
+
+        expect(renderDialog({ [AMOUNT]: '5' }, stored)).not.toContain(
+            'Total setelah diskon lebih kecil dari biaya dasar'
+        );
+        expect(renderDialog({ [AMOUNT]: '10' }, stored)).not.toContain(
+            'Total setelah diskon lebih kecil dari biaya dasar'
+        );
+        expect(renderDialog({ [AMOUNT]: '20' }, stored)).toContain(
+            'Total setelah diskon lebih kecil dari biaya dasar'
+        );
+    });
+
     it('submits the amount with a trimmed reason', () => {
         const spy = vi
             .spyOn(api, 'applyInvoiceDiscount')

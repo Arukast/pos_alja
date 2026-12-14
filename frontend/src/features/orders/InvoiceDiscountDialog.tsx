@@ -33,8 +33,11 @@ export function InvoiceDiscountDialog({
     const trimmedReason = reason.trim();
     const reasonValid = trimmedReason.length >= MIN_REASON && trimmedReason.length <= MAX_REASON;
     const canSubmit = amountValid && reasonValid;
+    // grand_total already reflects the stored discount, so add it back before applying the replacement.
     const belowCost =
-        amountValid && Number(invoice.grand_total) - discountValue < Number(invoice.total_cost ?? 0);
+        amountValid &&
+        Number(invoice.grand_total) + Number(invoice.discount) - discountValue <
+            Number(invoice.total_cost ?? 0);
 
     const mutation = useMutation({
         mutationFn: () =>

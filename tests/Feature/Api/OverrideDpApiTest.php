@@ -338,6 +338,88 @@ class OverrideDpApiTest extends TestCase
         $this->assertTrue($this->invoice->fresh()->isPaymentClearedForProduction());
     }
 
+    public function test_sub_cent_percent_rounds_to_zero_before_persistence_and_keeps_the_production_gate_open(): void
+    {
+        $this->order($this->invoice)->update(['status' => 1]);
+
+        $this->actingAs($this->owner)
+            ->patchJson($this->url($this->invoice), [
+                'min_dp_percent' => 0.001,
+                'reason' => 'Pembulatan sen',
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.min_dp_override_percent', '0.00')
+            ->assertJsonPath('invoice.effective_min_dp_percent', '0.00');
+
+        $stored = DB::table('invoices')->where('id', $this->invoice->id)->value('min_dp_override_percent');
+
+        $this->assertSame(0.0, (float) $stored);
+        $this->assertTrue($this->invoice->fresh()->isPaymentClearedForProduction());
+
+        $this->actingAs($this->production)
+            ->getJson('/api/v1/production/summary')
+            ->assertOk()
+            ->assertJsonPath('waiting_payment', 0)
+            ->assertJsonPath('processing', 1);
+    }
+
+    public function test_hundredth_percent_stays_positive_and_is_rejected_after_production_started(): void
+    {
+        $this->order($this->invoice)->update(['status' => 1]);
+
+        $this->actingAs($this->owner)
+            ->patchJson($this->url($this->invoice), [
+                'min_dp_percent' => 0.01,
+                'reason' => self::REASON,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.invoice.0', self::PRODUCTION_STARTED_MESSAGE);
+
+        $this->assertNull($this->invoice->fresh()->min_dp_override_percent);
+
+        $pendingInvoice = $this->invoice($this->branchOne, 'INV-B1-CENT');
+
+        $this->actingAs($this->owner)
+            ->patchJson($this->url($pendingInvoice), [
+                'min_dp_percent' => 0.01,
+                'reason' => self::REASON,
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.min_dp_override_percent', '0.01')
+            ->assertJsonPath('invoice.effective_min_dp_percent', '0.01');
+
+        $fresh = $pendingInvoice->fresh();
+
+        $this->assertSame('0.01', $fresh->min_dp_override_percent);
+        $this->assertFalse($fresh->isPaymentClearedForProduction());
+    }
+
+    public function test_branchless_invoice_clears_to_the_default_floor(): void
+    {
+        $invoice = Invoice::create([
+            'invoice_number' => 'INV-NO-BRANCH',
+            'branch_id' => null,
+            'created_date' => now()->toDateString(),
+            'customer_id' => $this->customer->id,
+            'designer_id' => $this->designer->id,
+            'status' => 0,
+            'discount' => 0,
+            'dp_amount' => 0,
+            'accounts_receivable' => 100000,
+            'grand_total' => 100000,
+            'total_cost' => 60000,
+            'total_profit' => 40000,
+            'deadline' => now()->addDay()->toDateString(),
+            'pickup_status' => 0,
+            'source' => 0,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->patchJson($this->url($invoice), ['min_dp_percent' => null])
+            ->assertOk()
+            ->assertJsonPath('invoice.effective_min_dp_percent', '70.00');
+    }
+
     public function test_invoice_detail_exposes_the_floor_and_production_never_sees_it(): void
     {
         $this->invoice->update([

@@ -15,6 +15,11 @@ const captured = vi.hoisted(() => ({
     invalidateQueries: vi.fn(),
 }));
 
+const materials = [
+    { id: 'mat-1', name: 'Vinyl Roll', type: 'roll', dimensions: null, unit: 'm2' },
+    { id: 'mat-2', name: 'Sticker Roll', type: 'roll', dimensions: null, unit: 'm2' },
+];
+
 vi.mock('@tanstack/react-query', async () => {
     const actual = await vi.importActual<typeof import('@tanstack/react-query')>(
         '@tanstack/react-query'
@@ -25,10 +30,7 @@ vi.mock('@tanstack/react-query', async () => {
         useQueryClient: () => ({ invalidateQueries: captured.invalidateQueries }),
         useQuery: () => ({
             data: {
-                materials: [
-                    { id: 'mat-1', name: 'Vinyl Roll', type: 'roll', dimensions: null, unit: 'm2' },
-                    { id: 'mat-2', name: 'Sticker Roll', type: 'roll', dimensions: null, unit: 'm2' },
-                ],
+                materials,
                 designers: [],
             },
             isSuccess: true,
@@ -40,6 +42,28 @@ vi.mock('@tanstack/react-query', async () => {
             captured.mutation = config;
 
             return { isPending: false, mutate: vi.fn(), variables: undefined };
+        },
+    };
+});
+
+// FailProductionModal owns the first five useState calls: note, wasteMode, wasteItems, errors, notice.
+const NOTE = 0;
+const MODE = 1;
+const ROWS = 2;
+
+let stateCall = 0;
+let stateOverrides: Record<number, unknown> = {};
+
+vi.mock('react', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react')>();
+
+    return {
+        ...actual,
+        useState: (initial: unknown) => {
+            const index = stateCall++;
+            const resolved = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+
+            return [index in stateOverrides ? stateOverrides[index] : resolved, vi.fn()];
         },
     };
 });
@@ -79,7 +103,10 @@ const order: ProductionQueueItem = {
     operator: null,
 };
 
-function renderModal(): string {
+function renderModal(overrides: Record<number, unknown> = {}): string {
+    stateOverrides = overrides;
+    stateCall = 0;
+
     return renderToStaticMarkup(
         <FailProductionModal order={order} onClose={() => undefined} onFailed={() => undefined} />
     );
@@ -112,23 +139,75 @@ describe('FailProductionModal', () => {
         expect(renderModal()).toMatch(/disabled=""[^>]*>Tandai Gagal/);
     });
 
+    it('keeps Tandai Gagal disabled until a waste mode is chosen explicitly', () => {
+        const ready = { [NOTE]: 'Bahan rusak' };
+
+        expect(renderModal(ready)).toMatch(/disabled=""[^>]*>Tandai Gagal/);
+        expect(renderModal({ ...ready, [MODE]: 'none' })).not.toMatch(/disabled=""[^>]*>Tandai Gagal/);
+        expect(renderModal({ ...ready, [MODE]: 'full' })).not.toMatch(/disabled=""[^>]*>Tandai Gagal/);
+        expect(
+            renderModal({ ...ready, [MODE]: 'partial', [ROWS]: [{ material_id: 'mat-1', quantity: '2' }] })
+        ).not.toMatch(/disabled=""[^>]*>Tandai Gagal/);
+        expect(
+            renderModal({ ...ready, [MODE]: 'partial', [ROWS]: [{ material_id: 'mat-1', quantity: '' }] })
+        ).toMatch(/disabled=""[^>]*>Tandai Gagal/);
+    });
+
     it('sends the note and waste mode to the API', async () => {
-        renderModal();
+        renderModal({ [NOTE]: ' Bahan rusak ', [MODE]: 'none' });
 
         const failSpy = vi.spyOn(api, 'failOrder').mockResolvedValue({ order });
         await captured.mutation!.mutationFn();
 
-        expect(failSpy).toHaveBeenCalledWith('order-1', failPayload('', 'none', []));
+        expect(failSpy).toHaveBeenCalledWith('order-1', failPayload('Bahan rusak', 'none', []));
         expect(captured.mutation).not.toBeNull();
+    });
+
+    it('renders a filtered partial payload without shifting the submitted rows', () => {
+        expect(
+            failPayload('Bahan rusak', 'partial', [
+                { material_id: 'mat-1', quantity: '2' },
+                { material_id: 'mat-2', quantity: '1.5' },
+            ])
+        ).toEqual({
+            note: 'Bahan rusak',
+            waste_mode: 'partial',
+            waste_items: [
+                { material_id: 'mat-1', quantity: 2 },
+                { material_id: 'mat-2', quantity: 1.5 },
+            ],
+        });
+        expect(
+            canSubmitFail('Bahan rusak', 'partial', [
+                { material_id: 'mat-1', quantity: '2' },
+                { material_id: '', quantity: '' },
+            ])
+        ).toBe(false);
+    });
+
+    it('renders a partial server error on the visible row it belongs to', () => {
+        const html = renderToStaticMarkup(
+            <PartialWasteFields
+                materials={materials}
+                rows={[
+                    { material_id: 'mat-1', quantity: '1' },
+                    { material_id: 'mat-2', quantity: '99' },
+                ]}
+                errors={{ 'waste_items.1.quantity': 'Jumlah melebihi sisa bahan' }}
+                onChange={() => undefined}
+            />
+        );
+
+        expect(html.match(/Jumlah melebihi sisa bahan/g)).toHaveLength(1);
+        expect(html.indexOf('Jumlah melebihi sisa bahan')).toBeGreaterThan(
+            html.indexOf('Bahan 2')
+        );
     });
 
     it('renders material rows with the order material preselected', () => {
         const html = renderToStaticMarkup(
             <PartialWasteFields
-                materials={[
-                    { id: 'mat-1', name: 'Vinyl Roll', type: 'roll', dimensions: null, unit: 'm2' },
-                    { id: 'mat-2', name: 'Sticker Roll', type: 'roll', dimensions: null, unit: 'm2' },
-                ]}
+                materials={materials}
                 rows={[{ material_id: 'mat-1', quantity: '' }]}
                 onChange={() => undefined}
             />
@@ -153,6 +232,7 @@ describe('partial waste helpers', () => {
 
     it('blocks submission until a partial waste row is complete', () => {
         expect(canSubmitFail('ab', 'none', [])).toBe(false);
+        expect(canSubmitFail('abc', null, [])).toBe(false);
         expect(canSubmitFail('abc', 'none', [])).toBe(true);
         expect(canSubmitFail('abc', 'full', [])).toBe(true);
         expect(canSubmitFail('abc', 'partial', [{ material_id: '', quantity: '2' }])).toBe(false);
@@ -162,6 +242,13 @@ describe('partial waste helpers', () => {
         expect(canSubmitFail('abc', 'partial', [{ material_id: 'mat-1', quantity: '2' }])).toBe(
             true
         );
+        // A blank row would be filtered from the payload and shift the submitted indices.
+        expect(
+            canSubmitFail('abc', 'partial', [
+                { material_id: 'mat-1', quantity: '2' },
+                { material_id: '', quantity: '' },
+            ])
+        ).toBe(false);
     });
 
     it('includes waste items only for the partial mode and trims the note', () => {
