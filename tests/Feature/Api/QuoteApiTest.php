@@ -1183,7 +1183,20 @@ class QuoteApiTest extends TestCase
             'discount_amount',
             'subtotal',
             'charge_multiplier',
+            'applied_unit_price',
+            'setup_fee',
+            'bom_sell',
+            'tier_pricing_mode',
+            'min_charge_applied',
+            'sides',
+            'page_count',
+            'variant_id',
         ], array_keys($quote));
         $this->assertSame(12, $quote['charge_multiplier']);
+        $this->assertArrayNotHasKey('cost', $quote);
+        $this->assertArrayNotHasKey('setup_cost', $quote);
+        $this->assertArrayNotHasKey('bom_cost', $quote);
+        $this->assertArrayNotHasKey('cost_delta', $quote);
+        $this->assertArrayNotHasKey('price_delta', $quote);
     }
 }

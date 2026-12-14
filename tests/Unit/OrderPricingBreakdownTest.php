@@ -12,7 +12,10 @@ use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductBomItem;
 use App\Models\ProductCategory;
+use App\Models\ProductQuantityDiscount;
+use App\Models\ProductVariant;
 use App\Modules\Sales\Queries\OrderPricingBreakdown;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
@@ -40,26 +43,32 @@ final class OrderPricingBreakdownTest extends TestCase
         ]);
     }
 
-    private function product(string $sellingUnit = 'pcs', float $price = 0.0): Product
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    private function product(string $sellingUnit = 'pcs', float $price = 0.0, array $overrides = []): Product
     {
-        return Product::forceCreate([
+        return Product::forceCreate(array_merge([
             'branch_id' => $this->branch->id,
             'name' => 'Pricing Product',
             'selling_unit' => $sellingUnit,
             'product_category_id' => $this->category->id,
             'price' => $price,
             'cost' => 0,
-        ]);
+            'requires_material' => false,
+            'requires_design' => false,
+            'uses_attributes' => false,
+        ], $overrides));
     }
 
-    private function material(float $price = 0.0, ?float $branchPrice = null): Material
+    private function material(float $price = 0.0, ?float $branchPrice = null, float $cost = 0.0): Material
     {
         $material = Material::create([
             'name' => 'Pricing Material',
             'product_category_id' => $this->category->id,
             'type' => 'roll',
             'price' => $price,
-            'cost' => 0,
+            'cost' => $cost,
         ]);
 
         if ($branchPrice !== null) {
@@ -122,6 +131,11 @@ final class OrderPricingBreakdownTest extends TestCase
             'attribute_quantities' => $quantities,
             'design_mode' => 'design_service',
             'design_fee' => $snapshot['design_fee'] ?? 0,
+            'variant_id' => $snapshot['variant_id'] ?? null,
+            'variant_name' => $snapshot['variant_name'] ?? null,
+            'sides' => $snapshot['sides'] ?? 1,
+            'page_count' => $snapshot['page_count'] ?? 1,
+            'setup_fee' => $snapshot['setup_fee'] ?? 0,
         ]);
         $order->setRelation('product', $product);
 
@@ -457,5 +471,158 @@ final class OrderPricingBreakdownTest extends TestCase
         $this->assertSame('0.00', $result[$orders[0]->id]['base_amount']);
         $this->assertSame('0.00', $result[$orders[1]->id]['base_amount']);
         $this->assertSame('0.00', $result[$orders[2]->id]['base_amount']);
+    }
+
+    public function test_default_order_keeps_exact_legacy_breakdown_array(): void
+    {
+        $order = $this->order($this->product('pcs', 0), 123.45);
+
+        $result = $this->resolve([$order]);
+
+        $this->assertSame([
+            'base_amount' => '123.45',
+            'design_fee' => '0.00',
+            'attributes' => [],
+            'line_total' => '123.45',
+        ], $result[$order->id]);
+    }
+
+    public function test_v2_snapshot_keys_are_conditional_and_setup_and_design_fee_reduce_base_amount(): void
+    {
+        $product = $this->product('pcs', 1000, [
+            'supports_double_sided' => true,
+            'double_sided_price_multiplier' => '1.5000',
+            'supports_pages' => true,
+            'default_pages' => 1,
+            'pages_per_sheet' => 1,
+        ]);
+        $variant = ProductVariant::create([
+            'product_id' => $product->id,
+            'name' => 'XL',
+            'price_delta' => '200.00',
+            'cost_delta' => '0.00',
+            'is_active' => true,
+        ]);
+        $order = $this->order($product, 6800, [], [], [
+            'quantity' => 2,
+            'variant_id' => $variant->id,
+            'variant_name' => 'XL',
+            'sides' => 2,
+            'page_count' => 4,
+            'setup_fee' => 300,
+            'design_fee' => 100,
+        ]);
+
+        $result = $this->resolve([$order]);
+        $row = $result[$order->id];
+
+        $this->assertSame('6400.00', $row['base_amount']);
+        $this->assertSame('100.00', $row['design_fee']);
+        $this->assertSame([], $row['attributes']);
+        $this->assertSame('6800.00', $row['line_total']);
+        $this->assertSame($variant->id, $row['variant_id']);
+        $this->assertSame('XL', $row['variant_name']);
+        $this->assertSame(2, $row['sides']);
+        $this->assertSame(4, $row['page_count']);
+        $this->assertSame('300.00', $row['setup_fee']);
+        $this->assertArrayNotHasKey('bom_sell', $row);
+        $this->assertArrayNotHasKey('bom_cost', $row);
+        $this->assertArrayNotHasKey('tier_pricing_mode', $row);
+        $this->assertArrayNotHasKey('min_charge_applied', $row);
+        $this->assertArrayNotHasKey('applied_unit_price', $row);
+    }
+
+    public function test_bom_sell_and_cost_keys_are_emitted_only_when_positive(): void
+    {
+        $material = $this->material(300, null, 100);
+        $withPrice = $this->product('pcs', 1000);
+        ProductBomItem::create([
+            'product_id' => $withPrice->id,
+            'material_id' => $material->id,
+            'usage_per_unit' => '1.0000',
+            'usage_basis' => 'per_unit',
+            'include_price' => true,
+        ]);
+        $order = $this->order($withPrice, 2600, [], [], ['quantity' => 2]);
+
+        $result = $this->resolve([$order]);
+        $row = $result[$order->id];
+
+        $this->assertSame('600.00', $row['bom_sell']);
+        $this->assertSame('200.00', $row['bom_cost']);
+        $this->assertSame('2600.00', $row['base_amount']);
+        $this->assertSame('2600.00', $row['line_total']);
+
+        $withoutPrice = $this->product('pcs', 1000, ['name' => 'Pricing Product Without Bom Price']);
+        ProductBomItem::create([
+            'product_id' => $withoutPrice->id,
+            'material_id' => $material->id,
+            'usage_per_unit' => '1.0000',
+            'usage_basis' => 'per_unit',
+            'include_price' => false,
+        ]);
+        $orderWithoutSell = $this->order($withoutPrice, 2000, [], [], ['quantity' => 2]);
+
+        $rowWithoutSell = $this->resolve([$orderWithoutSell])[$orderWithoutSell->id];
+
+        $this->assertArrayNotHasKey('bom_sell', $rowWithoutSell);
+        $this->assertSame('200.00', $rowWithoutSell['bom_cost']);
+    }
+
+    public function test_fixed_unit_price_tier_emits_tier_pricing_mode(): void
+    {
+        $product = $this->product('pcs', 1000);
+        ProductQuantityDiscount::create([
+            'product_id' => $product->id,
+            'min_qty' => 5,
+            'discount_percent' => '0.00',
+            'tier_basis' => 'quantity',
+            'pricing_mode' => 'fixed_unit_price',
+            'unit_price' => '700.00',
+        ]);
+        $order = $this->order($product, 3500, [], [], ['quantity' => 5]);
+
+        $row = $this->resolve([$order])[$order->id];
+
+        $this->assertSame('fixed_unit_price', $row['tier_pricing_mode']);
+        $this->assertSame('3500.00', $row['base_amount']);
+        $this->assertSame('3500.00', $row['line_total']);
+        $this->assertArrayNotHasKey('applied_unit_price', $row);
+        $this->assertArrayNotHasKey('min_charge_applied', $row);
+    }
+
+    public function test_min_charge_amount_floor_emits_applied_unit_price_and_flag(): void
+    {
+        $product = $this->product('pcs', 1000, [
+            'min_charge_amount' => '5000.00',
+        ]);
+        $order = $this->order($product, 5000, [], [], ['quantity' => 2]);
+
+        $row = $this->resolve([$order])[$order->id];
+
+        $this->assertTrue($row['min_charge_applied']);
+        $this->assertSame('2500.00', $row['applied_unit_price']);
+        $this->assertSame('5000.00', $row['base_amount']);
+        $this->assertSame('5000.00', $row['line_total']);
+        $this->assertArrayNotHasKey('tier_pricing_mode', $row);
+    }
+
+    public function test_legacy_fallback_still_renders_and_subtracts_setup_fee(): void
+    {
+        $product = $this->product('pcs', 40);
+        $attribute = $this->attribute('Legacy Laminate', 10);
+        $attribute->update(['pricing_unit' => 'per_m2']);
+        $order = $this->order($product, 160, [$attribute->id], [$attribute->id => 2], [
+            'quantity' => 3,
+            'setup_fee' => 50,
+        ]);
+
+        $row = $this->resolve([$order])[$order->id];
+
+        $this->assertSame('60.00', $row['attributes'][0]['amount']);
+        $this->assertSame(3.0, $row['attributes'][0]['multiplier']);
+        $this->assertSame('50.00', $row['base_amount']);
+        $this->assertSame('50.00', $row['setup_fee']);
+        $this->assertSame('160.00', $row['line_total']);
     }
 }

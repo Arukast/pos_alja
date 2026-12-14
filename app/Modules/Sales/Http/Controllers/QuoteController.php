@@ -6,6 +6,7 @@ namespace App\Modules\Sales\Http\Controllers;
 
 use App\Exceptions\InvalidMaterialSelectionException;
 use App\Exceptions\InvalidProductAttributeSelectionException;
+use App\Exceptions\InvalidVariantSelectionException;
 use App\Http\Controllers\Controller;
 use App\Models\Invoice;
 use App\Models\Material;
@@ -55,6 +56,9 @@ final class QuoteController extends Controller
             $result = $quote->execute([
                 'product_id' => $data['product_id'],
                 'material_id' => $materialId,
+                'variant_id' => $data['variant_id'] ?? null,
+                'sides' => $data['sides'] ?? null,
+                'page_count' => $data['page_count'] ?? null,
                 'selected_attributes' => $data['selected_attributes'] ?? [],
                 'attribute_quantities' => $data['attribute_quantities'] ?? [],
                 'quantity' => $data['quantity'],
@@ -62,6 +66,10 @@ final class QuoteController extends Controller
                 'length' => $data['length'] ?? 0,
                 'customer_type' => $data['customer_type'] ?? 'Reguler',
                 'branch_id' => $actor->branch_id,
+            ]);
+        } catch (InvalidVariantSelectionException $exception) {
+            throw ValidationException::withMessages([
+                'variant_id' => $exception->getMessage(),
             ]);
         } catch (InvalidMaterialSelectionException $exception) {
             throw ValidationException::withMessages([
@@ -86,6 +94,14 @@ final class QuoteController extends Controller
                 'discount_amount' => Decimal::money($result['discount_amount']),
                 'subtotal' => Decimal::money($result['subtotal']),
                 'charge_multiplier' => $result['charge_multiplier'],
+                'applied_unit_price' => Decimal::money($result['applied_unit_price']),
+                'setup_fee' => Decimal::money($result['setup_fee']),
+                'bom_sell' => Decimal::money($result['bom_sell']),
+                'tier_pricing_mode' => (string) $result['tier_pricing_mode'],
+                'min_charge_applied' => (bool) $result['min_charge_applied'],
+                'sides' => (int) $result['sides'],
+                'page_count' => (int) $result['page_count'],
+                'variant_id' => $result['variant_id'],
             ],
         ]);
     }

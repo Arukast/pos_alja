@@ -7,6 +7,7 @@ namespace App\Modules\Sales\Actions;
 use App\Exceptions\InvalidAttributeSelectionException;
 use App\Exceptions\InvalidMaterialSelectionException;
 use App\Exceptions\InvalidProductAttributeSelectionException;
+use App\Exceptions\InvalidVariantSelectionException;
 use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Invoice;
@@ -110,6 +111,9 @@ final class CreateInvoice
                     $quote = $this->quote->execute([
                         'product_id' => $item['product_id'],
                         'material_id' => $materialId,
+                        'variant_id' => $item['variant_id'] ?? null,
+                        'sides' => $item['sides'] ?? null,
+                        'page_count' => $item['page_count'] ?? null,
                         'selected_attributes' => $item['selected_attributes'] ?? [],
                         'attribute_quantities' => $quantities,
                         'quantity' => $item['quantity'],
@@ -117,6 +121,10 @@ final class CreateInvoice
                         'length' => $item['length'] ?? null,
                         'customer_type' => $customerType,
                         'branch_id' => $branchId,
+                    ]);
+                } catch (InvalidVariantSelectionException $exception) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.variant_id" => $exception->getMessage(),
                     ]);
                 } catch (InvalidMaterialSelectionException $exception) {
                     throw ValidationException::withMessages([
@@ -193,6 +201,11 @@ final class CreateInvoice
                 $lines[] = [
                     'product_id' => $quote['product_id'],
                     'material_id' => $quote['material_id'],
+                    'variant_id' => is_string($quote['variant_id']) ? $quote['variant_id'] : null,
+                    'variant_name' => is_string($quote['variant_name']) ? $quote['variant_name'] : null,
+                    'sides' => (int) $quote['sides'],
+                    'page_count' => (int) $quote['page_count'],
+                    'setup_fee' => Decimal::money($quote['setup_fee']),
                     'customer_type' => $quote['customer_type'],
                     'reseller_discount_percent' => $quote['reseller_discount_percent'],
                     'quantity_discount_percent' => $quote['quantity_discount_percent'],
@@ -283,6 +296,11 @@ final class CreateInvoice
                     'invoice_id' => $invoice->id,
                     'product_id' => $line['product_id'],
                     'material_id' => $line['material_id'],
+                    'variant_id' => $line['variant_id'],
+                    'variant_name' => $line['variant_name'],
+                    'sides' => $line['sides'],
+                    'page_count' => $line['page_count'],
+                    'setup_fee' => $line['setup_fee'],
                     'customer_type' => $line['customer_type'],
                     'reseller_discount_percent' => $line['reseller_discount_percent'],
                     'quantity_discount_percent' => $line['quantity_discount_percent'],
@@ -335,6 +353,10 @@ final class CreateInvoice
                         'length' => $order->length,
                         'area' => $order->area,
                         'quantity' => $order->quantity,
+                        'variant_id' => $order->variant_id,
+                        'variant_name' => $order->variant_name,
+                        'sides' => (int) $order->sides,
+                        'page_count' => (int) $order->page_count,
                     ],
                     $branchId,
                 );
