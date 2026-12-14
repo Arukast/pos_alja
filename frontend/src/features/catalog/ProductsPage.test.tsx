@@ -548,6 +548,8 @@ describe('products page', () => {
 
         await (crudProps.create as (values: FormValues) => Promise<unknown>)(values);
         expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['categories'] });
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['owner', 'categories'] });
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['manager', 'categories'] });
 
         invalidateSpy.mockClear();
         await (crudProps.update as (id: string, values: FormValues) => Promise<unknown>)(
@@ -555,5 +557,7 @@ describe('products page', () => {
             values
         );
         expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['categories'] });
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['owner', 'categories'] });
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['manager', 'categories'] });
     });
 });

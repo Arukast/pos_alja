@@ -27,16 +27,21 @@ export function RestockMaterialButton({ material }: { material: Material }) {
     const branchList = branches.data?.data ?? [];
     const activeBranches = branchList.filter((branch) => branch.is_active);
     const activeBranchIds = new Set(activeBranches.map((branch) => branch.id));
+    const branchById = new Map(branchList.map((branch) => [branch.id, branch]));
     const stockBranchOptions = material.stocks
         .filter((stock) => !activeBranchIds.has(stock.branch_id))
-        .map((stock) => {
-            const match = branchList.find((branch) => branch.id === stock.branch_id);
+        .flatMap((stock) => {
+            const match = branchById.get(stock.branch_id);
 
-            return {
+            if (!match) {
+                return [];
+            }
+
+            return [{
                 id: stock.branch_id,
-                name: match?.name ?? stock.branch_name ?? '-',
-                inactive: match ? !match.is_active : !branches.isLoading,
-            };
+                name: match.name,
+                inactive: !match.is_active,
+            }];
         });
 
     const restock = useMutation({

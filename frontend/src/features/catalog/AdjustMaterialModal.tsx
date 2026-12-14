@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { api } from '../../api/queries';
@@ -8,6 +8,7 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
+import { useBranches } from '../../hooks/useBranches';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { quantityWithUnit, unitLabel } from '../../lib/units';
 
@@ -25,12 +26,8 @@ export function AdjustMaterialModal({ material }: { material: Material }) {
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [notice, setNotice] = useState<string | null>(null);
 
-    const branches = useQuery({
-        queryKey: ['branches', 'selector'],
-        queryFn: () => api.branches(),
-        // BranchPolicy::viewAny is owner-only, so managers must not list branches.
-        enabled: isOwner && open,
-    });
+    // BranchPolicy::viewAny is owner-only, so managers must not list branches.
+    const branches = useBranches(isOwner && open);
 
     const adjust = useMutation({
         mutationFn: () =>

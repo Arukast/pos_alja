@@ -32,6 +32,7 @@ type MutationConfig = {
 };
 
 const invalidateQueries = vi.hoisted(() => vi.fn());
+const queryKeys = vi.hoisted(() => [] as unknown[][]);
 
 const description = 'Data tetap tersimpan, tetapi tidak akan tersedia untuk pesanan baru sampai diaktifkan kembali.';
 const activeCategory = { id: 'c1', name: 'Kategori A', description: null, is_active: true };
@@ -72,12 +73,16 @@ vi.mock('../../auth/useAuth', () => ({
 
 vi.mock('@tanstack/react-query', () => ({
     useQueryClient: () => ({ invalidateQueries }),
-    useQuery: () => ({
-        data: { data: queryRows },
-        isLoading: false,
-        isError: false,
-        refetch: vi.fn(),
-    }),
+    useQuery: ({ queryKey }: { queryKey: unknown[] }) => {
+        queryKeys.push(queryKey);
+
+        return {
+            data: { data: queryRows },
+            isLoading: false,
+            isError: false,
+            refetch: vi.fn(),
+        };
+    },
     useMutation: (config: MutationConfig) => {
         mutationConfig = config;
 
@@ -268,5 +273,14 @@ describe('CategoriesPage deactivation', () => {
         mutationConfig.onSuccess();
 
         expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['quote-options'] });
+    });
+
+    it('caches the category list under the prefixed categories key so product invalidations match', () => {
+        queryKeys.length = 0;
+        renderPage();
+
+        expect(
+            queryKeys.some((key) => key[0] === 'owner' && key[1] === 'categories')
+        ).toBe(true);
     });
 });
