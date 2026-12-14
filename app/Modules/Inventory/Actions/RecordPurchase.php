@@ -90,6 +90,25 @@ final class RecordPurchase
             $costByMaterial[$line['material_id']] = $line['unit_cost'];
         }
 
+        $existingCosts = MaterialBranchStock::query()
+            ->where('branch_id', $branchId)
+            ->whereIn('material_id', array_keys($costByMaterial))
+            ->get()
+            ->keyBy('material_id');
+
+        /** @var array<int, array{material_id: string, before: string|null, after: string}> $costChanges */
+        $costChanges = [];
+
+        foreach ($costByMaterial as $materialId => $unitCost) {
+            $existingCost = $existingCosts->get($materialId)?->cost;
+
+            $costChanges[] = [
+                'material_id' => $materialId,
+                'before' => $existingCost !== null ? Decimal::money($existingCost) : null,
+                'after' => Decimal::money($unitCost),
+            ];
+        }
+
         $purchase = Purchase::create([
             'branch_id' => $branchId,
             'user_id' => $actor->id,
@@ -151,6 +170,8 @@ final class RecordPurchase
                 'supplier' => $data['supplier'] ?? null,
                 'total_amount' => $totalAmount,
                 'item_count' => count($lines),
+                'items' => $lines,
+                'cost_changes' => $costChanges,
             ],
             $branchId,
         );

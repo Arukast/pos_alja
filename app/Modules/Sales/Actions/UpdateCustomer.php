@@ -26,6 +26,8 @@ final class UpdateCustomer
                 throw new \InvalidArgumentException('At least one customer institution label is required.');
             }
 
+            $before = $this->snapshot($customer);
+
             $customer->fill([
                 'name' => $data['name'],
                 'phone' => $data['phone'] ?? null,
@@ -43,17 +45,36 @@ final class UpdateCustomer
                 "Memperbarui pelanggan: {$customer->name}",
                 $customer,
                 [
-                    'name' => $customer->name,
-                    'phone' => $customer->phone,
-                    'email' => $customer->email,
-                    'address' => $customer->address,
-                    'institution' => $customer->institution,
-                    'institutions' => $customer->institutions,
-                    'type' => $customer->type,
+                    'before' => $before,
+                    'after' => $this->snapshot($customer),
                 ],
             );
 
             return $customer;
         });
+    }
+
+    /**
+     * @return array{
+     *     name: string,
+     *     phone: string|null,
+     *     email: string|null,
+     *     address: string|null,
+     *     institution: string|null,
+     *     institutions: list<string>|null,
+     *     type: string|null
+     * }
+     */
+    private function snapshot(Customer $customer): array
+    {
+        return [
+            'name' => $customer->name,
+            'phone' => $customer->phone,
+            'email' => $customer->email,
+            'address' => $customer->address,
+            'institution' => $customer->institution,
+            'institutions' => $customer->institutions,
+            'type' => $customer->type,
+        ];
     }
 }

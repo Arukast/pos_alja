@@ -585,8 +585,8 @@ class CatalogWriteApiTest extends TestCase
         $this->assertSame($this->manager->id, $log->user_id);
         $this->assertSame($this->branchOne->id, $log->branch_id);
         $this->assertSame('Memperbarui harga bahan di cabang: Vinyl Roll', $log->description);
-        $this->assertSame('15000', $log->payload['price']);
-        $this->assertSame('7000', $log->payload['cost']);
+        $this->assertSame(['price' => null, 'cost' => null], $log->payload['before']);
+        $this->assertSame(['price' => '15000.00', 'cost' => '7000.00'], $log->payload['after']);
 
         $this->actingAs($this->manager)->getJson('/api/v1/materials')
             ->assertOk()

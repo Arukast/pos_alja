@@ -456,7 +456,10 @@ final class CustomerApiTest extends TestCase
         $this->assertSame($designer->username, $log->username);
         $this->assertSame('designer', $log->role);
         $this->assertSame($branch->id, $log->branch_id);
-        $this->assertSame(['Bisnis/Perusahaan', 'Organisasi/Yayasan'], $log->payload['institutions']);
+        $this->assertSame('Audit Update', $log->payload['before']['name']);
+        $this->assertSame(['Sekolah'], $log->payload['before']['institutions']);
+        $this->assertSame('Audit Update Baru', $log->payload['after']['name']);
+        $this->assertSame(['Bisnis/Perusahaan', 'Organisasi/Yayasan'], $log->payload['after']['institutions']);
 
         $this->assertSame(1, ActivityLog::query()
             ->where('model_type', Customer::class)

@@ -146,6 +146,25 @@ class MaterialMinStockApiTest extends TestCase
             ->assertJsonValidationErrors('branch_id');
     }
 
+    public function test_owner_minimum_stock_rejects_a_soft_deleted_branch(): void
+    {
+        $this->branchTwo->delete();
+
+        $this->actingAs($this->owner)
+            ->patchJson($this->url(), [
+                'branch_id' => $this->branchTwo->id,
+                'min_stock' => 2,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchTwo->id,
+            'min_stock' => 1,
+        ]);
+    }
+
     public function test_manager_minimum_stock_is_forced_to_the_own_branch(): void
     {
         $response = $this->actingAs($this->manager)

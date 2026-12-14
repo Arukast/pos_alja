@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\Material;
 use App\Models\MaterialBranchStock;
@@ -379,6 +380,53 @@ class PurchaseApiTest extends TestCase
             'model_type' => Purchase::class,
             'model_id' => $purchaseId,
         ]);
+    }
+
+    public function test_purchase_audit_records_items_and_cost_changes(): void
+    {
+        MaterialBranchStock::query()
+            ->where('material_id', $this->materialA->id)
+            ->where('branch_id', $this->branchOne->id)
+            ->update(['cost' => 900]);
+
+        $payload = $this->payload([
+            'items' => [
+                ['material_id' => $this->materialA->id, 'quantity' => 3, 'unit_cost' => '1500'],
+                ['material_id' => $this->materialB->id, 'quantity' => 1.5, 'unit_cost' => '2000.50'],
+            ],
+        ]);
+
+        $response = $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $payload)
+            ->assertCreated();
+
+        $log = ActivityLog::query()
+            ->where('action', 'CREATE')
+            ->where('model_type', Purchase::class)
+            ->where('model_id', $response->json('purchase.id'))
+            ->firstOrFail();
+
+        $this->assertSame($this->branchOne->id, $log->branch_id);
+
+        $items = $log->payload['items'];
+        $this->assertCount(2, $items);
+        $this->assertSame($this->materialA->id, $items[0]['material_id']);
+        $this->assertSame(3.0, (float) $items[0]['quantity']);
+        $this->assertSame('1500', $items[0]['unit_cost']);
+        $this->assertSame('4500.00', $items[0]['subtotal']);
+        $this->assertSame($this->materialB->id, $items[1]['material_id']);
+        $this->assertSame(1.5, (float) $items[1]['quantity']);
+        $this->assertSame('2000.50', $items[1]['unit_cost']);
+        $this->assertSame('3000.75', $items[1]['subtotal']);
+
+        $changes = $log->payload['cost_changes'];
+        $this->assertCount(2, $changes);
+        $this->assertSame($this->materialA->id, $changes[0]['material_id']);
+        $this->assertSame('900.00', $changes[0]['before']);
+        $this->assertSame('1500.00', $changes[0]['after']);
+        $this->assertSame($this->materialB->id, $changes[1]['material_id']);
+        $this->assertNull($changes[1]['before']);
+        $this->assertSame('2000.50', $changes[1]['after']);
     }
 
     public function test_purchased_at_is_returned_as_its_purchase_date(): void

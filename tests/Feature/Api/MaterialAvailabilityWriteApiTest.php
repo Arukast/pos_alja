@@ -86,6 +86,38 @@ class MaterialAvailabilityWriteApiTest extends TestCase
         $this->product->materials()->sync([$this->material->id]);
     }
 
+    public function test_branch_availability_rejects_a_soft_deleted_branch(): void
+    {
+        $owner = User::factory()->create(['role' => 'owner', 'branch_id' => null]);
+        $deletedBranch = Branch::create([
+            'name' => 'Deleted Branch',
+            'code' => Str::upper(Str::random(6)),
+        ]);
+        MaterialBranchStock::create([
+            'material_id' => $this->material->id,
+            'branch_id' => $deletedBranch->id,
+            'current_stock' => 10,
+            'min_stock' => 1,
+            'is_active' => true,
+        ]);
+        $deletedBranch->delete();
+
+        $this->actingAs($owner)
+            ->patchJson("/api/v1/materials/{$this->material->id}/branch-availability", [
+                'branch_id' => $deletedBranch->id,
+                'is_active' => false,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->material->id,
+            'branch_id' => $deletedBranch->id,
+            'is_active' => true,
+        ]);
+        $this->assertTrue((bool) $this->stock->fresh()->is_active);
+    }
+
     public function test_quote_rejects_globally_inactive_material(): void
     {
         $this->material->update(['is_active' => false]);
