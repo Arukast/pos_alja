@@ -17,6 +17,7 @@ use App\Modules\Identity\Http\Controllers\BranchSettingsController;
 use App\Modules\Identity\Http\Controllers\UserController;
 use App\Modules\Inventory\Http\Controllers\InventoryValuationController;
 use App\Modules\Inventory\Http\Controllers\PurchaseController;
+use App\Modules\Inventory\Http\Controllers\SupplierController;
 use App\Modules\Production\Http\Controllers\ProductionController;
 use App\Modules\Production\Http\Controllers\WasteController;
 use App\Modules\Reporting\Http\Controllers\AuditController;
@@ -93,6 +94,14 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
         Route::get('/purchases', [PurchaseController::class, 'index']);
         Route::post('/purchases', [PurchaseController::class, 'store']);
+
+        Route::get('/suppliers', [SupplierController::class, 'index']);
+        Route::post('/suppliers', [SupplierController::class, 'store']);
+        Route::get('/suppliers/{supplier}', [SupplierController::class, 'show'])->whereUuid('supplier');
+        Route::put('/suppliers/{supplier}', [SupplierController::class, 'update'])->whereUuid('supplier');
+        Route::patch('/suppliers/{supplier}/status', [SupplierController::class, 'status'])->whereUuid('supplier');
+        Route::delete('/suppliers/{supplier}', [SupplierController::class, 'destroy'])->whereUuid('supplier');
+        Route::post('/suppliers/{supplier}/restore', [SupplierController::class, 'restore'])->whereUuid('supplier');
 
         Route::get('/inventory/valuation', [InventoryValuationController::class, 'index']);
         Route::get('/inventory/valuation/export', [InventoryValuationController::class, 'export']);
