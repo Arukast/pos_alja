@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Reporting\Support;
 
+use App\Models\Material;
 use App\Models\WastedMaterial;
 use App\Support\MaterialPricing;
 
@@ -15,14 +16,17 @@ final class WasteCost
             return (float) $waste->quantity * (float) $waste->unit_cost;
         }
 
-        if ($waste->material === null) {
+        $material = $waste->material;
+
+        if (! $material instanceof Material) {
             return 0.0;
         }
 
-        return (float) $waste->quantity * MaterialPricing::effective(
-            (string) $waste->material_id,
-            $waste->branch_id,
-            true
+        $branchId = $waste->branch_id;
+
+        return (float) $waste->quantity * MaterialPricing::effectiveForMaterial(
+            $material,
+            is_string($branchId) ? $branchId : null,
         )['cost'];
     }
 

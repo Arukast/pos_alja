@@ -9,6 +9,7 @@ use App\Models\WastedMaterial;
 use App\Modules\Reporting\Support\WasteCost;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 final class BaseCostQuery
 {
@@ -27,8 +28,21 @@ final class BaseCostQuery
         $invoices = (clone $invoiceQuery)->orderByDesc('created_date')->get();
         $invoiceCost = (float) (clone $invoiceQuery)->sum('total_cost');
 
+        $wasteBranchId = is_string($branchId) && $branchId !== '' && $branchId !== 'all'
+            ? $branchId
+            : null;
+
         $wasteQuery = WastedMaterial::query()
-            ->with(['material', 'branch', 'operator'])
+            ->with([
+                'material',
+                'branch',
+                'operator',
+                'material.branchStocks' => function (HasMany $query) use ($wasteBranchId): void {
+                    if ($wasteBranchId !== null) {
+                        $query->where('branch_id', $wasteBranchId);
+                    }
+                },
+            ])
             ->whereDate('logged_at', '>=', $startDate)
             ->whereDate('logged_at', '<=', $endDate);
 

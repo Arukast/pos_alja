@@ -77,7 +77,7 @@ class MaterialRetirementApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.id', $material->id)
             ->assertJsonPath('data.0.stocks.0.branch_id', $stock->branch_id)
-            ->assertJsonPath('data.0.stocks.0.branch_name', null);
+            ->assertJsonPath('data.0.stocks.0.branch_name', $this->branchOne->name);
     }
 
     public function test_material_list_exposes_global_and_branch_active_flags(): void
