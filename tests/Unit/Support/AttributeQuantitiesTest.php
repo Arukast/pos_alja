@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Support;
 
 use App\Support\AttributeQuantities;
+use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 class AttributeQuantitiesTest extends TestCase
@@ -65,5 +66,46 @@ class AttributeQuantitiesTest extends TestCase
         ]);
 
         $this->assertSame([self::ATTRIBUTE_B => 1000], $normalized);
+    }
+
+    public function test_pricing_multiplier_supports_sheets_and_flat_units(): void
+    {
+        $this->assertSame(4.0, AttributeQuantities::pricingMultiplier('per_pcs', 6.0, 4));
+        $this->assertSame(40.0, AttributeQuantities::pricingMultiplier('per_sheet', 6.0, 2, 20));
+        $this->assertSame(1.0, AttributeQuantities::pricingMultiplier('flat', 6.0, 5, 20));
+    }
+
+    public function test_pricing_multiplier_applies_m2_minimum_modes(): void
+    {
+        $this->assertSame(1.0, AttributeQuantities::pricingMultiplier('per_m2', 0.5, 1));
+        $this->assertSame(1.5, AttributeQuantities::pricingMultiplier('per_m2', 0.5, 3));
+        $this->assertSame(3.0, AttributeQuantities::pricingMultiplier('per_m2', 2.0, 1.5));
+        $this->assertSame(2.0, AttributeQuantities::pricingMultiplier('per_m2', 0.5, 2, 1, 1.0, 'per_piece'));
+        $this->assertSame(1.0, AttributeQuantities::pricingMultiplier('per_m2', 0.5, 2, 1, 0.25, 'per_piece'));
+        $this->assertSame(1.0, AttributeQuantities::pricingMultiplier('per_m2', 0.5, 2, 1, 0.0, 'total'));
+        $this->assertSame(0.4, AttributeQuantities::pricingMultiplier('per_m2', 0.2, 2, 1, 0.05, 'total'));
+        $this->assertSame(2.0, AttributeQuantities::pricingMultiplier('per_m2', 0.5, 3, 1, 2.0, 'total'));
+    }
+
+    public function test_stock_multiplier_scales_only_per_sheet_by_sheets_per_unit(): void
+    {
+        $this->assertSame(2.0, AttributeQuantities::stockMultiplier('per_pcs', 6.0, 2, 30));
+        $this->assertSame(60.0, AttributeQuantities::stockMultiplier('per_sheet', 6.0, 2, 30));
+        $this->assertSame(1.0, AttributeQuantities::stockMultiplier('per_m2', 0.5, 2, 30));
+        $this->assertSame(1.0, AttributeQuantities::stockMultiplier('flat', 6.0, 5, 30));
+    }
+
+    public function test_pricing_multiplier_rejects_an_unknown_unit(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        AttributeQuantities::pricingMultiplier('unknown', 1.0, 1);
+    }
+
+    public function test_stock_multiplier_rejects_an_unknown_unit_with_sheets(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        AttributeQuantities::stockMultiplier('unknown', 1.0, 1, 2);
     }
 }

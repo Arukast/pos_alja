@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Models\Attribute;
 use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Invoice;
@@ -11,7 +12,9 @@ use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductBomItem;
 use App\Models\ProductCategory;
+use App\Models\ProductVariant;
 use App\Models\StockLedger;
 use App\Models\User;
 use App\Models\WastedMaterial;
@@ -802,6 +805,196 @@ class ProductionApiTest extends TestCase
         $started = $this->startOrder($order)->assertOk();
 
         $this->assertArrayNotHasKey('design_fee', $started->json('order'));
+    }
+
+    public function test_start_deducts_main_bom_variant_and_attribute_materials(): void
+    {
+        $main = $this->stockedMaterial('Main V2', 'pcs');
+        $bomMaterial = $this->stockedMaterial('BOM V2', 'pcs');
+        $variantMaterial = $this->stockedMaterial('Variant V2', 'pcs');
+        $attributeMaterial = $this->stockedMaterial('Attribute V2', 'pcs');
+        $product = $this->product('V2 Composite', 'pcs');
+        $product->update(['requires_material' => true]);
+        $product->materials()->sync([$main->id => ['yield_quantity' => '1.0000']]);
+        ProductBomItem::create([
+            'product_id' => $product->id,
+            'material_id' => $bomMaterial->id,
+            'usage_per_unit' => '0.5',
+            'usage_basis' => 'per_unit',
+            'include_price' => false,
+        ]);
+        $variant = ProductVariant::create([
+            'product_id' => $product->id,
+            'name' => 'XL',
+            'material_id' => $variantMaterial->id,
+            'is_active' => true,
+        ]);
+        $attribute = Attribute::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Finishing V2',
+            'type' => 'finishing',
+            'price' => 0,
+            'cost' => 0,
+            'material_id' => $attributeMaterial->id,
+            'pricing_unit' => 'per_pcs',
+            'material_usage_per_unit' => '1.0000',
+            'is_active' => true,
+        ]);
+        $order = $this->order($this->invoiceOne(), 0, [
+            'product_id' => $product->id,
+            'material_id' => $main->id,
+            'variant_id' => $variant->id,
+            'variant_name' => $variant->name,
+            'area' => 0,
+            'quantity' => 2,
+            'selected_attributes' => [$attribute->id],
+            'attribute_quantities' => [$attribute->id => 1],
+        ]);
+
+        $response = $this->startOrder($order)
+            ->assertOk()
+            ->assertJsonPath('order.status', 1);
+
+        // Main 2, BOM per_unit 0.5x2, variant blank 1x2, attribute per_pcs 1x1x2.
+        $this->assertSame([
+            $main->id => 2.0,
+            $bomMaterial->id => 1.0,
+            $variantMaterial->id => 2.0,
+            $attributeMaterial->id => 2.0,
+        ], [
+            $main->id => 10.0 - $this->stock($main),
+            $bomMaterial->id => 10.0 - $this->stock($bomMaterial),
+            $variantMaterial->id => 10.0 - $this->stock($variantMaterial),
+            $attributeMaterial->id => 10.0 - $this->stock($attributeMaterial),
+        ]);
+
+        foreach ([
+            $main->id => 2,
+            $bomMaterial->id => 1,
+            $variantMaterial->id => 2,
+            $attributeMaterial->id => 2,
+        ] as $materialId => $used) {
+            $this->assertEquals($used, (float) StockLedger::query()
+                ->where('material_id', $materialId)
+                ->where('reference_id', $order->id)
+                ->where('type', 'usage')
+                ->value('used_stock'));
+        }
+
+        $this->assertMoneyFree($response->json('order'));
+
+        foreach ([
+            'setup_fee',
+            'setup_cost',
+            'bom_sell',
+            'bom_cost',
+            'min_charge_amount',
+            'applied_unit_price',
+            'price_delta',
+            'cost_delta',
+            'tier_pricing_mode',
+        ] as $moneyKey) {
+            $this->assertArrayNotHasKey($moneyKey, $response->json('order'));
+        }
+    }
+
+    public function test_unavailable_main_bom_and_variant_materials_return_materials_error_without_stock_movement(): void
+    {
+        $main = $this->stockedMaterial('Unavailable Main', 'pcs');
+        $main->update(['is_active' => false]);
+        $mainProduct = $this->product('Unavailable Main Product', 'pcs');
+        $mainProduct->update(['requires_material' => true]);
+        $mainOrder = $this->order($this->invoiceOne(), 0, [
+            'product_id' => $mainProduct->id,
+            'material_id' => $main->id,
+            'area' => 0,
+            'quantity' => 1,
+        ]);
+
+        $this->assertMaterialsUnavailable($mainOrder, [$main]);
+
+        $bomMaterial = $this->stockedMaterial('Unavailable BOM', 'pcs');
+        $bomMaterial->update(['is_active' => false]);
+        $bomProduct = $this->product('Unavailable BOM Product', 'pcs');
+        $bomProduct->update(['requires_material' => false]);
+        ProductBomItem::create([
+            'product_id' => $bomProduct->id,
+            'material_id' => $bomMaterial->id,
+            'usage_per_unit' => '1',
+            'usage_basis' => 'per_unit',
+            'include_price' => false,
+        ]);
+        $bomOrder = $this->order($this->invoiceOne(), 0, [
+            'product_id' => $bomProduct->id,
+            'material_id' => null,
+            'area' => 0,
+            'quantity' => 1,
+        ]);
+
+        $this->assertMaterialsUnavailable($bomOrder, [$bomMaterial]);
+
+        $variantMaterial = $this->stockedMaterial('Unavailable Variant', 'pcs');
+        $variantMaterial->update(['is_active' => false]);
+        $variantProduct = $this->product('Unavailable Variant Product', 'pcs');
+        $variantProduct->update(['requires_material' => false]);
+        $variant = ProductVariant::create([
+            'product_id' => $variantProduct->id,
+            'name' => 'XL',
+            'material_id' => $variantMaterial->id,
+            'is_active' => true,
+        ]);
+        $variantOrder = $this->order($this->invoiceOne(), 0, [
+            'product_id' => $variantProduct->id,
+            'material_id' => null,
+            'variant_id' => $variant->id,
+            'area' => 0,
+            'quantity' => 1,
+        ]);
+
+        $this->assertMaterialsUnavailable($variantOrder, [$variantMaterial]);
+    }
+
+    private function stockedMaterial(string $name, string $unit): Material
+    {
+        $material = Material::create([
+            'name' => $name,
+            'product_category_id' => $this->materialOne->product_category_id,
+            'type' => 'roll',
+            'unit' => $unit,
+            'cost' => 1000,
+            'price' => 2000,
+            'is_active' => true,
+        ]);
+        MaterialBranchStock::create([
+            'material_id' => $material->id,
+            'branch_id' => $this->branchOne->id,
+            'current_stock' => 10,
+            'min_stock' => 1,
+            'is_active' => true,
+        ]);
+
+        return $material;
+    }
+
+    /**
+     * @param  list<Material>  $materials
+     */
+    private function assertMaterialsUnavailable(Order $order, array $materials): void
+    {
+        $this->startOrder($order)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['materials' => 'Bahan pada pesanan ini tidak tersedia.']);
+
+        $this->assertDatabaseCount('stock_ledgers', 0);
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'status' => 0,
+            'operator_id' => null,
+        ]);
+
+        foreach ($materials as $material) {
+            $this->assertSame(10.0, $this->stock($material));
+        }
     }
 
     private function product(string $name, string $sellingUnit): Product

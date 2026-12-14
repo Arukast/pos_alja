@@ -73,10 +73,45 @@ final class AttributeQuantities
         };
     }
 
-    public static function stockMultiplier(string $unit, float $area, int|float $qty): float
-    {
+    public static function pricingMultiplier(
+        string $unit,
+        float $area,
+        int|float $qty,
+        int $sheetsPerUnit = 1,
+        ?float $minUnit = null,
+        string $minChargeMode = 'total'
+    ): float {
+        if ($unit === 'per_m2') {
+            $minimum = $minUnit ?? 1.0;
+
+            if ($minChargeMode === 'per_piece') {
+                return $minimum > 0.0
+                    ? max($area, $minimum) * (float) $qty
+                    : $area * (float) $qty;
+            }
+
+            return $minimum > 0.0
+                ? max($area * (float) $qty, $minimum)
+                : $area * (float) $qty;
+        }
+
         return match ($unit) {
-            'per_pcs', 'per_sheet' => (float) $qty,
+            'per_pcs' => (float) $qty,
+            'per_sheet' => (float) $qty * $sheetsPerUnit,
+            'flat' => 1.0,
+            default => throw new InvalidArgumentException("Unsupported pricing unit: {$unit}"),
+        };
+    }
+
+    public static function stockMultiplier(
+        string $unit,
+        float $area,
+        int|float $qty,
+        int $sheetsPerUnit = 1
+    ): float {
+        return match ($unit) {
+            'per_pcs' => (float) $qty,
+            'per_sheet' => (float) $qty * $sheetsPerUnit,
             'per_m2' => $area * $qty,
             'flat' => 1.0,
             default => throw new InvalidArgumentException("Unsupported pricing unit: {$unit}"),

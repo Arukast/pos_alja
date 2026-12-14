@@ -8,9 +8,12 @@ use App\Models\Attribute;
 use App\Models\Material;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Support\AttributeQuantities;
+use App\Support\PrintingUnits;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 
 final class ProductionMaterialUsage
 {
@@ -28,25 +31,85 @@ final class ProductionMaterialUsage
         $lines = [];
         $quantity = (float) $order->quantity;
         $area = (float) $order->area;
+        $product = $order->product;
+        $pageCount = 1;
+        $sheetsPerUnit = 1;
 
-        $yield = null;
+        if ($product instanceof Product) {
+            $sides = PrintingUnits::effectiveSides($product, $order->sides);
+            $pageCount = PrintingUnits::effectivePageCount($product, $order->page_count);
+            $sheetsPerUnit = PrintingUnits::sheetsPerUnit($product, $sides, $pageCount);
+        }
 
-        if ($order->product_id !== null && $order->material_id !== null) {
+        if ($order->material_id !== null) {
+            $material = Material::withTrashed()->find($order->material_id);
+
+            if (! $this->availability->isAvailable($material, $branchId)) {
+                throw ValidationException::withMessages([
+                    'materials' => 'Bahan pada pesanan ini tidak tersedia.',
+                ]);
+            }
+
             $yield = DB::table('material_product')
                 ->where('product_id', $order->product_id)
                 ->where('material_id', $order->material_id)
                 ->value('yield_quantity');
-        }
+            $yield = AttributeQuantities::safeYield($yield === null ? null : (string) $yield);
+            $unit = $material?->unit;
+            $isMeterLari = $product instanceof Product && $product->selling_unit === 'meter_lari';
 
-        $yield = AttributeQuantities::safeYield($yield === null ? null : (string) $yield);
+            if ($isMeterLari) {
+                if ($unit === 'm2') {
+                    $rollWidth = $product->fixed_roll_width;
 
-        if ($order->material_id !== null) {
-            $unit = $order->material?->unit;
-            $consumed = $unit === 'm2' && $area > 0
-                ? $area * $quantity / $yield
-                : $quantity / $yield;
+                    if ($rollWidth !== null) {
+                        $consumed = ((float) $order->length * (float) $rollWidth) * $quantity / $yield;
+                    } elseif ($area > 0) {
+                        $consumed = $area * $quantity * $sheetsPerUnit / $yield;
+                    } else {
+                        $consumed = $quantity * $sheetsPerUnit / $yield;
+                    }
+                } else {
+                    $consumed = (float) $order->length * $quantity / $yield;
+                }
+            } elseif ($unit === 'm2' && $area > 0) {
+                $consumed = $area * $quantity * $sheetsPerUnit / $yield;
+            } else {
+                $consumed = $quantity * $sheetsPerUnit / $yield;
+            }
 
             $this->add($lines, (string) $order->material_id, $consumed);
+        }
+
+        if ($product instanceof Product) {
+            $isAreaOrMeterLari = in_array($product->selling_unit, ['m2', 'meter_lari'], true);
+            $rawUnits = $isAreaOrMeterLari
+                ? ($product->selling_unit === 'm2'
+                    ? $area * $quantity
+                    : (float) $order->length * $quantity)
+                : $quantity;
+
+            foreach ($product->bomItems as $bom) {
+                $this->assertAvailableMaterial((string) $bom->material_id, $branchId);
+                $usagePerUnit = (float) $bom->usage_per_unit;
+                $bomQuantity = match ($bom->usage_basis) {
+                    'per_unit' => $usagePerUnit * $rawUnits,
+                    'per_page' => $usagePerUnit * $pageCount * $quantity,
+                    'per_sheet' => $usagePerUnit * $sheetsPerUnit * $quantity,
+                    'flat' => $usagePerUnit,
+                    default => throw new InvalidArgumentException('Basis penggunaan BOM tidak valid.'),
+                };
+                $this->add($lines, (string) $bom->material_id, $bomQuantity);
+            }
+        }
+
+        $variant = $order->variant;
+
+        if ($variant instanceof ProductVariant
+            && is_string($variant->material_id)
+            && $variant->material_id !== '') {
+            $this->assertAvailableMaterial($variant->material_id, $branchId);
+            $this->add($lines, $variant->material_id, $quantity);
         }
 
         $selectedIds = array_values(array_unique(array_filter(array_map(
@@ -56,7 +119,6 @@ final class ProductionMaterialUsage
         $quantities = $order->attribute_quantities ?? [];
 
         $overrides = [];
-        $product = $order->product;
 
         if ($product instanceof Product) {
             foreach ($product->compatibleAttributes as $attribute) {
@@ -105,7 +167,7 @@ final class ProductionMaterialUsage
 
             $consumed = (float) ($usage ?? 1.0)
                 * AttributeQuantities::countFactor($unit, $count)
-                * AttributeQuantities::stockMultiplier($unit, $area, $quantity);
+                * AttributeQuantities::stockMultiplier($unit, $area, $quantity, $sheetsPerUnit);
 
             $this->add($lines, (string) $attribute->material_id, $consumed);
         }
@@ -119,6 +181,17 @@ final class ProductionMaterialUsage
         }
 
         return $result;
+    }
+
+    private function assertAvailableMaterial(string $materialId, string $branchId): void
+    {
+        $material = Material::withTrashed()->find($materialId);
+
+        if (! $this->availability->isAvailable($material, $branchId)) {
+            throw ValidationException::withMessages([
+                'materials' => 'Bahan pada pesanan ini tidak tersedia.',
+            ]);
+        }
     }
 
     /**
