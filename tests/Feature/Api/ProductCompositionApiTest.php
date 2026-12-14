@@ -536,6 +536,7 @@ class ProductCompositionApiTest extends TestCase
             ['values' => ['attribute_id' => $this->displayAttribute->id, 'pricing_unit' => 'per_pcs'], 'field' => 'attribute_overrides.0.attribute_id'],
             ['values' => ['attribute_id' => $this->attribute->id, 'pricing_unit' => 'per_liter'], 'field' => 'attribute_overrides.0.pricing_unit'],
             ['values' => ['attribute_id' => $this->attribute->id, 'material_usage_per_unit' => -1], 'field' => 'attribute_overrides.0.material_usage_per_unit'],
+            ['values' => ['attribute_id' => $this->attribute->id, 'material_usage_per_unit' => '100000000'], 'field' => 'attribute_overrides.0.material_usage_per_unit'],
             ['values' => ['attribute_id' => $this->attribute->id, 'material_usage_per_unit' => 1000000000000], 'field' => 'attribute_overrides.0.material_usage_per_unit'],
         ] as $case) {
             $this->actingAs($this->owner)

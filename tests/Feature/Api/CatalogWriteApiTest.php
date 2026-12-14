@@ -1553,6 +1553,244 @@ class CatalogWriteApiTest extends TestCase
             ->assertJsonValidationErrors('material_ids.0');
     }
 
+    public function test_product_price_and_cost_respect_decimal_bounds(): void
+    {
+        foreach (['price', 'cost'] as $field) {
+            $this->actingAs($this->owner)
+                ->postJson('/api/v1/products', [
+                    'name' => 'Over Bound Product',
+                    'branch_id' => $this->branchOne->id,
+                    'product_category_id' => $this->category->id,
+                    'selling_unit' => 'pcs',
+                    $field => '99999999999.99',
+                ])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors($field);
+
+            $this->actingAs($this->owner)
+                ->putJson("/api/v1/products/{$this->product->id}", [
+                    'name' => $this->product->name,
+                    'product_category_id' => $this->category->id,
+                    'selling_unit' => 'pcs',
+                    $field => '99999999999.99',
+                ])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors($field);
+        }
+    }
+
+    public function test_product_write_rejects_soft_deleted_branch(): void
+    {
+        $deletedBranch = $this->branch('Deleted Branch');
+        $deletedBranch->delete();
+
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/products', [
+                'name' => 'Deleted Branch Product',
+                'branch_id' => $deletedBranch->id,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'branch_id' => $deletedBranch->id,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+    }
+
+    public function test_product_write_rejects_soft_deleted_material(): void
+    {
+        $deletedMaterial = Material::create([
+            'name' => 'Deleted Vinyl',
+            'product_category_id' => $this->category->id,
+            'type' => 'roll',
+            'cost' => 1000,
+            'price' => 2000,
+        ]);
+        $deletedMaterial->delete();
+
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/products', [
+                'name' => 'Deleted Material Product',
+                'branch_id' => $this->branchOne->id,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+                'material_ids' => [$deletedMaterial->id],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('material_ids.0');
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+                'material_ids' => [$deletedMaterial->id],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('material_ids.0');
+    }
+
+    public function test_product_yields_reject_duplicate_materials(): void
+    {
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/products', [
+                'name' => 'Duplicate Yield Product',
+                'branch_id' => $this->branchOne->id,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+                'material_ids' => [$this->material->id],
+                'material_yields' => [
+                    ['material_id' => $this->material->id, 'yield_quantity' => 2],
+                    ['material_id' => $this->material->id, 'yield_quantity' => 3],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'material_yields.0.material_id',
+                'material_yields.1.material_id',
+            ]);
+    }
+
+    public function test_product_yields_require_attached_material(): void
+    {
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/products', [
+                'name' => 'Unattached Yield Product',
+                'branch_id' => $this->branchOne->id,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+                'material_ids' => [$this->material->id],
+                'material_yields' => [
+                    ['material_id' => $this->otherMaterial->id, 'yield_quantity' => 2],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('material_yields.0.material_id');
+
+        $this->product->materials()->attach($this->material->id);
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => $this->product->selling_unit,
+                'material_yields' => [
+                    ['material_id' => $this->otherMaterial->id, 'yield_quantity' => 2],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('material_yields.0.material_id');
+    }
+
+    public function test_product_overrides_require_attached_attribute(): void
+    {
+        $attached = Attribute::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Attached Glossy',
+            'type' => 'finishing',
+            'is_active' => true,
+        ]);
+        $unattached = Attribute::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Unattached Matte',
+            'type' => 'finishing',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/products', [
+                'name' => 'Unattached Override Product',
+                'branch_id' => $this->branchOne->id,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+                'attribute_ids' => [$attached->id],
+                'attribute_overrides' => [[
+                    'attribute_id' => $unattached->id,
+                    'pricing_unit' => 'per_pcs',
+                ]],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('attribute_overrides.0.attribute_id');
+
+        $this->product->compatibleAttributes()->attach($attached->id);
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => $this->product->selling_unit,
+                'attribute_overrides' => [[
+                    'attribute_id' => $unattached->id,
+                    'pricing_unit' => 'per_pcs',
+                ]],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('attribute_overrides.0.attribute_id');
+    }
+
+    public function test_product_overrides_rejected_when_attribute_ids_empty(): void
+    {
+        $attribute = Attribute::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Explicit Glossy',
+            'type' => 'finishing',
+            'is_active' => true,
+        ]);
+
+        $createResponse = $this->actingAs($this->owner)
+            ->postJson('/api/v1/products', [
+                'name' => 'Empty Attribute Override Product',
+                'branch_id' => $this->branchOne->id,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+                'attribute_ids' => [],
+                'attribute_overrides' => [[
+                    'attribute_id' => $attribute->id,
+                    'pricing_unit' => 'per_pcs',
+                ]],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('attribute_overrides');
+
+        $this->assertContains(
+            'Override atribut memerlukan daftar atribut yang dipilih secara eksplisit.',
+            $createResponse->json('errors.attribute_overrides'),
+        );
+
+        $this->product->compatibleAttributes()->attach($attribute->id);
+
+        $updateResponse = $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => $this->product->selling_unit,
+                'attribute_ids' => [],
+                'attribute_overrides' => [[
+                    'attribute_id' => $attribute->id,
+                    'pricing_unit' => 'per_pcs',
+                ]],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('attribute_overrides');
+
+        $this->assertContains(
+            'Override atribut memerlukan daftar atribut yang dipilih secara eksplisit.',
+            $updateResponse->json('errors.attribute_overrides'),
+        );
+        $this->assertDatabaseHas('attribute_product', [
+            'product_id' => $this->product->id,
+            'attribute_id' => $attribute->id,
+        ]);
+    }
+
     public function test_product_create_and_update_use_selling_unit(): void
     {
         $response = $this->actingAs($this->owner)->postJson('/api/v1/products', [
@@ -1729,7 +1967,7 @@ class CatalogWriteApiTest extends TestCase
         $this->assertFalse(Schema::hasTable('product_category_discounts'));
     }
 
-    public function test_product_can_be_created_under_an_inactive_category(): void
+    public function test_new_inactive_category_is_rejected(): void
     {
         $inactiveCategory = ProductCategory::create([
             'name' => 'Retired',
@@ -1743,8 +1981,33 @@ class CatalogWriteApiTest extends TestCase
                 'product_category_id' => $inactiveCategory->id,
                 'selling_unit' => 'pcs',
             ])
-            ->assertCreated()
-            ->assertJsonPath('product.is_active', true)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('product_category_id');
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'product_category_id' => $inactiveCategory->id,
+                'selling_unit' => $this->product->selling_unit,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('product_category_id');
+
+        $this->assertDatabaseMissing('products', ['name' => 'Retired Banner']);
+    }
+
+    public function test_existing_inactive_category_is_grandfathered_on_unrelated_update(): void
+    {
+        $this->category->update(['is_active' => false]);
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => 'Vinyl Banner Renamed',
+                'product_category_id' => $this->category->id,
+                'selling_unit' => $this->product->selling_unit,
+            ])
+            ->assertOk()
+            ->assertJsonPath('product.name', 'Vinyl Banner Renamed')
             ->assertJsonPath('product.category.is_active', false);
     }
 
