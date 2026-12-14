@@ -164,7 +164,7 @@ class CreateInvoiceApiTest extends TestCase
 
     public function test_manual_price_requires_values_and_is_audit_logged(): void
     {
-        $this->branchOne->update(['settings' => ['reseller_discount_percent' => 10]]);
+        $this->branchOne->update(['reseller_discount_percent' => 10]);
         $this->customer->update(['type' => 'Reseller']);
 
         ProductQuantityDiscount::create([
@@ -1511,7 +1511,7 @@ class CreateInvoiceApiTest extends TestCase
 
     public function test_create_invoice_writes_full_line_snapshot_and_ignores_client_money(): void
     {
-        $this->branchOne->update(['settings' => ['reseller_discount_percent' => 10]]);
+        $this->branchOne->update(['reseller_discount_percent' => 10]);
         $this->customer->update(['type' => 'Reseller']);
 
         $product = Product::forceCreate([
@@ -1589,7 +1589,7 @@ class CreateInvoiceApiTest extends TestCase
 
     public function test_update_invoice_writes_new_snapshots_and_keeps_payment_rows(): void
     {
-        $this->branchOne->update(['settings' => ['reseller_discount_percent' => 10]]);
+        $this->branchOne->update(['reseller_discount_percent' => 10]);
         $this->customer->update(['type' => 'Reseller']);
 
         $invoiceResponse = $this->actingAs($this->designer)

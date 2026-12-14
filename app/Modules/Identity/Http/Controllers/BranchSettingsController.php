@@ -12,6 +12,7 @@ use App\Modules\Identity\Http\Resources\BranchResource;
 use App\Services\BranchService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 
 final class BranchSettingsController extends Controller
 {
@@ -22,6 +23,8 @@ final class BranchSettingsController extends Controller
         if (! $actor instanceof User) {
             abort(401);
         }
+
+        Gate::authorize('manageOwnSettings', Branch::class);
 
         $branch = $this->ownBranch($actor);
 
@@ -38,6 +41,8 @@ final class BranchSettingsController extends Controller
             abort(401);
         }
 
+        Gate::authorize('manageOwnSettings', Branch::class);
+
         $branch = $this->ownBranch($actor);
 
         $updated = $service->updateBranchSettings($branch, $request->validated(), $actor);
@@ -49,10 +54,6 @@ final class BranchSettingsController extends Controller
 
     private function ownBranch(User $actor): Branch
     {
-        if ($actor->role !== 'manager' || $actor->branch_id === null) {
-            abort(403);
-        }
-
         return Branch::query()->findOrFail($actor->branch_id);
     }
 }

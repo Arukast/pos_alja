@@ -41,6 +41,7 @@ export interface CrudField<T> {
     hideOnEdit?: boolean;
     min?: string | number;
     max?: string | number;
+    step?: string | number;
 }
 
 export function valuesForFields<T extends { id: string }>(row: T | null, fields: Array<CrudField<T>>): FormValues {
@@ -533,6 +534,7 @@ export function CrudPage<T extends { id: string }>({
                                 required={field.required}
                                 min={field.min}
                                 max={field.max}
+                                step={field.step}
                                 disabled={readOnly}
                                 onChange={(event) => applyChange(event.target.value)}
                             />

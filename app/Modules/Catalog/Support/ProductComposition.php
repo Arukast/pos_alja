@@ -41,19 +41,31 @@ final class ProductComposition
             }
         }
 
-        foreach (array_values($data['attribute_ids'] ?? []) as $attributeId) {
+        $attributeIds = array_values($data['attribute_ids'] ?? []);
+        $attributes = Attribute::query()
+            ->with('typeInfo')
+            ->whereIn('id', $attributeIds)
+            ->get()
+            ->keyBy('id');
+
+        foreach ($attributeIds as $attributeId) {
+            $attribute = $attributes->get((string) $attributeId);
+            $type = $attribute?->typeInfo;
+
+            if ($finalTypeIds !== [] && ($type === null || ! in_array($type->id, $finalTypeIds, true))) {
+                throw ValidationException::withMessages([
+                    'attribute_ids' => 'Atribut harus berada dalam tipe yang diizinkan.',
+                ]);
+            }
+
             if (in_array($attributeId, $existingAttributeIds, true)) {
                 continue;
             }
-
-            $attribute = Attribute::query()->with('typeInfo')->find($attributeId);
-            $type = $attribute?->typeInfo;
 
             if ($attribute === null
                 || ! (bool) $attribute->is_active
                 || $type === null
                 || ! (bool) $type->is_active
-                || ($finalTypeIds !== [] && ! in_array($type->id, $finalTypeIds, true))
             ) {
                 throw ValidationException::withMessages([
                     'attribute_ids' => 'Atribut baru harus aktif dan berada dalam tipe yang diizinkan.',
@@ -79,6 +91,9 @@ final class ProductComposition
         array $attributeOverrides = [],
         array $materialYields = [],
     ): void {
+        $hasOverrides = array_key_exists('attribute_overrides', $data) || $attributeOverrides !== [];
+        $hasYields = array_key_exists('material_yields', $data) || $materialYields !== [];
+
         $attributeOverrides = $attributeOverrides !== []
             ? $attributeOverrides
             : ($data['attribute_overrides'] ?? []);
@@ -99,12 +114,20 @@ final class ProductComposition
             $materialIds = array_values($data['material_ids']);
             $product->materials()->sync($materialIds);
 
-            if ($yields !== []) {
+            if ($hasYields) {
                 foreach ($materialIds as $materialId) {
                     $product->materials()->updateExistingPivot($materialId, [
                         'yield_quantity' => $yields[(string) $materialId] ?? '1.0000',
                     ]);
                 }
+            }
+        } elseif ($hasYields) {
+            $attachedMaterialIds = $product->materials()->pluck('materials.id')->all();
+
+            foreach ($attachedMaterialIds as $materialId) {
+                $product->materials()->updateExistingPivot($materialId, [
+                    'yield_quantity' => $yields[(string) $materialId] ?? '1.0000',
+                ]);
             }
         }
 
@@ -115,25 +138,31 @@ final class ProductComposition
         if (array_key_exists('attribute_ids', $data)) {
             $attributeIds = array_values($data['attribute_ids']);
             $product->compatibleAttributes()->sync($attributeIds);
+        } elseif ($hasOverrides) {
+            $attributeIds = $product->compatibleAttributes()
+                ->pluck('attribute_product.attribute_id')
+                ->all();
+        } else {
+            $attributeIds = [];
+        }
 
-            if ($attributeOverrides !== [] || array_key_exists('attribute_overrides', $data)) {
-                $overrides = [];
-                foreach ($attributeOverrides as $override) {
-                    $overrides[(string) $override['attribute_id']] = [
-                        'pricing_unit' => $override['pricing_unit'] ?? null,
-                        'material_usage_per_unit' => $override['material_usage_per_unit'] ?? null,
-                    ];
-                }
+        if ($hasOverrides && $attributeIds !== []) {
+            $overrides = [];
+            foreach ($attributeOverrides as $override) {
+                $overrides[(string) $override['attribute_id']] = [
+                    'pricing_unit' => $override['pricing_unit'] ?? null,
+                    'material_usage_per_unit' => $override['material_usage_per_unit'] ?? null,
+                ];
+            }
 
-                foreach ($attributeIds as $attributeId) {
-                    $product->compatibleAttributes()->updateExistingPivot(
-                        $attributeId,
-                        $overrides[(string) $attributeId] ?? [
-                            'pricing_unit' => null,
-                            'material_usage_per_unit' => null,
-                        ],
-                    );
-                }
+            foreach ($attributeIds as $attributeId) {
+                $product->compatibleAttributes()->updateExistingPivot(
+                    $attributeId,
+                    $overrides[(string) $attributeId] ?? [
+                        'pricing_unit' => null,
+                        'material_usage_per_unit' => null,
+                    ],
+                );
             }
         }
     }

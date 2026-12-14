@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Modules\Catalog\Http\Requests;
 
 use App\Models\Product;
+use App\Models\ProductCategory;
 use App\Support\MaterialUnit;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -21,13 +23,35 @@ final class StoreProductRequest extends FormRequest
      */
     public function rules(): array
     {
+        $effectiveMaterialIds = is_array($this->input('material_ids'))
+            ? $this->input('material_ids')
+            : [];
+        $effectiveAttributeIds = is_array($this->input('attribute_ids'))
+            ? $this->input('attribute_ids')
+            : [];
+
         return [
             'name' => ['required', 'string', 'max:255'],
-            'branch_id' => ['sometimes', 'uuid', 'exists:branches,id'],
-            'product_category_id' => ['required', 'uuid', 'exists:product_categories,id'],
+            'branch_id' => ['sometimes', 'uuid', Rule::exists('branches', 'id')->whereNull('deleted_at')],
+            'product_category_id' => [
+                'required',
+                'uuid',
+                'exists:product_categories,id',
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    if (! is_string($value)) {
+                        return;
+                    }
+
+                    $category = ProductCategory::query()->find($value);
+
+                    if ($category !== null && ! (bool) $category->is_active) {
+                        $fail('Kategori produk tidak aktif.');
+                    }
+                },
+            ],
             'selling_unit' => ['required', 'string', Rule::in(MaterialUnit::VALUES)],
-            'price' => ['sometimes', 'numeric', 'min:0'],
-            'cost' => ['sometimes', 'numeric', 'min:0'],
+            'price' => ['sometimes', 'numeric', 'min:0', 'max:9999999999.99'],
+            'cost' => ['sometimes', 'numeric', 'min:0', 'max:9999999999.99'],
             'is_active' => ['sometimes', 'boolean'],
             'requires_material' => ['sometimes', 'boolean'],
             'requires_design' => ['sometimes', 'boolean'],
@@ -43,21 +67,31 @@ final class StoreProductRequest extends FormRequest
             'material_yields.*.material_id' => [
                 'required',
                 'uuid',
-                Rule::in(is_array($this->input('material_ids')) ? $this->input('material_ids') : []),
+                'distinct',
+                Rule::in($effectiveMaterialIds),
             ],
             'material_yields.*.yield_quantity' => ['required', 'numeric', 'gt:0', 'max:100000'],
-            'attribute_overrides' => ['sometimes', 'array'],
+            'attribute_overrides' => [
+                'sometimes',
+                'array',
+                function (string $attribute, mixed $value, Closure $fail) use ($effectiveAttributeIds): void {
+                    if (is_array($value) && $value !== [] && $effectiveAttributeIds === []) {
+                        $fail('Override atribut memerlukan daftar atribut yang dipilih secara eksplisit.');
+                    }
+                },
+            ],
             'attribute_overrides.*' => ['array'],
             'attribute_overrides.*.attribute_id' => [
                 'required',
                 'uuid',
-                Rule::in(is_array($this->input('attribute_ids')) ? $this->input('attribute_ids') : []),
+                'distinct',
+                Rule::in($effectiveAttributeIds),
             ],
             'attribute_overrides.*.pricing_unit' => [
                 'nullable',
                 Rule::in(['per_pcs', 'per_m2', 'per_sheet', 'flat']),
             ],
-            'attribute_overrides.*.material_usage_per_unit' => ['nullable', 'numeric', 'min:0', 'max:999999999.9999'],
+            'attribute_overrides.*.material_usage_per_unit' => ['nullable', 'numeric', 'min:0', 'max:99999999.9999'],
             'tiers' => ['sometimes', 'array'],
             'tiers.*' => ['array'],
             'tiers.*.min_qty' => ['required', 'integer', 'min:1', 'max:100000', 'distinct'],

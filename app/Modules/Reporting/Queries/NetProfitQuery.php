@@ -24,25 +24,15 @@ final class NetProfitQuery
         $wholeDays = $start->equalTo($start->copy()->startOfDay())
             && $end->equalTo($end->copy()->endOfDay());
 
-        $revenue = (float) $this->invoicesInRange($branchId, $start, $end, $wholeDays)->sum('grand_total');
-        $invoiceCost = (float) $this->invoicesInRange($branchId, $start, $end, $wholeDays)->sum('total_cost');
-        $wasteCost = WasteCost::sum(
-            $this->wasteInRange($branchId, $start, $end)->with('material')->get()
+        return $this->buildTotals(
+            (float) $this->invoicesInRange($branchId, $start, $end, $wholeDays)->sum('grand_total'),
+            (float) $this->invoicesInRange($branchId, $start, $end, $wholeDays)->sum('total_cost'),
+            WasteCost::sum(
+                $this->wasteInRange($branchId, $start, $end)->with('material')->get()
+            ),
+            (float) $this->paymentsInRange($branchId, $start, $end)->sum('amount'),
+            (float) $this->expensesInRange($branchId, $start, $end, $wholeDays)->sum('amount'),
         );
-        $cashCollected = (float) $this->paymentsInRange($branchId, $start, $end)->sum('amount');
-        $expensesTotal = (float) $this->expensesInRange($branchId, $start, $end, $wholeDays)->sum('amount');
-
-        $totalHpp = $invoiceCost + $wasteCost;
-        $netProfit = $revenue - $totalHpp - $expensesTotal;
-
-        return [
-            'revenue' => $revenue,
-            'cash_collected' => $cashCollected,
-            'total_hpp' => $totalHpp,
-            'expenses_total' => $expensesTotal,
-            'net_profit' => $netProfit,
-            'margin_rate' => $revenue > 0 ? ($netProfit / $revenue) * 100 : 0.0,
-        ];
     }
 
     /**
@@ -68,11 +58,42 @@ final class NetProfitQuery
             ->orderByDesc('incurred_at')
             ->get();
 
+        $cashCollected = (float) $this->paymentsInRange($branchId, $start, $end)->sum('amount');
+
         return [
-            ...$this->totals($branchId, $start, $end),
+            ...$this->buildTotals(
+                (float) $invoices->sum('grand_total'),
+                (float) $invoices->sum('total_cost'),
+                WasteCost::sum($wastedMaterials),
+                $cashCollected,
+                (float) $expenses->sum('amount'),
+            ),
             'invoices' => $invoices,
             'wasted_materials' => $wastedMaterials,
             'expenses' => $expenses,
+        ];
+    }
+
+    /**
+     * @return array{revenue: float, cash_collected: float, total_hpp: float, expenses_total: float, net_profit: float, margin_rate: float}
+     */
+    private function buildTotals(
+        float $revenue,
+        float $invoiceCost,
+        float $wasteCost,
+        float $cashCollected,
+        float $expensesTotal
+    ): array {
+        $totalHpp = $invoiceCost + $wasteCost;
+        $netProfit = $revenue - $totalHpp - $expensesTotal;
+
+        return [
+            'revenue' => $revenue,
+            'cash_collected' => $cashCollected,
+            'total_hpp' => $totalHpp,
+            'expenses_total' => $expensesTotal,
+            'net_profit' => $netProfit,
+            'margin_rate' => $revenue > 0 ? ($netProfit / $revenue) * 100 : 0.0,
         ];
     }
 

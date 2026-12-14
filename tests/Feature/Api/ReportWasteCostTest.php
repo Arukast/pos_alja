@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Support\Decimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 use Tests\Traits\CreatesBranchesAndUsers;
@@ -172,6 +173,91 @@ class ReportWasteCostTest extends TestCase
             ->assertOk()
             ->assertJsonMissingPath('data.0.cost')
             ->assertJsonMissingPath('data.0.unit_cost');
+    }
+
+    public function test_waste_payload_uses_the_frozen_unit_cost_not_the_current_branch_price(): void
+    {
+        MaterialBranchStock::query()
+            ->where('material_id', $this->material->id)
+            ->where('branch_id', $this->branch->id)
+            ->update(['cost' => 999]);
+
+        $waste = WastedMaterial::create([
+            'branch_id' => $this->branch->id,
+            'logged_at' => now(),
+            'material_id' => $this->material->id,
+            'order_id' => null,
+            'quantity' => 3,
+            'unit_cost' => '123.45',
+            'notes' => 'Frozen unit cost',
+        ]);
+
+        $range = 'branch_id='.$this->branch->id
+            .'&start_date='.now()->toDateString()
+            .'&end_date='.now()->toDateString();
+
+        $response = $this->actingAs($this->owner)
+            ->getJson('/api/v1/reports/base-cost?'.$range)
+            ->assertOk()
+            ->assertJsonPath('wasted_cost_total', '370.35')
+            ->assertJsonPath('total_hpp', '60370.35');
+
+        $row = $this->wasteRow($response->json('wasted_materials'), $waste->id);
+
+        $this->assertSame('123.45', $row['material']['cost']);
+        $this->assertSame('370.35', $row['wasted_cost']);
+    }
+
+    public function test_waste_payload_query_count_does_not_grow_with_the_number_of_rows(): void
+    {
+        $this->actingAs($this->owner);
+
+        $range = 'branch_id='.$this->branch->id
+            .'&start_date='.now()->toDateString()
+            .'&end_date='.now()->toDateString();
+
+        $this->createWasteRow(1);
+
+        // Warm up lazy-loaded framework state before counting.
+        $this->getJson('/api/v1/reports/base-cost?'.$range)->assertOk();
+        $queriesWithOneRow = $this->countBaseCostQueries($range);
+
+        foreach (range(1, 4) as $index) {
+            $this->createWasteRow($index + 1);
+        }
+
+        $queriesWithFiveRows = $this->countBaseCostQueries($range);
+
+        $this->assertSame(
+            $queriesWithOneRow,
+            $queriesWithFiveRows,
+            'The base-cost report must not issue per-waste-row queries.'
+        );
+    }
+
+    private function countBaseCostQueries(string $range): int
+    {
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+
+        $this->getJson('/api/v1/reports/base-cost?'.$range)->assertOk();
+
+        $count = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return $count;
+    }
+
+    private function createWasteRow(int $quantity): WastedMaterial
+    {
+        return WastedMaterial::create([
+            'branch_id' => $this->branch->id,
+            'logged_at' => now(),
+            'material_id' => $this->material->id,
+            'quantity' => $quantity,
+            'unit_cost' => '10.00',
+            'notes' => 'Query count fixture',
+        ]);
     }
 
     /**

@@ -184,7 +184,7 @@ final class DesignModeInvoiceApiTest extends TestCase
 
     public function test_design_fee_is_added_after_reseller_and_tier_discounts(): void
     {
-        $this->branchOne->update(['settings' => ['reseller_discount_percent' => 10]]);
+        $this->branchOne->update(['reseller_discount_percent' => 10]);
         $this->customer->update(['type' => 'Reseller']);
         ProductQuantityDiscount::create([
             'product_id' => $this->designProduct->id,

@@ -40,6 +40,7 @@ export function AdjustMaterialModal({ material }: { material: Material }) {
                 reason: reason.trim(),
             }),
         onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['materials'] });
             void queryClient.invalidateQueries({ queryKey: ['owner', 'materials'] });
             void queryClient.invalidateQueries({ queryKey: ['manager', 'materials'] });
             void queryClient.invalidateQueries({ queryKey: ['manager', 'materials', 'ledgers'] });

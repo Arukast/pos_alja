@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\Catalog\Actions;
+
+use App\Models\Material;
+use App\Models\User;
+use App\Services\AuditLogger;
+use App\Services\InventoryService;
+use App\Support\Decimal;
+use Illuminate\Support\Facades\DB;
+
+final class DeleteMaterial
+{
+    public function __construct(
+        private readonly InventoryService $inventory,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    public function execute(Material $material, User $actor): void
+    {
+        DB::transaction(function () use ($material, $actor): void {
+            $before = $this->snapshot($material);
+
+            $this->inventory->deleteGlobalMaterial($material->id);
+
+            $this->audit->record(
+                $actor,
+                'DELETE',
+                "Menghapus bahan: {$material->name}",
+                $material,
+                [
+                    'before' => $before,
+                    'after' => null,
+                ],
+            );
+        });
+    }
+
+    /**
+     * @return array{
+     *     name: string,
+     *     product_category_id: string,
+     *     type: string|null,
+     *     dimensions: string|null,
+     *     unit: string,
+     *     cost: string,
+     *     price: string
+     * }
+     */
+    private function snapshot(Material $material): array
+    {
+        return [
+            'name' => $material->name,
+            'product_category_id' => $material->product_category_id,
+            'type' => $material->type,
+            'dimensions' => $material->dimensions,
+            'unit' => $material->unit,
+            'cost' => Decimal::money($material->cost),
+            'price' => Decimal::money($material->price),
+        ];
+    }
+}

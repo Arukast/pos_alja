@@ -11,12 +11,14 @@ final class MaterialPolicy
 {
     public function viewAny(User $user): bool
     {
-        return in_array($user->role, ['owner', 'manager', 'production'], true);
+        return $user->role === 'owner'
+            || (in_array($user->role, ['manager', 'production'], true) && $user->branch_id !== null);
     }
 
     public function create(User $user): bool
     {
-        return in_array($user->role, ['owner', 'manager'], true);
+        return $user->role === 'owner'
+            || ($user->role === 'manager' && $user->branch_id !== null);
     }
 
     public function update(User $user, Material $material): bool
@@ -26,17 +28,20 @@ final class MaterialPolicy
 
     public function restock(User $user, Material $material): bool
     {
-        return in_array($user->role, ['owner', 'manager'], true);
+        return $user->role === 'owner'
+            || ($user->role === 'manager' && $user->branch_id !== null);
     }
 
     public function adjust(User $user, Material $material): bool
     {
-        return in_array($user->role, ['owner', 'manager'], true);
+        return $user->role === 'owner'
+            || ($user->role === 'manager' && $user->branch_id !== null);
     }
 
     public function activate(User $user, Material $material): bool
     {
-        return in_array($user->role, ['owner', 'manager'], true);
+        return $user->role === 'owner'
+            || ($user->role === 'manager' && $user->branch_id !== null);
     }
 
     public function setMinimumStock(User $user, Material $material): bool

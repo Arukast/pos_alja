@@ -11,6 +11,7 @@ import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { useBranches } from '../../hooks/useBranches';
+import { costNote } from '../../lib/costNote';
 import { errorMessage } from '../../lib/errors';
 import { formatMoney } from '../../lib/money';
 import { collectionAsPage } from '../../lib/pagination';
@@ -50,11 +51,6 @@ export function attributeColumns(
         },
         { header: 'Tipe', className: 'hidden sm:table-cell', cell: (attribute) => attribute.type_name },
         {
-            header: 'Cabang',
-            className: 'hidden sm:table-cell',
-            cell: (attribute) => attribute.branch?.name ?? '-',
-        },
-        {
             header: 'Bahan',
             className: 'hidden sm:table-cell',
             cell: (attribute) => materialFor(attribute)?.name ?? 'Tanpa bahan',
@@ -92,7 +88,20 @@ export function attributeColumns(
             header: 'Biaya',
             sortKey: 'cost',
             className: 'hidden text-right tabular-nums whitespace-nowrap md:table-cell',
-            cell: (attribute) => formatMoney(attribute.cost ?? 0),
+            cell: (attribute) => {
+                const note = costNote(Number(attribute.cost ?? 0), Number(attribute.price));
+
+                return (
+                    <div>
+                        {formatMoney(attribute.cost ?? 0)}
+                        {note ? (
+                            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                                {note}
+                            </p>
+                        ) : null}
+                    </div>
+                );
+            },
         },
         {
             header: 'Status',
@@ -289,7 +298,15 @@ export function AttributesPage({
             onChange: (value, values) => ({
                 ...values,
                 material_id: String(value),
-                ...(value ? {} : { material_usage_per_unit: '' }),
+                ...(value
+                    ? {
+                          material_usage_per_unit:
+                              values.material_usage_per_unit === ''
+                              || values.material_usage_per_unit === undefined
+                                  ? '1'
+                                  : values.material_usage_per_unit,
+                      }
+                    : { material_usage_per_unit: '' }),
             }),
         },
         {
@@ -306,7 +323,9 @@ export function AttributesPage({
             label: 'Pemakaian bahan per satuan',
             type: 'number',
             defaultValue: '',
-            min: 0,
+            required: true,
+            min: '0.0001',
+            step: '0.0001',
             hideWhen: (values) => !values.material_id,
             getValue: (attribute) => attribute.material_usage_per_unit ?? '',
             labelFor: (values) => {
@@ -343,13 +362,19 @@ export function AttributesPage({
     ];
 
     const typeFields: Array<CrudField<AttributeType>> = [
-        { key: 'name', label: 'Nama', required: true },
+        {
+            key: 'name',
+            label: 'Nama',
+            required: true,
+            hint: 'Slug tetap dan tidak berubah saat nama diubah.',
+        },
         { key: 'sort_order', label: 'Urutan', type: 'number', defaultValue: '' },
         { key: 'is_active', label: 'Aktif', type: 'checkbox', defaultValue: true },
     ];
 
     const invalidateAttributeData = async () => {
         await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['attributes'] }),
             queryClient.invalidateQueries({ queryKey: ['attribute-types'] }),
             queryClient.invalidateQueries({ queryKey: ['quote-options'] }),
             queryClient.invalidateQueries({ queryKey: ['owner', 'attributes'] }),
@@ -450,7 +475,6 @@ export function AttributesPage({
                         await invalidateAttributeData();
                         return result;
                     }}
-                    canEditRow={isManager ? (attribute) => attribute.branch_id !== null : undefined}
                     guardSave={(values, row, save) => guard(row?.is_active === true, values, save)}
                     createLabel="Tambah atribut"
                     paginated={false}

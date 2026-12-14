@@ -276,6 +276,42 @@ final class CustomerApiTest extends TestCase
         }
     }
 
+    /** Branchless cashiers and designers cannot write customers. */
+    public function test_branchless_cashier_and_designer_customer_writes_are_denied(): void
+    {
+        $customer = Customer::create([
+            'name' => 'Existing Customer',
+            'institution' => 'Sekolah',
+            'institutions' => ['Sekolah'],
+        ]);
+
+        $cashier = User::factory()->create(['role' => 'cashier', 'branch_id' => null]);
+        $designer = User::factory()->create(['role' => 'designer', 'branch_id' => null]);
+
+        foreach ([$cashier, $designer] as $user) {
+            $this->actingAs($user)->postJson('/api/v1/customers', [
+                'name' => 'Branchless Create',
+                'institution' => 'Sekolah',
+            ])->assertForbidden();
+
+            $this->actingAs($user)->putJson("/api/v1/customers/{$customer->id}", [
+                'name' => 'Branchless Update',
+                'institution' => 'Sekolah',
+            ])->assertForbidden();
+        }
+
+        $this->assertDatabaseCount('customers', 1);
+        $this->assertDatabaseCount('activity_logs', 0);
+    }
+
+    /** Branchless managers cannot list customers. */
+    public function test_branchless_manager_cannot_list_customers(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager', 'branch_id' => null]);
+
+        $this->actingAs($manager)->getJson('/api/v1/customers')->assertForbidden();
+    }
+
     /** Cashiers have read-only customer access. */
     public function test_cashier_cannot_create_customer(): void
     {
@@ -420,7 +456,10 @@ final class CustomerApiTest extends TestCase
         $this->assertSame($designer->username, $log->username);
         $this->assertSame('designer', $log->role);
         $this->assertSame($branch->id, $log->branch_id);
-        $this->assertSame(['Bisnis/Perusahaan', 'Organisasi/Yayasan'], $log->payload['institutions']);
+        $this->assertSame('Audit Update', $log->payload['before']['name']);
+        $this->assertSame(['Sekolah'], $log->payload['before']['institutions']);
+        $this->assertSame('Audit Update Baru', $log->payload['after']['name']);
+        $this->assertSame(['Bisnis/Perusahaan', 'Organisasi/Yayasan'], $log->payload['after']['institutions']);
 
         $this->assertSame(1, ActivityLog::query()
             ->where('model_type', Customer::class)

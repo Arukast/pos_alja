@@ -66,7 +66,7 @@ final class MaterialResource extends JsonResource
                 : (float) $single->current_stock <= (float) $single->min_stock,
             'stocks' => $stocks->map(fn (MaterialBranchStock $stock): array => [
                 'branch_id' => $stock->branch_id,
-                'branch_name' => $stock->branch->name,
+                'branch_name' => $stock->branch?->trashed() ? null : $stock->branch?->name,
                 'current_stock' => $stock->current_stock,
                 'min_stock' => $stock->min_stock,
                 'price' => $stock->price !== null ? Decimal::money($stock->price) : null,

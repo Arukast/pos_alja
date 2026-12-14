@@ -19,9 +19,9 @@ class BranchService
     public function createBranch(array $data, User $actor): Branch
     {
         return DB::transaction(function () use ($data, $actor): Branch {
-            $settings = is_array($data['settings'] ?? null) ? $data['settings'] : [];
-            $resellerDiscount = (float) ($data['reseller_discount_percent'] ?? ($settings['reseller_discount_percent'] ?? 0));
-            $settings['reseller_discount_percent'] = $resellerDiscount;
+            $incomingSettings = is_array($data['settings'] ?? null) ? $data['settings'] : [];
+            $resellerDiscount = (float) ($data['reseller_discount_percent'] ?? ($incomingSettings['reseller_discount_percent'] ?? 0));
+            $settings = ['reseller_discount_percent' => $resellerDiscount];
 
             $branch = Branch::create([
                 'name' => $data['name'],
@@ -44,6 +44,7 @@ class BranchService
                 "Membuat cabang: {$branch->name} ({$branch->code})",
                 $branch,
                 $branch->toArray(),
+                branchId: $branch->id,
             );
 
             return $branch;
@@ -56,55 +57,62 @@ class BranchService
     public function updateBranch(Branch $branch, array $data, User $actor): Branch
     {
         return DB::transaction(function () use ($branch, $data, $actor): Branch {
+            $locked = Branch::query()
+                ->whereKey($branch->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
             if (array_key_exists('is_active', $data) && ! (bool) $data['is_active']) {
-                $this->ensureNotLastActiveBranch($branch, 'is_active', 'Cabang aktif terakhir tidak dapat dinonaktifkan.');
+                $this->ensureNotLastActiveBranch($locked, 'is_active', 'Cabang aktif terakhir tidak dapat dinonaktifkan.');
             }
 
-            $oldData = $branch->toArray();
+            $oldData = $locked->toArray();
 
+            $incomingSettings = is_array($data['settings'] ?? null) ? $data['settings'] : [];
             $resellerDiscount = array_key_exists('reseller_discount_percent', $data)
                 ? (float) $data['reseller_discount_percent']
-                : (float) $branch->reseller_discount_percent;
-            $settings = is_array($data['settings'] ?? null)
-                ? $data['settings']
-                : (is_array($branch->settings) ? $branch->settings : []);
+                : (array_key_exists('reseller_discount_percent', $incomingSettings) && $incomingSettings['reseller_discount_percent'] !== null
+                    ? (float) $incomingSettings['reseller_discount_percent']
+                    : (float) $locked->reseller_discount_percent);
+            $settings = is_array($locked->settings) ? $locked->settings : [];
             $settings['reseller_discount_percent'] = $resellerDiscount;
 
-            $branch->update([
+            $locked->update([
                 'name' => $data['name'],
                 'code' => $data['code'] ?? null,
                 'address' => $data['address'] ?? null,
                 'phone' => $data['phone'] ?? null,
-                'is_active' => $data['is_active'] ?? $branch->is_active,
+                'is_active' => $data['is_active'] ?? $locked->is_active,
                 'reseller_discount_percent' => $resellerDiscount,
                 'min_dp_percent' => array_key_exists('min_dp_percent', $data)
                     ? round((float) $data['min_dp_percent'], 2)
-                    : (float) $branch->min_dp_percent,
-                'priority_high_fee_type' => $data['priority_high_fee_type'] ?? $branch->priority_high_fee_type,
+                    : (float) $locked->min_dp_percent,
+                'priority_high_fee_type' => $data['priority_high_fee_type'] ?? $locked->priority_high_fee_type,
                 'priority_high_fee_value' => array_key_exists('priority_high_fee_value', $data)
                     ? round((float) $data['priority_high_fee_value'], 2)
-                    : (float) $branch->priority_high_fee_value,
-                'priority_urgent_fee_type' => $data['priority_urgent_fee_type'] ?? $branch->priority_urgent_fee_type,
+                    : (float) $locked->priority_high_fee_value,
+                'priority_urgent_fee_type' => $data['priority_urgent_fee_type'] ?? $locked->priority_urgent_fee_type,
                 'priority_urgent_fee_value' => array_key_exists('priority_urgent_fee_value', $data)
                     ? round((float) $data['priority_urgent_fee_value'], 2)
-                    : (float) $branch->priority_urgent_fee_value,
+                    : (float) $locked->priority_urgent_fee_value,
                 'settings' => $settings,
             ]);
 
-            $newData = $branch->fresh()->toArray();
+            $newData = $locked->fresh()->toArray();
 
             $this->audit->record(
                 $actor,
                 'UPDATE',
-                "Memperbarui cabang: {$branch->name} ({$branch->code})",
-                $branch,
+                "Memperbarui cabang: {$locked->name} ({$locked->code})",
+                $locked,
                 [
                     'before' => $oldData,
                     'after' => $newData,
                 ],
+                branchId: $locked->id,
             );
 
-            return $branch;
+            return $locked;
         });
     }
 
@@ -123,9 +131,12 @@ class BranchService
 
             $oldData = $locked->toArray();
 
+            $incomingSettings = is_array($data['settings'] ?? null) ? $data['settings'] : [];
             $resellerDiscount = array_key_exists('reseller_discount_percent', $data)
                 ? (float) $data['reseller_discount_percent']
-                : (float) $locked->reseller_discount_percent;
+                : (array_key_exists('reseller_discount_percent', $incomingSettings) && $incomingSettings['reseller_discount_percent'] !== null
+                    ? (float) $incomingSettings['reseller_discount_percent']
+                    : (float) $locked->reseller_discount_percent);
             $settings = is_array($locked->settings) ? $locked->settings : [];
             $settings['reseller_discount_percent'] = $resellerDiscount;
 
@@ -156,6 +167,7 @@ class BranchService
                     'before' => $oldData,
                     'after' => $locked->fresh()->toArray(),
                 ],
+                branchId: $locked->id,
             );
 
             return $locked;
@@ -186,6 +198,7 @@ class BranchService
                     'before' => ['is_active' => $oldStatus],
                     'after' => ['is_active' => $newStatus],
                 ],
+                branchId: $branch->id,
             );
 
             return $branch;
@@ -206,6 +219,7 @@ class BranchService
                 "Menghapus cabang: {$branch->name} ({$branch->code})",
                 $branch,
                 $branch->toArray(),
+                branchId: $branch->id,
             );
 
             $branch->delete();
@@ -218,13 +232,12 @@ class BranchService
             return;
         }
 
-        $hasOtherActiveBranch = Branch::query()
+        $active = Branch::query()
             ->where('is_active', true)
-            ->whereKeyNot($branch->id)
             ->lockForUpdate()
-            ->exists();
+            ->get();
 
-        if (! $hasOtherActiveBranch) {
+        if ($active->where('id', '!=', $branch->getKey())->isEmpty()) {
             throw ValidationException::withMessages([$key => $message]);
         }
     }

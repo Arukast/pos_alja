@@ -217,4 +217,67 @@ class ProductCompositionTest extends TestCase
         ]);
         $this->assertSame([], $product->fresh()->attribute_overrides);
     }
+
+    public function test_validate_rejects_an_attached_attribute_outside_the_final_types(): void
+    {
+        $branch = Branch::create(['name' => 'Narrow Branch']);
+        $category = ProductCategory::create(['name' => 'Narrow Category']);
+        $product = Product::forceCreate([
+            'branch_id' => $branch->id,
+            'name' => 'Narrow Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $category->id,
+        ]);
+        $finishing = AttributeType::query()->where('slug', 'finishing')->firstOrFail();
+        $display = AttributeType::query()->where('slug', 'display')->firstOrFail();
+        $attribute = Attribute::create([
+            'branch_id' => $branch->id,
+            'name' => 'Glossy',
+            'type' => $finishing->slug,
+            'is_active' => true,
+        ]);
+        $product->attributeTypes()->sync([$finishing->id]);
+        $product->compatibleAttributes()->sync([$attribute->id]);
+
+        try {
+            (new ProductComposition)->validate([
+                'attribute_type_ids' => [$display->id],
+                'attribute_ids' => [$attribute->id],
+            ], $product);
+            $this->fail('An attached attribute outside the final types must be rejected.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(
+                ['Atribut harus berada dalam tipe yang diizinkan.'],
+                $exception->errors()['attribute_ids'] ?? null,
+            );
+        }
+    }
+
+    public function test_sync_resets_yields_when_material_yields_is_empty_with_material_ids(): void
+    {
+        $branch = Branch::create(['name' => 'Reset Yield Branch']);
+        $category = ProductCategory::create(['name' => 'Reset Yield Category']);
+        $product = Product::forceCreate([
+            'branch_id' => $branch->id,
+            'name' => 'Reset Yield Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $category->id,
+        ]);
+        $material = Material::create([
+            'name' => 'Reset Yield Material',
+            'product_category_id' => $category->id,
+        ]);
+        $product->materials()->attach($material->id, ['yield_quantity' => '2.5000']);
+
+        (new ProductComposition)->sync($product, [
+            'material_ids' => [$material->id],
+            'material_yields' => [],
+        ]);
+
+        $this->assertDatabaseHas('material_product', [
+            'product_id' => $product->id,
+            'material_id' => $material->id,
+            'yield_quantity' => '1.0000',
+        ]);
+    }
 }

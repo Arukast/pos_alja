@@ -526,4 +526,34 @@ describe('products page', () => {
         expect(yields).toContain('Hasil per bahan (lembar)');
         expect(yields).toContain('value="2"');
     });
+
+    it('test_product_create_and_update_invalidate_categories', async () => {
+        authState.role = 'manager';
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
+
+        renderToStaticMarkup(
+            <QueryClientProvider client={client}>
+                <ManagerProductsPage />
+            </QueryClientProvider>
+        );
+
+        const values: FormValues = {
+            name: 'Spanduk',
+            product_category_id: 'c1',
+            selling_unit: 'pcs',
+            is_active: true,
+            tiers: [],
+        };
+
+        await (crudProps.create as (values: FormValues) => Promise<unknown>)(values);
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['categories'] });
+
+        invalidateSpy.mockClear();
+        await (crudProps.update as (id: string, values: FormValues) => Promise<unknown>)(
+            'p1',
+            values
+        );
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['categories'] });
+    });
 });

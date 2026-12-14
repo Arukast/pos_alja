@@ -40,6 +40,8 @@ final class CopyProduct
             $target = Attribute::query()
                 ->where('branch_id', $targetBranchId)
                 ->where('name', $attribute->name)
+                ->where('type', $attribute->type)
+                ->where('is_active', true)
                 ->first();
 
             if ($target === null) {
@@ -48,25 +50,25 @@ final class CopyProduct
                 continue;
             }
 
-            $remappedIds[$attribute->name] = $target->id;
+            $remappedIds[$attribute->id] = $target->id;
         }
 
         if ($missingNames !== []) {
             throw ValidationException::withMessages([
-                'attribute_ids' => 'Atribut tidak ditemukan di cabang tujuan: '.implode(', ', array_unique($missingNames)).'.',
+                'attribute_ids' => 'Atribut tidak ditemukan atau tidak aktif di cabang tujuan: '.implode(', ', array_unique($missingNames)).'.',
             ]);
         }
 
         $overrides = [];
         foreach ($source->attributeOverrides as $override) {
-            $attribute = $sourceAttributes->firstWhere('id', $override['attribute_id']);
+            $targetAttributeId = $remappedIds[(string) $override['attribute_id']] ?? null;
 
-            if ($attribute === null) {
+            if ($targetAttributeId === null) {
                 continue;
             }
 
             $overrides[] = [
-                'attribute_id' => $remappedIds[$attribute->name],
+                'attribute_id' => $targetAttributeId,
                 'pricing_unit' => $override['pricing_unit'],
                 'material_usage_per_unit' => $override['material_usage_per_unit'],
             ];

@@ -53,6 +53,9 @@ final class UpdateAttribute
 
         try {
             $updated = DB::transaction(function () use ($attribute, $data): Attribute {
+                $clearingMaterial = array_key_exists('material_id', $data)
+                    && $data['material_id'] === null;
+
                 $attribute->update([
                     'name' => $data['name'],
                     'type' => $data['type'],
@@ -62,9 +65,11 @@ final class UpdateAttribute
                         ? $data['material_id']
                         : $attribute->material_id,
                     'pricing_unit' => ($data['pricing_unit'] ?? null) ?: $attribute->pricing_unit,
-                    'material_usage_per_unit' => array_key_exists('material_usage_per_unit', $data)
-                        ? $data['material_usage_per_unit']
-                        : $attribute->material_usage_per_unit,
+                    'material_usage_per_unit' => $clearingMaterial
+                        ? null
+                        : (array_key_exists('material_usage_per_unit', $data)
+                            ? $data['material_usage_per_unit']
+                            : $attribute->material_usage_per_unit),
                     'is_active' => array_key_exists('is_active', $data)
                         ? (bool) $data['is_active']
                         : (bool) $attribute->is_active,
@@ -86,7 +91,7 @@ final class UpdateAttribute
             );
         }
 
-        SafeBroadcast::orderUpdated($actor->branch_id, $actor);
+        SafeBroadcast::orderUpdated($attribute->branch_id, $actor);
 
         return $updated->fresh(['branch', 'typeInfo']) ?? $updated->load(['branch', 'typeInfo']);
     }

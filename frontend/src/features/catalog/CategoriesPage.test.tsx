@@ -31,6 +31,8 @@ type MutationConfig = {
     onError: (error: unknown) => void;
 };
 
+const invalidateQueries = vi.hoisted(() => vi.fn());
+
 const description = 'Data tetap tersimpan, tetapi tidak akan tersedia untuk pesanan baru sampai diaktifkan kembali.';
 const activeCategory = { id: 'c1', name: 'Kategori A', description: null, is_active: true };
 
@@ -69,7 +71,7 @@ vi.mock('../../auth/useAuth', () => ({
 }));
 
 vi.mock('@tanstack/react-query', () => ({
-    useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+    useQueryClient: () => ({ invalidateQueries }),
     useQuery: () => ({
         data: { data: queryRows },
         isLoading: false,
@@ -148,6 +150,7 @@ describe('CategoriesPage deactivation', () => {
     beforeEach(() => {
         mutationConfig = undefined as unknown as MutationConfig;
         mutate = vi.fn(() => mutationConfig.mutationFn());
+        invalidateQueries.mockClear();
         vi.mocked(api.admin.createCategory).mockClear();
         vi.mocked(api.admin.updateCategory).mockClear();
     });
@@ -256,5 +259,14 @@ describe('CategoriesPage deactivation', () => {
             description: 'Deskripsi baru',
             is_active: true,
         });
+    });
+
+    it('test_saving_a_category_invalidates_quote_options', () => {
+        const simpan = renderPage({ 1: activeCategory, 2: 'Kategori A', 4: true });
+
+        simpan.onClick?.();
+        mutationConfig.onSuccess();
+
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['quote-options'] });
     });
 });

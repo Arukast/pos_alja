@@ -89,9 +89,15 @@ final class CatalogPolicy
                 && $attribute->branch_id === $user->branch_id);
     }
 
-    public function manageProductQuantityDiscounts(User $user): bool
+    public function manageProductQuantityDiscounts(User $user, ?Product $product = null): bool
     {
-        return $user->role === 'owner';
+        if ($user->role === 'owner') {
+            return true;
+        }
+
+        return $user->role === 'manager'
+            && $user->branch_id !== null
+            && ($product === null || $product->branch_id === $user->branch_id);
     }
 
     public function copy(User $user): bool

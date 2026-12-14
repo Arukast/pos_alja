@@ -756,7 +756,7 @@ class CatalogApiTest extends TestCase
             ->assertJsonPath('data.0.reference_id', $this->ledgerOne->reference_id);
     }
 
-    public function test_stock_ledger_returns_a_null_material_when_it_is_soft_deleted(): void
+    public function test_stock_ledger_keeps_a_soft_deleted_material_name(): void
     {
         $this->material->delete();
 
@@ -765,7 +765,8 @@ class CatalogApiTest extends TestCase
             ->assertOk();
 
         $this->assertCount(1, $response->json('data'));
-        $this->assertNull($response->json('data.0.material'));
+        $this->assertSame($this->material->id, $response->json('data.0.material.id'));
+        $this->assertSame('Vinyl Roll', $response->json('data.0.material.name'));
     }
 
     public function test_attribute_type_endpoints_enforce_read_roles(): void

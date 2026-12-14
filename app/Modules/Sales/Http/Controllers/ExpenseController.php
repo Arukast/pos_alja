@@ -9,18 +9,17 @@ use App\Models\Expense;
 use App\Models\User;
 use App\Modules\Sales\Actions\RecordExpense;
 use App\Modules\Sales\Actions\VoidExpense;
+use App\Modules\Sales\Http\Requests\ListExpensesRequest;
 use App\Modules\Sales\Http\Requests\StoreExpenseRequest;
 use App\Modules\Sales\Http\Requests\VoidExpenseRequest;
 use App\Modules\Sales\Http\Resources\ExpenseResource;
 use App\Modules\Sales\Queries\ExpenseList;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Support\Facades\Gate;
 
 final class ExpenseController extends Controller
 {
-    public function index(Request $request, ExpenseList $expenses): AnonymousResourceCollection
+    public function index(ListExpensesRequest $request, ExpenseList $expenses): AnonymousResourceCollection
     {
         $actor = $request->user();
 
@@ -28,19 +27,24 @@ final class ExpenseController extends Controller
             abort(401);
         }
 
-        Gate::authorize('viewAny', Expense::class);
+        $filters = $request->validated();
+        $branchId = $filters['branch_id'] ?? null;
+        $from = $filters['from'] ?? null;
+        $to = $filters['to'] ?? null;
+        $sort = $filters['sort'] ?? null;
+        $direction = $filters['direction'] ?? null;
 
-        $branchId = $request->query('branch_id');
-        $from = $request->query('from');
-        $to = $request->query('to');
-
-        return ExpenseResource::collection($expenses->paginate($actor, [
-            'branch_id' => is_string($branchId) ? $branchId : null,
-            'from' => is_string($from) ? $from : null,
-            'to' => is_string($to) ? $to : null,
-            'sort' => $request->query('sort'),
-            'direction' => $request->query('direction'),
-        ]));
+        return ExpenseResource::collection($expenses->paginate(
+            $actor,
+            [
+                'branch_id' => is_string($branchId) ? $branchId : null,
+                'from' => is_string($from) ? $from : null,
+                'to' => is_string($to) ? $to : null,
+                'sort' => is_string($sort) ? $sort : null,
+                'direction' => is_string($direction) ? $direction : null,
+            ],
+            (int) ($filters['per_page'] ?? 20),
+        ));
     }
 
     public function store(

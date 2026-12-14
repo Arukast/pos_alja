@@ -77,6 +77,7 @@ final class CreateProduct
                     "Membuat produk: {$product->name}",
                     $product,
                     array_merge($product->toArray(), $product->auditSnapshot()),
+                    branchId: $product->branch_id,
                 );
 
                 return $product;
@@ -94,7 +95,7 @@ final class CreateProduct
             );
         }
 
-        SafeBroadcast::orderUpdated($actor->branch_id, $actor);
+        SafeBroadcast::orderUpdated($product->branch_id, $actor);
 
         return $product->load(['branch', 'category', 'materials', 'attributeTypes', 'compatibleAttributes.typeInfo', 'quantityDiscounts']);
     }

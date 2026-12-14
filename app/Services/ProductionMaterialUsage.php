@@ -86,10 +86,6 @@ final class ProductionMaterialUsage
                 $attribute->material_usage_per_unit
             );
 
-            if ($usage !== null && (float) $usage === 0.0) {
-                continue;
-            }
-
             $material = Material::withTrashed()->find($attribute->material_id);
 
             if ($material === null
@@ -103,11 +99,9 @@ final class ProductionMaterialUsage
 
             $count = AttributeQuantities::countFor($attributeId, $quantities);
 
-            $consumed = $usage === null
-                ? $count * $quantity
-                : (float) $usage
-                    * AttributeQuantities::countFactor($unit, $count)
-                    * AttributeQuantities::stockMultiplier($unit, $area, $quantity);
+            $consumed = (float) ($usage ?? 1.0)
+                * AttributeQuantities::countFactor($unit, $count)
+                * AttributeQuantities::stockMultiplier($unit, $area, $quantity);
 
             $this->add($lines, (string) $attribute->material_id, $consumed);
         }

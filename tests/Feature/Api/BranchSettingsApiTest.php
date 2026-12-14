@@ -218,6 +218,32 @@ final class BranchSettingsApiTest extends TestCase
             ]);
     }
 
+    public function test_manager_can_update_whitelisted_settings_and_unknown_keys_are_rejected(): void
+    {
+        $branch = $this->branch('Main Branch');
+        $manager = $this->user('manager', $branch);
+
+        $this->actingAs($manager)
+            ->putJson('/api/v1/branch-settings', [
+                'settings' => ['reseller_discount_percent' => 7],
+            ])
+            ->assertOk()
+            ->assertJsonPath('branch.reseller_discount_percent', '7.00');
+
+        $fresh = $branch->fresh();
+        $this->assertSame(7.0, (float) $fresh?->reseller_discount_percent);
+        $this->assertSame(7.0, (float) ($fresh?->settings['reseller_discount_percent'] ?? 0));
+
+        $this->actingAs($manager)
+            ->putJson('/api/v1/branch-settings', [
+                'settings' => ['unknown_key' => 'value'],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('settings');
+
+        $this->assertSame(7.0, (float) $branch->fresh()?->reseller_discount_percent);
+    }
+
     public function test_update_writes_audit_row_with_before_and_after(): void
     {
         $branch = $this->branch('Audit Branch');

@@ -50,8 +50,8 @@ final class StoreExpenseRequest extends FormRequest
         $isManager = $actor?->role === 'manager';
 
         return [
-            'amount' => ['required', 'numeric', 'gt:0'],
-            'incurred_at' => ['required', 'date'],
+            'amount' => ['required', 'numeric', 'gt:0', 'max:9999999999999.99'],
+            'incurred_at' => ['required', 'date', 'before_or_equal:today'],
             'description' => ['nullable', 'string', 'max:1000'],
             'category' => $isOwner || $isManager
                 ? ['nullable', 'string', Rule::in(ExpenseCategory::VALUES)]

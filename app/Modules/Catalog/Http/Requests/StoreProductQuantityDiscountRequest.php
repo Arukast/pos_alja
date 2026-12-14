@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace App\Modules\Catalog\Http\Requests;
 
-use App\Models\ProductQuantityDiscount;
+use App\Models\Product;
+use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -13,7 +14,20 @@ final class StoreProductQuantityDiscountRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->can('manageProductQuantityDiscounts', ProductQuantityDiscount::class) === true;
+        $actor = $this->user();
+
+        if (! $actor instanceof User) {
+            return false;
+        }
+
+        $productId = $this->input('product_id');
+        $product = is_string($productId) ? Product::query()->find($productId) : null;
+
+        if ($product === null) {
+            return in_array($actor->role, ['owner', 'manager'], true);
+        }
+
+        return $actor->can('manageProductQuantityDiscounts', $product);
     }
 
     /**
@@ -22,7 +36,7 @@ final class StoreProductQuantityDiscountRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'product_id' => ['required', 'uuid', 'exists:products,id'],
+            'product_id' => ['required', 'uuid', Rule::exists('products', 'id')->whereNull('deleted_at')],
             'min_qty' => [
                 'required',
                 'integer',

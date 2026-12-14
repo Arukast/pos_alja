@@ -23,7 +23,6 @@ use App\Modules\Reporting\Support\WasteCost;
 use App\Modules\Sales\Http\Resources\ExpenseResource;
 use App\Modules\Sales\Http\Resources\InvoiceResource;
 use App\Support\Decimal;
-use App\Support\MaterialPricing;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -177,20 +176,23 @@ final class ReportController extends Controller
      */
     private function wastePayload(Collection $wastedMaterials): array
     {
-        return $wastedMaterials->map(fn (WastedMaterial $waste): array => [
-            'id' => $waste->id,
-            'material' => $waste->material ? [
-                'id' => $waste->material->id,
-                'name' => $waste->material->name,
-                'unit' => $waste->material->unit,
-                'cost' => Decimal::money(
-                    MaterialPricing::effective((string) $waste->material_id, $waste->branch_id, true)['cost']
-                ),
-            ] : null,
-            'quantity' => $waste->quantity,
-            'wasted_cost' => Decimal::money(WasteCost::for($waste)),
-            'logged_at' => $waste->logged_at,
-            'operator' => $waste->operator?->name,
-        ])->values()->all();
+        return $wastedMaterials->map(function (WastedMaterial $waste): array {
+            $wastedCost = WasteCost::for($waste);
+            $quantity = (float) $waste->quantity;
+
+            return [
+                'id' => $waste->id,
+                'material' => $waste->material ? [
+                    'id' => $waste->material->id,
+                    'name' => $waste->material->name,
+                    'unit' => $waste->material->unit,
+                    'cost' => Decimal::money($quantity > 0 ? $wastedCost / $quantity : 0.0),
+                ] : null,
+                'quantity' => $waste->quantity,
+                'wasted_cost' => Decimal::money($wastedCost),
+                'logged_at' => $waste->logged_at,
+                'operator' => $waste->operator?->name,
+            ];
+        })->values()->all();
     }
 }

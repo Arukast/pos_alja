@@ -36,6 +36,11 @@ class BranchApiTest extends TestCase
             ->assertJsonPath('branch.name', 'Main Branch');
     }
 
+    public function test_guest_cannot_list_branches(): void
+    {
+        $this->getJson('/api/v1/branches')->assertUnauthorized();
+    }
+
     public function test_non_owner_roles_cannot_list_or_view_branches(): void
     {
         $branch = $this->branch('Main Branch');
@@ -134,6 +139,26 @@ class BranchApiTest extends TestCase
             ->assertJsonPath('meta.per_page', 20)
             ->assertJsonPath('meta.total', 21)
             ->assertJsonCount(20, 'data');
+    }
+
+    public function test_branches_accept_per_page_and_reject_above_one_hundred(): void
+    {
+        $owner = $this->user('owner', null);
+
+        for ($index = 1; $index <= 25; $index++) {
+            $this->branch(sprintf('Branch %02d', $index));
+        }
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/branches?per_page=100')
+            ->assertOk()
+            ->assertJsonPath('meta.per_page', 100)
+            ->assertJsonCount(25, 'data');
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/branches?per_page=101')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('per_page');
     }
 
     public function test_list_rejects_unknown_sort_column(): void
@@ -265,6 +290,81 @@ class BranchApiTest extends TestCase
 
         $this->assertSoftDeleted('branches', ['id' => $first->id]);
         $this->assertTrue($second->fresh()->is_active);
+    }
+
+    public function test_deactivating_second_of_three_branches_allowed(): void
+    {
+        $owner = $this->user('owner', null);
+        $first = $this->branch('First Branch', 'FIRST');
+        $second = $this->branch('Second Branch', 'SECOND');
+        $third = $this->branch('Third Branch', 'THIRD');
+
+        $this->actingAs($owner)
+            ->patchJson("/api/v1/branches/{$second->id}/status")
+            ->assertOk()
+            ->assertJsonPath('branch.is_active', false);
+
+        $this->assertSame(2, Branch::query()->where('is_active', true)->count());
+        $this->assertTrue($first->fresh()->is_active);
+        $this->assertTrue($third->fresh()->is_active);
+    }
+
+    public function test_settings_only_accepts_whitelisted_keys(): void
+    {
+        $owner = $this->user('owner', null);
+
+        $this->actingAs($owner)
+            ->postJson('/api/v1/branches', [
+                'name' => 'Unknown Settings Branch',
+                'code' => 'UNKSET',
+                'settings' => ['foo' => 'bar'],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('settings');
+
+        $created = $this->actingAs($owner)
+            ->postJson('/api/v1/branches', [
+                'name' => 'Whitelisted Settings Branch',
+                'code' => 'WLSET',
+                'settings' => ['reseller_discount_percent' => 5],
+            ])
+            ->assertCreated()
+            ->assertJsonPath('branch.reseller_discount_percent', '5.00')
+            ->json('branch');
+
+        $stored = Branch::query()->findOrFail($created['id']);
+        $this->assertSame(['reseller_discount_percent'], array_keys($stored->settings ?? []));
+        $this->assertSame(5.0, (float) $stored->settings['reseller_discount_percent']);
+
+        $this->actingAs($owner)
+            ->putJson("/api/v1/branches/{$created['id']}", [
+                'name' => 'Whitelisted Settings Branch',
+                'code' => 'WLSET',
+                'settings' => ['foo' => 'bar'],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('settings');
+    }
+
+    public function test_reseller_percent_reads_column_when_settings_is_zero(): void
+    {
+        $branch = Branch::create([
+            'name' => 'Column Source Branch',
+            'code' => 'COLSRC',
+            'reseller_discount_percent' => 5,
+            'settings' => ['reseller_discount_percent' => 0],
+        ]);
+
+        $this->assertSame(5.0, $branch->getResellerDiscountPercent());
+
+        $legacy = Branch::create([
+            'name' => 'Legacy Settings Branch',
+            'code' => 'LEGSET',
+            'reseller_discount_percent' => 0,
+            'settings' => ['reseller_discount_percent' => 7],
+        ]);
+
+        $this->assertSame(0.0, $legacy->getResellerDiscountPercent());
     }
 
     public function test_non_owner_cannot_write_branches(): void

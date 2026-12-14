@@ -273,7 +273,6 @@ export function OwnerUsersPage() {
     const { user: authUser } = useAuth();
     const queryClient = useQueryClient();
     const branches = useBranches();
-    const options = branchOptions(branches.data?.data ?? []);
     const [searchInput, setSearchInput] = useState('');
     const [search, setSearch] = useState('');
     const [role, setRole] = useState('');
@@ -303,11 +302,28 @@ export function OwnerUsersPage() {
     const fields: Array<CrudField<UserRecord>> = [
         { key: 'name', label: 'Nama', required: true },
         { key: 'username', label: 'Nama Pengguna', required: true },
-        { key: 'email', label: 'Email', type: 'email' },
-        { key: 'password', label: 'Kata Sandi', type: 'password', hideOnEdit: true },
-        { key: 'password_confirmation', label: 'Konfirmasi Kata Sandi', type: 'password', hideOnEdit: true },
-        { key: 'role', label: 'Peran', type: 'select', options: roleOptions },
-        { key: 'branch_id', label: 'Cabang', type: 'select', options, getValue: (user) => user.branch?.id ?? '' },
+        { key: 'email', label: 'Email', type: 'email', required: true },
+        { key: 'password', label: 'Kata Sandi', type: 'password', required: true, hideOnEdit: true },
+        {
+            key: 'password_confirmation',
+            label: 'Konfirmasi Kata Sandi',
+            type: 'password',
+            required: true,
+            hideOnEdit: true,
+        },
+        { key: 'role', label: 'Peran', type: 'select', required: true, options: roleOptions },
+        {
+            key: 'branch_id',
+            label: 'Cabang',
+            type: 'select',
+            options: (user) =>
+                branchOptions(
+                    (branches.data?.data ?? []).filter(
+                        (branch) => branch.is_active || branch.id === user?.branch?.id
+                    )
+                ),
+            getValue: (user) => user.branch?.id ?? '',
+        },
         { key: 'phone', label: 'Telepon' },
         { key: 'address', label: 'Alamat' },
     ];
@@ -416,6 +432,7 @@ export function OwnerUsersPage() {
                 rowLabel={(user) => user.name}
                 create={(values) => api.admin.createUser(values)}
                 update={(id, values) => api.admin.updateUser(id, values)}
+                canEditRow={(user) => user.id !== authUser?.id}
                 rowActions={(user) =>
                     user.id === authUser?.id ? null : (
                         <ActiveToggleButton
@@ -456,6 +473,13 @@ export function BranchesPage() {
         onError: (error) => setNotice({ message: errorMessage(error), tone: 'error' }),
     });
 
+    const invalidateBranchData = async () => {
+        await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['branches', 'selector'] }),
+            queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+        ]);
+    };
+
     const fields: Array<CrudField<Branch>> = [
         { key: 'name', label: 'Nama', required: true },
         { key: 'code', label: 'Kode' },
@@ -466,6 +490,9 @@ export function BranchesPage() {
             label: 'Diskon Reseller (%)',
             type: 'number',
             defaultValue: 0,
+            min: 0,
+            max: 100,
+            step: '0.01',
             getValue: (branch) => branch.reseller_discount_percent,
         },
         {
@@ -473,6 +500,9 @@ export function BranchesPage() {
             label: 'Minimal DP (%)',
             type: 'number',
             defaultValue: 70,
+            min: 0,
+            max: 100,
+            step: '0.01',
             getValue: (branch) => branch.min_dp_percent,
         },
         {
@@ -488,6 +518,8 @@ export function BranchesPage() {
             label: 'Nilai Biaya Tinggi',
             type: 'number',
             defaultValue: 0,
+            min: 0,
+            step: '0.01',
             getValue: (branch) => branch.priority_high_fee_value,
         },
         {
@@ -503,6 +535,8 @@ export function BranchesPage() {
             label: 'Nilai Biaya Urgent',
             type: 'number',
             defaultValue: 0,
+            min: 0,
+            step: '0.01',
             getValue: (branch) => branch.priority_urgent_fee_value,
         },
     ];
@@ -561,8 +595,16 @@ export function BranchesPage() {
                 ]}
                 fields={fields}
                 rowLabel={(branch) => branch.name}
-                create={(values) => api.admin.createBranch(branchPayload(values))}
-                update={(id, values) => api.admin.updateBranch(id, branchPayload(values))}
+                create={async (values) => {
+                    const result = await api.admin.createBranch(branchPayload(values));
+                    await invalidateBranchData();
+                    return result;
+                }}
+                update={async (id, values) => {
+                    const result = await api.admin.updateBranch(id, branchPayload(values));
+                    await invalidateBranchData();
+                    return result;
+                }}
                 rowActions={(branch) => (
                     <ActiveToggleButton
                         active={branch.is_active}

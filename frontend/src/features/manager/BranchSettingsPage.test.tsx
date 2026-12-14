@@ -174,9 +174,16 @@ describe('BranchSettingsPage', () => {
         expect(html).toContain('Cabang Satu');
         expect(html).toContain('Kode Cabang');
         expect(html).toContain('CBG-1');
-        expect(html).toContain('dikelola oleh Owner');
+        expect(html).toContain('dikelola oleh Pemilik');
         expect(html).not.toContain('value="Cabang Satu"');
         expect(html).not.toContain('value="CBG-1"');
+    });
+
+    it('test_copy_uses_pemilik', () => {
+        const html = renderPage();
+
+        expect(html).toContain('dikelola oleh Pemilik.');
+        expect(html).not.toContain('Owner');
     });
 
     it('renders every editable setting including the down payment percentage', () => {

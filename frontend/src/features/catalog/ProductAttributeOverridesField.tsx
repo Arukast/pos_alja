@@ -82,14 +82,24 @@ export function ProductAttributeOverridesField({
                 </p>
             ) : null}
             {selected.map((attribute) => {
-                const row = rowFor(attribute.id);
+                const index = overrides.findIndex(
+                    (row) => String(row.attribute_id) === attribute.id
+                );
+                const row = index >= 0 ? overrides[index] : undefined;
                 const pricingUnit =
                     typeof row?.pricing_unit === 'string' ? row.pricing_unit : '';
                 const usageOverride = row?.material_usage_per_unit;
                 const usage =
                     typeof usageOverride === 'string' || typeof usageOverride === 'number'
                         ? String(usageOverride)
-                        : (attribute.material_usage_per_unit ?? '');
+                        : '';
+                const inheritedUsage = attribute.material_usage_per_unit ?? '-';
+                const pricingError =
+                    index >= 0 ? errors[`attribute_overrides.${index}.pricing_unit`] : undefined;
+                const usageError =
+                    index >= 0
+                        ? errors[`attribute_overrides.${index}.material_usage_per_unit`]
+                        : undefined;
                 const material = attribute.material_id
                     ? materials.find((item) => item.id === attribute.material_id)
                     : null;
@@ -106,6 +116,7 @@ export function ProductAttributeOverridesField({
                         <Select
                             label="Satuan harga"
                             value={pricingUnit}
+                            error={pricingError}
                             disabled={disabled}
                             onChange={(event) =>
                                 updateRow(attribute.id, {
@@ -123,22 +134,29 @@ export function ProductAttributeOverridesField({
                             ))}
                         </Select>
                         {attribute.material_id ? (
-                            <Input
-                                label={usageLabel}
-                                type="number"
-                                min={0}
-                                step="0.0001"
-                                value={usage}
-                                disabled={disabled}
-                                onChange={(event) =>
-                                    updateRow(attribute.id, {
-                                        material_usage_per_unit:
-                                            event.target.value === ''
-                                                ? null
-                                                : event.target.value,
-                                    })
-                                }
-                            />
+                            <div className="space-y-1.5">
+                                <Input
+                                    label={usageLabel}
+                                    type="number"
+                                    min={0}
+                                    step="0.0001"
+                                    value={usage}
+                                    placeholder={inheritedUsage}
+                                    error={usageError}
+                                    disabled={disabled}
+                                    onChange={(event) =>
+                                        updateRow(attribute.id, {
+                                            material_usage_per_unit:
+                                                event.target.value === ''
+                                                    ? null
+                                                    : event.target.value,
+                                        })
+                                    }
+                                />
+                                <span className="text-light-muted inline-flex items-center rounded-full bg-light-surface-2 px-2 py-0.5 text-xs dark:bg-surface-700 dark:text-gray-400">
+                                    Bawaan: {inheritedUsage}
+                                </span>
+                            </div>
                         ) : null}
                         {warningsFor(attribute) ? (
                             <p

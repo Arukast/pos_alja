@@ -54,7 +54,7 @@ final class MaterialQueries
         }
 
         if ($filters['search'] ?? null) {
-            $query->where('name', 'like', '%'.$filters['search'].'%');
+            $query->whereLike('name', '%'.$filters['search'].'%', false);
         }
 
         if ($resolvedBranchId !== null || $lowStock) {

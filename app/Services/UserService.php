@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Services;
 
 use App\Models\User;
@@ -40,6 +42,7 @@ class UserService
                 "Membuat pengguna: {$user->username} ({$user->role})",
                 $user,
                 $payload,
+                branchId: $user->branch_id,
             );
 
             return $user;
@@ -87,6 +90,7 @@ class UserService
                     'before' => $oldData,
                     'after' => $newData,
                 ],
+                branchId: $user->branch_id,
             );
 
             return $user;
@@ -122,6 +126,7 @@ class UserService
                     'before' => ['is_active' => $oldStatus],
                     'after' => ['is_active' => $user->is_active],
                 ],
+                branchId: $user->branch_id,
             );
 
             return $user;
@@ -133,6 +138,12 @@ class UserService
      */
     public function deleteUser(User $user, User $actor): void
     {
+        if ($actor->is($user)) {
+            throw ValidationException::withMessages([
+                'user' => 'Anda tidak dapat menghapus akun Anda sendiri dari Manajemen Pengguna. Gunakan menu Profil.',
+            ]);
+        }
+
         DB::transaction(function () use ($user, $actor) {
             $this->lastActiveOwnerGuard->ensureNotLastActiveOwner($user, 'user');
 
@@ -145,6 +156,7 @@ class UserService
                 "Menghapus pengguna: {$user->username} ({$user->role})",
                 $user,
                 $payload,
+                branchId: $user->branch_id,
             );
 
             $user->delete();
@@ -169,6 +181,7 @@ class UserService
                 "Memulihkan pengguna: {$user->username} ({$user->role})",
                 $user,
                 $payload,
+                branchId: $user->branch_id,
             );
         });
     }

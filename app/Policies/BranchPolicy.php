@@ -33,4 +33,9 @@ final class BranchPolicy
     {
         return $user->role === 'owner';
     }
+
+    public function manageOwnSettings(User $user): bool
+    {
+        return $user->role === 'manager' && $user->branch_id !== null;
+    }
 }

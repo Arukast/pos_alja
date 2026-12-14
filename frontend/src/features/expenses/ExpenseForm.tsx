@@ -66,6 +66,7 @@ export function ExpenseForm({
             void queryClient.invalidateQueries({ queryKey: ['expenses'] });
             void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
             void queryClient.invalidateQueries({ queryKey: ['report', 'expenses'] });
+            void queryClient.invalidateQueries({ queryKey: ['report', 'net-profit'] });
             setForm((current) => ({ ...current, amount: '', description: '' }));
             setErrors({});
             onSaved?.(response.expense);

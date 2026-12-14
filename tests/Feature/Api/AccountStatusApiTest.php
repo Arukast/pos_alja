@@ -225,15 +225,17 @@ class AccountStatusApiTest extends TestCase
     public function test_last_active_owner_cannot_be_deleted(): void
     {
         $owner = $this->user('owner', null);
+        $actor = $this->user('cashier', $this->branchOne);
 
-        $this->actingAs($owner)
-            ->deleteJson("/api/v1/users/{$owner->id}")
-            ->assertStatus(422)
-            ->assertJsonValidationErrors('user')
-            ->assertJsonPath(
-                'errors.user.0',
-                'Pemilik aktif terakhir tidak dapat dinonaktifkan, dihapus, atau diturunkan perannya.'
+        try {
+            app(UserService::class)->deleteUser($owner, $actor);
+            $this->fail('Expected the last-owner guard to throw.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(
+                'Pemilik aktif terakhir tidak dapat dinonaktifkan, dihapus, atau diturunkan perannya.',
+                $exception->errors()['user'][0]
             );
+        }
 
         $this->assertNotSoftDeleted('users', ['id' => $owner->id]);
     }
@@ -241,9 +243,9 @@ class AccountStatusApiTest extends TestCase
     public function test_delete_owner_succeeds_when_another_active_owner_exists(): void
     {
         $owner = $this->user('owner', null);
-        $this->user('owner', null);
+        $otherOwner = $this->user('owner', null);
 
-        $this->actingAs($owner)
+        $this->actingAs($otherOwner)
             ->deleteJson("/api/v1/users/{$owner->id}")
             ->assertNoContent();
 

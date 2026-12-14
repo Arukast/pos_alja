@@ -28,7 +28,7 @@ final class SetMinimumStockRequest extends FormRequest
                 Rule::requiredIf(fn (): bool => $this->user()?->role === 'owner'),
                 'nullable',
                 'uuid',
-                'exists:branches,id',
+                Rule::exists('branches', 'id')->whereNull('deleted_at'),
             ],
             'min_stock' => ['required', 'numeric', 'min:0', 'max:99999999.99', 'decimal:0,2'],
         ];

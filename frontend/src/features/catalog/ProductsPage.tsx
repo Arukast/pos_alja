@@ -671,6 +671,7 @@ export function ProductsPage({
                     ? undefined
                     : async (values) => {
                           const result = await api.admin.createProduct(productInput(values));
+                          void queryClient.invalidateQueries({ queryKey: ['categories'] });
                           void queryClient.invalidateQueries({ queryKey: ['quote-options'] });
 
                           return result;
@@ -681,6 +682,7 @@ export function ProductsPage({
                     ? undefined
                     : async (id, values) => {
                           const result = await api.admin.updateProduct(id, productInput(values));
+                          void queryClient.invalidateQueries({ queryKey: ['categories'] });
                           void queryClient.invalidateQueries({ queryKey: ['quote-options'] });
 
                           return result;
