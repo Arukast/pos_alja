@@ -62,11 +62,32 @@ class AuditApiTest extends TestCase
 
     public function test_owner_can_list_search_and_sort_audit_logs(): void
     {
-        $this->actingAs($this->owner)
+        $list = $this->actingAs($this->owner)
             ->getJson('/api/v1/audit-logs')
             ->assertOk()
-            ->assertJsonStructure(['data', 'links', 'meta'])
+            ->assertJsonStructure([
+                'data' => [[
+                    'id',
+                    'branch',
+                    'user',
+                    'username',
+                    'role',
+                    'action',
+                    'description',
+                    'model_type',
+                    'model_id',
+                    'created_at',
+                    'ip_address',
+                    'has_payload',
+                ]],
+                'links',
+                'meta',
+            ])
             ->assertJsonCount(2, 'data');
+
+        $this->assertArrayNotHasKey('payload', $list->json('data.0'));
+        $this->assertArrayNotHasKey('user_agent', $list->json('data.0'));
+        $this->assertTrue($list->json('data.0.has_payload'));
 
         $response = $this->actingAs($this->owner)
             ->getJson('/api/v1/audit-logs?search=payment')
@@ -220,19 +241,26 @@ class AuditApiTest extends TestCase
             ->assertJsonPath('activity_log.payload.invoice_number', 'INV-1');
     }
 
-    public function test_non_owner_cannot_read_audit_logs(): void
+    public function test_non_privileged_roles_cannot_read_audit_logs(): void
     {
-        $this->actingAs($this->manager)
-            ->getJson('/api/v1/audit-logs')
-            ->assertForbidden();
+        foreach (['cashier', 'designer', 'production'] as $role) {
+            $user = User::factory()->create([
+                'role' => $role,
+                'branch_id' => $this->manager->branch_id,
+            ]);
 
-        $this->actingAs($this->manager)
-            ->getJson('/api/v1/audit-logs?sort=action&direction=desc')
-            ->assertForbidden();
+            $this->actingAs($user)
+                ->getJson('/api/v1/audit-logs')
+                ->assertForbidden();
 
-        $this->actingAs($this->manager)
-            ->getJson("/api/v1/audit-logs/{$this->createLog->id}")
-            ->assertForbidden();
+            $this->actingAs($user)
+                ->getJson('/api/v1/audit-logs?sort=action&direction=desc')
+                ->assertForbidden();
+
+            $this->actingAs($user)
+                ->getJson("/api/v1/audit-logs/{$this->createLog->id}")
+                ->assertForbidden();
+        }
     }
 
     public function test_guest_cannot_read_audit_logs(): void
