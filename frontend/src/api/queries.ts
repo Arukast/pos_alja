@@ -179,6 +179,22 @@ export const api = {
     auditLogs: (params: QueryParams = {}) =>
         apiFetch<Paginated<ActivityLog>>(`/audit-logs${queryString(params)}`),
 
+    auditLog: (id: string) => apiFetch<{ activity_log: ActivityLog }>(`/audit-logs/${id}`),
+
+    exportAuditLogs: (params: QueryParams & { format: 'xlsx' | 'csv' }) => {
+        const scope =
+            typeof params.branch_id === 'string'
+            && params.branch_id !== ''
+            && params.branch_id !== 'all'
+                ? 'cabang'
+                : 'all';
+
+        return apiDownload(
+            `/audit-logs/export${queryString(params)}`,
+            `jejak-audit-${scope}.${params.format}`
+        );
+    },
+
     backups: (params: QueryParams = {}) =>
         apiFetch<Paginated<Backup>>(`/backups${queryString(params)}`),
 

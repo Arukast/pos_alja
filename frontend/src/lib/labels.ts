@@ -141,6 +141,33 @@ export function priorityTone(priority: number): BadgeTone {
     return priorityTones[priority] ?? 'neutral';
 }
 
+const auditActions: Record<string, string> = {
+    CREATE: 'Buat',
+    UPDATE: 'Ubah',
+    DELETE: 'Hapus',
+    PAYMENT: 'Pembayaran',
+    STOCK_USAGE: 'Pemakaian Stok',
+    LOGIN: 'Masuk',
+    LOGIN_FAILED: 'Gagal Masuk',
+    LOGOUT: 'Keluar',
+    PASSWORD_CHANGE: 'Ubah Sandi',
+    PASSWORD_RESET: 'Reset Sandi',
+    SESSION_REVOKE: 'Keluar Paksa',
+    EXPORT: 'Ekspor',
+    PRUNE: 'Retensi',
+    BACKUP: 'Backup',
+    DOWNLOAD: 'Unduh',
+    PIN: 'Sematkan',
+    UNPIN: 'Lepas Sematan',
+    RESTORE: 'Pulihkan',
+};
+
+export const auditActionCodes = Object.keys(auditActions);
+
+export function auditActionLabel(action: string): string {
+    return auditActions[action] ?? action;
+}
+
 export function listCardTitle(title: string): string {
     if (title.startsWith('Daftar ')) {
         return title;

@@ -436,7 +436,10 @@ export interface ActivityLog {
     description: string;
     model_type: string | null;
     model_id: string | null;
-    payload: Record<string, unknown> | null;
+    payload?: Record<string, unknown> | null;
+    ip_address: string | null;
+    user_agent?: string | null;
+    has_payload?: boolean;
     created_at: string;
 }
 
