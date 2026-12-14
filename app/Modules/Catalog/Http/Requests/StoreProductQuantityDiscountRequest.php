@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 final class StoreProductQuantityDiscountRequest extends FormRequest
@@ -21,10 +22,12 @@ final class StoreProductQuantityDiscountRequest extends FormRequest
         }
 
         $productId = $this->input('product_id');
-        $product = is_string($productId) ? Product::query()->find($productId) : null;
+        $product = is_string($productId) && Str::isUuid($productId)
+            ? Product::query()->find($productId)
+            : null;
 
         if ($product === null) {
-            return in_array($actor->role, ['owner', 'manager'], true);
+            return $actor->can('manageProductQuantityDiscounts', Product::class) === true;
         }
 
         return $actor->can('manageProductQuantityDiscounts', $product);
@@ -36,7 +39,7 @@ final class StoreProductQuantityDiscountRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'product_id' => ['required', 'uuid', Rule::exists('products', 'id')->whereNull('deleted_at')],
+            'product_id' => ['bail', 'required', 'uuid', Rule::exists('products', 'id')->whereNull('deleted_at')],
             'min_qty' => [
                 'required',
                 'integer',

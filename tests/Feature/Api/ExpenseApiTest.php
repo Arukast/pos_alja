@@ -265,6 +265,14 @@ class ExpenseApiTest extends TestCase
             ->assertJsonValidationErrors('to');
     }
 
+    public function test_expense_list_accepts_to_without_from(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?to='.now()->toDateString())
+            ->assertOk()
+            ->assertJsonFragment(['description' => 'Paper']);
+    }
+
     public function test_expense_list_rejects_per_page_above_one_hundred(): void
     {
         $this->actingAs($this->owner)
