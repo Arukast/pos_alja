@@ -93,7 +93,10 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::patch('/materials/{material}/branch-price', [MaterialController::class, 'branchPrice']);
 
         Route::get('/purchases', [PurchaseController::class, 'index']);
+        Route::get('/purchases/export', [PurchaseController::class, 'export']);
         Route::post('/purchases', [PurchaseController::class, 'store']);
+        Route::post('/purchases/{purchase}/payments', [PurchaseController::class, 'pay'])
+            ->whereUuid('purchase');
 
         Route::get('/suppliers', [SupplierController::class, 'index']);
         Route::post('/suppliers', [SupplierController::class, 'store']);
