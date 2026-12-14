@@ -56,6 +56,9 @@ export function CopyProductModal({
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: ['products'] });
             void queryClient.invalidateQueries({ queryKey: [queryKeyPrefix, 'products'] });
+            void queryClient.invalidateQueries({ queryKey: ['categories'] });
+            void queryClient.invalidateQueries({ queryKey: ['owner', 'categories'] });
+            void queryClient.invalidateQueries({ queryKey: ['manager', 'categories'] });
             onNotice({ message: 'Produk disalin.', tone: 'success' });
             onClose();
         },
@@ -672,6 +675,8 @@ export function ProductsPage({
                     : async (values) => {
                           const result = await api.admin.createProduct(productInput(values));
                           void queryClient.invalidateQueries({ queryKey: ['categories'] });
+                          void queryClient.invalidateQueries({ queryKey: ['owner', 'categories'] });
+                          void queryClient.invalidateQueries({ queryKey: ['manager', 'categories'] });
                           void queryClient.invalidateQueries({ queryKey: ['quote-options'] });
 
                           return result;
@@ -683,6 +688,8 @@ export function ProductsPage({
                     : async (id, values) => {
                           const result = await api.admin.updateProduct(id, productInput(values));
                           void queryClient.invalidateQueries({ queryKey: ['categories'] });
+                          void queryClient.invalidateQueries({ queryKey: ['owner', 'categories'] });
+                          void queryClient.invalidateQueries({ queryKey: ['manager', 'categories'] });
                           void queryClient.invalidateQueries({ queryKey: ['quote-options'] });
 
                           return result;
