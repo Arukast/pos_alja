@@ -7,9 +7,11 @@ namespace App\Modules\Catalog\Actions;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Support\CatalogNameConflict;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 final class RestoreProduct
@@ -18,6 +20,18 @@ final class RestoreProduct
 
     public function execute(Product $product, User $actor): Product
     {
+        $collision = Product::query()
+            ->where('branch_id', $product->branch_id)
+            ->where('name', $product->name)
+            ->whereKeyNot($product->id)
+            ->exists();
+
+        if ($collision) {
+            throw ValidationException::withMessages([
+                'name' => 'Produk dengan nama ini sudah ada di cabang.',
+            ]);
+        }
+
         try {
             $restored = DB::transaction(function () use ($product, $actor): Product {
                 $product->restore();
@@ -36,7 +50,7 @@ final class RestoreProduct
                     branchId: $product->branch_id,
                 );
 
-                $relations = ['branch', 'category', 'materials', 'attributeTypes', 'compatibleAttributes.typeInfo'];
+                $relations = ['branch', 'category', 'materials', 'attributeTypes', 'compatibleAttributes.typeInfo', 'quantityDiscounts'];
 
                 return $product->fresh($relations) ?? $product->load($relations);
             });
@@ -47,7 +61,11 @@ final class RestoreProduct
                 'product_id' => $product->id,
                 'exception' => $exception->getMessage(),
             ]);
-            throw $exception;
+            CatalogNameConflict::rethrow(
+                $exception,
+                'name',
+                'Nama produk sudah digunakan di cabang ini.'
+            );
         }
 
         SafeBroadcast::orderUpdated($product->branch_id, $actor);
