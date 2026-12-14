@@ -26,10 +26,10 @@ final class AuditLogList
             ->with(['branch', 'user'])
             ->when($filters['search'] ?? null, function (Builder $query, string $search): void {
                 $query->where(function (Builder $query) use ($search): void {
-                    $query->where('username', 'like', "%{$search}%")
-                        ->orWhere('role', 'like', "%{$search}%")
-                        ->orWhere('action', 'like', "%{$search}%")
-                        ->orWhere('description', 'like', "%{$search}%");
+                    $query->whereLike('username', "%{$search}%", false)
+                        ->orWhereLike('role', "%{$search}%", false)
+                        ->orWhereLike('action', "%{$search}%", false)
+                        ->orWhereLike('description', "%{$search}%", false);
                 });
             });
 

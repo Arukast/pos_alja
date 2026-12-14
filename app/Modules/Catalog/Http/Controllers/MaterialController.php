@@ -407,7 +407,7 @@ final class MaterialController extends Controller
 
         $materials = Material::query()
             ->with(['category', 'branchStocks.branch'])
-            ->when($name !== '', fn ($query) => $query->where('name', 'like', "%{$name}%"))
+            ->when($name !== '', fn ($query) => $query->whereLike('name', "%{$name}%", false))
             ->orderBy('name')
             ->limit(5)
             ->get();

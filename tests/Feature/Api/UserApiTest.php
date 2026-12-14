@@ -153,6 +153,21 @@ class UserApiTest extends TestCase
             ->assertJsonPath('data.0.id', $target->id);
     }
 
+    public function test_user_search_is_case_insensitive(): void
+    {
+        $owner = $this->user('owner', null);
+        $alice = $this->user('cashier', $this->branchOne, [
+            'name' => 'Alice',
+            'username' => 'alice',
+        ]);
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/users?search=ALICE')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $alice->id);
+    }
+
     public function test_include_deleted_users_are_returned_only_on_request(): void
     {
         $owner = $this->user('owner', null);

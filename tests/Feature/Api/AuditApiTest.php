@@ -86,6 +86,21 @@ class AuditApiTest extends TestCase
             ->assertJsonPath('data.0.action', 'UPDATE');
     }
 
+    public function test_audit_log_search_is_case_insensitive(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?search=MANAGER')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $response = $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?search=REGISTERED')
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
+
+        $this->assertSame($this->paymentLog->id, $response->json('data.0.id'));
+    }
+
     public function test_audit_log_list_bare_sort_defaults_to_ascending(): void
     {
         $this->actingAs($this->owner)

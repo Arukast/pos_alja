@@ -52,8 +52,8 @@ final class UserController extends Controller
             )
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $query) use ($search): void {
-                    $query->where('name', 'like', "%{$search}%")
-                        ->orWhere('username', 'like', "%{$search}%");
+                    $query->whereLike('name', "%{$search}%", false)
+                        ->orWhereLike('username', "%{$search}%", false);
                 });
             })
             ->when(

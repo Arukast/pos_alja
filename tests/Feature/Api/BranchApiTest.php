@@ -36,6 +36,11 @@ class BranchApiTest extends TestCase
             ->assertJsonPath('branch.name', 'Main Branch');
     }
 
+    public function test_guest_cannot_list_branches(): void
+    {
+        $this->getJson('/api/v1/branches')->assertUnauthorized();
+    }
+
     public function test_non_owner_roles_cannot_list_or_view_branches(): void
     {
         $branch = $this->branch('Main Branch');
@@ -134,6 +139,26 @@ class BranchApiTest extends TestCase
             ->assertJsonPath('meta.per_page', 20)
             ->assertJsonPath('meta.total', 21)
             ->assertJsonCount(20, 'data');
+    }
+
+    public function test_branches_accept_per_page_and_reject_above_one_hundred(): void
+    {
+        $owner = $this->user('owner', null);
+
+        for ($index = 1; $index <= 25; $index++) {
+            $this->branch(sprintf('Branch %02d', $index));
+        }
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/branches?per_page=100')
+            ->assertOk()
+            ->assertJsonPath('meta.per_page', 100)
+            ->assertJsonCount(25, 'data');
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/branches?per_page=101')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('per_page');
     }
 
     public function test_list_rejects_unknown_sort_column(): void

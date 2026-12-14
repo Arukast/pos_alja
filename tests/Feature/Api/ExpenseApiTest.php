@@ -10,6 +10,7 @@ use App\Models\Expense;
 use App\Models\User;
 use App\Modules\Sales\Queries\ExpenseList;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 use Tests\Traits\CreatesBranchesAndUsers;
@@ -105,6 +106,11 @@ class ExpenseApiTest extends TestCase
 
         $this->assertContains('Paper', $descriptions);
         $this->assertContains('Ink', $descriptions);
+    }
+
+    public function test_guest_cannot_list_expenses(): void
+    {
+        $this->getJson('/api/v1/expenses')->assertUnauthorized();
     }
 
     public function test_production_cannot_read_expenses(): void
@@ -244,6 +250,77 @@ class ExpenseApiTest extends TestCase
             ])
             ->assertStatus(422)
             ->assertJsonValidationErrors('amount');
+    }
+
+    public function test_expense_list_rejects_malformed_and_inverted_date_filters(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?from=bad')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('from');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?from='.now()->subDays(2)->toDateString().'&to='.now()->subDays(3)->toDateString())
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('to');
+    }
+
+    public function test_expense_list_rejects_per_page_above_one_hundred(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?per_page=101')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('per_page');
+    }
+
+    public function test_expense_list_branch_filter_denials_and_unknown_branch(): void
+    {
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/expenses?branch_id=all')
+            ->assertForbidden();
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/expenses?branch_id='.$this->branchTwo->id)
+            ->assertForbidden();
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?branch_id='.Str::uuid())
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+    }
+
+    public function test_owner_can_request_five_expenses_per_page(): void
+    {
+        for ($index = 1; $index <= 4; $index++) {
+            $this->expense($this->branchOne, "Extra {$index}", 10000, now()->toDateString());
+        }
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?per_page=5')
+            ->assertOk()
+            ->assertJsonPath('meta.per_page', 5)
+            ->assertJsonCount(5, 'data');
+    }
+
+    public function test_expense_amount_and_incurred_at_bounds(): void
+    {
+        $this->actingAs($this->cashier)
+            ->postJson('/api/v1/expenses', [
+                'amount' => 10000000000000,
+                'incurred_at' => now()->toDateString(),
+                'category' => 'Supplies',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('amount');
+
+        $this->actingAs($this->cashier)
+            ->postJson('/api/v1/expenses', [
+                'amount' => 10000,
+                'incurred_at' => now()->addDay()->toDateString(),
+                'category' => 'Supplies',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('incurred_at');
     }
 
     public function test_expense_list_rejects_unknown_sort_column(): void

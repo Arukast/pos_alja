@@ -77,6 +77,23 @@ class MaterialRetirementApiTest extends TestCase
             ->assertJsonPath('data.0.stocks.0.is_active', true);
     }
 
+    public function test_material_search_is_case_insensitive_for_list_and_similar(): void
+    {
+        $material = $this->material(['name' => 'HVS 80g A4']);
+        $this->stock($material, $this->branchOne);
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/materials?search=hvs')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $material->id);
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/materials/similar?name=hvs')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $material->id]);
+    }
+
     public function test_manager_material_list_scopes_stocks_to_the_own_branch(): void
     {
         $material = $this->material();
