@@ -156,6 +156,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::get('/reports/sparkline', [ReportController::class, 'sparkline']);
         Route::get('/reports/designer-leaderboard', [ReportController::class, 'leaderboard']);
         Route::get('/audit-logs', [AuditController::class, 'index']);
+        Route::get('/audit-logs/export', [AuditController::class, 'export']);
         Route::get('/audit-logs/{activityLog}', [AuditController::class, 'show']);
 
         Route::get('/backups', [BackupController::class, 'index']);

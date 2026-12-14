@@ -9,7 +9,7 @@ use App\Rules\BranchFilter;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
 
-final class ListAuditLogsRequest extends FormRequest
+class ListAuditLogsRequest extends FormRequest
 {
     public function authorize(): bool
     {
