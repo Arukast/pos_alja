@@ -39,3 +39,44 @@ export function purchaseTotal(lines: Array<{ quantity: string; unit_cost: string
 
     return formatCents(total);
 }
+
+function parseScaled(value: string, scale: number): bigint {
+    const pattern = new RegExp(`^(-?)(\\d+)(?:\\.(\\d{1,${scale}}))?$`);
+    const match = pattern.exec(value);
+
+    if (match === null) {
+        throw new Error(`Invalid decimal value [${value}].`);
+    }
+
+    const fraction = (match[3] ?? '').padEnd(scale, '0');
+    const scaled =
+        BigInt(match[2]) * 10n ** BigInt(scale) + BigInt(fraction === '' ? '0' : fraction);
+
+    return match[1] === '-' ? -scaled : scaled;
+}
+
+export function purchaseBaseQuantity(
+    purchaseQuantity: string,
+    conversionFactor: string,
+): string {
+    const quantity = parseScaled(purchaseQuantity, 2);
+    const factor = parseScaled(conversionFactor, 4);
+    const product = quantity * factor;
+    const absolute = product < 0n ? -product : product;
+    const rounded = (absolute + 5000n) / 10000n;
+
+    return formatCents(product < 0n ? -rounded : rounded);
+}
+
+export function purchaseRemainingAmount(amounts: {
+    total_amount: string;
+    returned_amount: string;
+    paid_amount: string;
+}): string {
+    const remaining =
+        toCents(amounts.total_amount) -
+        toCents(amounts.returned_amount) -
+        toCents(amounts.paid_amount);
+
+    return formatCents(remaining > 0n ? remaining : 0n);
+}
