@@ -354,6 +354,17 @@ export const api = {
             mutate<{ user: UserRecord }>(`/users/${id}`, 'PUT', data),
         toggleUser: (id: string) =>
             mutate<{ user: UserRecord }>(`/users/${id}/status`, 'PATCH'),
+        resetUserPassword: (
+            id: string,
+            data: { password: string; password_confirmation: string }
+        ) =>
+            mutate<{ message: string; user: UserRecord }>(
+                `/users/${id}/reset-password`,
+                'POST',
+                data
+            ),
+        revokeUserSessions: (id: string) =>
+            mutate<{ message: string }>(`/users/${id}/revoke-sessions`, 'POST'),
         deleteUser: (id: string) => mutate<void>(`/users/${id}`, 'DELETE'),
         restoreUser: (id: string) =>
             mutate<{ user: UserRecord }>(`/users/${id}/restore`, 'POST'),

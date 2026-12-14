@@ -6,6 +6,7 @@ import type { Branch, Material, UserRecord } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
 import { ActiveToggleButton } from '../../components/admin/ActiveToggleButton';
 import { CrudPage, type CrudField, type FormValues } from '../../components/admin/CrudPage';
+import { ResetUserPasswordModal } from '../../components/admin/ResetUserPasswordModal';
 import { RoleBadge } from '../../components/RoleBadge';
 import { AttributesPage } from '../catalog/AttributesPage';
 import { CategoriesPage } from '../catalog/CategoriesPage';
@@ -18,11 +19,13 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { useBranches } from '../../hooks/useBranches';
 import { costNote } from '../../lib/costNote';
+import { formatLocalDateTime } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { roleLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
@@ -276,9 +279,13 @@ export function OwnerUsersPage() {
     const [searchInput, setSearchInput] = useState('');
     const [search, setSearch] = useState('');
     const [role, setRole] = useState('');
+    const [branch, setBranch] = useState('all');
+    const [status, setStatus] = useState('');
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
         null
     );
+    const [resetTarget, setResetTarget] = useState<UserRecord | null>(null);
+    const [revokeTarget, setRevokeTarget] = useState<UserRecord | null>(null);
 
     useEffect(() => {
         const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
@@ -297,6 +304,20 @@ export function OwnerUsersPage() {
             });
         },
         onError: (error) => setNotice({ message: errorMessage(error), tone: 'error' }),
+    });
+
+    const revokeSessions = useMutation({
+        mutationFn: (id: string) => api.admin.revokeUserSessions(id),
+        onSuccess: (response) => {
+            void queryClient.invalidateQueries({ queryKey: ['owner', 'users'] });
+            void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            setRevokeTarget(null);
+            setNotice({ message: response.message, tone: 'success' });
+        },
+        onError: (error) => {
+            setRevokeTarget(null);
+            setNotice({ message: errorMessage(error), tone: 'error' });
+        },
     });
 
     const fields: Array<CrudField<UserRecord>> = [
@@ -331,41 +352,66 @@ export function OwnerUsersPage() {
     return (
         <>
             <CrudPage
-                pageResetKey={`${search}:${role}`}
+                pageResetKey={`${search}:${role}:${branch}:${status}`}
                 eyebrow="Pemilik"
                 title="Manajemen Pengguna"
                 description="Akun staf, peran, dan penugasan cabang untuk semua cabang."
-                queryKey={['owner', 'users', search, role]}
+                queryKey={['owner', 'users', search, role, branch, status]}
                 queryFn={({ page, sort, direction }) =>
-                    api.users({ page, search, role, sort, direction })
+                    api.users({
+                        page,
+                        search,
+                        role,
+                        branch_id: branch,
+                        is_active: status === '' ? undefined : status,
+                        sort,
+                        direction,
+                    })
                 }
                 summary={
                     <Card>
                         <CardBody>
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                                <div className="w-full sm:max-w-xs">
-                                    <Input
-                                        label="Cari pengguna"
-                                        type="search"
-                                        placeholder="Nama atau nama pengguna"
-                                        value={searchInput}
-                                        onChange={(event) => setSearchInput(event.target.value)}
-                                    />
-                                </div>
-                                <div className="w-full sm:w-48">
-                                    <Select
-                                        label="Peran"
-                                        value={role}
-                                        onChange={(event) => setRole(event.target.value)}
-                                    >
-                                        <option value="">Semua peran</option>
-                                        {roleOptions.map((option) => (
-                                            <option key={option.value} value={option.value}>
-                                                {option.label}
-                                            </option>
-                                        ))}
-                                    </Select>
-                                </div>
+                            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                <Input
+                                    label="Cari pengguna"
+                                    type="search"
+                                    placeholder="Nama, username, email, telepon"
+                                    value={searchInput}
+                                    onChange={(event) => setSearchInput(event.target.value)}
+                                />
+                                <Select
+                                    label="Peran"
+                                    value={role}
+                                    onChange={(event) => setRole(event.target.value)}
+                                >
+                                    <option value="">Semua peran</option>
+                                    {roleOptions.map((option) => (
+                                        <option key={option.value} value={option.value}>
+                                            {option.label}
+                                        </option>
+                                    ))}
+                                </Select>
+                                <Select
+                                    label="Cabang"
+                                    value={branch}
+                                    onChange={(event) => setBranch(event.target.value)}
+                                >
+                                    <option value="all">Semua cabang</option>
+                                    {(branches.data?.data ?? []).map((item) => (
+                                        <option key={item.id} value={item.id}>
+                                            {item.name}
+                                        </option>
+                                    ))}
+                                </Select>
+                                <Select
+                                    label="Status"
+                                    value={status}
+                                    onChange={(event) => setStatus(event.target.value)}
+                                >
+                                    <option value="">Semua</option>
+                                    <option value="1">Aktif</option>
+                                    <option value="0">Nonaktif</option>
+                                </Select>
                             </div>
                         </CardBody>
                     </Card>
@@ -406,6 +452,11 @@ export function OwnerUsersPage() {
                         cell: (user) => <RoleBadge role={user.role} />,
                     },
                     {
+                        header: 'Telepon',
+                        className: 'hidden lg:table-cell',
+                        cell: (user) => user.phone ?? '-',
+                    },
+                    {
                         header: 'Status',
                         sortKey: 'is_active',
                         cell: (user) => (
@@ -427,6 +478,15 @@ export function OwnerUsersPage() {
                             </span>
                         ),
                     },
+                    {
+                        header: 'Login Terakhir',
+                        sortKey: 'last_login_at',
+                        className: 'hidden xl:table-cell',
+                        cell: (user) =>
+                            user.last_login_at
+                                ? formatLocalDateTime(user.last_login_at)
+                                : 'Belum pernah',
+                    },
                 ]}
                 fields={fields}
                 rowLabel={(user) => user.name}
@@ -435,20 +495,70 @@ export function OwnerUsersPage() {
                 canEditRow={(user) => user.id !== authUser?.id}
                 rowActions={(user) =>
                     user.id === authUser?.id ? null : (
-                        <ActiveToggleButton
-                            active={user.is_active}
-                            pending={toggleStatus.isPending && toggleStatus.variables === user.id}
-                            confirmTitle={`Nonaktifkan ${user.name}?`}
-                            confirmDescription="Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali."
-                            ariaLabel={`${user.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${user.name}`}
-                            onClick={() => toggleStatus.mutate(user.id)}
-                        />
+                        <>
+                            <ActiveToggleButton
+                                active={user.is_active}
+                                pending={
+                                    toggleStatus.isPending && toggleStatus.variables === user.id
+                                }
+                                confirmTitle={`Nonaktifkan ${user.name}?`}
+                                confirmDescription="Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali."
+                                ariaLabel={`${user.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${user.name}`}
+                                onClick={() => toggleStatus.mutate(user.id)}
+                            />
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                aria-label={`Reset sandi ${user.name}`}
+                                onClick={() => {
+                                    setNotice(null);
+                                    setResetTarget(user);
+                                }}
+                            >
+                                Reset Sandi
+                            </Button>
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                aria-label={`Keluar paksa ${user.name}`}
+                                onClick={() => {
+                                    setNotice(null);
+                                    setRevokeTarget(user);
+                                }}
+                            >
+                                Keluar Paksa
+                            </Button>
+                        </>
                     )
                 }
                 createLabel="Tambah pengguna"
                 notice={notice}
                 onNoticeChange={setNotice}
             />
+            {resetTarget ? (
+                <ResetUserPasswordModal
+                    user={resetTarget}
+                    open
+                    onClose={() => setResetTarget(null)}
+                    onSuccess={(message) => {
+                        void queryClient.invalidateQueries({ queryKey: ['owner', 'users'] });
+                        void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+                        setResetTarget(null);
+                        setNotice({ message, tone: 'success' });
+                    }}
+                />
+            ) : null}
+            {revokeTarget ? (
+                <ConfirmDialog
+                    open
+                    onClose={() => setRevokeTarget(null)}
+                    onConfirm={() => revokeSessions.mutate(revokeTarget.id)}
+                    title={`Keluarkan paksa ${revokeTarget.name}?`}
+                    description="Pengguna akan dikeluarkan dari semua perangkat dan harus masuk kembali."
+                    confirmLabel="Keluar Paksa"
+                    loading={revokeSessions.isPending}
+                />
+            ) : null}
         </>
     );
 }

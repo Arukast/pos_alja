@@ -58,6 +58,8 @@ export interface UserRecord {
     phone: string | null;
     address: string | null;
     branch: { id: string; name: string; code: string | null } | null;
+    must_change_password: boolean;
+    last_login_at: string | null;
 }
 
 export interface Customer {
