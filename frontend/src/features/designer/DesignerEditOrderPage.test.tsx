@@ -8,6 +8,7 @@ import { api, type Quote, type QuoteOptions } from '../../api/queries';
 import type { Invoice, Order } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { ApiError } from '../../lib/errors';
+import { editPriorityFeeEstimate } from './attributeQuantities';
 import { DesignerEditOrderPage } from './DesignerEditOrderPage';
 import { lockedItemSubmission } from './orderSpecs';
 import { invoiceItemPreviewRequest } from './quotePreview';
@@ -222,6 +223,36 @@ function changeSelect(label: string, value: string): void {
     select!.onChange!({ target: { value } });
 }
 
+function previewFor(subtotal: string, order: Order = (invoice.orders ?? [])[0]) {
+    const requests = [invoiceItemPreviewRequest(
+        {
+            product_id: order.product_id ?? '',
+            material_id: order.material_id,
+            selected_attributes: order.selected_attributes,
+            quantity: order.quantity,
+            width: order.width ?? '',
+            length: order.length ?? '',
+        },
+        order.attribute_quantities ?? {},
+        'Reguler'
+    )];
+
+    return {
+        key: JSON.stringify(requests),
+        data: [{
+            quote: {
+                subtotal,
+                area: 2,
+                quantity: 1,
+                unit_price: '45000.00',
+                charge_multiplier: 1,
+                quantity_discount_percent: '0.00',
+                discount_amount: '0.00',
+            },
+        }],
+    };
+}
+
 function reRenderWithWrites(
     invoiceToRender: Invoice = invoice,
     base: Record<number, unknown> = {},
@@ -313,47 +344,24 @@ describe('DesignerEditOrderPage', () => {
         expect(payload.items[0]).not.toHaveProperty('priority');
     });
 
-    it('estimates the priority fee from the preview total including the locked subtotal', () => {
+    it('keeps the pinned priority fee snapshot over the preview total including the locked subtotal', () => {
         const partiallyLocked: Invoice = {
             ...invoice,
             priority: 2,
+            priority_fee_type: 'percent',
+            priority_fee_value: '5.00',
             orders: [
                 { ...(invoice.orders ?? [])[0], status: 1, subtotal: '100000.00' },
                 { ...(invoice.orders ?? [])[0], id: 'order-2' },
             ],
         };
         const editableOrder = (partiallyLocked.orders ?? [])[1];
-        const requests = [invoiceItemPreviewRequest(
-            {
-                product_id: editableOrder.product_id ?? '',
-                material_id: editableOrder.material_id,
-                selected_attributes: editableOrder.selected_attributes,
-                quantity: editableOrder.quantity,
-                width: editableOrder.width ?? '',
-                length: editableOrder.length ?? '',
-            },
-            editableOrder.attribute_quantities ?? {},
-            'Reguler'
-        )];
 
-        const html = renderEditPage(partiallyLocked, optionsWithSurcharges, {
-            key: JSON.stringify(requests),
-            data: [{
-                quote: {
-                    subtotal: '90000.00',
-                    area: 2,
-                    quantity: 1,
-                    unit_price: '45000.00',
-                    charge_multiplier: 1,
-                    quantity_discount_percent: '0.00',
-                    discount_amount: '0.00',
-                },
-            }],
-        });
+        const html = renderEditPage(partiallyLocked, optionsWithSurcharges, previewFor('90000.00', editableOrder));
 
         expect(html).toContain('Biaya prioritas');
-        expect(html).toContain('Rp 19.000');
-        expect(html).not.toContain('Rp 9.000');
+        expect(html).toContain('Rp 9.500');
+        expect(html).not.toContain('Rp 19.000');
     });
 
     it('renders the server 409 message when a priority change is rejected on a locked invoice', () => {
@@ -437,6 +445,47 @@ describe('DesignerEditOrderPage', () => {
         expect(html).toContain('Rp 90.000');
     });
 
+    it('shows Subtotal, Biaya prioritas, and Perkiraan total including the fee', () => {
+        const html = renderEditPage(invoice, optionsWithSurcharges, previewFor('90000.00'), {
+            [PRIORITY]: 2,
+        });
+
+        expect(html).toContain('Subtotal');
+        expect(html).toContain('Biaya prioritas');
+        expect(html).toContain('Rp 90.000');
+        expect(html).toContain('Rp 9.000');
+        expect(html).toContain('Rp 99.000');
+    });
+
+    it('omits the fee row and keeps Perkiraan total at the subtotal when the fee is zero', () => {
+        const html = renderEditPage(invoice, options, previewFor('90000.00'));
+
+        expect(html).toContain('Subtotal');
+        expect(html).not.toContain('Biaya prioritas');
+        expect(html).toContain('Perkiraan total');
+        expect(html).toContain('Rp 90.000');
+    });
+
+    it('disables the Prioritas select and explains why while a line is locked', () => {
+        const lockedInvoice: Invoice = {
+            ...invoice,
+            priority: 2,
+            orders: [{ ...(invoice.orders ?? [])[0], status: 1 }],
+        };
+
+        const html = renderEditPage(lockedInvoice);
+
+        expect(selectProps.find((props) => props.label === 'Prioritas')?.disabled).toBe(true);
+        expect(html).toContain('Prioritas tidak dapat diubah karena ada item yang sudah dikerjakan.');
+    });
+
+    it('keeps the Prioritas select editable without the lock hint when no line is locked', () => {
+        const html = renderEditPage();
+
+        expect(selectProps.find((props) => props.label === 'Prioritas')?.disabled).toBeFalsy();
+        expect(html).not.toContain('Prioritas tidak dapat diubah');
+    });
+
     it('renders a production-locked line read-only with a lock badge', () => {
         const lockedInvoice: Invoice = {
             ...invoice,
@@ -489,5 +538,32 @@ describe('DesignerEditOrderPage', () => {
         expect(payload.width).toBeNull();
         expect(payload.length).toBeNull();
         expect(payload).not.toHaveProperty('priority');
+    });
+});
+
+describe('editPriorityFeeEstimate', () => {
+    const surcharges = optionsWithSurcharges.priority_surcharges;
+    const snapshot = (priority: number, type: 'percent' | 'flat' | null, value: string) => ({
+        priority,
+        priority_fee_type: type,
+        priority_fee_value: value,
+    });
+
+    it('returns zero for an unchanged priority on a legacy invoice', () => {
+        expect(editPriorityFeeEstimate(100000, 2, snapshot(2, null, '0.00'), true, surcharges)).toBe(0);
+    });
+
+    it('keeps the pinned snapshot for an unchanged priority on a partially locked invoice', () => {
+        expect(editPriorityFeeEstimate(200000, 2, snapshot(2, 'percent', '5.00'), true, surcharges)).toBe(10000);
+        expect(editPriorityFeeEstimate(200000, 3, snapshot(3, 'flat', '15000.00'), true, surcharges)).toBe(15000);
+    });
+
+    it('uses the current branch rate when the priority changes or no line is locked', () => {
+        expect(editPriorityFeeEstimate(100000, 2, snapshot(1, null, '0.00'), true, surcharges)).toBe(10000);
+        expect(editPriorityFeeEstimate(100000, 2, snapshot(2, 'percent', '5.00'), false, surcharges)).toBe(10000);
+    });
+
+    it('returns zero when the pinned value cannot produce a fee', () => {
+        expect(editPriorityFeeEstimate(100000, 2, snapshot(2, 'percent', '0.00'), true, surcharges)).toBe(0);
     });
 });
