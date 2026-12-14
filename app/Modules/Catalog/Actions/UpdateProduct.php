@@ -29,8 +29,9 @@ final class UpdateProduct
      */
     public function execute(Product $product, array $data, User $actor): Product
     {
+        $oldBranchId = (string) $product->branch_id;
         $targetBranchId = (string) ($data['branch_id'] ?? $product->branch_id);
-        $branchChanged = $targetBranchId !== (string) $product->branch_id;
+        $branchChanged = $targetBranchId !== $oldBranchId;
 
         if ($branchChanged) {
             if ($actor->role !== 'owner') {
@@ -107,6 +108,7 @@ final class UpdateProduct
                         'before' => $before,
                         'after' => $after,
                     ],
+                    branchId: $product->branch_id,
                 );
 
                 return $product;
@@ -125,7 +127,11 @@ final class UpdateProduct
             );
         }
 
-        SafeBroadcast::orderUpdated($actor->branch_id, $actor);
+        if ($branchChanged) {
+            SafeBroadcast::orderUpdated($oldBranchId, $actor);
+        }
+
+        SafeBroadcast::orderUpdated($targetBranchId, $actor);
 
         return $updated->load(['branch', 'category', 'materials', 'attributeTypes', 'compatibleAttributes.typeInfo', 'quantityDiscounts']);
     }

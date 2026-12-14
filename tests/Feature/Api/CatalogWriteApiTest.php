@@ -1382,6 +1382,61 @@ class CatalogWriteApiTest extends TestCase
         }
     }
 
+    public function test_product_update_audit_snapshot_includes_yields_and_overrides(): void
+    {
+        $attribute = Attribute::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Glossy',
+            'type' => 'finishing',
+            'price' => 5000,
+            'cost' => 2000,
+        ]);
+
+        $this->product->materials()->attach($this->material->id, ['yield_quantity' => '2.0000']);
+        $this->product->compatibleAttributes()->attach($attribute->id, [
+            'pricing_unit' => 'per_pcs',
+            'material_usage_per_unit' => '1.0000',
+        ]);
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => $this->product->selling_unit,
+                'material_ids' => [$this->material->id],
+                'attribute_ids' => [$attribute->id],
+                'material_yields' => [
+                    ['material_id' => $this->material->id, 'yield_quantity' => '3'],
+                ],
+                'attribute_overrides' => [
+                    [
+                        'attribute_id' => $attribute->id,
+                        'pricing_unit' => 'per_pcs',
+                        'material_usage_per_unit' => '2',
+                    ],
+                ],
+                'tiers' => [],
+            ])
+            ->assertOk();
+
+        $log = ActivityLog::query()
+            ->where('action', 'UPDATE')
+            ->where('model_type', Product::class)
+            ->where('model_id', $this->product->id)
+            ->firstOrFail();
+
+        $this->assertSame('2.0000', $log->payload['before']['material_yields'][$this->material->id]);
+        $this->assertSame('3.0000', $log->payload['after']['material_yields'][$this->material->id]);
+        $this->assertSame(
+            ['pricing_unit' => 'per_pcs', 'material_usage_per_unit' => '1.0000'],
+            $log->payload['before']['attribute_overrides'][$attribute->id],
+        );
+        $this->assertSame(
+            ['pricing_unit' => 'per_pcs', 'material_usage_per_unit' => '2.0000'],
+            $log->payload['after']['attribute_overrides'][$attribute->id],
+        );
+    }
+
     public function test_product_write_responses_include_branch_name(): void
     {
         $id = $this->actingAs($this->manager)

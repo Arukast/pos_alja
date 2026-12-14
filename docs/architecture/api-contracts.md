@@ -435,7 +435,7 @@ Dashboard and report scoping:
 
 Audit logs support `search`, `sort` (`created_at`, `username`, `role`, `action`), `direction`, `branch_id`, and 20-row pagination. `branch_id` is validated by `App\Rules\BranchFilter`: `all` or absent means no branch filter and includes null-branch rows, a specific branch UUID filters to that branch, and a malformed or unknown UUID returns 422 on `branch_id`. A bare `sort` is ascending, so `?sort=created_at` now returns oldest first; omitting `sort` keeps the previous `created_at` descending order. An invalid `sort` or `direction` returns 422. The SPA replaced the `Urutkan`/`Arah` dropdowns with sortable column headers and adds a `Cabang` selector with `Semua cabang`.
 
-`ActivityLogResource` returns `id`, `branch {id,name}` or null, `user {id,name}` or null, `username`, `role`, `action`, `description`, `model_type`, `model_id`, `payload`, and `created_at`. Eloquent audit rows are append-only: updates and deletes throw. Query-builder mass updates and raw SQL bypass the guard by convention. The list is global by default and owner-only; the optional `branch_id` filter narrows it without changing the owner-only gate. The SPA renders a detail modal from the same list payload; there is no extra detail fetch.
+`ActivityLogResource` returns `id`, `branch {id,name}` or null, `user {id,name}` or null, `username`, `role`, `action`, `description`, `model_type`, `model_id`, `payload`, and `created_at`. Audit rows carry the written record's branch: user writes record the user's `branch_id` (null only for global owner accounts), branch writes record the branch's own id, and product and attribute writes record the product/attribute branch, even when the actor is an owner. Product audit snapshots include keyed `material_yields` (`material_id => yield_quantity`) and `attribute_overrides` (`attribute_id => {pricing_unit, material_usage_per_unit}`) in addition to flags, pivot ids, and tiers. Eloquent audit rows are append-only: updates and deletes throw. Query-builder mass updates and raw SQL bypass the guard by convention. The list is global by default and owner-only; the optional `branch_id` filter narrows it without changing the owner-only gate. The SPA renders a detail modal from the same list payload; there is no extra detail fetch.
 
 ### Backup Runs
 
@@ -510,6 +510,8 @@ Audit logs support `search`, `sort` (`created_at`, `username`, `role`, `action`)
 | Authorization | Owner may join any branch and the owners channel. Branch users may join only their own branch. Inactive users and users of inactive, trashed, or missing branches get `401` on `/broadcasting/auth`. |
 | Dispatch | After every successful non-GET API request, and after transaction commit in the write Actions. |
 | Failure handling | `App\Support\SafeBroadcast` logs broadcaster failures; it does not fail the write. |
+
+Product and attribute write Actions broadcast on the written record's branch rather than the actor's branch. A product branch move notifies both branch channels: `OrderUpdated` is dispatched for the old branch and then the target branch. User and branch writes rely on the API middleware only and do not emit a second service-level broadcast.
 
 The SPA subscribes to `owners` for owners and `branch.{id}` for branch users, then invalidates all relevant queries on `OrderUpdated`.
 

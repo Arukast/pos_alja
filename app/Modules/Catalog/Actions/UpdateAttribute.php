@@ -86,7 +86,7 @@ final class UpdateAttribute
             );
         }
 
-        SafeBroadcast::orderUpdated($actor->branch_id, $actor);
+        SafeBroadcast::orderUpdated($attribute->branch_id, $actor);
 
         return $updated->fresh(['branch', 'typeInfo']) ?? $updated->load(['branch', 'typeInfo']);
     }

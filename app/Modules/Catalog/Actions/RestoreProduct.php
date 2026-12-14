@@ -33,6 +33,7 @@ final class RestoreProduct
                     "Memulihkan produk: {$product->name}",
                     $product,
                     array_merge($product->toArray(), $product->auditSnapshot()),
+                    branchId: $product->branch_id,
                 );
 
                 $relations = ['branch', 'category', 'materials', 'attributeTypes', 'compatibleAttributes.typeInfo'];
@@ -49,7 +50,7 @@ final class RestoreProduct
             throw $exception;
         }
 
-        SafeBroadcast::orderUpdated($actor->branch_id, $actor);
+        SafeBroadcast::orderUpdated($product->branch_id, $actor);
 
         return $restored;
     }

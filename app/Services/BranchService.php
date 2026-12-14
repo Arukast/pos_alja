@@ -44,6 +44,7 @@ class BranchService
                 "Membuat cabang: {$branch->name} ({$branch->code})",
                 $branch,
                 $branch->toArray(),
+                branchId: $branch->id,
             );
 
             return $branch;
@@ -108,6 +109,7 @@ class BranchService
                     'before' => $oldData,
                     'after' => $newData,
                 ],
+                branchId: $locked->id,
             );
 
             return $locked;
@@ -165,6 +167,7 @@ class BranchService
                     'before' => $oldData,
                     'after' => $locked->fresh()->toArray(),
                 ],
+                branchId: $locked->id,
             );
 
             return $locked;
@@ -195,6 +198,7 @@ class BranchService
                     'before' => ['is_active' => $oldStatus],
                     'after' => ['is_active' => $newStatus],
                 ],
+                branchId: $branch->id,
             );
 
             return $branch;
@@ -215,6 +219,7 @@ class BranchService
                 "Menghapus cabang: {$branch->name} ({$branch->code})",
                 $branch,
                 $branch->toArray(),
+                branchId: $branch->id,
             );
 
             $branch->delete();

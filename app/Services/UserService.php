@@ -42,6 +42,7 @@ class UserService
                 "Membuat pengguna: {$user->username} ({$user->role})",
                 $user,
                 $payload,
+                branchId: $user->branch_id,
             );
 
             return $user;
@@ -89,6 +90,7 @@ class UserService
                     'before' => $oldData,
                     'after' => $newData,
                 ],
+                branchId: $user->branch_id,
             );
 
             return $user;
@@ -124,6 +126,7 @@ class UserService
                     'before' => ['is_active' => $oldStatus],
                     'after' => ['is_active' => $user->is_active],
                 ],
+                branchId: $user->branch_id,
             );
 
             return $user;
@@ -153,6 +156,7 @@ class UserService
                 "Menghapus pengguna: {$user->username} ({$user->role})",
                 $user,
                 $payload,
+                branchId: $user->branch_id,
             );
 
             $user->delete();
@@ -177,6 +181,7 @@ class UserService
                 "Memulihkan pengguna: {$user->username} ({$user->role})",
                 $user,
                 $payload,
+                branchId: $user->branch_id,
             );
         });
     }

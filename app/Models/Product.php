@@ -180,6 +180,19 @@ class Product extends Model
      */
     public function auditSnapshot(): array
     {
+        $materialYields = [];
+        foreach ($this->materialYields as $yield) {
+            $materialYields[(string) $yield['material_id']] = $yield['yield_quantity'];
+        }
+
+        $attributeOverrides = [];
+        foreach ($this->attributeOverrides as $override) {
+            $attributeOverrides[(string) $override['attribute_id']] = [
+                'pricing_unit' => $override['pricing_unit'],
+                'material_usage_per_unit' => $override['material_usage_per_unit'],
+            ];
+        }
+
         return [
             'requires_material' => (bool) $this->requires_material,
             'requires_design' => (bool) $this->requires_design,
@@ -187,6 +200,8 @@ class Product extends Model
             'material_ids' => $this->materials()->pluck('materials.id')->values()->all(),
             'attribute_type_ids' => $this->attributeTypes()->pluck('attribute_type_product.attribute_type_id')->values()->all(),
             'attribute_ids' => $this->compatibleAttributes()->pluck('attribute_product.attribute_id')->values()->all(),
+            'material_yields' => $materialYields,
+            'attribute_overrides' => $attributeOverrides,
             'tiers' => $this->quantityDiscounts()->orderBy('min_qty')->get()->map(
                 static fn (ProductQuantityDiscount $tier): array => [
                     'id' => $tier->id,
