@@ -13,26 +13,35 @@ import { AttributesPage } from '../catalog/AttributesPage';
 import { CategoriesPage } from '../catalog/CategoriesPage';
 import { ProductsPage } from '../catalog/ProductsPage';
 import { AdjustMaterialModal } from '../catalog/AdjustMaterialModal';
+import { GlobalMaterialAdoptionModal } from '../catalog/GlobalMaterialAdoptionModal';
 import { MaterialActiveToggle } from '../catalog/MaterialActiveToggle';
 import { MinimumStockInline } from '../catalog/MinimumStockInline';
 import { RestockMaterialButton } from '../catalog/RestockMaterialButton';
-import { MaterialBranchPriceModal } from '../owner/AdminPages';
+import {
+    MaterialBranchPriceModal,
+    initialMaterialFiltersFromWindow,
+    materialFields,
+    materialFilterParams,
+    materialPayload,
+    type MaterialFilterState,
+} from '../owner/AdminPages';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { Input } from '../../components/ui/Input';
+import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { StatCard } from '../../components/ui/StatCard';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { costNote } from '../../lib/costNote';
 import { ledgerTypeLabel, roleLabel } from '../../lib/labels';
 import { formatDate } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { formatMoney } from '../../lib/money';
-import { ledgerQuantity, quantityWithUnit, unitLabel, unitOptions } from '../../lib/units';
-
-const unitLabelFor = (values: Record<string, unknown>) => unitLabel(String(values.unit ?? ''));
+import { ledgerQuantity, quantityWithUnit, unitLabel } from '../../lib/units';
 
 export function ManagerUsersPage() {
     const { user: authUser } = useAuth();
@@ -159,11 +168,17 @@ export function ManagerUsersPage() {
 export function ManagerMaterialsPage() {
     const { user: authUser } = useAuth();
     const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
-    const [lowStock, setLowStock] = useState(false);
+    const filterDefaults = initialMaterialFiltersFromWindow();
+    const [searchInput, setSearchInput] = useState('');
+    const debouncedSearch = useDebouncedValue(searchInput, 300);
+    const [categoryId, setCategoryId] = useState('');
+    const [status, setStatus] = useState(filterDefaults.status);
+    const [lowStock, setLowStock] = useState(filterDefaults.lowStock);
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
         null
     );
     const [priceTarget, setPriceTarget] = useState<Material | null>(null);
+    const [globalOpen, setGlobalOpen] = useState(false);
     const materialCount = useQuery({
         queryKey: ['manager', 'materials', 'count'],
         queryFn: () => api.materials({ page: 1, per_page: 1 }),
@@ -177,38 +192,16 @@ export function ManagerMaterialsPage() {
         value: category.id,
         label: category.name,
     }));
-
-    const fields: Array<CrudField<Material>> = [
-        { key: 'name', label: 'Nama', required: true },
-        { key: 'product_category_id', label: 'Kategori', type: 'select', options, getValue: (material) => material.category?.id ?? '' },
-        { key: 'unit', label: 'Satuan', type: 'select', options: unitOptions, defaultValue: 'pcs' },
-        {
-            key: 'cost',
-            label: 'Biaya',
-            type: 'number',
-            labelFor: (values) => `Biaya per ${unitLabelFor(values)}`,
-        },
-        {
-            key: 'price',
-            label: 'Harga',
-            type: 'number',
-            labelFor: (values) => `Harga per ${unitLabelFor(values)}`,
-        },
-        {
-            key: 'base_cost_hint',
-            label: '',
-            type: 'custom',
-            render: (values) => {
-                const note = costNote(Number(values.cost), Number(values.price));
-
-                return note ? (
-                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{note}</p>
-                ) : null;
-            },
-        },
-        { key: 'initial_stock', label: 'Stok awal', type: 'number', hideOnEdit: true },
-        { key: 'min_stock', label: 'Stok minimum', type: 'number', hideOnEdit: true },
-    ];
+    const fields = materialFields(options);
+    const filterState: MaterialFilterState = {
+        search: debouncedSearch,
+        categoryId,
+        status,
+        branch: 'all',
+        lowStock,
+    };
+    const filterParams = materialFilterParams(filterState, false);
+    const filtersSignature = JSON.stringify(filterParams);
 
     const ledgerRows = ledgers.data?.data ?? [];
 
@@ -217,10 +210,15 @@ export function ManagerMaterialsPage() {
             eyebrow="Manajer Cabang"
             title="Bahan & Stok"
             description="Tingkat stok cabang, penambahan stok, dan aktivasi."
-            pageResetKey={lowStock}
-            queryKey={['manager', 'materials', lowStock]}
+            pageResetKey={filtersSignature}
+            queryKey={['manager', 'materials', filtersSignature]}
             queryFn={({ page, sort, direction }) =>
-                api.materials({ page, low_stock: lowStock ? 1 : undefined, sort, direction })
+                api.materials({
+                    page,
+                    ...filterParams,
+                    sort,
+                    direction,
+                })
             }
             summary={
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -241,11 +239,61 @@ export function ManagerMaterialsPage() {
             toolbar={
                 <Card>
                     <CardBody>
-                        <Checkbox
-                            label="Hanya stok minimum"
-                            checked={lowStock}
-                            onChange={(event) => setLowStock(event.target.checked)}
-                        />
+                        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                            <div className="w-full min-w-0 sm:max-w-xs">
+                                <Input
+                                    label="Cari"
+                                    type="search"
+                                    placeholder="Cari bahan"
+                                    value={searchInput}
+                                    onChange={(event) => setSearchInput(event.target.value)}
+                                />
+                            </div>
+                            <div className="w-full sm:w-48">
+                                <Select
+                                    label="Kategori"
+                                    value={categoryId}
+                                    onChange={(event) => setCategoryId(event.target.value)}
+                                >
+                                    <option value="">Semua kategori</option>
+                                    {options.map((option) => (
+                                        <option key={option.value} value={option.value}>
+                                            {option.label}
+                                        </option>
+                                    ))}
+                                </Select>
+                            </div>
+                            <div className="w-full sm:w-40">
+                                <Select
+                                    label="Status"
+                                    value={status}
+                                    onChange={(event) => setStatus(event.target.value)}
+                                >
+                                    <option value="">Semua</option>
+                                    <option value="1">Aktif</option>
+                                    <option value="0">Nonaktif</option>
+                                </Select>
+                            </div>
+                            <div className="flex min-h-10 items-center sm:pb-1">
+                                <Checkbox
+                                    label="Hanya stok minimum"
+                                    checked={lowStock}
+                                    onChange={(event) => setLowStock(event.target.checked)}
+                                />
+                            </div>
+                            <div className="sm:ml-auto">
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => {
+                                        setNotice(null);
+                                        setGlobalOpen(true);
+                                    }}
+                                >
+                                    Aktifkan Bahan Global
+                                </Button>
+                            </div>
+                        </div>
                     </CardBody>
                 </Card>
             }
@@ -373,7 +421,7 @@ export function ManagerMaterialsPage() {
             rowLabel={(material) => material.name}
             notice={notice}
             onNoticeChange={setNotice}
-            create={(values) => api.admin.createMaterial(values)}
+            create={(values) => api.admin.createMaterial(materialPayload(values))}
             rowActions={(material) => (
                 <>
                     <Button
@@ -463,6 +511,12 @@ export function ManagerMaterialsPage() {
                             fixedBranchId={authUser?.branch?.id ?? ''}
                             queryKeyPrefix="manager"
                             onClose={() => setPriceTarget(null)}
+                            onNotice={setNotice}
+                        />
+                    ) : null}
+                    {globalOpen ? (
+                        <GlobalMaterialAdoptionModal
+                            onClose={() => setGlobalOpen(false)}
                             onNotice={setNotice}
                         />
                     ) : null}
