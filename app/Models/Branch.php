@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string|null $phone
  * @property bool $is_active
  * @property string|float $reseller_discount_percent
+ * @property string|float $min_dp_percent
  * @property array<string, mixed>|null $settings
  */
 class Branch extends Model
@@ -30,12 +31,14 @@ class Branch extends Model
         'phone',
         'is_active',
         'reseller_discount_percent',
+        'min_dp_percent',
         'settings',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
         'reseller_discount_percent' => 'decimal:2',
+        'min_dp_percent' => 'decimal:2',
         'settings' => 'array',
     ];
 

@@ -100,9 +100,12 @@ final class ProductionController extends Controller
             abort(401);
         }
 
+        $data = $request->validated();
+        $data['note'] = (string) ($data['note'] ?? '');
+
         return response()->json([
             'order' => new ProductionQueueResource(
-                $action->execute($order, $actor, (string) $request->validated('note'))
+                $action->execute($order, $actor, $data)
             ),
         ]);
     }
@@ -146,10 +149,10 @@ final class ProductionController extends Controller
             $orders->whereHas('invoice', fn (Builder $query) => $query->where('branch_id', $branchId));
         }
 
-        $paidOrders = (clone $orders)
-            ->whereHas('invoice', fn (Builder $query) => $query->whereIn('status', [1, 2]));
+        $clearedOrders = (clone $orders)
+            ->whereHas('invoice', fn (Builder $query) => $query->paymentClearedForProduction());
 
-        $queued = (clone $paidOrders)
+        $queued = (clone $clearedOrders)
             ->where('status', 0)
             ->where(function (Builder $query): void {
                 $query->where('requires_design', false)->orWhere('design_status', 2);
@@ -157,19 +160,19 @@ final class ProductionController extends Controller
             ->count();
         $waitingPayment = (clone $orders)
             ->where('status', 0)
-            ->whereHas('invoice', fn (Builder $query) => $query->where('status', 0))
+            ->whereHas('invoice', fn (Builder $query) => $query->waitingPaymentForProduction())
             ->count();
-        $waitingDesign = (clone $paidOrders)
+        $waitingDesign = (clone $clearedOrders)
             ->where('status', 0)
             ->where('requires_design', true)
             ->where('design_status', '!=', 2)
             ->count();
-        $processing = (clone $paidOrders)->where('status', 1)->count();
-        $completedToday = (clone $paidOrders)
+        $processing = (clone $clearedOrders)->where('status', 1)->count();
+        $completedToday = (clone $clearedOrders)
             ->where('status', 2)
             ->whereDate('updated_at', now()->toDateString())
             ->count();
-        $failed = (clone $paidOrders)->where('status', 3)->count();
+        $failed = (clone $clearedOrders)->where('status', 3)->count();
 
         return response()->json([
             'queued' => $queued,

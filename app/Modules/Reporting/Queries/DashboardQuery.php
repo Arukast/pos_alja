@@ -279,12 +279,12 @@ final class DashboardQuery
             );
         }
 
-        $paidOrders = (clone $orders)
-            ->whereHas('invoice', fn ($query) => $query->whereIn('status', [1, 2]));
+        $clearedOrders = (clone $orders)
+            ->whereHas('invoice', fn ($query) => $query->paymentClearedForProduction());
 
         return [
             'role' => 'production',
-            'queued' => (clone $paidOrders)
+            'queued' => (clone $clearedOrders)
                 ->where('status', 0)
                 ->where(function ($query): void {
                     $query->where('requires_design', false)->orWhere('design_status', 2);
@@ -292,15 +292,15 @@ final class DashboardQuery
                 ->count(),
             'waiting_payment' => (clone $orders)
                 ->where('status', 0)
-                ->whereHas('invoice', fn ($query) => $query->where('status', 0))
+                ->whereHas('invoice', fn ($query) => $query->waitingPaymentForProduction())
                 ->count(),
-            'waiting_design' => (clone $paidOrders)
+            'waiting_design' => (clone $clearedOrders)
                 ->where('status', 0)
                 ->where('requires_design', true)
                 ->where('design_status', '!=', 2)
                 ->count(),
-            'processing' => (clone $paidOrders)->where('status', 1)->count(),
-            'completed_today' => (clone $paidOrders)
+            'processing' => (clone $clearedOrders)->where('status', 1)->count(),
+            'completed_today' => (clone $clearedOrders)
                 ->where('status', 2)
                 ->whereDate('updated_at', now()->toDateString())
                 ->count(),
@@ -355,6 +355,16 @@ final class DashboardQuery
             }
         };
 
+        // The queued metric mirrors the production queue gate, so a zero effective minimum DP clears it.
+        $onClearedInvoicesInRange = function ($query) use ($branchId, $startDate, $endDate): void {
+            $query->whereBetween('created_date', [$startDate, $endDate]);
+            $query->paymentClearedForProduction();
+
+            if ($branchId !== null && $branchId !== '' && $branchId !== 'all') {
+                $query->where('branch_id', $branchId);
+            }
+        };
+
         $rows = Order::query()
             ->selectRaw('status, count(*) as total')
             ->whereHas('invoice', $onPaidInvoicesInRange)
@@ -367,7 +377,7 @@ final class DashboardQuery
             ->where(function ($query): void {
                 $query->where('requires_design', false)->orWhere('design_status', 2);
             })
-            ->whereHas('invoice', $onPaidInvoicesInRange)
+            ->whereHas('invoice', $onClearedInvoicesInRange)
             ->count();
 
         $processing = (int) ($rows[1] ?? 0);

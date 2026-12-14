@@ -21,6 +21,7 @@ const actionable: ProductionQueueItem = {
     notes: null,
     area: '2.00',
     quantity: '1',
+    material_id: 'mat-1',
     ordered_at: '2026-11-27',
     status: 0,
     pickup_status: 0,
@@ -128,5 +129,16 @@ describe('ProductionQueuePage tabs', () => {
         expect(html).toContain('>Prioritas<');
         expect(html).toContain('Siap Produksi (4)');
         expect(html).toContain('Menunggu (3)');
+    });
+
+    it('keeps the standalone waste action on failed rows without the old reminder badge', () => {
+        const html = renderQueue({
+            items: [{ ...actionable, id: 'order-3', status: 3, has_waste: false }],
+        });
+
+        expect(html).not.toContain('Belum ada bahan terbuang');
+        expect(html).toContain('aria-label="Bahan Terbuang INV-001 banner_toko.pdf"');
+        expect(html).toContain('aria-label="Proses Ulang INV-001 banner_toko.pdf"');
+        expect(html).not.toContain('Catat Bahan Terbuang');
     });
 });

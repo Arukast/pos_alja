@@ -4,9 +4,10 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
 import type { Quote, QuoteOptions } from '../../api/queries';
-import type { Invoice } from '../../api/types';
+import type { Invoice, Order } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { DesignerEditOrderPage } from './DesignerEditOrderPage';
+import { lockedItemSubmission } from './orderSpecs';
 import { invoiceItemPreviewRequest } from './quotePreview';
 
 const invoice: Invoice = {
@@ -222,22 +223,56 @@ describe('DesignerEditOrderPage', () => {
         expect(html).toContain('Rp 90.000');
     });
 
-    it('shows the lock reason instead of the edit form after design approval', () => {
-        const approvedInvoice: Invoice = {
+    it('renders a production-locked line read-only with a lock badge', () => {
+        const lockedInvoice: Invoice = {
             ...invoice,
-            orders: [{
-                ...(invoice.orders ?? [])[0],
-                requires_design: true,
-                design_mode: 'design_service',
-                design_status: 2,
-                design_approved_at: '2026-11-28T10:00:00',
-            }],
+            orders: [{ ...(invoice.orders ?? [])[0], status: 1 }],
         };
 
-        const html = renderEditPage(approvedInvoice);
+        const html = renderEditPage(lockedInvoice);
 
-        expect(html).toContain('Invoice tidak dapat diubah');
-        expect(html).toContain('desain sudah disetujui pelanggan');
-        expect(html).not.toContain('>Mode desain<');
+        expect(html).toContain('Terkunci: Sudah diproduksi');
+        expect(html).toContain('Tambah item');
+        expect(html).not.toContain('>Produk<');
+        expect(html).not.toContain('>Hapus<');
+    });
+
+    it('renders a design-approved line read-only and keeps the other line editable', () => {
+        const mixedInvoice: Invoice = {
+            ...invoice,
+            orders: [
+                {
+                    ...(invoice.orders ?? [])[0],
+                    requires_design: true,
+                    design_status: 2,
+                    design_approved_at: '2026-11-28T10:00:00',
+                },
+                { ...(invoice.orders ?? [])[0], id: 'order-2' },
+            ],
+        };
+
+        const html = renderEditPage(mixedInvoice);
+
+        expect(html).toContain('Terkunci: Desain disetujui');
+        expect(html.split('>Produk<').length - 1).toBe(1);
+        expect(html.split('>Hapus<').length - 1).toBe(1);
+        expect(html).toContain('Tambah item');
+    });
+
+    it('submits a locked line with its stored raw dimensions instead of the editable fallbacks', () => {
+        const locked = {
+            ...(invoice.orders ?? [])[0],
+            status: 1,
+            quantity: '2.00',
+            width: null,
+            length: null,
+        } as Order;
+
+        const payload = lockedItemSubmission(locked);
+
+        expect(payload.id).toBe('order-1');
+        expect(payload.quantity).toBe('2.00');
+        expect(payload.width).toBeNull();
+        expect(payload.length).toBeNull();
     });
 });

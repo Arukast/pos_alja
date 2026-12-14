@@ -498,6 +498,313 @@ class ProductionFailApiTest extends TestCase
         ]);
     }
 
+    public function test_fail_defaults_to_no_waste(): void
+    {
+        $order = $this->order($this->invoice, 0);
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/start")
+            ->assertOk();
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/fail", ['note' => 'Bahan masih bisa dipakai'])
+            ->assertOk()
+            ->assertJsonPath('order.status', 3)
+            ->assertJsonPath('order.has_waste', false);
+
+        $this->assertSame(10.0, $this->currentStock());
+        $this->assertDatabaseCount('wasted_materials', 0);
+        $this->assertSame(0, DB::table('stock_ledgers')->where('type', 'waste')->count());
+    }
+
+    public function test_fail_with_full_waste_has_zero_net_stock_effect_and_records_waste(): void
+    {
+        $order = $this->order($this->invoice, 0);
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/start")
+            ->assertOk();
+
+        $this->assertSame(4.0, $this->currentStock());
+
+        $response = $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/fail", [
+                'note' => 'Semua bahan rusak',
+                'waste_mode' => 'full',
+            ])
+            ->assertOk()
+            ->assertJsonPath('order.status', 3)
+            ->assertJsonPath('order.has_waste', true)
+            ->assertJsonPath('order.material_id', $this->material->id);
+
+        $this->assertMoneyFree($response->json('order'));
+
+        // +6 usage reversal and -6 waste cancel out, so the ruined material stays out of stock.
+        $this->assertSame(4.0, $this->currentStock());
+
+        $waste = WastedMaterial::query()->where('order_id', $order->id)->sole();
+        $this->assertSame($this->branchOne->id, $waste->branch_id);
+        $this->assertSame($this->material->id, $waste->material_id);
+        $this->assertSame(6.0, (float) $waste->quantity);
+        $this->assertSame(10000.0, (float) $waste->unit_cost);
+        $this->assertSame($this->production->id, $waste->operator_id);
+        $this->assertSame('Semua bahan rusak', $waste->notes);
+
+        $wasteLedger = StockLedger::query()
+            ->where('type', 'waste')
+            ->where('reference_type', 'order')
+            ->where('reference_id', $order->id)
+            ->sole();
+        $this->assertSame(6.0, (float) $wasteLedger->wasted_stock);
+
+        $log = ActivityLog::query()
+            ->where('action', 'ORDER_FAIL')
+            ->where('model_type', Order::class)
+            ->where('model_id', $order->id)
+            ->sole();
+
+        $this->assertSame('full', $log->payload['waste_mode']);
+        $this->assertCount(1, $log->payload['material_usage']);
+        $this->assertCount(1, $log->payload['waste_records']);
+
+        $record = $log->payload['waste_records'][0];
+        $this->assertSame($waste->id, $record['waste_id']);
+        $this->assertSame($this->material->id, $record['material_id']);
+        $this->assertSame(6.0, (float) $record['quantity']);
+        $this->assertSame($wasteLedger->id, $record['ledger_id']);
+    }
+
+    public function test_fail_with_partial_waste_returns_the_remainder_to_stock(): void
+    {
+        $designer = $this->user('designer', $this->branchOne);
+        $order = $this->order($this->invoice, 0);
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/start")
+            ->assertOk();
+
+        $response = $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/fail", [
+                'note' => 'Sebagian bahan rusak',
+                'waste_mode' => 'partial',
+                'waste_items' => [
+                    ['material_id' => $this->material->id, 'quantity' => 3],
+                ],
+                'designer_id' => $designer->id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('order.status', 3)
+            ->assertJsonPath('order.has_waste', true);
+
+        $this->assertMoneyFree($response->json('order'));
+
+        // 4 in stock + 6 reversal - 3 waste = 7.
+        $this->assertSame(7.0, $this->currentStock());
+
+        $waste = WastedMaterial::query()->where('order_id', $order->id)->sole();
+        $this->assertSame(3.0, (float) $waste->quantity);
+        $this->assertSame($designer->id, $waste->designer_id);
+        $this->assertSame('Sebagian bahan rusak', $waste->notes);
+
+        $log = ActivityLog::query()
+            ->where('action', 'ORDER_FAIL')
+            ->where('model_id', $order->id)
+            ->sole();
+
+        $this->assertSame('partial', $log->payload['waste_mode']);
+        $this->assertCount(1, $log->payload['waste_records']);
+        $this->assertSame(3.0, (float) $log->payload['waste_records'][0]['quantity']);
+    }
+
+    public function test_fail_rejects_waste_items_for_unused_or_duplicate_materials(): void
+    {
+        $otherMaterial = Material::create([
+            'name' => 'Sticker Roll',
+            'product_category_id' => $this->material->product_category_id,
+            'type' => 'roll',
+            'unit' => 'lembar',
+        ]);
+
+        $cases = [
+            'missing items' => [
+                ['waste_mode' => 'partial'],
+                'waste_items',
+                'Daftar bahan rusak wajib diisi untuk mode sebagian.',
+            ],
+            'unused material' => [
+                [
+                    'waste_mode' => 'partial',
+                    'waste_items' => [['material_id' => $otherMaterial->id, 'quantity' => 1]],
+                ],
+                'waste_items.0.material_id',
+                'Bahan ini tidak digunakan pada pesanan ini.',
+            ],
+            'duplicate material' => [
+                [
+                    'waste_mode' => 'partial',
+                    'waste_items' => [
+                        ['material_id' => $this->material->id, 'quantity' => 1],
+                        ['material_id' => $this->material->id, 'quantity' => 1],
+                    ],
+                ],
+                'waste_items.1.material_id',
+                'Bahan yang sama tidak boleh dipilih dua kali.',
+            ],
+        ];
+
+        foreach ($cases as [$payload, $field, $message]) {
+            MaterialBranchStock::query()
+                ->where('material_id', $this->material->id)
+                ->where('branch_id', $this->branchOne->id)
+                ->update(['current_stock' => 10]);
+
+            $order = $this->order($this->invoice, 0);
+
+            $this->actingAs($this->production)
+                ->postJson("/api/v1/orders/{$order->id}/start")
+                ->assertOk();
+
+            $this->actingAs($this->production)
+                ->postJson("/api/v1/orders/{$order->id}/fail", array_merge(
+                    ['note' => 'Bahan rusak'],
+                    $payload
+                ))
+                ->assertStatus(422)
+                ->assertJsonValidationErrors([$field => $message]);
+
+            $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => 1]);
+            $this->assertSame(4.0, $this->currentStock());
+            $this->assertDatabaseCount('wasted_materials', 0);
+            $this->assertSame(1, DB::table('stock_ledgers')
+                ->where('reference_type', 'order')
+                ->where('reference_id', $order->id)
+                ->count());
+            $this->assertDatabaseMissing('order_status_logs', ['order_id' => $order->id, 'status' => 3]);
+        }
+    }
+
+    public function test_fail_rejects_a_designer_who_is_inactive_or_from_another_branch(): void
+    {
+        $otherBranchDesigner = $this->user('designer', $this->branchTwo);
+        $inactiveDesigner = $this->user('designer', $this->branchOne);
+        $inactiveDesigner->update(['is_active' => false]);
+
+        foreach ([$otherBranchDesigner, $inactiveDesigner] as $designer) {
+            MaterialBranchStock::query()
+                ->where('material_id', $this->material->id)
+                ->where('branch_id', $this->branchOne->id)
+                ->update(['current_stock' => 10]);
+
+            $order = $this->order($this->invoice, 0);
+
+            $this->actingAs($this->production)
+                ->postJson("/api/v1/orders/{$order->id}/start")
+                ->assertOk();
+
+            $response = $this->actingAs($this->production)
+                ->postJson("/api/v1/orders/{$order->id}/fail", [
+                    'note' => 'Bahan rusak',
+                    'waste_mode' => 'full',
+                    'designer_id' => $designer->id,
+                ])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('designer_id');
+
+            $this->assertSame(
+                'Desainer ini tidak aktif atau bukan milik cabang Anda.',
+                $response->json('errors.designer_id.0')
+            );
+            $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => 1]);
+            $this->assertSame(4.0, $this->currentStock());
+            $this->assertDatabaseCount('wasted_materials', 0);
+        }
+    }
+
+    public function test_fail_with_unknown_waste_mode_is_rejected(): void
+    {
+        $order = $this->order($this->invoice, 0);
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/start")
+            ->assertOk();
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/fail", [
+                'note' => 'Bahan rusak',
+                'waste_mode' => 'bogus',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('waste_mode');
+
+        $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => 1]);
+        $this->assertSame(4.0, $this->currentStock());
+        $this->assertDatabaseCount('wasted_materials', 0);
+        $this->assertSame(1, DB::table('stock_ledgers')
+            ->where('reference_type', 'order')
+            ->where('reference_id', $order->id)
+            ->count());
+    }
+
+    public function test_partial_waste_rolls_back_the_whole_transaction(): void
+    {
+        $order = $this->order($this->invoice, 0);
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/start")
+            ->assertOk();
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/fail", [
+                'note' => 'Bahan rusak',
+                'waste_mode' => 'partial',
+                'waste_items' => [
+                    ['material_id' => $this->material->id, 'quantity' => 7],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'waste_items.0.quantity' => 'Jumlah limbah melebihi pemakaian bahan pesanan ini.',
+            ]);
+
+        $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => 1]);
+        $this->assertSame(4.0, $this->currentStock());
+        $this->assertDatabaseCount('wasted_materials', 0);
+        $this->assertSame(1, DB::table('stock_ledgers')
+            ->where('reference_type', 'order')
+            ->where('reference_id', $order->id)
+            ->count());
+        $this->assertDatabaseMissing('order_status_logs', ['order_id' => $order->id, 'status' => 3]);
+    }
+
+    public function test_fail_rejects_waste_quantity_below_two_decimal_places(): void
+    {
+        $order = $this->order($this->invoice, 0);
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/start")
+            ->assertOk();
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/fail", [
+                'note' => 'Bahan rusak',
+                'waste_mode' => 'partial',
+                'waste_items' => [
+                    ['material_id' => $this->material->id, 'quantity' => 0.004],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('waste_items.0.quantity');
+
+        $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => 1]);
+        $this->assertSame(4.0, $this->currentStock());
+        $this->assertDatabaseCount('wasted_materials', 0);
+        $this->assertSame(1, DB::table('stock_ledgers')
+            ->where('reference_type', 'order')
+            ->where('reference_id', $order->id)
+            ->count());
+        $this->assertDatabaseMissing('order_status_logs', ['order_id' => $order->id, 'status' => 3]);
+    }
+
     public function test_fail_reports_waste_already_recorded_for_the_order(): void
     {
         $order = $this->order($this->invoice, 1, $this->production->id);

@@ -19,6 +19,7 @@ final class InvoiceResource extends JsonResource
     {
         $role = $request->user()?->role;
         $showCost = in_array($role, ['owner', 'manager'], true);
+        $showDp = in_array($role, ['owner', 'manager', 'cashier'], true);
 
         return [
             'id' => $this->id,
@@ -60,6 +61,17 @@ final class InvoiceResource extends JsonResource
             'total_profit' => $this->when($showCost, fn (): string => Decimal::money($this->total_profit)),
             'orders' => OrderResource::collection($this->whenLoaded('orders')),
             'payments' => PaymentResource::collection($this->whenLoaded('payments')),
+            'effective_min_dp_percent' => $this->when(
+                $showDp,
+                fn (): string => Decimal::money($this->effectiveMinDpPercent())
+            ),
+            'min_dp_override_percent' => $this->when(
+                $showDp,
+                fn (): ?string => $this->min_dp_override_percent === null
+                    ? null
+                    : Decimal::money($this->min_dp_override_percent)
+            ),
+            'min_dp_override_reason' => $this->when($showDp, fn (): ?string => $this->min_dp_override_reason),
         ];
     }
 }

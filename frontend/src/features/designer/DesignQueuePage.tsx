@@ -242,7 +242,8 @@ export function DesignQueuePage() {
                         Revisi
                     </Button>
                 ) : null}
-                {claimed && !isDesigner ? (
+                {claimed &&
+                (!isDesigner || (isClaimant && item.status === 0 && item.design_status === 1)) ? (
                     <Button
                         size="sm"
                         variant="danger-outline"

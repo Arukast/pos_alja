@@ -354,23 +354,27 @@ sequenceDiagram
     API->>Policy: Authorize update (designer, same branch)
     API->>DB: BEGIN, lock invoice and orders
     API->>DB: Derive invoice-wide inactive attribute allowance from the locked orders
-    API->>DB: Require every order status = 0 and invoice status 0 or 1
-    alt Any order in production or invoice fully paid
-        API-->>SPA: 409 cannot change
-    else Any existing order has design_approved_at set, or requires_design with design_status 2
-        API-->>SPA: 409 Invoice tidak dapat diubah karena desain sudah disetujui pelanggan.
+    API->>DB: Require invoice not cancelled, not fully paid, and no manual-price order; derive locked lines
+    alt Invoice cancelled
+        API-->>SPA: 422 Invoice sudah dibatalkan.
+    else Invoice fully paid
+        API-->>SPA: 409 Invoice lunas tidak dapat diubah.
     else Any order uses a manual price
-        API-->>SPA: 409 manual lines are not repriced
+        API-->>SPA: 409 Invoice dengan harga manual tidak dapat diubah.
+    else A locked line is dropped or changed (content or quantity/width/length)
+        API-->>SPA: 409 Item yang sudah masuk produksi atau desainnya disetujui tidak dapat diubah/dihapus.
     else New total below total paid
         API-->>SPA: 422 would create a negative receivable
     else Editable
-        API->>DB: Apply item changes, recalculate discount and receivable
+        API->>DB: Preserve locked lines verbatim; price unlocked/new lines, recalculate discount and receivable
         API->>DB: Insert audit log with before/after
         API->>DB: COMMIT
         API-->>SPA: Updated invoice
         API->>R: OrderUpdated
     end
 ```
+
+A line is locked when `status != 0`, `design_approved_at` is set, or `requires_design = true` with `design_status = 2`; a `file_ready` line at `design_status = 2` with `design_approved_at = null` stays editable. Locked lines keep their status, operator, pickup, price, cost, profit, discount, design snapshot, and priority, and are never reset to `status = 0`. The designer list keeps only the invoice-wide reasons `dibatalkan`, `lunas`, `tarif tidak tersedia`, and `harga manual`; the edit page marks each locked card `Terkunci: Sudah diproduksi` or `Terkunci: Desain disetujui`.
 
 ### 3.3 Update Design Status
 
@@ -555,15 +559,19 @@ sequenceDiagram
         API->>R: OrderUpdated after commit
     end
 
-    Note over M,SPA: Release (owner any branch, manager own branch, any design status)
+    Note over M,SPA: Release (owner any branch; manager own branch, any design status; claimant designer only at order status 0 and design status 1)
     M->>SPA: Klik Lepas dan konfirmasi
     SPA->>API: DELETE /api/v1/orders/{id}/design-claim
-    API->>Policy: releaseDesign: owner all, manager own branch
-    alt Guest / wrong role / other branch
-        API-->>SPA: 401 or 403
+    API->>Policy: releaseDesign: owner all, manager own branch, claiming designer own order
+    alt Guest / wrong role / other branch / another designer's claim
+        API-->>SPA: 401, 403, or 409 Desain ini bukan milik Anda.
     else designer_id is null
         API-->>SPA: 422 Pesanan ini belum diambil desainer.
-    else Claimed
+    else Designer releasing a started order
+        API-->>SPA: 422 Pesanan yang sudah masuk produksi tidak dapat dilepas oleh desainer.
+    else Designer releasing an approved design
+        API-->>SPA: 422 Desain yang sudah disetujui hanya dapat dilepas oleh pemilik atau manajer.
+    else Owner/manager at any status, or designer at status 0/design status 1
         API->>DB: BEGIN, lock order
         API->>DB: Clear designer_id and design_approved_at; set design_status = 0
         API->>A: DESIGN_RELEASE before (claimant id/name and status), after, COMMIT
@@ -626,8 +634,8 @@ sequenceDiagram
         API->>DB: BEGIN, lock invoice
         alt Amount <= 0
             API-->>SPA: 422
-        else First DP (no prior payments row) below round(grand_total * 0.7, 2)
-            API-->>SPA: 422 DP pertama minimal 70% dari total pesanan.
+        else First DP below round(grand_total * effective rate / 100, 2)
+            API-->>SPA: 422 DP pertama minimal {rate}% dari total pesanan.
         else Amount above receivable
             API-->>SPA: 422
         else Cash received below amount for Cash
@@ -638,11 +646,11 @@ sequenceDiagram
             API-->>SPA: Payment and invoice
             API->>R: OrderUpdated
         end
-        Note over API,DB: Later DPs (dp_amount > 0) skip the 70% floor and only need amount > 0 within the receivable.
+        Note over API,DB: Later DPs skip the floor and only need amount > 0 within the receivable.
     end
 ```
 
-The 70% check runs inside the locked transaction after the greater-than-zero check and before the receivable cap; it is keyed on the absence of any prior `payments` row, not on invoice status.
+The effective rate is `invoices.min_dp_override_percent ?? branches.min_dp_percent ?? 70`. The check runs inside the locked transaction after the greater-than-zero check and before the receivable cap; it is keyed on the absence of any prior `payments` row, not on invoice status. A valid override requires an unpaid invoice with no payment, a reason when set, and cannot raise a positive floor after production starts.
 
 ### 4.2 Settlement And Receipt
 
@@ -655,21 +663,18 @@ sequenceDiagram
     participant DB
     participant R as Reverb
 
-    C->>SPA: Enter discount, cash received, method
+    C->>SPA: Enter cash received and method (existing discount read-only)
     SPA->>API: POST /api/v1/invoices/{id}/settlements
     API->>API: FormRequest requires cash_received (required|numeric|min:0) for every method
     alt Cash received missing
         API-->>SPA: 422 Kolom uang diterima wajib diisi.
     else Cash received present
         API->>DB: BEGIN, lock invoice
-        API->>DB: Validate discount <= receivable
-        API->>DB: amount = max(0, receivable - discount), validate cash_received >= amount
-        alt Invalid discount
-            API-->>SPA: 422
-        else Cash received below amount
+        API->>DB: amount = accounts_receivable, validate cash_received >= amount
+        alt Cash received below amount
             API-->>SPA: 422 Uang diterima kurang dari jumlah pelunasan.
         else Valid
-            API->>DB: Update discount/totals, create settlement with persisted cash_received, recalc
+            API->>DB: Create settlement with persisted cash_received, recalc
             API->>DB: Insert audit log, COMMIT
             API-->>SPA: Payment (cash_received, change_amount) and invoice
             API->>R: OrderUpdated
@@ -679,6 +684,8 @@ sequenceDiagram
         end
     end
 ```
+
+A non-zero `discount` on the settlement request returns 422 `Diskon manual hanya dapat diberikan oleh pemilik atau manajer.` and is never applied. A manual discount is set only through `PATCH /api/v1/invoices/{id}/discount` by an owner or manager with a reason, before the invoice is paid, and never below the amount already received; it recomputes `grand_total`, `total_profit`, and the receivable, and a 100% discount settles the invoice with zero payments. An owner/manager DP override (`PATCH /api/v1/invoices/{id}/dp-override`) sets the effective first-DP rate before the first payment.
 
 `cash_received` is required and persisted for every method: Cash keeps the tendered value, while
 `Transfer`/`QRIS` store the nominal with `change_amount` `0.00`; a legacy null row still returns null/null.
@@ -710,8 +717,10 @@ sequenceDiagram
         API-->>SPA: 422
     else Invoice cancelled, not paid, or already picked up
         API-->>SPA: 422
+    else Any order is not completed (status 2) or there are no orders
+        API-->>SPA: 422 Semua pesanan pada invoice harus selesai diproduksi sebelum diambil.
     else Valid
-        API->>DB: Set invoice pickup_status = 1 and pickup_date (custom value or now)
+        API->>DB: Lock every order; set invoice pickup_status = 1 and pickup_date (custom value or now)
         API->>DB: Set the same pickup_status/pickup_date on every related order
         API->>DB: Insert PICKUP audit row with before/after and order ids, COMMIT
         API-->>SPA: Invoice
@@ -719,14 +728,14 @@ sequenceDiagram
     end
 ```
 
-The stored value is a full timestamp, not a date only. Per-item pickup is out of scope: every order on the invoice is marked picked up even when an order has not completed production.
+The stored value is a full timestamp, not a date only. Pickup is invoice-level: the invoice must be `status = 2` and every order must be `status = 2`, so a 0% DP order can be produced but not picked up before settlement. The cashier page disables the button and shows `Menunggu produksi selesai` until every order completes.
 
 ### 4.4 Cancel Invoice (Phase 1)
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor O as Owner or Manager
+    actor O as Owner, Manager, or Designer
     participant SPA
     participant API
     participant Policy
@@ -735,10 +744,12 @@ sequenceDiagram
 
     O->>SPA: Cancel an invoice and enter a reason
     SPA->>API: POST /api/v1/invoices/{id}/cancel (reason 3-255)
-    API->>Policy: cancel: owner any branch, manager own branch
+    API->>Policy: cancel: owner any branch, manager own branch, designer own-branch own draft
     API->>DB: BEGIN, lock invoice and its orders
     alt Already cancelled, invoice status not 0, a payment exists, or any order status not 0
         API-->>SPA: 422
+    else Designer and any line is approved, at design status 2, or claimed by another designer
+        API-->>SPA: 422 Desainer tidak dapat membatalkan invoice yang desainnya sudah disetujui atau sedang dikerjakan desainer lain.
     else Valid
         API->>DB: Invoice status = 3, cancelled_at, cancelled_by, cancel_reason
         API->>DB: Every order status = 4
@@ -748,7 +759,7 @@ sequenceDiagram
     end
 ```
 
-A cancelled invoice rejects down payments, settlements, pickup, and item edits with 422, disappears from the production and design queues, and is excluded from revenue, receivable, dashboard, and report aggregations. Refunds for a down-paid or paid invoice are Phase 2 and are not implemented; a customer who cannot be reached is flagged instead (4.5), not cancelled.
+A cancelled invoice rejects down payments, settlements, pickup, and item edits with 422, disappears from the production and design queues, and is excluded from revenue, receivable, dashboard, and report aggregations. A designer can cancel only their own unpaid, unstarted submission with no approved or foreign-claimed line; owner and manager keep the broader right. Refunds for a down-paid or paid invoice are Phase 2 and are not implemented; a customer who cannot be reached is flagged instead (4.5), not cancelled.
 
 ### 4.5 Follow-Up Flag
 
@@ -857,7 +868,7 @@ sequenceDiagram
     end
 ```
 
-### 5.4 Waste Logging From The Production Queue
+### 5.4 Waste Logging During Production Failure And Standalone
 
 ```mermaid
 sequenceDiagram
@@ -865,13 +876,30 @@ sequenceDiagram
     actor P as Production
     participant SPA
     participant API
+    participant Inventory
     participant DB
     participant R as Reverb
 
-    P->>SPA: Open the production queue and choose a job
+    P->>SPA: Open the production queue and fail a job
     SPA->>API: GET /api/v1/waste/options
     API-->>SPA: Branch materials with units and branch designers
-    P->>SPA: Submit failed print from the queue row
+    P->>SPA: Enter note and choose Bahan masih bisa dipakai, Semua bahan rusak, or Sebagian bahan rusak
+    SPA->>API: POST /api/v1/orders/{id}/fail {note, waste_mode, optional waste_items/designer_id}
+    API->>DB: BEGIN, lock order and stock ledgers, require status 1
+    API->>DB: Reverse net usage per material and branch
+    alt waste_mode = full
+        API->>Inventory: Log one waste row per net-used material at its net quantity
+    else waste_mode = partial
+        API->>DB: Validate each material is net-used and quantity <= net usage
+        API->>Inventory: Log the submitted waste quantities
+    else waste_mode = none
+        Note over API,Inventory: No waste row; stock returns +net
+    end
+    API->>DB: Set status 3 and status log, COMMIT
+    API-->>SPA: Money-free Order
+    API->>R: OrderUpdated
+
+    P->>SPA: Optionally log ad-hoc waste from a queue row
     SPA->>API: POST /api/v1/waste
     API->>DB: Require order in status 0, 1, or 3 and the same branch; designer optional
     API->>DB: Require material branch stock
@@ -879,6 +907,8 @@ sequenceDiagram
     API-->>SPA: Waste record with material unit
     API->>R: OrderUpdated
 ```
+
+A fail with `waste_mode = none` returns the full net usage; `full` returns zero net stock and writes one waste row per net-used material; `partial` returns `net - ruined`. An unknown material or a quantity above the net usage returns 422 with no stock, ledger, or status change. The standalone `Catat Waste` action remains on status `0`, `1`, and `3`; the post-fail waste modal handoff and the `Belum ada bahan terbuang` badge are removed.
 
 ## 6. Production
 
@@ -899,18 +929,18 @@ sequenceDiagram
     Policy-->>API: All roles, owner all branches, others own branch
     API->>DB: Query status 0, 1, 3 rows; exclude cancelled invoices and orders
     alt blocked omitted or 0
-        API->>DB: Actionable rows only: invoice status 1/2 and design approved when required
+        API->>DB: Actionable rows only: invoice payment-cleared for production and design approved when required
     else blocked = 1
-        API->>DB: Gated rows only: invoice status 0 or design not approved
+        API->>DB: Gated rows only: invoice not payment-cleared or design not approved
     end
     opt status or search filter
         API->>DB: Apply status 0/1/3 (422 otherwise) and search invoice number, file, or order UUID
     end
     API->>DB: Order by priority DESC, deadline ASC (nulls last), created_at ASC, id
-    API-->>SPA: Rows with is_actionable, blocked_reasons, has_waste, priority, design_status; no money
+    API-->>SPA: Rows with material_id/material, is_actionable, blocked_reasons, has_waste, priority, design_status; no money
 ```
 
-`GET /api/v1/production/summary` applies the same split and returns `queued` (actionable), `waiting_payment`, `waiting_design`, `processing`, `completed_today`, `failed`, and `waste_today_by_unit`. Showing a waiting row never allows a write: the server gates every production transition on invoice status `1`/`2` and, for start, on design approval.
+`GET /api/v1/production/summary` applies the same split and returns `queued` (actionable), `waiting_payment`, `waiting_design`, `processing`, `completed_today`, `failed`, and `waste_today_by_unit`. Payment-cleared means invoice `status` `1`/`2`, or `status` `0` with an effective minimum DP of `0`. Showing a waiting row never allows a write: the server gates every production transition on the same payment-cleared rule and, for start, on design approval.
 
 ### 6.2 Start, Usage, And Complete Production
 
@@ -956,8 +986,8 @@ sequenceDiagram
     participant DB
     participant R as Reverb
 
-    P->>SPA: Mark a processing job as failed and enter a note
-    SPA->>API: POST /api/v1/orders/{id}/fail {note}
+    P->>SPA: Mark a processing job as failed, enter a note, and choose a waste mode
+    SPA->>API: POST /api/v1/orders/{id}/fail {note, waste_mode, optional waste_items/designer_id}
     API->>Policy: Authorize production, same branch
     API->>DB: BEGIN, lock order, require status 1 and note 3-255
     alt Wrong status or invalid note
@@ -968,8 +998,16 @@ sequenceDiagram
             API->>Inventory: Apply usage_reversal for the net quantity
             Inventory->>DB: Lock stock, add net usage, ledger type usage_reversal with order reference and actor
         end
+        alt waste_mode = full
+            API->>Inventory: Log one waste row per net-used material at its net quantity
+        else waste_mode = partial
+            API->>DB: Reject an unknown material or quantity above the net usage with 422
+            API->>Inventory: Log each submitted waste quantity
+        else waste_mode = none
+            Note over API,Inventory: No waste row
+        end
         API->>DB: Set status 3, keep operator, status log with the note, COMMIT
-        API-->>SPA: Order
+        API-->>SPA: Money-free Order
         API->>R: OrderUpdated
     end
 
@@ -985,6 +1023,8 @@ sequenceDiagram
         API->>R: OrderUpdated
     end
 ```
+
+Fail and waste are atomic: a 422 for an unknown material or a quantity above the order's net usage leaves status, stock, and ledgers untouched. The net stock effect is `+net` for `none`, `0` for `full`, and `+(net - ruined)` for `partial`; `full` writes one `WastedMaterial` per net-used material. The fail response and the queue stay money-free.
 
 ### 6.4 Realtime Invalidation
 
@@ -1067,16 +1107,17 @@ sequenceDiagram
         API->>R: OrderUpdated
     end
 
-    P->>SPA: Mark the processing job failed with a note
-    SPA->>API: POST /api/v1/orders/{id}/fail {note}
+    P->>SPA: Mark the processing job failed with a note and a waste mode
+    SPA->>API: POST /api/v1/orders/{id}/fail {note, waste_mode, optional waste_items}
     API->>DB: BEGIN, lock order, require status 1 and note 3-255
     API->>DB: Sum usage minus usage_reversal per material and branch, now including attribute lines
     loop Each material with positive net usage
         API->>Inventory: Apply usage_reversal for the net quantity
         Inventory->>DB: Lock stock, add net usage, usage_reversal ledger with the order reference
     end
+    API->>DB: Apply waste_mode (full: net per net-used material; partial: validated submitted quantities; none: nothing)
     API->>DB: Set status 3, keep the operator, status log with the note, COMMIT
-    API-->>SPA: Order status 3
+    API-->>SPA: Money-free Order status 3
     API->>R: OrderUpdated
     Note over P,API: Reopen (3 -> 0) clears the operator; the next start recomputes and deducts the same aggregated lines again.
 ```

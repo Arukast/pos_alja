@@ -449,6 +449,13 @@ export function BranchesPage() {
             defaultValue: 0,
             getValue: (branch) => branch.reseller_discount_percent,
         },
+        {
+            key: 'min_dp_percent',
+            label: 'Minimal DP (%)',
+            type: 'number',
+            defaultValue: 70,
+            getValue: (branch) => branch.min_dp_percent,
+        },
     ];
 
     return (
@@ -494,6 +501,8 @@ export function BranchesPage() {
                             values.reseller_discount_percent === ''
                                 ? 0
                                 : Number(values.reseller_discount_percent),
+                        min_dp_percent:
+                            values.min_dp_percent === '' ? 70 : Number(values.min_dp_percent),
                     })
                 }
                 update={(id, values) =>
@@ -503,6 +512,8 @@ export function BranchesPage() {
                             values.reseller_discount_percent === ''
                                 ? 0
                                 : Number(values.reseller_discount_percent),
+                        min_dp_percent:
+                            values.min_dp_percent === '' ? 70 : Number(values.min_dp_percent),
                     })
                 }
                 rowActions={(branch) => (

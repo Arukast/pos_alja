@@ -16,6 +16,12 @@ describe('firstDpMinimum', () => {
         expect(firstDpMinimum('100001.00')).toBe(70000.7);
         expect(firstDpMinimum('0.00')).toBe(0);
     });
+
+    it('applies the configured branch or invoice percent', () => {
+        expect(firstDpMinimum('100000.00', 0)).toBe(0);
+        expect(firstDpMinimum('100000.00', 12.5)).toBe(12500);
+        expect(firstDpMinimum('100001.00', 25)).toBe(25000.25);
+    });
 });
 
 describe('dpAmountError', () => {
@@ -100,10 +106,9 @@ describe('visibleFieldError', () => {
         );
     });
 
-    it('uses the discount error in settlement mode', () => {
-        expect(visibleFieldError('settlement', 'Transfer', { discount: 'diskon invalid' })).toBe(
-            'diskon invalid'
-        );
+    it('does not read a discount error in settlement mode', () => {
+        expect(visibleFieldError('settlement', 'Transfer', { discount: 'diskon invalid' })).toBeUndefined();
+        expect(visibleFieldError('settlement', 'Cash', { discount: 'diskon invalid' })).toBeUndefined();
     });
 
     it('uses the cash error for Cash settlement', () => {

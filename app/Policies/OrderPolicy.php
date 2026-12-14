@@ -83,7 +83,13 @@ final class OrderPolicy
             return true;
         }
 
-        return $user->role === 'manager' && $this->sameBranch($user, $order);
+        if ($user->role === 'manager') {
+            return $this->sameBranch($user, $order);
+        }
+
+        return $user->role === 'designer'
+            && $this->sameBranch($user, $order)
+            && $order->designer_id === $user->id;
     }
 
     public function viewDesignQueue(User $user): bool

@@ -146,6 +146,40 @@ describe('OrdersPage cancel action', () => {
     });
 });
 
+describe('OrdersPage DP override action', () => {
+    it('offers Atur Minimal DP only for an unpaid invoice with no payment', () => {
+        expect(renderOrdersPage(invoice())).toContain('>Atur Minimal DP<');
+        expect(renderOrdersPage(invoice({ status: 1 }))).not.toContain('>Atur Minimal DP<');
+        expect(
+            renderOrdersPage(
+                invoice({
+                    payments: [
+                        {
+                            id: 'pay-1',
+                            amount: '10000.00',
+                            cash_received: null,
+                            change_amount: null,
+                            payment_method: 'Cash',
+                            type: 'down_payment',
+                            cashier_name: 'Kasir',
+                            created_at: '2026-11-30T10:00:00+07:00',
+                        },
+                    ],
+                })
+            )
+        ).not.toContain('>Atur Minimal DP<');
+    });
+});
+
+describe('OrdersPage discount action', () => {
+    it('offers Atur Diskon only for unpaid and DP invoices', () => {
+        expect(renderOrdersPage(invoice())).toContain('>Atur Diskon<');
+        expect(renderOrdersPage(invoice({ status: 1 }))).toContain('>Atur Diskon<');
+        expect(renderOrdersPage(invoice({ status: 2 }))).not.toContain('>Atur Diskon<');
+        expect(renderOrdersPage(invoice({ status: 3 }))).not.toContain('>Atur Diskon<');
+    });
+});
+
 describe('OrdersPage follow-up toggle', () => {
     it('sends the flag with a trimmed optional note and omits a blank note', () => {
         expect(buildFollowUpPayload(true, '  Hubungi besok  ')).toEqual({

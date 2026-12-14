@@ -24,6 +24,7 @@ export function CancelInvoiceDialog({
         mutationFn: (value: string) => api.cancelInvoice(invoice.id, { reason: value }),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: ['invoices'] });
+            void queryClient.invalidateQueries({ queryKey: ['designer', 'invoices'] });
             void queryClient.invalidateQueries({ queryKey: ['invoice'] });
             void queryClient.invalidateQueries({ queryKey: ['orders'] });
             void queryClient.invalidateQueries({ queryKey: ['dashboard'] });

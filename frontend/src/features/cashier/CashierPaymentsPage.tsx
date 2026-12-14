@@ -5,6 +5,7 @@ import { api } from '../../api/queries';
 import type { Invoice } from '../../api/types';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { InvoiceStatusBadge } from '../../components/StatusBadge';
+import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -79,6 +80,20 @@ export function CashierPaymentsPage() {
             sortKey: 'dp_amount',
             className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell',
             cell: (invoice) => formatMoney(invoice.dp_amount),
+        },
+        {
+            header: 'Min DP',
+            className: 'hidden text-right tabular-nums whitespace-nowrap md:table-cell',
+            cell: (invoice) => (
+                <>
+                    {`${Number(invoice.effective_min_dp_percent ?? 70)}%`}
+                    {invoice.min_dp_override_percent != null ? (
+                        <Badge tone="warning" className="ml-2">
+                            Diatur khusus
+                        </Badge>
+                    ) : null}
+                </>
+            ),
         },
         {
             header: 'Sisa Tagihan',

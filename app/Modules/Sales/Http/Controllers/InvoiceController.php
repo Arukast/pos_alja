@@ -7,11 +7,15 @@ namespace App\Modules\Sales\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Models\Invoice;
 use App\Models\User;
+use App\Modules\Sales\Actions\ApplyInvoiceDiscount;
 use App\Modules\Sales\Actions\CancelInvoice;
 use App\Modules\Sales\Actions\CreateInvoice;
+use App\Modules\Sales\Actions\OverrideInvoiceDp;
 use App\Modules\Sales\Actions\UpdateInvoiceFollowUp;
 use App\Modules\Sales\Actions\UpdateInvoiceItems;
+use App\Modules\Sales\Http\Requests\ApplyInvoiceDiscountRequest;
 use App\Modules\Sales\Http\Requests\CancelInvoiceRequest;
+use App\Modules\Sales\Http\Requests\OverrideInvoiceDpRequest;
 use App\Modules\Sales\Http\Requests\StoreInvoiceRequest;
 use App\Modules\Sales\Http\Requests\UpdateInvoiceFollowUpRequest;
 use App\Modules\Sales\Http\Requests\UpdateInvoiceItemsRequest;
@@ -153,6 +157,48 @@ final class InvoiceController extends Controller
         }
 
         Gate::authorize('followUp', $invoice);
+
+        $updated = $action->execute($invoice, $request->validated(), $actor);
+
+        return response()->json([
+            'invoice' => new InvoiceResource($updated),
+        ]);
+    }
+
+    /** Sets or clears the audited per-invoice minimum DP override. */
+    public function overrideDp(
+        OverrideInvoiceDpRequest $request,
+        Invoice $invoice,
+        OverrideInvoiceDp $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        Gate::authorize('overrideDp', $invoice);
+
+        $updated = $action->execute($invoice, $request->validated(), $actor);
+
+        return response()->json([
+            'invoice' => new InvoiceResource($updated),
+        ]);
+    }
+
+    /** Sets the audited manual invoice discount for Owner/Manager. */
+    public function applyDiscount(
+        ApplyInvoiceDiscountRequest $request,
+        Invoice $invoice,
+        ApplyInvoiceDiscount $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        Gate::authorize('applyDiscount', $invoice);
 
         $updated = $action->execute($invoice, $request->validated(), $actor);
 

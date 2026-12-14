@@ -28,7 +28,9 @@ import {
     specLine,
 } from '../../lib/receipt';
 import { CancelInvoiceDialog } from './CancelInvoiceDialog';
+import { DpOverrideDialog } from './DpOverrideDialog';
 import { FollowUpDialog } from './FollowUpDialog';
+import { InvoiceDiscountDialog } from './InvoiceDiscountDialog';
 
 const priorityValues = [1, 2, 3];
 
@@ -69,6 +71,8 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
         initialDetailInvoiceId ?? null
     );
     const [cancelTarget, setCancelTarget] = useState<Invoice | null>(null);
+    const [dpTarget, setDpTarget] = useState<Invoice | null>(null);
+    const [discountTarget, setDiscountTarget] = useState<Invoice | null>(null);
     const [followUpTarget, setFollowUpTarget] = useState<Invoice | null>(null);
     const [priorityNotice, setPriorityNotice] = useState<string | null>(null);
 
@@ -113,6 +117,24 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                 >
                     Tindak Lanjut
                 </button>
+                {invoice.status === 0 && (invoice.payments ?? []).length === 0 ? (
+                    <button
+                        type="button"
+                        className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                        onClick={() => setDpTarget(invoice)}
+                    >
+                        Atur Minimal DP
+                    </button>
+                ) : null}
+                {invoice.status !== 2 && invoice.status !== 3 ? (
+                    <button
+                        type="button"
+                        className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                        onClick={() => setDiscountTarget(invoice)}
+                    >
+                        Atur Diskon
+                    </button>
+                ) : null}
                 {eligibility.allowed ? (
                     <Button
                         size="sm"
@@ -518,6 +540,17 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                 <CancelInvoiceDialog
                     invoice={cancelTarget}
                     onClose={() => setCancelTarget(null)}
+                />
+            ) : null}
+
+            {dpTarget ? (
+                <DpOverrideDialog invoice={dpTarget} onClose={() => setDpTarget(null)} />
+            ) : null}
+
+            {discountTarget ? (
+                <InvoiceDiscountDialog
+                    invoice={discountTarget}
+                    onClose={() => setDiscountTarget(null)}
                 />
             ) : null}
 

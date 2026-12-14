@@ -501,7 +501,7 @@ class DesignQueueApiTest extends TestCase
 
         $rows = $response->json('data');
         $this->assertCount(1, $rows);
-
+        $this->assertSame(0, $rows[0]['status']);
         $this->assertSame([
             'id',
             'designer_id',
@@ -515,6 +515,7 @@ class DesignQueueApiTest extends TestCase
             'area',
             'quantity',
             'ordered_at',
+            'status',
             'deadline',
             'priority',
             'invoice_status',

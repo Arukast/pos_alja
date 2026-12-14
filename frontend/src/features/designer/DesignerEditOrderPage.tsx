@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../api/queries';
 import type { Invoice, Order } from '../../api/types';
 import { PageBanner } from '../../components/PageBanner';
+import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -14,12 +15,12 @@ import { Spinner } from '../../components/ui/Spinner';
 import { toInputDate } from '../../lib/dates';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { priorityLabel } from '../../lib/labels';
-import { formatMoney } from '../../lib/money';
+import { formatMoney, formatQuantity } from '../../lib/money';
 import { selectableAttributes, selectedAttributeId, setSelectedAttribute, typesForSelection } from './attributeOptions';
 import { PRIORITY_OPTIONS, QUOTE_DEBOUNCE_MS } from './attributeQuantities';
 import { editEligibility } from './editEligibility';
 import { materialForProduct, materialOptionsForEdit } from './materialOptions';
-import { isOrderEditable } from './orderSpecs';
+import { lockedItemSubmission, orderLockReason } from './orderSpecs';
 import { invoiceItemPreviewRequest, useDebouncedValue } from './quotePreview';
 
 interface EditableOrderItem {
@@ -65,9 +66,7 @@ export function DesignerEditOrderPage() {
     const invoice = invoiceQuery.data?.invoice;
 
     const eligibility = invoice !== undefined ? editEligibility({ status: invoice.status, orders: invoice.orders }) : null;
-    const canEdit = eligibility !== null
-        && eligibility.editable
-        && (invoice?.orders ?? []).every(isOrderEditable);
+    const canEdit = eligibility !== null && eligibility.editable;
 
     if (invoiceQuery.isLoading) {
         return <div role="status" className="flex min-h-48 items-center justify-center"><Spinner className="text-brand-primary h-6 w-6" /></div>;
@@ -94,7 +93,15 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
     const [notice, setNotice] = useState<string | null>(null);
     const optionsQuery = useQuery({ queryKey: ['quote-options', 'edit'], queryFn: () => api.quoteOptions({ include_inactive_attributes: 1 }) });
 
-    const previewRequests = items.map((item) => invoiceItemPreviewRequest(
+    const lockedReasons = new Map((invoice.orders ?? [])
+        .map((order) => [order.id, orderLockReason(order)] as const)
+        .filter(([, reason]) => reason !== null));
+    const lockedSubtotal = (invoice.orders ?? []).reduce(
+        (sum, order) => sum + (lockedReasons.has(order.id) ? Number(order.subtotal ?? 0) : 0),
+        0
+    );
+    const previewItems = items.filter((item) => item.id === undefined || !lockedReasons.has(item.id));
+    const previewRequests = previewItems.map((item) => invoiceItemPreviewRequest(
         item,
         invoice.orders?.find((order) => order.id === item.id)?.attribute_quantities ?? {},
         invoice.customer?.type ?? 'Reguler'
@@ -109,27 +116,37 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
         enabled: previewReady,
         retry: false,
     });
-    const previewDesignFees = items.map((item) =>
+    const previewDesignFees = previewItems.map((item) =>
         item.design_mode === 'design_service' ? Number(item.design_fee) || 0 : 0
     );
     const previewTotal = previewQuery.data === undefined
         ? null
         : previewQuery.data.reduce(
             (sum, result, index) => sum + Number(result.quote.subtotal) + previewDesignFees[index],
-            0
+            lockedSubtotal
         );
 
     const update = useMutation({
         mutationFn: () => api.updateInvoiceItems(invoiceId, {
             deadline: deadline || null,
-            items: items.map((item) => ({
-                ...item,
-                quantity: Number(item.quantity),
-                width: Number(item.width) > 0 ? Number(item.width) : undefined,
-                length: Number(item.length) > 0 ? Number(item.length) : undefined,
-                design_mode: item.design_mode,
-                design_fee: item.design_mode === 'file_ready' ? 0 : Number(item.design_fee) || 0,
-            })),
+            items: items.map((item) => {
+                const lockedOrder = item.id === undefined
+                    ? undefined
+                    : invoice.orders?.find((order) => order.id === item.id);
+
+                if (lockedOrder !== undefined && lockedReasons.has(lockedOrder.id)) {
+                    return lockedItemSubmission(lockedOrder);
+                }
+
+                return {
+                    ...item,
+                    quantity: Number(item.quantity),
+                    width: Number(item.width) > 0 ? Number(item.width) : undefined,
+                    length: Number(item.length) > 0 ? Number(item.length) : undefined,
+                    design_mode: item.design_mode,
+                    design_fee: item.design_mode === 'file_ready' ? 0 : Number(item.design_fee) || 0,
+                };
+            }),
         }),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: ['invoice', 'detail', invoiceId] });
@@ -178,6 +195,13 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
 
     /** Removes one line while keeping at least one line for a valid invoice. */
     const handleRemoveItem = (index: number) => {
+        const target = items[index];
+
+        // Locked lines never render a delete button; this is defense in depth.
+        if (target?.id !== undefined && lockedReasons.has(target.id)) {
+            return;
+        }
+
         setItems((current) => current.length > 1
             ? current.filter((_, itemIndex) => itemIndex !== index)
             : current
@@ -223,7 +247,7 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
 
     return (
         <div className="space-y-6">
-            <PageBanner eyebrow="Desainer" title={`Ubah ${invoice.invoice_number}`} description="Item dapat diubah selama invoice belum lunas dan produksi belum dimulai. Harga dan sisa tagihan dihitung ulang oleh server." />
+            <PageBanner eyebrow="Desainer" title={`Ubah ${invoice.invoice_number}`} description="Item yang belum masuk produksi atau disetujui desainnya masih dapat diubah. Harga dan sisa tagihan dihitung ulang oleh server." />
             <Card>
                 <CardHeader><h2 className="font-semibold">Detail tagihan saat ini</h2></CardHeader>
                 <CardBody className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
@@ -236,6 +260,36 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                 <CardHeader><h2 className="font-semibold">Item pesanan</h2><Button variant="secondary" size="sm" onClick={handleAddItem}>Tambah item</Button></CardHeader>
                 <CardBody className="space-y-5">
                     {items.map((item, index) => {
+                        const lockReason = item.id === undefined ? undefined : lockedReasons.get(item.id);
+                        const storedOrder = item.id === undefined
+                            ? undefined
+                            : (invoice.orders ?? []).find((order) => order.id === item.id);
+
+                        if (lockReason && storedOrder) {
+                            return (
+                                <section key={storedOrder.id} className="space-y-2 border-b border-light-border pb-5 last:border-0 dark:border-surface-300">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <h3 className="font-medium">Item {index + 1}</h3>
+                                        <Badge tone={lockReason === 'desain disetujui' ? 'violet' : 'warning'}>
+                                            {lockReason === 'desain disetujui' ? 'Terkunci: Desain disetujui' : 'Terkunci: Sudah diproduksi'}
+                                        </Badge>
+                                    </div>
+                                    <p className="text-sm">
+                                        {storedOrder.product ?? 'Item'}
+                                        {storedOrder.material ? ` | ${storedOrder.material}` : ''}
+                                        {` | ${formatQuantity(storedOrder.quantity)}`}
+                                        {storedOrder.width !== null && storedOrder.length !== null
+                                            ? ` | ${storedOrder.width} x ${storedOrder.length} m`
+                                            : ''}
+                                        {` | ${formatMoney(storedOrder.subtotal ?? '0')}`}
+                                    </p>
+                                    {storedOrder.file_name ? (
+                                        <p className="text-light-muted text-sm dark:text-gray-400">{storedOrder.file_name}</p>
+                                    ) : null}
+                                </section>
+                            );
+                        }
+
                         const meta = productOptions.find((configuration) => configuration.id === item.product_id)?.meta;
                         const allowedMaterialIds = meta?.material_ids ?? [];
 

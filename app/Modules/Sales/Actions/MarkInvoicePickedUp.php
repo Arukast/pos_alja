@@ -40,6 +40,14 @@ final class MarkInvoicePickedUp
                 ]);
             }
 
+            $orders = $locked->orders()->lockForUpdate()->get();
+
+            if ($orders->isEmpty() || $orders->contains(fn (Order $order): bool => (int) $order->status !== 2)) {
+                throw ValidationException::withMessages([
+                    'invoice' => 'Semua pesanan pada invoice harus selesai diproduksi sebelum diambil.',
+                ]);
+            }
+
             $pickupStatusBefore = $locked->pickup_status;
             $pickupDateBefore = $locked->pickup_date;
             $resolved = Carbon::parse($pickup_date ?? now())->timezone(config('app.timezone'));
@@ -51,8 +59,6 @@ final class MarkInvoicePickedUp
             // Re-read the stored timestamp so the audit and orders share the database value.
             $locked->refresh();
             $pickupAt = $locked->pickup_date;
-
-            $orders = $locked->orders()->lockForUpdate()->get();
 
             foreach ($orders as $order) {
                 /** @var Order $order */

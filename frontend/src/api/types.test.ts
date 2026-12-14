@@ -82,6 +82,7 @@ describe('quantity discount contract', () => {
             ordered_at: '2026-11-27',
             deadline: '2026-12-01',
             priority: 1,
+            status: 0,
             invoice_status: 0,
             design_status: 0,
             designer_id: null,

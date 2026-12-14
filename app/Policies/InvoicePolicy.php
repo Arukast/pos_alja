@@ -41,10 +41,29 @@ final class InvoicePolicy
 
     public function cancel(User $user, Invoice $invoice): bool
     {
-        return $this->manageOrders($user, $invoice);
+        if ($this->manageOrders($user, $invoice)) {
+            return true;
+        }
+
+        return $user->role === 'designer'
+            && $user->branch_id !== null
+            && $invoice->branch_id === $user->branch_id
+            && $invoice->designer_id === $user->id;
     }
 
     public function followUp(User $user, Invoice $invoice): bool
+    {
+        return $this->manageOrders($user, $invoice);
+    }
+
+    /** Owner and Manager may authorize a commercial DP override before the first payment. */
+    public function overrideDp(User $user, Invoice $invoice): bool
+    {
+        return $this->manageOrders($user, $invoice);
+    }
+
+    /** Owner and Manager may grant an audited manual discount before the invoice is settled. */
+    public function applyDiscount(User $user, Invoice $invoice): bool
     {
         return $this->manageOrders($user, $invoice);
     }

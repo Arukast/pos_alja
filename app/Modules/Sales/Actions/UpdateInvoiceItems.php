@@ -77,17 +77,8 @@ final class UpdateInvoiceItems
                 ]);
             }
 
-            if ($lockedInvoice->status === 2 || $existingOrders->contains(
-                static fn (Order $order): bool => $order->status !== 0
-            )) {
-                throw new HttpException(409, 'Invoice lunas atau pesanan sudah masuk produksi.');
-            }
-
-            if ($existingOrders->contains(
-                static fn (Order $order): bool => $order->design_approved_at !== null
-                    || ((bool) $order->requires_design && (int) $order->design_status === 2)
-            )) {
-                throw new HttpException(409, 'Invoice tidak dapat diubah karena desain sudah disetujui pelanggan.');
+            if ($lockedInvoice->status === 2) {
+                throw new HttpException(409, 'Invoice lunas tidak dapat diubah.');
             }
 
             if ($existingOrders->contains(
@@ -95,6 +86,8 @@ final class UpdateInvoiceItems
             )) {
                 throw new HttpException(409, 'Invoice dengan harga manual tidak dapat diubah.');
             }
+
+            $lockedOrders = $existingOrders->filter($this->isLocked(...));
 
             $allowedMaterialIds = $existingOrders
                 ->map(static fn (Order $order): ?string => $order->material_id)
@@ -193,6 +186,27 @@ final class UpdateInvoiceItems
                         409,
                         'Desain sudah diambil oleh '.(optional($existingOrder->designer)->name ?? 'desainer lain').'.'
                     );
+                }
+
+                // A line already in production or with an approved design is preserved verbatim.
+                if ($existingOrder instanceof Order
+                    && $lockedOrders->contains(
+                        static fn (Order $order): bool => $order->id === $existingOrder->id
+                    )) {
+                    if (! $unchanged
+                        || Decimal::money($existingOrder->quantity) !== Decimal::money($item['quantity'])
+                        || ! $this->sameNullableNumber($existingOrder->width, $item['width'] ?? null)
+                        || ! $this->sameNullableNumber($existingOrder->length, $item['length'] ?? null)) {
+                        throw new HttpException(
+                            409,
+                            'Item yang sudah masuk produksi atau desainnya disetujui tidak dapat diubah.'
+                        );
+                    }
+
+                    $subtotal += (float) $existingOrder->subtotal;
+                    $totalCost += (float) $existingOrder->cost;
+
+                    continue;
                 }
 
                 if ($materialId !== null
@@ -299,6 +313,15 @@ final class UpdateInvoiceItems
                 ];
                 $subtotal += $lineSubtotal;
                 $totalCost += (float) $quote['cost'];
+            }
+
+            if ($lockedOrders->contains(
+                static fn (Order $order): bool => ! in_array($order->id, $retainedIds, true)
+            )) {
+                throw new HttpException(
+                    409,
+                    'Item yang sudah masuk produksi atau desainnya disetujui tidak dapat dihapus.'
+                );
             }
 
             $discount = round((float) $lockedInvoice->discount, 2);
@@ -439,6 +462,30 @@ final class UpdateInvoiceItems
         SafeBroadcast::orderUpdated($branchId, $designer);
 
         return $updatedInvoice;
+    }
+
+    /**
+     * A line is locked once production started or its design is approved by the customer.
+     */
+    private function isLocked(Order $order): bool
+    {
+        return (int) $order->status !== 0
+            || $order->design_approved_at !== null
+            || ((bool) $order->requires_design && (int) $order->design_status === 2);
+    }
+
+    /** Compares nullable dimensions so an omitted value only matches a stored null. */
+    private function sameNullableNumber(mixed $stored, mixed $submitted): bool
+    {
+        if ($stored === null || $stored === '') {
+            return $submitted === null || $submitted === '';
+        }
+
+        if ($submitted === null || $submitted === '') {
+            return false;
+        }
+
+        return round((float) $stored, 2) === round((float) $submitted, 2);
     }
 
     /**

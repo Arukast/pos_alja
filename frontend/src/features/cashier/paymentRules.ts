@@ -1,7 +1,7 @@
 import { formatMoney } from '../../lib/money';
 
-export function firstDpMinimum(grandTotal: string): number {
-    return Math.round(Number(grandTotal) * 70) / 100;
+export function firstDpMinimum(grandTotal: string, minDpPercent = 70): number {
+    return Math.round(Number(grandTotal) * minDpPercent) / 100;
 }
 
 export function dpAmountError(amount: string, minimum: number): string | null {
@@ -81,5 +81,5 @@ export function visibleFieldError(
         return mapped.amount || mapped.cash_received;
     }
 
-    return mapped.discount || (method === 'Cash' ? mapped.cash_received : undefined);
+    return method === 'Cash' ? mapped.cash_received : undefined;
 }

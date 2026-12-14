@@ -73,11 +73,11 @@ vi.mock('../../components/ui/Select', async (importOriginal) => {
     };
 });
 
-// AuthProvider owns the first two useState calls (user, loading); CheckoutDialog owns the next seven.
+// AuthProvider owns the first two useState calls (user, loading); CheckoutDialog owns the next six.
 const MODE = 2;
 const AMOUNT = 3;
-const CASH_RECEIVED = 5;
-const METHOD = 6;
+const CASH_RECEIVED = 4;
+const METHOD = 5;
 
 let stateCall = 0;
 let stateOverrides: Record<number, unknown> = {};
@@ -133,7 +133,11 @@ const invoice = (status: number): Invoice => ({
     grand_total: '100000.00',
 });
 
-function renderDialog(status: number, overrides: Record<number, unknown> = {}): string {
+function renderDialog(
+    status: number,
+    overrides: Record<number, unknown> = {},
+    invoiceOverrides: Partial<Invoice> = {}
+): string {
     stateOverrides = overrides;
     stateCall = 0;
     buttonProps.length = 0;
@@ -146,7 +150,10 @@ function renderDialog(status: number, overrides: Record<number, unknown> = {}): 
     return renderToStaticMarkup(
         <QueryClientProvider client={queryClient}>
             <AuthProvider>
-                <CheckoutDialog invoice={invoice(status)} onClose={vi.fn()} />
+                <CheckoutDialog
+                    invoice={{ ...invoice(status), ...invoiceOverrides }}
+                    onClose={vi.fn()}
+                />
             </AuthProvider>
         </QueryClientProvider>
     );
@@ -165,6 +172,17 @@ describe('CheckoutDialog payment guards', () => {
 
         expect(html).toContain('Minimal Rp 70.000 (70% dari total pesanan).');
         expect(html).toContain('aria-required="true"');
+        expect(html).not.toContain('Diatur khusus');
+    });
+
+    it('uses the invoice effective minimum and flags an override', () => {
+        const html = renderDialog(0, {}, {
+            effective_min_dp_percent: '25.00',
+            min_dp_override_percent: '25.00',
+        });
+
+        expect(html).toContain('Minimal Rp 25.000 (25% dari total pesanan).');
+        expect(html).toContain('Diatur khusus');
     });
 
     it('shows the settlement minimum hint on a DP invoice', () => {
@@ -247,5 +265,30 @@ describe('CheckoutDialog settlement cash payload', () => {
             payment_method: 'Transfer',
             cash_received: 100000,
         });
+    });
+});
+
+describe('CheckoutDialog manual discount removal', () => {
+    it('has no discount input in settlement mode', () => {
+        const html = renderDialog(1);
+
+        expect(html).not.toMatch(/<label[^>]*>Diskon<\/label>/);
+    });
+
+    it('shows an existing invoice discount read-only', () => {
+        const html = renderDialog(1, {}, { discount: '15000.00' });
+
+        expect(html).toMatch(/<dt[^>]*>Diskon<\/dt>/);
+        expect(html).toContain('Rp 15.000');
+    });
+
+    it('sends a settlement payload without a discount key', () => {
+        renderDialog(1, { [METHOD]: 'Transfer' });
+
+        clickConfirm();
+
+        const data = apiCalls.find((call) => call.method === 'settle')?.data ?? {};
+
+        expect(data).not.toHaveProperty('discount');
     });
 });

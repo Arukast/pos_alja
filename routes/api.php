@@ -118,6 +118,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/invoices/{invoice}/pickup', [PaymentController::class, 'pickup']);
         Route::post('/invoices/{invoice}/cancel', [InvoiceController::class, 'cancel']);
         Route::patch('/invoices/{invoice}/follow-up', [InvoiceController::class, 'followUp']);
+        Route::patch('/invoices/{invoice}/dp-override', [InvoiceController::class, 'overrideDp']);
+        Route::patch('/invoices/{invoice}/discount', [InvoiceController::class, 'applyDiscount']);
         Route::patch('/orders/{order}/design-status', [DesignController::class, 'updateStatus']);
         Route::post('/orders/{order}/design-claim', [DesignController::class, 'claim']);
         Route::delete('/orders/{order}/design-claim', [DesignController::class, 'release']);

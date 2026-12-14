@@ -39,9 +39,9 @@ describe('editEligibility', () => {
         })).toEqual({ editable: false, reason: 'lunas' });
     });
 
-    it('returns sudah diproduksi for any non-pending order', () => {
-        expect(editEligibility({ status: 1, orders: [order({ status: 3 })] }))
-            .toEqual({ editable: false, reason: 'sudah diproduksi' });
+    it('stays editable while one line is already in production', () => {
+        expect(editEligibility({ status: 1, orders: [order(), order({ status: 1 })] }))
+            .toEqual({ editable: true, reason: null });
     });
 
     it('returns tarif tidak tersedia for a null product_id', () => {
@@ -54,16 +54,16 @@ describe('editEligibility', () => {
             .toEqual({ editable: false, reason: 'harga manual' });
     });
 
-    it('locks an approved design_service order', () => {
+    it('stays editable while another line has an approved design', () => {
         expect(editEligibility({
             status: 1,
-            orders: [order({
+            orders: [order(), order({
                 requires_design: true,
                 design_mode: 'design_service',
                 design_status: 2,
                 design_approved_at: '2026-11-28T10:00:00',
             })],
-        })).toEqual({ editable: false, reason: 'desain sudah disetujui pelanggan' });
+        })).toEqual({ editable: true, reason: null });
     });
 
     it('keeps a file_ready order editable even with design_status 2', () => {
@@ -78,7 +78,7 @@ describe('editEligibility', () => {
         })).toEqual({ editable: true, reason: null });
     });
 
-    it('locks a design_service order approved by status without an approval timestamp', () => {
+    it('stays editable when a design_service order is approved by status without a timestamp', () => {
         expect(editEligibility({
             status: 1,
             orders: [order({
@@ -87,7 +87,7 @@ describe('editEligibility', () => {
                 design_status: 2,
                 design_approved_at: null,
             })],
-        })).toEqual({ editable: false, reason: 'desain sudah disetujui pelanggan' });
+        })).toEqual({ editable: true, reason: null });
     });
 
     it('stays editable when product identity is present in the payload', () => {
