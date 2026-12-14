@@ -418,12 +418,21 @@ class PurchaseApiTest extends TestCase
         $this->assertSame(1.5, (float) $items[1]['quantity']);
         $this->assertSame('2000.50', $items[1]['unit_cost']);
         $this->assertSame('3000.75', $items[1]['subtotal']);
+        $this->assertSame('lembar', $items[0]['purchase_unit']);
+        $this->assertSame('1.0000', $items[0]['conversion_factor']);
+
+        $this->assertNull($log->payload['supplier_id']);
+        $this->assertSame('Supplier A', $log->payload['supplier']);
+        $this->assertNull($log->payload['invoice_number']);
+        $this->assertSame('Cash', $log->payload['payment_method']);
+        $this->assertNull($log->payload['due_date']);
+        $this->assertSame('7500.75', $log->payload['total_amount']);
 
         $changes = $log->payload['cost_changes'];
         $this->assertCount(2, $changes);
         $this->assertSame($this->materialA->id, $changes[0]['material_id']);
         $this->assertSame('900.00', $changes[0]['before']);
-        $this->assertSame('1500.00', $changes[0]['after']);
+        $this->assertSame('1125.00', $changes[0]['after']);
         $this->assertSame($this->materialB->id, $changes[1]['material_id']);
         $this->assertNull($changes[1]['before']);
         $this->assertSame('2000.50', $changes[1]['after']);
@@ -571,7 +580,7 @@ class PurchaseApiTest extends TestCase
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->materialA->id,
             'branch_id' => $this->branchOne->id,
-            'cost' => 8750,
+            'cost' => '6166.67',
         ]);
         $this->assertDatabaseHas('materials', [
             'id' => $this->materialA->id,
@@ -596,12 +605,12 @@ class PurchaseApiTest extends TestCase
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->materialA->id,
             'branch_id' => $this->branchOne->id,
-            'cost' => 1500,
+            'cost' => '1083.33',
         ]);
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->materialB->id,
             'branch_id' => $this->branchOne->id,
-            'cost' => 2500,
+            'cost' => '2500.00',
         ]);
         $this->assertDatabaseHas('materials', [
             'id' => $this->materialA->id,
@@ -613,7 +622,7 @@ class PurchaseApiTest extends TestCase
         ]);
     }
 
-    public function test_duplicate_material_lines_use_last_positive_unit_cost(): void
+    public function test_duplicate_material_lines_blend_sequentially_in_request_order(): void
     {
         $payload = $this->payload([
             'items' => [
@@ -629,7 +638,7 @@ class PurchaseApiTest extends TestCase
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->materialA->id,
             'branch_id' => $this->branchOne->id,
-            'cost' => 1500,
+            'cost' => '1218.75',
         ]);
         $this->assertDatabaseHas('materials', [
             'id' => $this->materialA->id,
@@ -682,7 +691,7 @@ class PurchaseApiTest extends TestCase
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->materialA->id,
             'branch_id' => $this->branchOne->id,
-            'cost' => 1500,
+            'cost' => '1083.33',
         ]);
         $this->assertDatabaseHas('materials', [
             'id' => $this->materialA->id,
