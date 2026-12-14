@@ -2584,8 +2584,11 @@ class CatalogWriteApiTest extends TestCase
         $this->assertFileExists($catalogPath);
         $catalogMigration = require $catalogPath;
 
-        // The newer product unique index blocks dropping products.branch_id; respect migration order.
+        // The newer product unique indexes block dropping products.branch_id; respect migration order.
         $catalogMigration->down();
+
+        // The pricing v2 partial SKU index also references products.branch_id.
+        DB::statement('DROP INDEX IF EXISTS products_branch_id_sku_unique');
 
         // Recreate the pre-migration state: global products with no branch column.
         $migration->down();
@@ -2654,6 +2657,13 @@ class CatalogWriteApiTest extends TestCase
 
         $migration->up();
         $catalogMigration->up();
+
+        if (! Schema::hasIndex('products', 'products_branch_id_sku_unique')) {
+            DB::statement(
+                'CREATE UNIQUE INDEX products_branch_id_sku_unique ON products (branch_id, sku)'
+                .' WHERE sku IS NOT NULL AND deleted_at IS NULL'
+            );
+        }
 
         $copies = Product::query()->where('name', 'Backfill Product')->get();
 
