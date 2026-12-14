@@ -31,8 +31,6 @@ final class CreateCategory
                     'name' => $data['name'],
                     'description' => $data['description'] ?? null,
                     'is_active' => (bool) ($data['is_active'] ?? true),
-                    'calculation_archetype' => 'per_piece',
-                    'allowed_attribute_types' => null,
                 ]);
 
                 $this->audit->record(

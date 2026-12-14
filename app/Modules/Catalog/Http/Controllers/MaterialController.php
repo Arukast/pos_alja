@@ -5,16 +5,19 @@ declare(strict_types=1);
 namespace App\Modules\Catalog\Http\Controllers;
 
 use App\Http\Controllers\Controller;
-use App\Models\Branch;
 use App\Models\Material;
 use App\Models\User;
 use App\Modules\Catalog\Actions\ActivateMaterial;
 use App\Modules\Catalog\Actions\CopyMaterial;
+use App\Modules\Catalog\Actions\CreateMaterial;
+use App\Modules\Catalog\Actions\DeleteMaterial;
 use App\Modules\Catalog\Actions\RestockMaterial;
+use App\Modules\Catalog\Actions\RestoreMaterial;
 use App\Modules\Catalog\Actions\SetMaterialActive;
 use App\Modules\Catalog\Actions\SetMaterialBranchAvailability;
 use App\Modules\Catalog\Actions\SetMaterialBranchPrice;
 use App\Modules\Catalog\Actions\SetMinimumStock;
+use App\Modules\Catalog\Actions\UpdateMaterial;
 use App\Modules\Catalog\Http\Requests\ActivateMaterialRequest;
 use App\Modules\Catalog\Http\Requests\AdjustStockRequest;
 use App\Modules\Catalog\Http\Requests\CopyMaterialRequest;
@@ -24,21 +27,16 @@ use App\Modules\Catalog\Http\Requests\SetMinimumStockRequest;
 use App\Modules\Catalog\Http\Requests\StoreMaterialRequest;
 use App\Modules\Catalog\Http\Requests\UpdateMaterialActiveRequest;
 use App\Modules\Catalog\Http\Requests\UpdateMaterialBranchAvailabilityRequest;
+use App\Modules\Catalog\Http\Requests\UpdateMaterialRequest;
 use App\Modules\Catalog\Http\Resources\MaterialResource;
 use App\Modules\Catalog\Http\Resources\ProductionMaterialResource;
 use App\Modules\Catalog\Queries\MaterialQueries;
 use App\Modules\Inventory\Actions\AdjustStock;
-use App\Services\AuditLogger;
-use App\Services\InventoryService;
-use App\Support\Decimal;
-use App\Support\MaterialUnit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
 
 final class MaterialController extends Controller
 {
@@ -73,10 +71,25 @@ final class MaterialController extends Controller
         ]);
     }
 
-    public function store(
-        StoreMaterialRequest $request,
-        InventoryService $inventory,
-        AuditLogger $audit
+    public function store(StoreMaterialRequest $request, CreateMaterial $action): JsonResponse
+    {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $material = $action->execute($request->validated(), $actor);
+
+        return response()->json([
+            'material' => new MaterialResource($material),
+        ], 201);
+    }
+
+    public function update(
+        UpdateMaterialRequest $request,
+        Material $material,
+        UpdateMaterial $action
     ): JsonResponse {
         $actor = $request->user();
 
@@ -84,89 +97,14 @@ final class MaterialController extends Controller
             abort(401);
         }
 
-        $data = $request->validated();
-        $initialStock = (float) ($data['initial_stock'] ?? 0);
-        $minStock = (float) ($data['min_stock'] ?? 0);
-
-        $material = DB::transaction(function () use ($actor, $data, $inventory, $audit, $initialStock, $minStock): Material {
-            $material = $inventory->createGlobalMaterial($data);
-
-            $branches = $actor->role === 'owner'
-                ? Branch::query()->get()
-                : Branch::query()->whereKey($actor->branch_id)->get();
-
-            foreach ($branches as $branch) {
-                $inventory->initializeBranchStock(
-                    $material->id,
-                    $branch->id,
-                    $initialStock,
-                    $minStock
-                );
-            }
-
-            $audit->record(
-                $actor,
-                'CREATE',
-                "Membuat bahan: {$material->name}",
-                $material,
-                ['after' => $this->snapshot($material)],
-            );
-
-            return $material;
-        });
+        $updated = $action->execute($material, $request->validated(), $actor);
 
         return response()->json([
-            'material' => new MaterialResource(
-                $material->fresh(['category', 'branchStocks.branch'])
-            ),
-        ], 201);
-    }
-
-    public function update(Request $request, Material $material, AuditLogger $audit): JsonResponse
-    {
-        Gate::authorize('update', $material);
-
-        $actor = $request->user();
-
-        if (! $actor instanceof User) {
-            abort(401);
-        }
-
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'product_category_id' => ['required', 'uuid', 'exists:product_categories,id'],
-            'type' => ['nullable', 'string', 'max:50'],
-            'dimensions' => ['nullable', 'string', 'max:100'],
-            'unit' => ['sometimes', 'string', Rule::in(MaterialUnit::VALUES)],
-            'cost' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
-            'price' => ['required', 'numeric', 'min:0', 'max:999999999.99'],
-        ]);
-
-        DB::transaction(function () use ($material, $data, $actor, $audit): void {
-            $before = $this->snapshot($material);
-
-            $material->update($data);
-
-            $audit->record(
-                $actor,
-                'UPDATE',
-                "Memperbarui bahan: {$material->name}",
-                $material,
-                [
-                    'before' => $before,
-                    'after' => $this->snapshot($material),
-                ],
-            );
-        });
-
-        return response()->json([
-            'material' => new MaterialResource(
-                $material->fresh(['category', 'branchStocks.branch'])
-            ),
+            'material' => new MaterialResource($updated),
         ]);
     }
 
-    public function destroy(Request $request, Material $material, InventoryService $inventory, AuditLogger $audit): Response
+    public function destroy(Request $request, Material $material, DeleteMaterial $action): Response
     {
         Gate::authorize('delete', $material);
 
@@ -176,27 +114,12 @@ final class MaterialController extends Controller
             abort(401);
         }
 
-        DB::transaction(function () use ($material, $inventory, $actor, $audit): void {
-            $before = $this->snapshot($material);
-
-            $inventory->deleteGlobalMaterial($material->id);
-
-            $audit->record(
-                $actor,
-                'DELETE',
-                "Menghapus bahan: {$material->name}",
-                $material,
-                [
-                    'before' => $before,
-                    'after' => null,
-                ],
-            );
-        });
+        $action->execute($material, $actor);
 
         return response()->noContent();
     }
 
-    public function restore(Request $request, string $material, AuditLogger $audit): JsonResponse
+    public function restore(Request $request, string $material, RestoreMaterial $action): JsonResponse
     {
         $actor = $request->user();
 
@@ -207,26 +130,10 @@ final class MaterialController extends Controller
         $model = Material::query()->withTrashed()->findOrFail($material);
         Gate::authorize('restore', $model);
 
-        DB::transaction(function () use ($model, $actor, $audit): void {
-            $wasTrashed = $model->trashed();
-
-            $model->restore();
-
-            if ($wasTrashed) {
-                $audit->record(
-                    $actor,
-                    'RESTORE',
-                    "Memulihkan bahan: {$model->name}",
-                    $model,
-                    ['after' => $this->snapshot($model)],
-                );
-            }
-        });
+        $restored = $action->execute($model, $actor);
 
         return response()->json([
-            'material' => new MaterialResource(
-                $model->fresh(['category', 'branchStocks.branch'])
-            ),
+            'material' => new MaterialResource($restored),
         ]);
     }
 
@@ -413,29 +320,5 @@ final class MaterialController extends Controller
             ->get();
 
         return MaterialResource::collection($materials);
-    }
-
-    /**
-     * @return array{
-     *     name: string,
-     *     product_category_id: string,
-     *     type: string|null,
-     *     dimensions: string|null,
-     *     unit: string,
-     *     cost: string,
-     *     price: string
-     * }
-     */
-    private function snapshot(Material $material): array
-    {
-        return [
-            'name' => $material->name,
-            'product_category_id' => $material->product_category_id,
-            'type' => $material->type,
-            'dimensions' => $material->dimensions,
-            'unit' => $material->unit,
-            'cost' => Decimal::money($material->cost),
-            'price' => Decimal::money($material->price),
-        ];
     }
 }
