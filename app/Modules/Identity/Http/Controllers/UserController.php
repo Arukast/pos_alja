@@ -38,6 +38,8 @@ final class UserController extends Controller
             ['name', 'username', 'email', 'role', 'is_active', 'branch_id', 'created_at']
         );
 
+        $includeDeleted = $request->boolean('include_deleted') && $actor->role === 'owner';
+
         $query = User::query()
             ->with('branch')
             ->when($actor->role === 'manager', function (Builder $query) use ($actor): void {
@@ -45,7 +47,7 @@ final class UserController extends Controller
                     ->whereIn('role', ['cashier', 'designer', 'production']);
             })
             ->when(
-                $request->boolean('include_deleted'),
+                $includeDeleted,
                 fn (Builder $query) => $query->withTrashed()
             )
             ->when($search !== '', function (Builder $query) use ($search): void {

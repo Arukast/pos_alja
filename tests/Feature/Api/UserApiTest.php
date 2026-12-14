@@ -482,6 +482,95 @@ class UserApiTest extends TestCase
         $this->assertArrayNotHasKey('password', $log->payload ?? []);
     }
 
+    public function test_owner_cannot_delete_own_account(): void
+    {
+        $owner = $this->user('owner', null);
+
+        $this->actingAs($owner)
+            ->deleteJson("/api/v1/users/{$owner->id}")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'user' => 'Anda tidak dapat menghapus akun Anda sendiri dari Manajemen Pengguna. Gunakan menu Profil.',
+            ]);
+
+        $this->assertNotSoftDeleted('users', ['id' => $owner->id]);
+    }
+
+    public function test_owner_promoted_from_manager_loses_branch(): void
+    {
+        $owner = $this->user('owner', null);
+        $manager = $this->user('manager', $this->branchOne);
+
+        $this->actingAs($owner)
+            ->putJson("/api/v1/users/{$manager->id}", [
+                'name' => $manager->name,
+                'username' => $manager->username,
+                'email' => $manager->email,
+                'role' => 'owner',
+                'branch_id' => $this->branchOne->id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('user.role', 'owner')
+            ->assertJsonPath('user.branch', null);
+
+        $this->assertNull($manager->fresh()?->branch_id);
+    }
+
+    public function test_mixed_case_email_is_lowercased(): void
+    {
+        $owner = $this->user('owner', null);
+
+        $created = $this->actingAs($owner)
+            ->postJson('/api/v1/users', [
+                'name' => 'Mixed Case User',
+                'username' => 'mixed.case',
+                'email' => '  Mixed.Case@Example.COM  ',
+                'password' => 'password123',
+                'password_confirmation' => 'password123',
+                'role' => 'cashier',
+                'branch_id' => $this->branchOne->id,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('user.email', 'mixed.case@example.com');
+
+        $userId = $created->json('user.id');
+
+        $this->assertDatabaseHas('users', [
+            'id' => $userId,
+            'email' => 'mixed.case@example.com',
+        ]);
+
+        $this->actingAs($owner)
+            ->putJson("/api/v1/users/{$userId}", [
+                'name' => 'Mixed Case User',
+                'username' => 'mixed.case',
+                'email' => '  UPPER.Updated@Example.COM ',
+                'role' => 'cashier',
+                'branch_id' => $this->branchOne->id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('user.email', 'upper.updated@example.com');
+
+        $this->assertDatabaseHas('users', [
+            'id' => $userId,
+            'email' => 'upper.updated@example.com',
+        ]);
+    }
+
+    public function test_manager_include_deleted_is_ignored(): void
+    {
+        $manager = $this->user('manager', $this->branchOne);
+        $active = $this->user('cashier', $this->branchOne);
+        $deleted = $this->user('cashier', $this->branchOne);
+        $deleted->delete();
+
+        $this->actingAs($manager)
+            ->getJson('/api/v1/users?include_deleted=1')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $active->id])
+            ->assertJsonMissing(['id' => $deleted->id]);
+    }
+
     private function user(string $role, ?Branch $branch, array $overrides = []): User
     {
         return User::factory()->create(array_merge([

@@ -7,6 +7,7 @@ namespace App\Modules\Identity\Http\Requests;
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 
@@ -15,6 +16,19 @@ final class StoreUserRequest extends FormRequest
     public function authorize(): bool
     {
         return $this->user()?->can('create', User::class) === true;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $email = $this->input('email');
+
+        if (is_string($email)) {
+            $this->merge(['email' => Str::lower(trim($email))]);
+        }
+
+        if ($this->input('role') === 'owner') {
+            $this->merge(['branch_id' => null]);
+        }
     }
 
     /**

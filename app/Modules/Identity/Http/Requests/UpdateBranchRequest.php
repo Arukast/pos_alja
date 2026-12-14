@@ -38,7 +38,8 @@ final class UpdateBranchRequest extends FormRequest
             'is_active' => ['sometimes', 'boolean'],
             'reseller_discount_percent' => ['sometimes', 'numeric', 'min:0', 'max:100'],
             'min_dp_percent' => ['sometimes', 'numeric', 'min:0', 'max:100'],
-            'settings' => ['nullable', 'array'],
+            'settings' => ['nullable', 'array:reseller_discount_percent'],
+            'settings.reseller_discount_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
             ...$this->prioritySurchargeRules(),
         ];
     }

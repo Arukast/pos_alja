@@ -135,6 +135,12 @@ class UserService
      */
     public function deleteUser(User $user, User $actor): void
     {
+        if ($actor->is($user)) {
+            throw ValidationException::withMessages([
+                'user' => 'Anda tidak dapat menghapus akun Anda sendiri dari Manajemen Pengguna. Gunakan menu Profil.',
+            ]);
+        }
+
         DB::transaction(function () use ($user, $actor) {
             $this->lastActiveOwnerGuard->ensureNotLastActiveOwner($user, 'user');
 

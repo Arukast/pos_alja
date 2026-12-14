@@ -933,7 +933,7 @@ class InvoiceApiTest extends TestCase
     {
         $this->branchOne->update([
             'code' => '---',
-            'settings' => ['reseller_discount_percent' => 10],
+            'reseller_discount_percent' => 10,
         ]);
 
         $fixture = $this->catalogFixture($this->branchOne);
