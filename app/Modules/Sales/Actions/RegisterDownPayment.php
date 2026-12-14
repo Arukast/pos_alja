@@ -50,9 +50,9 @@ final class RegisterDownPayment
             }
 
             if (! $locked->payments()->exists()) {
-                $rate = $locked->min_dp_override_percent !== null
+                $rate = round($locked->min_dp_override_percent !== null
                     ? (float) $locked->min_dp_override_percent
-                    : (float) ($locked->branch->min_dp_percent ?? 70.0);
+                    : $locked->defaultMinDpPercent(), 2);
                 $minimum = round((float) $locked->grand_total * ($rate / 100), 2);
 
                 if ($amount + 0.001 < $minimum) {

@@ -39,10 +39,9 @@ final class OverrideInvoiceDp
             }
 
             $percent = $data['min_dp_percent'] ?? null;
+            $percentAfter = $percent === null ? null : round((float) $percent, 2);
             $effectiveBefore = $locked->effectiveMinDpPercent();
-            $effectiveAfter = $percent === null
-                ? (float) ($locked->branch->min_dp_percent ?? 70.0)
-                : (float) $percent;
+            $effectiveAfter = $percentAfter ?? $locked->defaultMinDpPercent();
 
             if ($effectiveAfter > 0
                 && $orders->contains(static fn (Order $order): bool => $order->status !== 0)) {
@@ -55,7 +54,7 @@ final class OverrideInvoiceDp
                 ? null
                 : Decimal::money($locked->min_dp_override_percent);
 
-            $locked->min_dp_override_percent = $percent === null ? null : (float) $percent;
+            $locked->min_dp_override_percent = $percentAfter;
             $locked->min_dp_override_reason = $percent === null ? null : (string) ($data['reason'] ?? '');
             $locked->min_dp_override_by = $percent === null ? null : $actor->id;
             $locked->save();

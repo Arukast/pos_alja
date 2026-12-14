@@ -908,7 +908,7 @@ sequenceDiagram
     API->>R: OrderUpdated
 ```
 
-A fail with `waste_mode = none` returns the full net usage; `full` returns zero net stock and writes one waste row per net-used material; `partial` returns `net - ruined`. An unknown material or a quantity above the net usage returns 422 with no stock, ledger, or status change. The standalone `Catat Waste` action remains on status `0`, `1`, and `3`; the post-fail waste modal handoff and the `Belum ada bahan terbuang` badge are removed.
+A fail with `waste_mode = none` returns the full net usage; `full` returns zero net stock and writes one waste row per net-used material; `partial` returns `net - ruined`. An unknown material or a quantity above the net usage returns 422 with no stock, ledger, or status change. The standalone `Bahan Terbuang` action remains on status `0`, `1`, and `3`; the post-fail waste modal handoff and the `Belum ada bahan terbuang` badge are removed.
 
 ## 6. Production
 

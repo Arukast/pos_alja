@@ -217,7 +217,12 @@ export function CashierPickupPage({
                                     Tandai diambil
                                 </Button>
                             ) : eligibility.hint ? (
-                                <Badge tone="warning">{eligibility.hint}</Badge>
+                                <>
+                                    <Button size="sm" disabled>
+                                        Tandai diambil
+                                    </Button>
+                                    <Badge tone="warning">{eligibility.hint}</Badge>
+                                </>
                             ) : null}
                             <Link
                                 className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
@@ -266,6 +271,7 @@ export function CashierPickupPage({
                         </Button>
                         <Button
                             loading={pickup.isPending}
+                            disabled={!confirmEligibility?.allowed}
                             onClick={() => {
                                 if (!confirmTarget) {
                                     return;

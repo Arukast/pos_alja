@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Invoice, Order } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
@@ -13,6 +13,26 @@ import {
     isPickupInFuture,
     pickupEligibility,
 } from './CashierPickupPage';
+
+// AuthProvider owns the first two useState calls; then search, pickupStatus, confirmTarget, pickupAt, notice.
+const CONFIRM_TARGET = 4;
+
+let stateCall = 0;
+let stateOverrides: Record<number, unknown> = {};
+
+vi.mock('react', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react')>();
+
+    return {
+        ...actual,
+        useState: (initial: unknown) => {
+            const index = stateCall++;
+            const resolved = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+
+            return [index in stateOverrides ? stateOverrides[index] : resolved, vi.fn()];
+        },
+    };
+});
 
 const invoice = (overrides: Partial<Invoice>): Invoice => ({
     id: 'inv-1',
@@ -38,6 +58,9 @@ const invoice = (overrides: Partial<Invoice>): Invoice => ({
 });
 
 function renderPickedUp(picked: Invoice): string {
+    stateOverrides = {};
+    stateCall = 0;
+
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     queryClient.setQueryData(['cashier', 'pickup', 1, '', '', '', 1], {
         data: [picked],
@@ -82,7 +105,10 @@ const order = (overrides: Partial<Order>): Order => ({
     ...overrides,
 });
 
-function renderPending(pending: Invoice): string {
+function renderPending(pending: Invoice, overrides: Record<number, unknown> = {}): string {
+    stateOverrides = overrides;
+    stateCall = 0;
+
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     queryClient.setQueryData(['cashier', 'pickup', 0, '', '', '', 1], {
         data: [pending],
@@ -156,11 +182,11 @@ describe('CashierPickupPage pickup eligibility', () => {
         });
     });
 
-    it('renders a waiting badge instead of the pickup button while production is incomplete', () => {
+    it('renders a disabled pickup button next to the waiting badge while production is incomplete', () => {
         const html = renderPending(invoice({ pickup_status: 0, orders: [order({ status: 1 })] }));
 
         expect(html).toContain('Menunggu produksi selesai');
-        expect(html).not.toContain('Tandai diambil');
+        expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Tandai diambil<\/button>/);
     });
 
     it('renders the pickup button once every order is completed', () => {
@@ -168,5 +194,19 @@ describe('CashierPickupPage pickup eligibility', () => {
 
         expect(html).toContain('Tandai diambil');
         expect(html).not.toContain('Menunggu produksi selesai');
+        expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Tandai diambil<\/button>/);
+    });
+
+    it('guards the confirmation modal until the invoice is pickup-ready', () => {
+        const waiting = invoice({ pickup_status: 0, orders: [order({ status: 1 })] });
+        const blocked = renderPending(waiting, { [CONFIRM_TARGET]: waiting });
+
+        expect(blocked).toContain('Menunggu produksi selesai');
+        expect(blocked).toMatch(/<button[^>]*disabled=""[^>]*>Konfirmasi Diambil<\/button>/);
+
+        const ready = invoice({ pickup_status: 0, orders: [order({ status: 2 })] });
+        const allowed = renderPending(ready, { [CONFIRM_TARGET]: ready });
+
+        expect(allowed).not.toMatch(/<button[^>]*disabled=""[^>]*>Konfirmasi Diambil<\/button>/);
     });
 });

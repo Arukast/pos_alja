@@ -329,7 +329,45 @@ class ProductionDpGateApiTest extends TestCase
             ->getJson('/api/v1/dashboard?branch_id=all')
             ->assertOk()
             ->assertJsonPath('production.queued', 1)
-            ->assertJsonPath('order_count', 0);
+            ->assertJsonPath('order_count', 1);
+    }
+
+    public function test_zero_min_dp_unpaid_orders_stay_counted_across_production_statuses(): void
+    {
+        $this->branch->update(['min_dp_percent' => 0]);
+        $manager = $this->user('manager', $this->branch);
+        $invoice = $this->invoice(0, 'INV-ZERO-PROGRESS');
+
+        foreach ([0, 1, 2, 3] as $status) {
+            $this->order($invoice, $status);
+        }
+
+        $expected = [
+            'queued' => 1,
+            'processing' => 1,
+            'completed' => 1,
+            'failed' => 1,
+        ];
+
+        foreach ([$manager, $this->owner] as $actor) {
+            $this->actingAs($actor)
+                ->getJson('/api/v1/dashboard')
+                ->assertOk()
+                ->assertJsonPath('order_count', 4)
+                ->assertJsonPath('production', $expected);
+        }
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/dashboard?branch_id='.$this->branch->id)
+            ->assertOk()
+            ->assertJsonPath('order_count', 4)
+            ->assertJsonPath('production', $expected);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/dashboard?branch_id=all')
+            ->assertOk()
+            ->assertJsonPath('order_count', 4)
+            ->assertJsonPath('production', $expected);
     }
 
     private function invoice(int $status, ?string $number = null, ?Branch $branch = null): Invoice

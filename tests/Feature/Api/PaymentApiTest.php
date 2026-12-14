@@ -11,10 +11,12 @@ use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\User;
+use App\Modules\Sales\Actions\RegisterDownPayment;
 use App\Support\Decimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 use Tests\Traits\CreatesBranchesAndUsers;
 
@@ -726,6 +728,29 @@ class PaymentApiTest extends TestCase
                 'payment_method' => 'Cash',
             ])
             ->assertCreated();
+    }
+
+    public function test_branchless_invoice_first_down_payment_uses_the_default_seventy_percent_floor(): void
+    {
+        $invoice = $this->invoice($this->branchOne, $this->invoice->customer, 'INV-NO-BRANCH');
+        $invoice->branch()->dissociate();
+        $invoice->save();
+
+        try {
+            app(RegisterDownPayment::class)->execute(
+                $invoice,
+                ['amount' => 69999, 'payment_method' => 'Cash'],
+                $this->cashier,
+            );
+            $this->fail('Expected the default floor to reject the payment.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(
+                'DP pertama minimal 70% dari total pesanan.',
+                $exception->errors()['amount'][0] ?? null,
+            );
+        }
+
+        $this->assertDatabaseMissing('payments', ['invoice_id' => $invoice->id]);
     }
 
     public function test_settlement_requires_cash_received(): void

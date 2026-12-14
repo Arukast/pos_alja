@@ -101,6 +101,14 @@ class Invoice extends Model
             return (float) $this->min_dp_override_percent;
         }
 
+        return $this->defaultMinDpPercent();
+    }
+
+    /**
+     * The branch rate used when no override applies, defaulting to 70 percent.
+     */
+    public function defaultMinDpPercent(): float
+    {
         $branch = $this->branch;
 
         return $branch !== null ? (float) ($branch->min_dp_percent ?? 70.0) : 70.0;

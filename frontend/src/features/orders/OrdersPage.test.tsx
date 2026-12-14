@@ -169,6 +169,26 @@ describe('OrdersPage DP override action', () => {
             )
         ).not.toContain('>Atur Minimal DP<');
     });
+
+    it('shows the effective minimum DP and the override reason in the detail modal', () => {
+        const html = renderOrdersPage(
+            invoice({ effective_min_dp_percent: '50.00', min_dp_override_reason: 'Kesepakatan khusus' }),
+            'inv-1'
+        );
+
+        expect(html).toContain('>Minimal DP</dt>');
+        expect(html).toContain('50%');
+        expect(html).toContain('Alasan: Kesepakatan khusus');
+    });
+
+    it('offers Atur Minimal DP from the detail modal only for an eligible invoice', () => {
+        const detail = (current: Invoice) =>
+            /Detail INV-001[\s\S]*$/.exec(renderOrdersPage(current, 'inv-1'))?.[0] ?? '';
+
+        expect(detail(invoice())).toContain('>Atur Minimal DP<');
+        expect(detail(invoice({ status: 1 }))).not.toContain('>Atur Minimal DP<');
+        expect(detail(invoice({ status: 2 }))).not.toContain('>Atur Minimal DP<');
+    });
 });
 
 describe('OrdersPage discount action', () => {

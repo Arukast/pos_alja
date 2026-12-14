@@ -117,7 +117,7 @@ export function DpOverrideDialog({
 
                 <Textarea
                     label="Alasan"
-                    required
+                    required={trimmedPercent !== ''}
                     maxLength={MAX_REASON}
                     hint="3-255 karakter. Alasan disimpan di riwayat audit."
                     value={reason}
