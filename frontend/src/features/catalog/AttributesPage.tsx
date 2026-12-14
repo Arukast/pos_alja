@@ -374,6 +374,7 @@ export function AttributesPage({
 
     const invalidateAttributeData = async () => {
         await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['attributes'] }),
             queryClient.invalidateQueries({ queryKey: ['attribute-types'] }),
             queryClient.invalidateQueries({ queryKey: ['quote-options'] }),
             queryClient.invalidateQueries({ queryKey: ['owner', 'attributes'] }),

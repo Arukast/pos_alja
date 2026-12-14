@@ -83,6 +83,7 @@ export function CategoriesPage({
     const invalidate = () => {
         void queryClient.invalidateQueries({ queryKey });
         void queryClient.invalidateQueries({ queryKey: ['categories'] });
+        void queryClient.invalidateQueries({ queryKey: ['quote-options'] });
         void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     };
 

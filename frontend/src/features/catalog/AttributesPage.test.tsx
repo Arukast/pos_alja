@@ -366,6 +366,47 @@ describe('AttributesPage pricing units and usage', () => {
     });
 });
 
+describe('AttributesPage invalidation', () => {
+    it('test_attribute_create_and_update_invalidate_the_attributes_prefix', async () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
+
+        client.setQueryData(['materials', 'all-options'], [
+            { id: 'm-1', name: 'Mata Ayam', unit: 'pcs' },
+        ]);
+        client.setQueryData(['attribute-types'], { data: [] });
+        client.setQueryData(['owner', 'attributes'], { data: [] });
+
+        renderToStaticMarkup(
+            <QueryClientProvider client={client}>
+                <AttributesPage eyebrow="Administrasi" queryKeyPrefix="owner" />
+            </QueryClientProvider>
+        );
+
+        const values: FormValues = {
+            name: 'Laminating Glossy',
+            type: 'finishing',
+            branch_id: 'b1',
+            material_id: 'm-1',
+            pricing_unit: 'per_m2',
+            material_usage_per_unit: '0.0200',
+            price: 3000,
+            cost: 1500,
+            is_active: true,
+        };
+
+        await (crudProps.create as (values: FormValues) => Promise<unknown>)(values);
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['attributes'] });
+
+        invalidateSpy.mockClear();
+        await (crudProps.update as (id: string, values: FormValues) => Promise<unknown>)(
+            'a1',
+            values
+        );
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['attributes'] });
+    });
+});
+
 describe('AttributesPage sorting', () => {
     it('pins column sort keys to the backend allow-lists', () => {
         expect(attributeColumns([]).map((column) => column.sortKey ?? null)).toEqual([

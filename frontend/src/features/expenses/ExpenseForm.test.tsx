@@ -1,7 +1,36 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+type ExpenseMutation = {
+    mutationFn: () => Promise<unknown>;
+    onSuccess: (response: { expense: unknown }) => void;
+};
+
+const { invalidateQueries, mutationState } = vi.hoisted(() => ({
+    invalidateQueries: vi.fn(),
+    mutationState: { config: null as ExpenseMutation | null },
+}));
+
+vi.mock('@tanstack/react-query', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@tanstack/react-query')>();
+
+    return {
+        ...actual,
+        useQueryClient: () => ({ invalidateQueries }),
+        useMutation: (config: ExpenseMutation) => {
+            mutationState.config = config;
+
+            return {
+                mutate: () => config.mutationFn(),
+                isPending: false,
+                isError: false,
+                error: null,
+            };
+        },
+    };
+});
 
 import {
     EXPENSE_CATEGORIES,
@@ -108,5 +137,19 @@ describe('ExpenseForm categories', () => {
         expect(withBranches).toContain('Cabang Utama');
         expect(withBranches).toContain('Cabang Dua');
         expect(withoutBranches).not.toContain('Cabang Utama');
+    });
+
+    it('invalidates the net profit report after expense create', () => {
+        invalidateQueries.mockClear();
+        renderForm(
+            <ExpenseForm
+                categories={EXPENSE_CATEGORIES}
+                paymentMethods={EXPENSE_PAYMENT_METHODS}
+            />
+        );
+
+        mutationState.config?.onSuccess({ expense: {} });
+
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['report', 'net-profit'] });
     });
 });
