@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { Quote, QuoteOptions } from '../../api/queries';
+import { api, type Quote, type QuoteOptions } from '../../api/queries';
 import type { Attribute, AttributeType, Customer, Product } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
 import {
@@ -19,6 +19,7 @@ import {
     invoiceItemRequestBody,
     isValidDimension,
     normalizeAttributeCount,
+    priorityFeeEstimate,
     quoteRequestBody,
     sameQuoteRequest,
     type CartLine,
@@ -99,9 +100,10 @@ const CUSTOMER_SEARCH = 3;
 const ITEM = 5;
 const ITEM_ERROR = 6;
 const CART = 7;
-const PRODUCT_CATEGORY = 12;
-const CUSTOMER_MODAL_OPEN = 13;
-const DIMENSION_UNIT = 14;
+const PRIORITY = 10;
+const PRODUCT_CATEGORY = 13;
+const CUSTOMER_MODAL_OPEN = 14;
+const DIMENSION_UNIT = 15;
 
 let stateCall = 0;
 let stateOverrides: Record<number, unknown> = {};
@@ -205,6 +207,14 @@ const optionsWithCategories: QuoteOptions = {
     ],
 };
 
+const optionsWithPrioritySurcharges: QuoteOptions = {
+    ...optionsWithCategories,
+    priority_surcharges: {
+        high: { type: 'percent', value: '10.00' },
+        urgent: { type: 'flat', value: '25000.00' },
+    },
+};
+
 const attributeTypes: AttributeType[] = [
     { id: 'type-finishing', name: 'Finishing', slug: 'finishing', sort_order: 1, is_active: true },
     { id: 'type-potong', name: 'Potong', slug: 'potong', sort_order: 2, is_active: true },
@@ -248,7 +258,6 @@ const cartLine: CartLine = {
     width: 0,
     length: 0,
     quantity: 2,
-    priority: 1,
     design_mode: 'design_service',
     design_fee: 0,
 };
@@ -403,7 +412,6 @@ describe('DesignerNewOrderPage attribute counts', () => {
                 length: 1,
                 file_name: '',
                 notes: '',
-                priority: 1,
                 design_mode: 'design_service',
                 design_fee: 0,
             },
@@ -437,23 +445,93 @@ describe('DesignerNewOrderPage attribute counts', () => {
             width: 0,
             length: 0,
             quantity: 2,
-            priority: 3,
             design_mode: 'design_service',
             design_fee: 0,
         });
 
         expect(body.attribute_quantities).toEqual({ 'attr-1': 4 });
-        expect(body.priority).toBe(3);
+        expect(body).not.toHaveProperty('priority');
     });
 
-    it('renders a Prioritas select with the three levels and defaults to 1', () => {
-        const html = renderNewOrderPage();
+    it('renders one invoice-level Prioritas select with the three levels and defaults to 1', () => {
+        const html = renderNewOrderPage({}, optionsWithPrioritySurcharges);
 
         expect(html).toContain('>Prioritas<');
         expect(html).toMatch(/<option value="1" selected="">1 Normal<\/option>/);
-        expect(html).toMatch(/<option value="3">3 Urgent<\/option>/);
+        expect(html).toMatch(/<option value="2">2 Tinggi \(\+10%\)<\/option>/);
+        expect(html).toMatch(/<option value="3">3 Urgent \(\+Rp 25\.000\)<\/option>/);
         expect(html).not.toContain('<option value="0">');
         expect(html).not.toContain('<option value="4">');
+        expect(selectProps.filter((props) => props.label === 'Prioritas')).toHaveLength(1);
+    });
+});
+
+describe('DesignerNewOrderPage invoice priority', () => {
+    it('sends the invoice-level priority and no per-item priority', async () => {
+        const createInvoice = vi
+            .spyOn(api, 'createInvoice')
+            .mockResolvedValue({ invoice: { invoice_number: 'INV-1' } } as never);
+
+        renderNewOrderPage(
+            { [CUSTOMER]: createdCustomer, [CART]: [cartLine] },
+            optionsWithPrioritySurcharges
+        );
+        captureStateWrites = true;
+        changeSelect('Prioritas', '3');
+        captureStateWrites = false;
+
+        expect(stateWrites).toContainEqual([PRIORITY, 3]);
+
+        reRenderWithWrites(
+            { [CUSTOMER]: createdCustomer, [CART]: [cartLine] },
+            optionsWithPrioritySurcharges
+        );
+        await mutations.at(-1)?.mutationFn();
+
+        expect(createInvoice).toHaveBeenCalledWith(expect.objectContaining({ priority: 3 }));
+        const payload = createInvoice.mock.calls[0][0] as { items: Array<Record<string, unknown>> };
+
+        expect(payload.items[0]).not.toHaveProperty('priority');
+    });
+
+    it('shows surcharge hints only when the configured fee is positive', () => {
+        const withFees = renderNewOrderPage({}, optionsWithPrioritySurcharges);
+        const withoutFees = renderNewOrderPage();
+
+        expect(withFees).toContain('2 Tinggi (+10%)');
+        expect(withFees).toContain('3 Urgent (+Rp 25.000)');
+        expect(withoutFees).toContain('2 Tinggi');
+        expect(withoutFees).not.toContain('2 Tinggi (+');
+    });
+
+    it('estimates the fee from the subtotal for percent and from the configured value for flat', () => {
+        const surcharges = optionsWithPrioritySurcharges.priority_surcharges;
+
+        expect(priorityFeeEstimate(20000, 1, surcharges)).toBe(0);
+        expect(priorityFeeEstimate(20000, 2, surcharges)).toBe(2000);
+        expect(priorityFeeEstimate(20000, 3, surcharges)).toBe(25000);
+        expect(priorityFeeEstimate(20000, 2, options.priority_surcharges)).toBe(0);
+    });
+
+    it('renders the estimated Biaya prioritas line between Subtotal and Total', () => {
+        const html = renderNewOrderPage(
+            { [CART]: [cartLine], [PRIORITY]: 2 },
+            optionsWithPrioritySurcharges
+        );
+
+        expect(html).toContain('Biaya prioritas');
+        expect(html).toContain('Rp 2.000');
+        expect(html.lastIndexOf('Subtotal')).toBeLessThan(html.indexOf('Biaya prioritas'));
+        expect(html.indexOf('Biaya prioritas')).toBeLessThan(html.lastIndexOf('Total'));
+    });
+
+    it('omits the Biaya prioritas line for normal priority', () => {
+        const html = renderNewOrderPage(
+            { [CART]: [cartLine], [PRIORITY]: 1 },
+            optionsWithPrioritySurcharges
+        );
+
+        expect(html).not.toContain('Biaya prioritas');
     });
 });
 
@@ -494,7 +572,6 @@ describe('DesignerNewOrderPage product category filter', () => {
             selected_attributes: ['attr-1'],
             attribute_quantities: { 'attr-1': 4 },
             quantity: 7,
-            priority: 3,
             file_name: 'desain.cdr',
             notes: 'catatan',
         };
@@ -511,7 +588,6 @@ describe('DesignerNewOrderPage product category filter', () => {
             selected_attributes: [],
             attribute_quantities: {},
             quantity: 7,
-            priority: 3,
             file_name: 'desain.cdr',
             notes: 'catatan',
         });
@@ -613,7 +689,6 @@ describe('DesignerNewOrderPage category payload isolation', () => {
             selected_attributes: ['attr-1'],
             attribute_quantities: { 'attr-1': 4 },
             quantity: 7,
-            priority: 3,
             file_name: 'desain.cdr',
             notes: 'catatan',
         };
