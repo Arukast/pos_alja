@@ -61,6 +61,10 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::patch('/users/{user}/status', [UserController::class, 'status']);
         Route::delete('/users/{user}', [UserController::class, 'destroy']);
         Route::post('/users/{user}/restore', [UserController::class, 'restore']);
+        Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])
+            ->middleware('throttle:sensitive');
+        Route::post('/users/{user}/revoke-sessions', [UserController::class, 'revokeSessions'])
+            ->middleware('throttle:sensitive');
 
         Route::get('/categories', [CategoryController::class, 'index']);
         Route::get('/attribute-types', [AttributeTypeController::class, 'index']);

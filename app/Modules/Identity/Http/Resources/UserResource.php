@@ -7,6 +7,7 @@ namespace App\Modules\Identity\Http\Resources;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Carbon;
 
 /** @mixin User */
 final class UserResource extends JsonResource
@@ -24,6 +25,10 @@ final class UserResource extends JsonResource
             'email_verified_at' => $this->email_verified_at,
             'role' => $this->role,
             'is_active' => $this->is_active,
+            'must_change_password' => (bool) $this->must_change_password,
+            'last_login_at' => $this->last_login_at !== null
+                ? Carbon::parse($this->last_login_at)->toIso8601String()
+                : null,
             'phone' => $this->phone,
             'address' => $this->address,
             'branch' => $this->branch ? [

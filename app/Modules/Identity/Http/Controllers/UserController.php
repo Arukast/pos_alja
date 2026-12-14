@@ -6,6 +6,7 @@ namespace App\Modules\Identity\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Modules\Identity\Http\Requests\ResetUserPasswordRequest;
 use App\Modules\Identity\Http\Requests\StoreUserRequest;
 use App\Modules\Identity\Http\Requests\UpdateUserRequest;
 use App\Modules\Identity\Http\Resources\UserResource;
@@ -111,6 +112,46 @@ final class UserController extends Controller
 
         return response()->json([
             'user' => new UserResource($updated->loadMissing('branch')),
+        ]);
+    }
+
+    public function resetPassword(
+        ResetUserPasswordRequest $request,
+        User $user,
+        UserService $service
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $updated = $service->resetPassword(
+            $user,
+            (string) $request->validated('password'),
+            $actor
+        );
+
+        return response()->json([
+            'message' => 'Kata sandi pengguna berhasil direset.',
+            'user' => new UserResource($updated->loadMissing('branch')),
+        ]);
+    }
+
+    public function revokeSessions(User $user, UserService $service): JsonResponse
+    {
+        Gate::authorize('revokeSessions', $user);
+
+        $actor = request()->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $service->revokeSessions($user, $actor);
+
+        return response()->json([
+            'message' => 'Semua sesi pengguna telah diakhiri.',
         ]);
     }
 
