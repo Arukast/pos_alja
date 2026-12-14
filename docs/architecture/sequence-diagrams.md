@@ -182,13 +182,13 @@ sequenceDiagram
         Policy-->>API: Deny
         API-->>SPA: 403
     else Allowed
-        API->>DB: BEGIN, validate (nested tiers, dotted 422 keys), write catalog row or is_active flag, sync tiers (delete omitted, update retained, insert new), audit product writes including tiers, COMMIT
+        API->>DB: BEGIN, validate (nested tiers, dotted 422 keys), write catalog row or is_active flag, sync tiers on PUT (omitted key preserves rows, empty array clears; delete omitted ids, update retained, insert new), audit product writes including tiers, COMMIT
         API-->>SPA: Resource
         API->>R: OrderUpdated
     end
 ```
 
-Categories, products, and attributes are retired with `is_active`; category and attribute delete routes return 404. Managers can manage only own-branch attributes and edit only their own branch's minimum stock; attributes are branch-scoped and there are no global rows. Product quantity tiers are global, unique per `(product_id, min_qty)`, Owner-written and Manager-read; the pricing matrix and category tiers are gone, and all prices compute from material and attribute rows plus the tier and reseller discounts. Tiers are now edited inside the product modal; on PUT an absent or empty `tiers` array clears all rows, and the standalone tier pages are gone in favour of redirects to the products pages (the tier REST endpoints remain).
+Categories, products, and attributes are retired with `is_active`; category and attribute delete routes return 404. Managers can manage only own-branch attributes and edit only their own branch's minimum stock; attributes are branch-scoped and there are no global rows. Product quantity tiers have no branch column and are unique per `(product_id, min_qty)`: a Manager reads and writes own-branch tiers (inline product tiers and standalone `/api/v1/product-quantity-discounts`), Owner writes any branch, and product delete, restore, and all copy actions remain Owner-only; the pricing matrix and category tiers are gone, and all prices compute from material and attribute rows plus the tier and reseller discounts. Tiers are edited inside the product modal and through the standalone tier REST endpoints; on `PUT /products/{id}` an omitted `tiers` key preserves existing rows and only an explicit `tiers: []` clears all rows (retained ids update, omitted ids delete, id-less rows insert). The standalone tier pages are gone in favour of redirects to the products pages.
 
 ### 2.3 Product Compatibility Write And Read
 
@@ -207,10 +207,10 @@ sequenceDiagram
     A->>SPA: Edit product flags, allowed types, compatible attributes, materials, and inline quantity tiers
     SPA->>API: POST/PUT /api/v1/products with tiers[]
     API->>Policy: Authorize manageProducts
-    alt Not owner
+    alt Not allowed (cashier, designer, production, branchless manager, or cross-branch manager)
         Policy-->>API: Deny
         API-->>SPA: 403
-    else Owner
+    else Owner or own-branch Manager
         API->>API: Validate new type IDs active and new attributes active, in an active allowed type
         Note over API: IDs already mapped to the product remain valid when inactive; uses_attributes=false keeps the pivots
         API->>DB: BEGIN, update product, sync material_product, attribute_type_product, attribute_product and quantityDiscounts (delete before update/insert), PUT records audit before/after including tiers (POST create records a flat snapshot with tiers), COMMIT
@@ -219,10 +219,11 @@ sequenceDiagram
         Note over SPA: Product create/update also invalidates ['quote-options']
     end
 
-    M->>SPA: Open read-only /manager/products and click Lihat
-    SPA->>API: GET /api/v1/products
-    API->>DB: Eager-load category, materials, attributeTypes, compatibleAttributes.typeInfo, quantityDiscounts
-    API-->>SPA: Semua bahan/Semua tipe/Semua atribut or names from the resource arrays, plus tiers; every modal field disabled
+    M->>SPA: Open /manager/products and create or edit an own-branch product with inline tiers in the normal modal
+    SPA->>API: GET /api/v1/products, then POST/PUT /api/v1/products with tiers[] (or POST/PUT/DELETE /api/v1/product-quantity-discounts)
+    API->>Policy: Authorize CatalogPolicy::manageProducts or manageProductQuantityDiscounts for the own branch
+    API->>DB: Eager-load category, materials, attributeTypes, compatibleAttributes.typeInfo, quantityDiscounts; save the product, pivots, and tiers in a transaction
+    API-->>SPA: ProductResource with editable fields, ID arrays, name arrays, and tiers (Owner/Manager/Designer only); modal fields enabled for the own branch
 
     D->>SPA: Open designer quote options
     SPA->>API: GET /api/v1/quotes/options
