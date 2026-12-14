@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Support\Decimal;
 use App\Support\MaterialPricing;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -22,7 +23,22 @@ class InventoryService
 {
     private const MAX_STOCK = 99999999.99;
 
-    private const MOVEMENT_TYPES = ['initial', 'purchase', 'usage', 'usage_reversal', 'waste', 'adjustment', 'restock'];
+    /** @var list<string> */
+    public const MOVEMENT_TYPES = [
+        'initial',
+        'purchase',
+        'usage',
+        'usage_reversal',
+        'waste',
+        'adjustment',
+        'restock',
+        'purchase_void',
+        'purchase_return',
+        'transfer_out',
+        'transfer_in',
+        'transfer_reversal',
+        'opname',
+    ];
 
     /**
      * Create a global material catalog entry.
@@ -101,6 +117,35 @@ class InventoryService
     }
 
     /**
+     * Ensure stock rows exist for every material and return them locked in ascending material_id order.
+     *
+     * Callers must hold a transaction; this method never opens its own.
+     *
+     * @param  array<int, string>  $materialIds
+     * @return Collection<string, MaterialBranchStock>
+     */
+    public function lockStockRows(string $branchId, array $materialIds): Collection
+    {
+        $ids = array_values(array_unique(array_map(
+            static fn (mixed $materialId): string => (string) $materialId,
+            $materialIds
+        )));
+        sort($ids, SORT_STRING);
+
+        foreach ($ids as $materialId) {
+            $this->ensureStockRow($materialId, $branchId);
+        }
+
+        return MaterialBranchStock::query()
+            ->where('branch_id', $branchId)
+            ->whereIn('material_id', $ids)
+            ->orderBy('material_id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('material_id');
+    }
+
+    /**
      * Apply one stock movement and write its ledger row.
      *
      * Callers must hold a transaction; this method never opens its own.
@@ -151,7 +196,7 @@ class InventoryService
             } else {
                 $wastedStock = $magnitude;
             }
-        } elseif ($type === 'adjustment') {
+        } elseif ($type === 'adjustment' || $type === 'opname') {
             $newStock = round($absolute ? $quantity : $oldStock + $quantity, 2);
 
             if ($newStock < 0 || $newStock > self::MAX_STOCK) {
@@ -167,6 +212,21 @@ class InventoryService
             } else {
                 $usedStock = abs($delta);
             }
+        } elseif (in_array($type, ['purchase_void', 'purchase_return', 'transfer_out'], true)) {
+            if ($oldStock < $magnitude) {
+                $message = match ($type) {
+                    'purchase_void' => 'Stok cabang tidak mencukupi untuk membatalkan pembelian ini.',
+                    'purchase_return' => 'Stok cabang tidak mencukupi untuk retur bahan ini.',
+                    default => 'Stok cabang asal tidak mencukupi untuk mutasi ini.',
+                };
+
+                throw ValidationException::withMessages([
+                    'quantity' => $message,
+                ]);
+            }
+
+            $newStock = round($oldStock - $magnitude, 2);
+            $usedStock = $magnitude;
         } else {
             $addedStock = $magnitude;
             $newStock = round($oldStock + $addedStock, 2);

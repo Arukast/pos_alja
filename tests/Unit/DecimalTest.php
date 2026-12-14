@@ -25,6 +25,27 @@ class DecimalTest extends TestCase
         $this->assertSame('-3.50', Decimal::add('-5.50', '2.00'));
     }
 
+    public function test_subtract_returns_difference_in_cents(): void
+    {
+        $this->assertSame('6.75', Decimal::subtract('10.00', '3.25'));
+        $this->assertSame('-6.75', Decimal::subtract('3.25', '10.00'));
+        $this->assertSame('0.00', Decimal::subtract('5.00', '5.00'));
+    }
+
+    public function test_max_returns_larger_amount(): void
+    {
+        $this->assertSame('12.00', Decimal::max('5.00', '12.00'));
+        $this->assertSame('5.00', Decimal::max('5.00', '3.00'));
+        $this->assertSame('5.00', Decimal::max('5.00', '5.00'));
+    }
+
+    public function test_compare_returns_signed_cents_ordering(): void
+    {
+        $this->assertSame(-1, Decimal::compare('5.00', '12.50'));
+        $this->assertSame(0, Decimal::compare('5.00', '5.00'));
+        $this->assertSame(1, Decimal::compare('12.50', '5.00'));
+    }
+
     public function test_more_than_two_decimals_is_rejected(): void
     {
         $this->expectException(InvalidArgumentException::class);

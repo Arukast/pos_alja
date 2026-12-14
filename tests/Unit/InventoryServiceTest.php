@@ -11,6 +11,7 @@ use App\Models\ProductCategory;
 use App\Models\StockLedger;
 use App\Models\User;
 use App\Services\InventoryService;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -557,6 +558,223 @@ class InventoryServiceTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         $this->inventoryService->applyMovement($material->id, $this->branchId, 'transfer', 1.0);
+    }
+
+    public function test_purchase_void_purchase_return_and_transfer_out_deduct_to_used_stock_and_require_sufficient_stock(): void
+    {
+        $cases = [
+            'purchase_void' => 'Stok cabang tidak mencukupi untuk membatalkan pembelian ini.',
+            'purchase_return' => 'Stok cabang tidak mencukupi untuk retur bahan ini.',
+            'transfer_out' => 'Stok cabang asal tidak mencukupi untuk mutasi ini.',
+        ];
+
+        foreach ($cases as $type => $message) {
+            $material = $this->material("Deduct {$type}");
+            $this->seedStock($material, 5.0);
+
+            $result = $this->inventoryService->applyMovement($material->id, $this->branchId, $type, 2.0);
+
+            $this->assertSame(3.0, $result['new_stock']);
+            $this->assertSame(3.0, (float) $this->stockRow($material)->current_stock);
+            $this->assertDatabaseHas('stock_ledgers', [
+                'material_id' => $material->id,
+                'type' => $type,
+                'initial_stock' => 5,
+                'added_stock' => 0,
+                'used_stock' => 2,
+                'wasted_stock' => 0,
+                'remaining_stock' => 3,
+            ]);
+        }
+
+        foreach ($cases as $type => $message) {
+            $material = $this->material("Insufficient {$type}");
+            $this->seedStock($material, 1.0);
+
+            try {
+                $this->inventoryService->applyMovement($material->id, $this->branchId, $type, 2.0);
+                $this->fail("Insufficient stock was accepted for {$type}.");
+            } catch (ValidationException $e) {
+                $this->assertSame([$message], $e->errors()['quantity'] ?? null);
+            }
+
+            $this->assertSame(1.0, (float) $this->stockRow($material)->current_stock);
+            $this->assertSame(0, StockLedger::where('material_id', $material->id)->count());
+        }
+    }
+
+    public function test_transfer_in_and_transfer_reversal_add_to_added_stock_and_enforce_ceiling(): void
+    {
+        foreach (['transfer_in', 'transfer_reversal'] as $type) {
+            $material = $this->material("Inbound {$type}");
+            $this->seedStock($material, 10.0);
+
+            $result = $this->inventoryService->applyMovement($material->id, $this->branchId, $type, 2.5);
+
+            $this->assertSame(12.5, $result['new_stock']);
+            $this->assertSame(12.5, (float) $this->stockRow($material)->current_stock);
+            $this->assertDatabaseHas('stock_ledgers', [
+                'material_id' => $material->id,
+                'type' => $type,
+                'initial_stock' => 10,
+                'added_stock' => 2.5,
+                'used_stock' => 0,
+                'wasted_stock' => 0,
+                'remaining_stock' => 12.5,
+            ]);
+        }
+
+        foreach (['transfer_in', 'transfer_reversal'] as $type) {
+            $material = $this->material("Ceiling {$type}");
+            $this->seedStock($material, 10.0);
+
+            try {
+                $this->inventoryService->applyMovement($material->id, $this->branchId, $type, 100000000.0);
+                $this->fail("Over-ceiling stock was accepted for {$type}.");
+            } catch (ValidationException $e) {
+                $this->assertArrayHasKey('quantity', $e->errors());
+            }
+
+            $this->assertSame(10.0, (float) $this->stockRow($material)->current_stock);
+            $this->assertSame(0, StockLedger::where('material_id', $material->id)->count());
+        }
+    }
+
+    public function test_opname_movement_sets_absolute_stock_and_splits_signed_delta(): void
+    {
+        $decrease = $this->material('Opname Turun');
+        $this->seedStock($decrease, 10.0);
+
+        $result = $this->inventoryService->applyMovement(
+            $decrease->id,
+            $this->branchId,
+            'opname',
+            7.0,
+            reason: 'Stok opname',
+            absolute: true,
+        );
+
+        $this->assertSame(7.0, $result['new_stock']);
+        $this->assertSame(7.0, (float) $this->stockRow($decrease)->current_stock);
+        $this->assertDatabaseHas('stock_ledgers', [
+            'material_id' => $decrease->id,
+            'type' => 'opname',
+            'reason' => 'Stok opname',
+            'initial_stock' => 10,
+            'added_stock' => 0,
+            'used_stock' => 3,
+            'remaining_stock' => 7,
+        ]);
+
+        $increase = $this->material('Opname Naik');
+        $this->seedStock($increase, 7.0);
+
+        $this->inventoryService->applyMovement(
+            $increase->id,
+            $this->branchId,
+            'opname',
+            10.0,
+            absolute: true,
+        );
+
+        $this->assertSame(10.0, (float) $this->stockRow($increase)->current_stock);
+        $this->assertDatabaseHas('stock_ledgers', [
+            'material_id' => $increase->id,
+            'type' => 'opname',
+            'initial_stock' => 7,
+            'added_stock' => 3,
+            'used_stock' => 0,
+            'remaining_stock' => 10,
+        ]);
+
+        $delta = $this->material('Opname Delta');
+        $this->seedStock($delta, 10.0);
+
+        $this->inventoryService->applyMovement($delta->id, $this->branchId, 'opname', -4.0);
+        $this->inventoryService->applyMovement($delta->id, $this->branchId, 'opname', 3.0);
+
+        $this->assertSame(9.0, (float) $this->stockRow($delta)->current_stock);
+        $this->assertDatabaseHas('stock_ledgers', [
+            'material_id' => $delta->id,
+            'type' => 'opname',
+            'initial_stock' => 10,
+            'added_stock' => 0,
+            'used_stock' => 4,
+            'remaining_stock' => 6,
+        ]);
+        $this->assertDatabaseHas('stock_ledgers', [
+            'material_id' => $delta->id,
+            'type' => 'opname',
+            'initial_stock' => 6,
+            'added_stock' => 3,
+            'used_stock' => 0,
+            'remaining_stock' => 9,
+        ]);
+
+        foreach ([
+            ['quantity' => -1.0, 'key' => 'new_quantity', 'absolute' => true],
+            ['quantity' => 100000000.0, 'key' => 'new_quantity', 'absolute' => true],
+            ['quantity' => -3.0, 'key' => 'delta', 'absolute' => false],
+            ['quantity' => 100000000.0, 'key' => 'delta', 'absolute' => false],
+        ] as $index => $case) {
+            $material = $this->material("Opname Invalid {$index}");
+            $this->seedStock($material, 2.0);
+
+            try {
+                $this->inventoryService->applyMovement(
+                    $material->id,
+                    $this->branchId,
+                    'opname',
+                    $case['quantity'],
+                    absolute: $case['absolute'],
+                );
+                $this->fail('Invalid opname target was accepted.');
+            } catch (ValidationException $e) {
+                $this->assertArrayHasKey($case['key'], $e->errors());
+            }
+
+            $this->assertSame(2.0, (float) $this->stockRow($material)->current_stock);
+            $this->assertSame(0, StockLedger::where('material_id', $material->id)->count());
+        }
+    }
+
+    public function test_lock_stock_rows_creates_missing_rows_in_sorted_material_id_order(): void
+    {
+        $lowerId = '00000000-0000-4000-8000-00000000000a';
+        $higherId = '00000000-0000-4000-8000-00000000000b';
+
+        $higher = new Material([
+            'name' => 'Higher Material',
+            'product_category_id' => $this->category->id,
+            'type' => 'roll',
+        ]);
+        $higher->id = $higherId;
+        $higher->save();
+
+        $lower = new Material([
+            'name' => 'Lower Material',
+            'product_category_id' => $this->category->id,
+            'type' => 'roll',
+        ]);
+        $lower->id = $lowerId;
+        $lower->save();
+
+        MaterialBranchStock::create([
+            'material_id' => $lower->id,
+            'branch_id' => $this->branchId,
+            'current_stock' => 4.0,
+            'min_stock' => 2.0,
+        ]);
+
+        $rows = $this->inventoryService->lockStockRows($this->branchId, [$higher->id, $lower->id, $higher->id]);
+
+        $this->assertInstanceOf(EloquentCollection::class, $rows);
+        $this->assertSame([$lower->id, $higher->id], $rows->keys()->all());
+        $this->assertSame(4.0, (float) $rows[$lower->id]->current_stock);
+        $this->assertSame(2.0, (float) $rows[$lower->id]->min_stock);
+        $this->assertSame(0.0, (float) $rows[$higher->id]->current_stock);
+        $this->assertSame(0.0, (float) $rows[$higher->id]->min_stock);
+        $this->assertSame(2, MaterialBranchStock::where('branch_id', $this->branchId)->count());
     }
 
     private function material(string $name = 'Sticker Vinyl'): Material
