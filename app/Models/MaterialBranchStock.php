@@ -18,7 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $price
  * @property string|null $cost
  * @property-read Material $material
- * @property-read Branch $branch
+ * @property-read Branch|null $branch
  */
 class MaterialBranchStock extends Model
 {
@@ -58,6 +58,6 @@ class MaterialBranchStock extends Model
      */
     public function branch(): BelongsTo
     {
-        return $this->belongsTo(Branch::class);
+        return $this->belongsTo(Branch::class)->withTrashed();
     }
 }

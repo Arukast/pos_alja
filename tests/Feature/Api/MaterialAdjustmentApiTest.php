@@ -78,6 +78,24 @@ class MaterialAdjustmentApiTest extends TestCase
         $this->stock($this->materialA, $this->branchOne, 10, 2);
     }
 
+    public function test_stock_ledger_list_resolves_soft_deleted_material_user_and_branch(): void
+    {
+        $this->actingAs($this->manager)
+            ->postJson($this->url($this->materialA), $this->payload(['new_quantity' => 7]))
+            ->assertOk();
+
+        $this->materialA->delete();
+        $this->manager->delete();
+        $this->branchOne->delete();
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/stock-ledgers')
+            ->assertOk()
+            ->assertJsonPath('data.0.material.name', 'Material A')
+            ->assertJsonPath('data.0.user.name', $this->manager->name)
+            ->assertJsonPath('data.0.branch.name', 'Branch One');
+    }
+
     public function test_guest_cannot_adjust_stock(): void
     {
         $this->postJson($this->url($this->materialA), $this->payload())

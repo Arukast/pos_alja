@@ -65,6 +65,21 @@ class MaterialRetirementApiTest extends TestCase
         $this->assertDatabaseHas('material_branch_stock', ['id' => $stock->id, 'is_active' => true]);
     }
 
+    public function test_material_list_survives_a_soft_deleted_branch_with_stock(): void
+    {
+        $material = $this->material();
+        $stock = $this->stock($material, $this->branchOne);
+
+        $this->branchOne->delete();
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/materials?branch_id=all')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $material->id)
+            ->assertJsonPath('data.0.stocks.0.branch_id', $stock->branch_id)
+            ->assertJsonPath('data.0.stocks.0.branch_name', null);
+    }
+
     public function test_material_list_exposes_global_and_branch_active_flags(): void
     {
         $material = $this->material();

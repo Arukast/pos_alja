@@ -758,6 +758,22 @@ class PurchaseApiTest extends TestCase
         $this->assertDatabaseCount('stock_ledgers', 2);
     }
 
+    public function test_purchase_list_resolves_soft_deleted_branch_and_user(): void
+    {
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $this->payload())
+            ->assertCreated();
+
+        $this->manager->delete();
+        $this->branchOne->delete();
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/purchases')
+            ->assertOk()
+            ->assertJsonPath('data.0.branch.name', 'Branch One')
+            ->assertJsonPath('data.0.user.name', $this->manager->name);
+    }
+
     public function test_purchase_history_keeps_a_soft_deleted_material_name_and_unit(): void
     {
         $this->actingAs($this->manager)
