@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '../../api/queries';
-import type { Material, MaterialStock } from '../../api/types';
+import type { Branch, Material, MaterialStock } from '../../api/types';
 
 const NOTE = 'Biaya dasar lebih besar dari harga dasar — cek kembali';
 
@@ -100,7 +100,7 @@ vi.mock('../../components/admin/CrudPage', () => ({
 import { ManagerMaterialsPage } from '../manager/AdminPages';
 import { CopyMaterialModal, MaterialBranchPriceModal, OwnerMaterialsPage } from './AdminPages';
 
-const branchOne = {
+const branchOne: Branch = {
     id: 'b1',
     name: 'Cabang Satu',
     code: null,
@@ -109,6 +109,10 @@ const branchOne = {
     is_active: true,
     reseller_discount_percent: '0.00',
     min_dp_percent: '70.00',
+    priority_high_fee_type: 'percent',
+    priority_high_fee_value: '0.00',
+    priority_urgent_fee_type: 'percent',
+    priority_urgent_fee_value: '0.00',
     settings: null,
 };
 const branchTwo = { ...branchOne, id: 'b2', name: 'Cabang Dua' };

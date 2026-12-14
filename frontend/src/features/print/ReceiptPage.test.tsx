@@ -63,6 +63,10 @@ const baseInvoice: Invoice = {
     cancelled_at: null,
     cancel_reason: null,
     source: 0,
+    priority: 1,
+    priority_fee_type: null,
+    priority_fee_value: '0.00',
+    priority_fee: '0.00',
     discount: '0.00',
     dp_amount: '0.00',
     accounts_receivable: '0.00',
@@ -281,6 +285,55 @@ describe('ReceiptPage', () => {
         expect(paid).toContain('<span>Pelunasan</span>');
         expect(paid).toContain('Rp 60.000');
         expect(paid).not.toContain('<span>Sisa</span>');
+    });
+
+    it('prints the priority fee row between Harga Jual and Diskon', () => {
+        const html = renderReceipt({
+            priority: 2,
+            priority_fee_type: 'percent',
+            priority_fee_value: '10.00',
+            priority_fee: '10000.00',
+            discount: '5000.00',
+            grand_total: '105000.00',
+            accounts_receivable: '105000.00',
+        });
+
+        expect(html).toContain('<span>Biaya prioritas (Tinggi 10%)</span>');
+        expect(html).toContain('Rp 10.000');
+        expect(html.indexOf('Harga Jual')).toBeLessThan(html.indexOf('Biaya prioritas'));
+        expect(html.indexOf('Biaya prioritas')).toBeLessThan(html.indexOf('<span>Diskon</span>'));
+        expect(html.indexOf('<span>Diskon</span>')).toBeLessThan(html.indexOf('TOTAL'));
+    });
+
+    it('prints Harga Jual and the priority fee without a discount', () => {
+        const html = renderReceipt({
+            priority: 3,
+            priority_fee_type: 'flat',
+            priority_fee_value: '25000.00',
+            priority_fee: '25000.00',
+            discount: '0.00',
+            grand_total: '125000.00',
+        });
+
+        expect(html).toContain('Harga Jual');
+        expect(html).toContain('<span>Biaya prioritas (Urgent)</span>');
+        expect(html).not.toContain('<span>Diskon</span>');
+        expect(html.indexOf('Harga Jual')).toBeLessThan(html.indexOf('Biaya prioritas'));
+    });
+
+    it('omits the priority fee row when the fee is zero', () => {
+        const html = renderReceipt({
+            priority: 1,
+            priority_fee_type: null,
+            priority_fee_value: '0.00',
+            priority_fee: '0.00',
+            discount: '10000.00',
+            grand_total: '90000.00',
+        });
+
+        expect(html).not.toContain('Biaya prioritas');
+        expect(html).toContain('Harga Jual');
+        expect(html).toContain('<span>Diskon</span>');
     });
 
     it('prints Kembali from change_amount without printing a tender row', () => {

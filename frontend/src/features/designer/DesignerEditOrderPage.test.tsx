@@ -26,6 +26,10 @@ const invoice: Invoice = {
     cancelled_at: null,
     cancel_reason: null,
     source: 0,
+    priority: 1,
+    priority_fee_type: null,
+    priority_fee_value: '0.00',
+    priority_fee: '0.00',
     discount: '0.00',
     dp_amount: '0.00',
     accounts_receivable: '100000.00',
@@ -81,6 +85,10 @@ const options: QuoteOptions = {
     materials: [{ id: 'm-flexy', name: 'Flexy', type: 'roll', dimensions: null }],
     attributes: [],
     attribute_types: [],
+    priority_surcharges: {
+        high: { type: 'percent', value: '0.00' },
+        urgent: { type: 'percent', value: '0.00' },
+    },
 };
 
 function renderEditPage(

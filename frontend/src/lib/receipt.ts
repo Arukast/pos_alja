@@ -1,7 +1,25 @@
 import type { Invoice, Order, Payment } from '../api/types';
 import { formatDateTime } from './dates';
-import { paymentMethodLabel } from './labels';
+import { paymentMethodLabel, priorityLabel } from './labels';
 import { formatMoney, formatQuantity } from './money';
+
+function priorityFeeLabel(invoice: Invoice): string | null {
+    const fee = Number(invoice.priority_fee);
+
+    if (!Number.isFinite(fee) || fee <= 0) {
+        return null;
+    }
+
+    const level = priorityLabel(invoice.priority);
+
+    if (invoice.priority_fee_type === 'flat') {
+        return `Biaya prioritas (${level})`;
+    }
+
+    const value = Number(invoice.priority_fee_value);
+
+    return `Biaya prioritas (${level} ${Number.isFinite(value) ? String(value) : invoice.priority_fee_value}%)`;
+}
 
 export function receiptTotals(invoice: Invoice): {
     hargaJual: string;
@@ -9,13 +27,19 @@ export function receiptTotals(invoice: Invoice): {
     total: string;
     dp: string;
     sisa: string;
+    priorityFee: string | null;
+    priorityLabel: string | null;
 } {
+    const priorityFee = Number(invoice.priority_fee ?? 0);
+
     return {
-        hargaJual: formatMoney(Number(invoice.grand_total) + Number(invoice.discount)),
+        hargaJual: formatMoney(Number(invoice.grand_total) + Number(invoice.discount) - priorityFee),
         diskon: formatMoney(invoice.discount),
         total: formatMoney(invoice.grand_total),
         dp: formatMoney(invoice.dp_amount),
         sisa: formatMoney(invoice.accounts_receivable),
+        priorityFee: priorityFee > 0 ? formatMoney(priorityFee) : null,
+        priorityLabel: priorityFeeLabel(invoice),
     };
 }
 

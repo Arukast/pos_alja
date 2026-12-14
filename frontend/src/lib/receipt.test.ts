@@ -95,6 +95,10 @@ function invoice(payments?: Payment[]): Invoice {
         cancelled_at: null,
         cancel_reason: null,
         source: 0,
+        priority: 1,
+        priority_fee_type: null,
+        priority_fee_value: '0.00',
+        priority_fee: '0.00',
         discount: '0.00',
         dp_amount: '100000.00',
         accounts_receivable: '0.00',
@@ -150,7 +154,69 @@ describe('receiptTotals', () => {
             total: 'Rp 100.000',
             dp: 'Rp 20.000',
             sisa: 'Rp 70.000',
+            priorityFee: null,
+            priorityLabel: null,
         });
+    });
+
+    it('labels a percent priority fee with its rate and subtracts it from Harga Jual', () => {
+        const totals = receiptTotals({
+            ...invoice(),
+            priority: 2,
+            priority_fee_type: 'percent',
+            priority_fee_value: '10.00',
+            priority_fee: '10000.00',
+            discount: '0.00',
+            grand_total: '110000.00',
+        });
+
+        expect(totals.hargaJual).toBe('Rp 100.000');
+        expect(totals.priorityFee).toBe('Rp 10.000');
+        expect(totals.priorityLabel).toBe('Biaya prioritas (Tinggi 10%)');
+        expect(totals.total).toBe('Rp 110.000');
+    });
+
+    it('trims trailing zeros from the percent rate', () => {
+        const totals = receiptTotals({
+            ...invoice(),
+            priority: 2,
+            priority_fee_type: 'percent',
+            priority_fee_value: '12.50',
+            priority_fee: '12500.00',
+        });
+
+        expect(totals.priorityLabel).toBe('Biaya prioritas (Tinggi 12.5%)');
+    });
+
+    it('labels a flat priority fee by level only', () => {
+        const totals = receiptTotals({
+            ...invoice(),
+            priority: 3,
+            priority_fee_type: 'flat',
+            priority_fee_value: '25000.00',
+            priority_fee: '25000.00',
+            grand_total: '125000.00',
+        });
+
+        expect(totals.hargaJual).toBe('Rp 100.000');
+        expect(totals.priorityFee).toBe('Rp 25.000');
+        expect(totals.priorityLabel).toBe('Biaya prioritas (Urgent)');
+    });
+
+    it('returns null priority fields for a zero fee', () => {
+        const totals = receiptTotals({
+            ...invoice(),
+            priority: 1,
+            priority_fee_type: null,
+            priority_fee_value: '0.00',
+            priority_fee: '0.00',
+            discount: '10000.00',
+            grand_total: '90000.00',
+        });
+
+        expect(totals.hargaJual).toBe('Rp 100.000');
+        expect(totals.priorityFee).toBeNull();
+        expect(totals.priorityLabel).toBeNull();
     });
 });
 

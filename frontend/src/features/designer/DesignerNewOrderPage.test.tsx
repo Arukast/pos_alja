@@ -162,6 +162,10 @@ const options: QuoteOptions = {
     materials: [],
     attributes: [],
     attribute_types: [],
+    priority_surcharges: {
+        high: { type: 'percent', value: '0.00' },
+        urgent: { type: 'percent', value: '0.00' },
+    },
 };
 
 const categories = [
