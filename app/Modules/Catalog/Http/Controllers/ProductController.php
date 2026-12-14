@@ -17,6 +17,7 @@ use App\Modules\Catalog\Http\Requests\StoreProductRequest;
 use App\Modules\Catalog\Http\Requests\UpdateProductRequest;
 use App\Modules\Catalog\Http\Resources\ProductResource;
 use App\Modules\Catalog\Queries\CatalogQueries;
+use App\Rules\BranchFilter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -29,16 +30,27 @@ final class ProductController extends Controller
     {
         Gate::authorize('viewProducts', Product::class);
 
-        $validated = $request->validate([
-            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
-        ]);
-        $perPage = (int) ($validated['per_page'] ?? 20);
-
         $actor = $request->user();
 
         if (! $actor instanceof User) {
             abort(401);
         }
+
+        $rules = [
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ];
+
+        if ($actor->role === 'owner') {
+            $rules['branch_id'] = ['nullable', new BranchFilter($actor)];
+        }
+
+        $validated = $request->validate($rules);
+        $perPage = (int) ($validated['per_page'] ?? 20);
+        $branchId = $actor->role === 'owner'
+            && isset($validated['branch_id'])
+            && is_string($validated['branch_id'])
+                ? $validated['branch_id']
+                : null;
 
         $search = trim($request->string('search')->toString());
         $categoryId = $request->query('category_id');
@@ -52,7 +64,7 @@ final class ProductController extends Controller
             && $request->boolean('include_deleted');
 
         return ProductResource::collection($queries->products($actor, [
-            'branch_id' => $actor->role === 'owner' ? $request->query('branch_id') : null,
+            'branch_id' => $branchId,
             'search' => $search === '' ? null : $search,
             'category_id' => is_string($categoryId) && trim($categoryId) !== '' ? trim($categoryId) : null,
             'is_active' => $isActive,
