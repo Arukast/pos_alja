@@ -14,6 +14,7 @@ import type {
     Expense,
     ExpenseReport,
     GrossRevenueReport,
+    InventoryValuationResponse,
     Invoice,
     LeaderboardReport,
     Material,
@@ -26,7 +27,14 @@ import type {
     ProductQuantityDiscount,
     ProductionQueueItem,
     Purchase,
+    PurchasePage,
+    PurchasePayment,
+    PurchaseReturn,
     StockLedger,
+    StockOpname,
+    StockTransfer,
+    Supplier,
+    TransferBranchOption,
     UserRecord,
     Waste,
 } from './types';
@@ -146,8 +154,45 @@ export const api = {
     stockLedgers: (params: QueryParams = {}) =>
         apiFetch<Paginated<StockLedger>>(`/stock-ledgers${queryString(params)}`),
 
+    exportStockLedgers: (params: QueryParams & { format: 'xlsx' | 'csv' }) =>
+        apiDownload(
+            `/stock-ledgers/export${queryString(params)}`,
+            `buku-stok.${params.format}`
+        ),
+
     purchases: (params: QueryParams = {}) =>
-        apiFetch<Paginated<Purchase>>(`/purchases${queryString(params)}`),
+        apiFetch<PurchasePage>(`/purchases${queryString(params)}`),
+
+    exportPurchases: (params: QueryParams & { format: 'xlsx' | 'csv' }) =>
+        apiDownload(`/purchases/export${queryString(params)}`, `pembelian.${params.format}`),
+
+    suppliers: (params: QueryParams = {}) =>
+        apiFetch<Paginated<Supplier>>(`/suppliers${queryString(params)}`),
+
+    supplier: (id: string) => apiFetch<{ supplier: Supplier }>(`/suppliers/${id}`),
+
+    inventoryValuation: (params: QueryParams = {}) =>
+        apiFetch<InventoryValuationResponse>(`/inventory/valuation${queryString(params)}`),
+
+    exportInventoryValuation: (params: QueryParams & { format: 'xlsx' | 'csv' }) =>
+        apiDownload(
+            `/inventory/valuation/export${queryString(params)}`,
+            `valuasi-stok.${params.format}`
+        ),
+
+    stockTransfers: (params: QueryParams = {}) =>
+        apiFetch<Paginated<StockTransfer>>(`/stock-transfers${queryString(params)}`),
+
+    stockTransfer: (id: string) =>
+        apiFetch<{ transfer: StockTransfer }>(`/stock-transfers/${id}`),
+
+    stockTransferBranchOptions: () =>
+        apiFetch<TransferBranchOption[]>('/stock-transfers/branch-options'),
+
+    stockOpnames: (params: QueryParams = {}) =>
+        apiFetch<Paginated<StockOpname>>(`/stock-opnames${queryString(params)}`),
+
+    stockOpname: (id: string) => apiFetch<{ opname: StockOpname }>(`/stock-opnames/${id}`),
 
     invoices: (params: QueryParams = {}) =>
         apiFetch<Paginated<Invoice>>(`/invoices${queryString(params)}`),
@@ -283,6 +328,58 @@ export const api = {
 
     createPurchase: (data: MutationBody) =>
         mutate<{ purchase: Purchase }>('/purchases', 'POST', data),
+
+    payPurchase: (id: string, data: MutationBody) =>
+        mutate<{ payment: PurchasePayment; purchase: Purchase }>(
+            `/purchases/${id}/payments`,
+            'POST',
+            data
+        ),
+
+    voidPurchase: (id: string, data: MutationBody) =>
+        mutate<{ purchase: Purchase }>(`/purchases/${id}/void`, 'POST', data),
+
+    returnPurchase: (id: string, data: MutationBody) =>
+        mutate<{ purchase: Purchase; purchase_return: PurchaseReturn }>(
+            `/purchases/${id}/returns`,
+            'POST',
+            data
+        ),
+
+    createSupplier: (data: MutationBody) =>
+        mutate<{ supplier: Supplier }>('/suppliers', 'POST', data),
+
+    updateSupplier: (id: string, data: MutationBody) =>
+        mutate<{ supplier: Supplier }>(`/suppliers/${id}`, 'PUT', data),
+
+    toggleSupplierStatus: (id: string) =>
+        mutate<{ supplier: Supplier }>(`/suppliers/${id}/status`, 'PATCH'),
+
+    deleteSupplier: (id: string) => mutate<void>(`/suppliers/${id}`, 'DELETE'),
+
+    restoreSupplier: (id: string) =>
+        mutate<{ supplier: Supplier }>(`/suppliers/${id}/restore`, 'POST'),
+
+    createStockTransfer: (data: MutationBody) =>
+        mutate<{ transfer: StockTransfer }>('/stock-transfers', 'POST', data),
+
+    receiveStockTransfer: (id: string) =>
+        mutate<{ transfer: StockTransfer }>(`/stock-transfers/${id}/receive`, 'POST'),
+
+    cancelStockTransfer: (id: string, data: MutationBody) =>
+        mutate<{ transfer: StockTransfer }>(`/stock-transfers/${id}/cancel`, 'POST', data),
+
+    createStockOpname: (data: MutationBody) =>
+        mutate<{ opname: StockOpname }>('/stock-opnames', 'POST', data),
+
+    updateStockOpname: (id: string, data: MutationBody) =>
+        mutate<{ opname: StockOpname }>(`/stock-opnames/${id}`, 'PUT', data),
+
+    finalizeStockOpname: (id: string) =>
+        mutate<{ opname: StockOpname }>(`/stock-opnames/${id}/finalize`, 'POST'),
+
+    cancelStockOpname: (id: string) =>
+        mutate<{ opname: StockOpname }>(`/stock-opnames/${id}/cancel`, 'POST'),
 
     adjustMaterialStock: (id: string, data: MutationBody) =>
         mutate<{ material: Material }>(`/materials/${id}/adjustments`, 'POST', data),

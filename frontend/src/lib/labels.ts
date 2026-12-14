@@ -38,7 +38,15 @@ const modelTypes: Record<string, string> = {
     ProductCategoryDiscount: 'Diskon Kategori Produk',
     Purchase: 'Pembelian',
     PurchaseItem: 'Item Pembelian',
+    PurchasePayment: 'Pembayaran Pembelian',
+    PurchaseReturn: 'Retur Pembelian',
+    PurchaseReturnItem: 'Item Retur Pembelian',
     StockLedger: 'Buku Stok',
+    StockOpname: 'Stok Opname',
+    StockOpnameItem: 'Item Stok Opname',
+    StockTransfer: 'Mutasi Stok',
+    StockTransferItem: 'Item Mutasi Stok',
+    Supplier: 'Pemasok',
     User: 'Pengguna',
     WastedMaterial: 'Bahan Terbuang',
 };
@@ -47,6 +55,7 @@ const paymentMethods: Record<string, string> = {
     Cash: 'Tunai',
     Transfer: 'Transfer',
     QRIS: 'QRIS',
+    Tempo: 'Tempo',
 };
 
 const attributeTypes: Record<string, string> = {
@@ -77,6 +86,30 @@ const ledgerTypes: Record<string, string> = {
     adjustment: 'Koreksi',
     restock: 'Tambah Stok',
     usage_reversal: 'Pengembalian Pemakaian',
+    purchase_void: 'Pembatalan Pembelian',
+    purchase_return: 'Retur Pembelian',
+    transfer_out: 'Mutasi Keluar',
+    transfer_in: 'Mutasi Masuk',
+    transfer_reversal: 'Batal Mutasi',
+    opname: 'Stok Opname',
+};
+
+const purchasePaymentStatuses: Record<string, string> = {
+    paid: 'Lunas',
+    partial: 'Sebagian',
+    unpaid: 'Belum Lunas',
+};
+
+const transferStatuses: Record<string, string> = {
+    in_transit: 'Dikirim',
+    received: 'Diterima',
+    cancelled: 'Dibatalkan',
+};
+
+const opnameStatuses: Record<string, string> = {
+    draft: 'Draf',
+    finalized: 'Finalisasi',
+    cancelled: 'Dibatalkan',
 };
 
 export function roleLabel(role: string): string {
@@ -154,4 +187,28 @@ export function ledgerTypeLabel(type: string | null | undefined): string {
     }
 
     return ledgerTypes[type] ?? type;
+}
+
+export function purchasePaymentStatusLabel(status: string | null | undefined): string {
+    if (!status) {
+        return '-';
+    }
+
+    return purchasePaymentStatuses[status] ?? status;
+}
+
+export function transferStatusLabel(status: string | null | undefined): string {
+    if (!status) {
+        return '-';
+    }
+
+    return transferStatuses[status] ?? status;
+}
+
+export function opnameStatusLabel(status: string | null | undefined): string {
+    if (!status) {
+        return '-';
+    }
+
+    return opnameStatuses[status] ?? status;
 }

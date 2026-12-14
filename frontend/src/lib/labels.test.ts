@@ -4,7 +4,9 @@ import {
     attributeTypeLabel,
     expenseCategoryLabel,
     modelTypeLabel,
+    opnameStatusLabel,
     paymentMethodLabel,
+    purchasePaymentStatusLabel,
     paymentTypeLabel,
     ledgerTypeLabel,
     listCardTitle,
@@ -12,6 +14,7 @@ import {
     priorityTone,
     roleLabel,
     roleTone,
+    transferStatusLabel,
     usernameLabel,
 } from './labels';
 
@@ -86,6 +89,17 @@ describe('modelTypeLabel', () => {
         expect(modelTypeLabel('App\\Models\\Material')).toBe('Material');
     });
 
+    it('maps batch 3 inventory model classes', () => {
+        expect(modelTypeLabel('App\\Models\\Supplier')).toBe('Pemasok');
+        expect(modelTypeLabel('App\\Models\\PurchasePayment')).toBe('Pembayaran Pembelian');
+        expect(modelTypeLabel('App\\Models\\PurchaseReturn')).toBe('Retur Pembelian');
+        expect(modelTypeLabel('App\\Models\\PurchaseReturnItem')).toBe('Item Retur Pembelian');
+        expect(modelTypeLabel('App\\Models\\StockTransfer')).toBe('Mutasi Stok');
+        expect(modelTypeLabel('App\\Models\\StockTransferItem')).toBe('Item Mutasi Stok');
+        expect(modelTypeLabel('App\\Models\\StockOpname')).toBe('Stok Opname');
+        expect(modelTypeLabel('App\\Models\\StockOpnameItem')).toBe('Item Stok Opname');
+    });
+
     it('falls back to the class basename for an unknown model', () => {
         expect(modelTypeLabel('App\\Models\\UnknownThing')).toBe('UnknownThing');
     });
@@ -100,6 +114,7 @@ describe('paymentMethodLabel', () => {
         expect(paymentMethodLabel('Cash')).toBe('Tunai');
         expect(paymentMethodLabel('Transfer')).toBe('Transfer');
         expect(paymentMethodLabel('QRIS')).toBe('QRIS');
+        expect(paymentMethodLabel('Tempo')).toBe('Tempo');
     });
 
     it('falls back to the input for an unknown method', () => {
@@ -187,6 +202,15 @@ describe('ledgerTypeLabel', () => {
         expect(ledgerTypeLabel('usage_reversal')).toBe('Pengembalian Pemakaian');
     });
 
+    it('labels every batch 3 ledger movement type', () => {
+        expect(ledgerTypeLabel('purchase_void')).toBe('Pembatalan Pembelian');
+        expect(ledgerTypeLabel('purchase_return')).toBe('Retur Pembelian');
+        expect(ledgerTypeLabel('transfer_out')).toBe('Mutasi Keluar');
+        expect(ledgerTypeLabel('transfer_in')).toBe('Mutasi Masuk');
+        expect(ledgerTypeLabel('transfer_reversal')).toBe('Batal Mutasi');
+        expect(ledgerTypeLabel('opname')).toBe('Stok Opname');
+    });
+
     it('falls back to the input for an unknown type', () => {
         expect(ledgerTypeLabel('transfer')).toBe('transfer');
     });
@@ -195,5 +219,54 @@ describe('ledgerTypeLabel', () => {
         expect(ledgerTypeLabel(null)).toBe('-');
         expect(ledgerTypeLabel(undefined)).toBe('-');
         expect(ledgerTypeLabel('')).toBe('-');
+    });
+});
+
+describe('purchasePaymentStatusLabel', () => {
+    it('labels every stored purchase payment status', () => {
+        expect(purchasePaymentStatusLabel('paid')).toBe('Lunas');
+        expect(purchasePaymentStatusLabel('partial')).toBe('Sebagian');
+        expect(purchasePaymentStatusLabel('unpaid')).toBe('Belum Lunas');
+    });
+
+    it('falls back to the input for an unknown status', () => {
+        expect(purchasePaymentStatusLabel('overdue')).toBe('overdue');
+    });
+
+    it('renders a dash for a missing status', () => {
+        expect(purchasePaymentStatusLabel(null)).toBe('-');
+        expect(purchasePaymentStatusLabel(undefined)).toBe('-');
+    });
+});
+
+describe('transferStatusLabel', () => {
+    it('labels every stored transfer status', () => {
+        expect(transferStatusLabel('in_transit')).toBe('Dikirim');
+        expect(transferStatusLabel('received')).toBe('Diterima');
+        expect(transferStatusLabel('cancelled')).toBe('Dibatalkan');
+    });
+
+    it('falls back to the input for an unknown status', () => {
+        expect(transferStatusLabel('draft')).toBe('draft');
+    });
+
+    it('renders a dash for a missing status', () => {
+        expect(transferStatusLabel(null)).toBe('-');
+    });
+});
+
+describe('opnameStatusLabel', () => {
+    it('labels every stored opname status', () => {
+        expect(opnameStatusLabel('draft')).toBe('Draf');
+        expect(opnameStatusLabel('finalized')).toBe('Finalisasi');
+        expect(opnameStatusLabel('cancelled')).toBe('Dibatalkan');
+    });
+
+    it('falls back to the input for an unknown status', () => {
+        expect(opnameStatusLabel('archived')).toBe('archived');
+    });
+
+    it('renders a dash for a missing status', () => {
+        expect(opnameStatusLabel(undefined)).toBe('-');
     });
 });

@@ -11,12 +11,25 @@ const units = [
     ['batang', 'batang'],
 ] as const;
 
+const purchaseUnits = [
+    ...units,
+    ['rim', 'rim'],
+    ['box', 'box'],
+    ['pack', 'pack'],
+] as const;
+
 const unitLabels: Record<string, string> = Object.fromEntries(units);
+const purchaseUnitLabels: Record<string, string> = Object.fromEntries(purchaseUnits);
 
 export const unitOptions = units.map(([value, label]) => ({ value, label }));
+export const purchaseUnitOptions = purchaseUnits.map(([value, label]) => ({ value, label }));
 
 export function unitLabel(unit: string | null | undefined): string {
     return unit && Object.hasOwn(unitLabels, unit) ? unitLabels[unit] : 'pcs';
+}
+
+export function purchaseUnitLabel(unit: string | null | undefined): string {
+    return unit && Object.hasOwn(purchaseUnitLabels, unit) ? purchaseUnitLabels[unit] : 'pcs';
 }
 
 export function quantityWithUnit(
