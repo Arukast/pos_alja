@@ -8,6 +8,7 @@ use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\User;
 use App\Services\AuditLogger;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -365,6 +366,76 @@ class UserSecurityApiTest extends TestCase
         $this->assertSame(['target_user_id' => $target->id], $log->payload);
     }
 
+    public function test_revoke_sessions_rotates_remember_token_and_invalidates_remember_cookie(): void
+    {
+        $owner = $this->user('owner', null);
+        $target = $this->user('cashier', $this->branchOne);
+        $remember = $this->loginWithRemember($target->username);
+        $oldToken = (string) $target->fresh()?->remember_token;
+        $this->app['auth']->forgetGuards();
+        $this->flushSession();
+
+        $response = $this->actingAs($owner)
+            ->postJson("/api/v1/users/{$target->id}/revoke-sessions")
+            ->assertOk();
+
+        $fresh = $target->fresh();
+        $this->assertNotNull($fresh);
+        $this->assertSame(2, $fresh->session_version);
+        $this->assertNotSame($oldToken, $fresh->remember_token);
+        $this->assertNotNull($fresh->remember_token);
+        $this->assertNoSecretsInData($response->json(), [$oldToken, (string) $fresh->remember_token]);
+
+        $log = ActivityLog::query()
+            ->where('action', AuditLogger::SESSION_REVOKE)
+            ->where('model_id', $target->id)
+            ->firstOrFail();
+
+        $this->assertNoSensitiveKeys($log->payload);
+        $this->assertNoSecretsInData($log->payload, [$oldToken, (string) $fresh->remember_token]);
+
+        $this->assertRememberCookieRejected($remember);
+    }
+
+    public function test_reset_password_rotates_remember_token_and_invalidates_remember_cookie(): void
+    {
+        $owner = $this->user('owner', null);
+        $target = $this->user('cashier', $this->branchOne);
+        $remember = $this->loginWithRemember($target->username);
+        $oldToken = (string) $target->fresh()?->remember_token;
+        $this->app['auth']->forgetGuards();
+        $this->flushSession();
+
+        $response = $this->actingAs($owner)
+            ->postJson("/api/v1/users/{$target->id}/reset-password", [
+                'password' => 'new-password-123',
+                'password_confirmation' => 'new-password-123',
+            ])
+            ->assertOk();
+
+        $fresh = $target->fresh();
+        $this->assertNotNull($fresh);
+        $this->assertTrue($fresh->must_change_password);
+        $this->assertSame(2, $fresh->session_version);
+        $this->assertNotSame($oldToken, $fresh->remember_token);
+        $this->assertNotNull($fresh->remember_token);
+        $this->assertNoSecretsInData($response->json(), [
+            $oldToken,
+            (string) $fresh->remember_token,
+            'new-password-123',
+        ]);
+
+        $log = ActivityLog::query()
+            ->where('action', AuditLogger::PASSWORD_RESET)
+            ->where('model_id', $target->id)
+            ->firstOrFail();
+
+        $this->assertNoSensitiveKeys($log->payload);
+        $this->assertNoSecretsInData($log->payload, [$oldToken, (string) $fresh->remember_token]);
+
+        $this->assertRememberCookieRejected($remember);
+    }
+
     public function test_update_user_with_password_increments_version_revokes_sessions_and_audits_without_password(): void
     {
         config(['session.driver' => 'database']);
@@ -372,6 +443,7 @@ class UserSecurityApiTest extends TestCase
         $owner = $this->user('owner', null);
         $target = $this->user('cashier', $this->branchOne);
         $oldHash = $target->password;
+        $oldRememberToken = (string) $target->remember_token;
         $targetSession = $this->createSessionFor($target);
         $ownerSession = $this->createSessionFor($owner);
         $newPassword = 'updated-password-123';
@@ -393,13 +465,21 @@ class UserSecurityApiTest extends TestCase
         $this->assertNotNull($fresh);
         $this->assertTrue(Hash::check($newPassword, $fresh->password));
         $this->assertSame(2, $fresh->session_version);
+        $this->assertNotSame($oldRememberToken, $fresh->remember_token);
+        $this->assertNotNull($fresh->remember_token);
         $this->assertDatabaseMissing('sessions', ['id' => $targetSession]);
         $this->assertDatabaseHas('sessions', ['id' => $ownerSession]);
 
         $userPayload = $response->json('user');
         $this->assertIsArray($userPayload);
         $this->assertArrayNotHasKey('password', $userPayload);
-        $this->assertNoSecretsInData($response->json(), [$newPassword, $oldHash, $fresh->password]);
+        $this->assertNoSecretsInData($response->json(), [
+            $newPassword,
+            $oldHash,
+            $fresh->password,
+            $oldRememberToken,
+            (string) $fresh->remember_token,
+        ]);
 
         $log = ActivityLog::query()
             ->where('action', AuditLogger::UPDATE)
@@ -409,7 +489,13 @@ class UserSecurityApiTest extends TestCase
         $this->assertSame($target->branch_id, $log->branch_id);
         $this->assertTrue($log->payload['password_changed'] ?? false);
         $this->assertNoSensitiveKeys($log->payload);
-        $this->assertNoSecretsInData($log->payload, [$newPassword, $oldHash, $fresh->password]);
+        $this->assertNoSecretsInData($log->payload, [
+            $newPassword,
+            $oldHash,
+            $fresh->password,
+            $oldRememberToken,
+            (string) $fresh->remember_token,
+        ]);
     }
 
     public function test_user_resource_exposes_must_change_password_and_iso_last_login_at(): void
@@ -474,6 +560,45 @@ class UserSecurityApiTest extends TestCase
     }
 
     /**
+     * @return array{recaller_name: string, recaller_value: string}
+     */
+    private function loginWithRemember(string $username): array
+    {
+        $this->withHeaders(['Origin' => 'http://localhost:5173']);
+
+        $response = $this->postJson('/api/v1/auth/login', [
+            'username' => $username,
+            'password' => 'password',
+            'remember' => true,
+        ])->assertOk();
+
+        $recallerName = 'remember_web_'.sha1(SessionGuard::class);
+        $cookie = $response->getCookie($recallerName);
+        $this->assertNotNull($cookie);
+
+        return [
+            'recaller_name' => $recallerName,
+            'recaller_value' => (string) $cookie->getValue(),
+        ];
+    }
+
+    /**
+     * @param  array{recaller_name: string, recaller_value: string}  $remember
+     */
+    private function assertRememberCookieRejected(array $remember): void
+    {
+        $this->app['auth']->forgetGuards();
+        $this->flushSession();
+
+        $this->withCredentials()
+            ->withCookie($remember['recaller_name'], $remember['recaller_value'])
+            ->getJson('/api/v1/auth/me')
+            ->assertUnauthorized();
+
+        $this->assertGuest('web');
+    }
+
+    /**
      * @param  array<mixed>  $data
      */
     private function assertNoSensitiveKeys(array $data): void
@@ -482,7 +607,7 @@ class UserSecurityApiTest extends TestCase
             if (is_string($key)) {
                 $this->assertNotContains(
                     $key,
-                    ['password', 'password_confirmation'],
+                    ['password', 'password_confirmation', 'remember_token'],
                     "Payload contains sensitive key {$key}"
                 );
             }

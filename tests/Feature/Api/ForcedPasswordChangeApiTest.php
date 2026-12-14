@@ -8,6 +8,7 @@ use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\User;
 use App\Services\AuditLogger;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -108,6 +109,42 @@ class ForcedPasswordChangeApiTest extends TestCase
             ->assertJsonPath('user.must_change_password', false);
 
         $this->getJson('/api/v1/products')->assertOk();
+    }
+
+    public function test_password_change_rotates_remember_token_and_invalidates_old_cookie(): void
+    {
+        $user = $this->user('cashier', ['username' => 'remember-password-change']);
+        $oldToken = (string) $user->remember_token;
+
+        $login = $this->postJson('/api/v1/auth/login', [
+            'username' => 'remember-password-change',
+            'password' => 'password',
+            'remember' => true,
+        ])->assertOk();
+
+        $recallerName = 'remember_web_'.sha1(SessionGuard::class);
+        $cookie = $login->getCookie($recallerName);
+        $this->assertNotNull($cookie);
+
+        $this->putJson('/api/v1/auth/password', [
+            'current_password' => 'password',
+            'password' => 'new-password-123',
+            'password_confirmation' => 'new-password-123',
+        ])->assertNoContent();
+
+        $fresh = $user->fresh();
+        $this->assertNotNull($fresh);
+        $this->assertSame(2, $fresh->session_version);
+        $this->assertNotSame($oldToken, $fresh->remember_token);
+        $this->assertNotNull($fresh->remember_token);
+
+        $this->app['auth']->forgetGuards();
+        $this->flushSession();
+
+        $this->withCredentials()
+            ->withCookie($recallerName, (string) $cookie->getValue())
+            ->getJson('/api/v1/auth/me')
+            ->assertUnauthorized();
     }
 
     public function test_password_change_rejects_new_password_same_as_current(): void

@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 final class UpdatePassword
 {
@@ -31,6 +32,7 @@ final class UpdatePassword
                 'must_change_password' => false,
                 'session_version' => ((int) $locked->session_version) + 1,
             ]);
+            $locked->forceFill(['remember_token' => Str::random(60)])->save();
 
             if (config('session.driver') === 'database') {
                 DB::table('sessions')

@@ -9,6 +9,7 @@ use App\Models\Branch;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -247,6 +248,32 @@ class AuthLifecycleApiTest extends TestCase
             'reason' => 'rate_limited',
         ], $rateLimited->payload);
         $this->assertNoSecrets($rateLimited, ['wrong-password']);
+    }
+
+    public function test_remember_cookie_reauthentication_stores_session_version(): void
+    {
+        $user = $this->user('cashier', ['username' => 'remember-reauth']);
+
+        $login = $this->postJson('/api/v1/auth/login', [
+            'username' => 'remember-reauth',
+            'password' => 'password',
+            'remember' => true,
+        ])->assertOk();
+
+        $recallerName = Auth::guard('web')->getRecallerName();
+        $cookie = $login->getCookie($recallerName);
+        $this->assertNotNull($cookie);
+
+        $this->app['auth']->forgetGuards();
+        $this->flushSession();
+
+        $this->withCredentials()
+            ->withCookie($recallerName, (string) $cookie->getValue())
+            ->getJson('/api/v1/auth/me')
+            ->assertOk()
+            ->assertJsonPath('user.id', $user->id);
+
+        $this->assertSame(1, (int) session('auth_session_version'));
     }
 
     public function test_logout_records_audit_and_clears_authentication(): void

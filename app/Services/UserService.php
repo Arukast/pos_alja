@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class UserService
@@ -34,7 +35,7 @@ class UserService
             ]);
 
             $payload = $user->toArray();
-            unset($payload['password']);
+            unset($payload['password'], $payload['remember_token']);
 
             $this->audit->record(
                 $actor,
@@ -56,7 +57,7 @@ class UserService
     {
         return DB::transaction(function () use ($user, $data, $actor) {
             $oldData = $user->toArray();
-            unset($oldData['password']);
+            unset($oldData['password'], $oldData['remember_token']);
 
             $updateData = [
                 'name' => $data['name'],
@@ -82,11 +83,12 @@ class UserService
             $user->update($updateData);
 
             if ($passwordChanged) {
+                $user->forceFill(['remember_token' => Str::random(60)])->save();
                 $this->deleteDatabaseSessions((string) $user->id);
             }
 
             $newData = $user->fresh()->toArray();
-            unset($newData['password']);
+            unset($newData['password'], $newData['remember_token']);
 
             $payload = [
                 'before' => $oldData,
@@ -132,6 +134,7 @@ class UserService
                 'must_change_password' => true,
                 'session_version' => ((int) $locked->session_version) + 1,
             ]);
+            $locked->forceFill(['remember_token' => Str::random(60)])->save();
 
             $this->deleteDatabaseSessions((string) $locked->id);
 
@@ -171,6 +174,7 @@ class UserService
             $locked->update([
                 'session_version' => ((int) $locked->session_version) + 1,
             ]);
+            $locked->forceFill(['remember_token' => Str::random(60)])->save();
 
             $this->deleteDatabaseSessions((string) $locked->id);
 
@@ -247,7 +251,7 @@ class UserService
             $this->lastActiveOwnerGuard->ensureNotLastActiveOwner($user, 'user');
 
             $payload = $user->toArray();
-            unset($payload['password']);
+            unset($payload['password'], $payload['remember_token']);
 
             $this->audit->record(
                 $actor,
@@ -272,7 +276,7 @@ class UserService
             $user->update(['is_active' => true]);
 
             $payload = $user->toArray();
-            unset($payload['password']);
+            unset($payload['password'], $payload['remember_token']);
 
             $this->audit->record(
                 $actor,
