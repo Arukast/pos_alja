@@ -17,6 +17,7 @@ use App\Modules\Identity\Http\Controllers\BranchSettingsController;
 use App\Modules\Identity\Http\Controllers\UserController;
 use App\Modules\Inventory\Http\Controllers\InventoryValuationController;
 use App\Modules\Inventory\Http\Controllers\PurchaseController;
+use App\Modules\Inventory\Http\Controllers\StockOpnameController;
 use App\Modules\Inventory\Http\Controllers\StockTransferController;
 use App\Modules\Inventory\Http\Controllers\SupplierController;
 use App\Modules\Production\Http\Controllers\ProductionController;
@@ -120,6 +121,13 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::get('/stock-transfers/{transfer}', [StockTransferController::class, 'show'])->whereUuid('transfer');
         Route::post('/stock-transfers/{transfer}/receive', [StockTransferController::class, 'receive'])->whereUuid('transfer');
         Route::post('/stock-transfers/{transfer}/cancel', [StockTransferController::class, 'cancel'])->whereUuid('transfer');
+
+        Route::get('/stock-opnames', [StockOpnameController::class, 'index']);
+        Route::post('/stock-opnames', [StockOpnameController::class, 'store']);
+        Route::get('/stock-opnames/{opname}', [StockOpnameController::class, 'show'])->whereUuid('opname');
+        Route::put('/stock-opnames/{opname}', [StockOpnameController::class, 'update'])->whereUuid('opname');
+        Route::post('/stock-opnames/{opname}/finalize', [StockOpnameController::class, 'finalize'])->whereUuid('opname');
+        Route::post('/stock-opnames/{opname}/cancel', [StockOpnameController::class, 'cancel'])->whereUuid('opname');
 
         Route::post('/categories', [CategoryController::class, 'store']);
         Route::put('/categories/{category}', [CategoryController::class, 'update']);
