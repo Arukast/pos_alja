@@ -538,6 +538,18 @@ class SeedersTest extends TestCase
         $this->assertSame($dispatcher, $connection->getEventDispatcher());
     }
 
+    public function test_seeded_categories_have_unique_names(): void
+    {
+        $this->app->make(DatabaseSeeder::class)->seedOriginal();
+
+        $duplicates = ProductCategory::query()
+            ->pluck('name')
+            ->map(static fn (string $name): string => mb_strtolower($name))
+            ->duplicates();
+
+        $this->assertTrue($duplicates->isEmpty());
+    }
+
     public function test_catalog_declares_canonical_categories_units_and_yields(): void
     {
         $categories = PrintShopCatalog::categories();
