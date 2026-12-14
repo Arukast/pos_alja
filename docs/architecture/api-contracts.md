@@ -21,7 +21,7 @@
 | Error rendering | Framework-generated 401/403/404/500 on `/api/*` and `/broadcasting/*` render as `{"message": "..."}` in Indonesian. App-authored `abort()` messages with explicit **401/403** text are preserved; 404 route/model errors use the fixed message. 500 hides internals unless `APP_DEBUG=true`. 422 keeps `message` plus `errors`; 419 and 429 keep default rendering; non-JSON requests keep default rendering. |
 | Branch scope | Derived from the authenticated user. Owner may use `branch_id=all` in reporting. |
 | Rate limits | Named `api` limiter: 60/min per user or IP. `sensitive` limiter: 5/min on password routes. Login is 5 attempts per username + IP. |
-| Broadcast auth | `POST /broadcasting/auth` with Sanctum session; private channels only. |
+| Broadcast auth | `POST /broadcasting/auth` with Sanctum session and `active` middleware; private channels only. |
 
 ### Sorting keys by endpoint
 
@@ -68,7 +68,7 @@ Profile deactivation writes an `UPDATE` audit row with description `Menonaktifka
 
 Login returns 422 with the generic `username` error (`auth.failed`) for invalid credentials, an inactive user, and a non-owner whose assigned branch is inactive, trashed, or missing. Owners skip the branch check; a non-owner with no branch keeps the previous behavior (login succeeds, and branch-scoped actions keep their documented 403/422/empty results).
 
-`EnsureAccountIsActive` runs after `auth:sanctum` on every authenticated `/api/v1` route. An inactive user, or a non-owner whose assigned branch is inactive, trashed, or missing, gets `401` `{ "message": "Akun atau cabang Anda tidak aktif. Silakan hubungi pemilik." }` after the web guard logs out and the session and CSRF token are invalidated. Open Reverb sockets are not revoked; the next authenticated `/api/v1` request rejects the session, and broadcasts carry no money data. `/broadcasting/auth` is outside the `active` middleware, so a deactivated session can still re-authorize a private channel until its next authenticated `/api/v1` request.
+`EnsureAccountIsActive` runs after `auth:sanctum` on every authenticated `/api/v1` route and after `auth` on `/broadcasting/auth`. An inactive user, or a non-owner whose assigned branch is inactive, trashed, or missing, gets `401` `{ "message": "Akun atau cabang Anda tidak aktif. Silakan hubungi pemilik." }` after the web guard logs out and the session and CSRF token are invalidated. Existing open Reverb sockets are not revoked; the next authenticated request (API or channel authorization) rejects the session, and broadcasts carry no money data.
 
 ## 3. Identity
 
@@ -507,7 +507,7 @@ Audit logs support `search`, `sort` (`created_at`, `username`, `role`, `action`)
 | Branch channel | `private-branch.{branchId}` |
 | Owner channel | `private-owners` |
 | Payload | Empty; clients refetch authenticated endpoints. |
-| Authorization | Owner may join any branch and the owners channel. Branch users may join only their own branch. |
+| Authorization | Owner may join any branch and the owners channel. Branch users may join only their own branch. Inactive users and users of inactive, trashed, or missing branches get `401` on `/broadcasting/auth`. |
 | Dispatch | After every successful non-GET API request, and after transaction commit in the write Actions. |
 | Failure handling | `App\Support\SafeBroadcast` logs broadcaster failures; it does not fail the write. |
 

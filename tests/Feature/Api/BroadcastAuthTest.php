@@ -64,6 +64,30 @@ class BroadcastAuthTest extends TestCase
         $this->authorizeChannel($manager, 'private-branch.'.$this->branchTwo->id)->assertForbidden();
     }
 
+    public function test_deactivated_user_cannot_authorize_a_channel(): void
+    {
+        $cashier = $this->user('cashier', $this->branchOne);
+        $cashier->forceFill(['is_active' => false])->save();
+
+        $this->authorizeChannel($cashier, 'private-branch.'.$this->branchOne->id)->assertUnauthorized();
+    }
+
+    public function test_user_of_inactive_branch_cannot_authorize_a_channel(): void
+    {
+        $this->branchOne->forceFill(['is_active' => false])->save();
+        $cashier = $this->user('cashier', $this->branchOne);
+
+        $this->authorizeChannel($cashier, 'private-branch.'.$this->branchOne->id)->assertUnauthorized();
+    }
+
+    public function test_user_of_soft_deleted_branch_cannot_authorize_a_channel(): void
+    {
+        $cashier = $this->user('cashier', $this->branchOne);
+        $this->branchOne->delete();
+
+        $this->authorizeChannel($cashier, 'private-branch.'.$this->branchOne->id)->assertUnauthorized();
+    }
+
     public function test_guest_cannot_authorize_a_channel(): void
     {
         $this->postJson('/broadcasting/auth', [
