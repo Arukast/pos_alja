@@ -24,6 +24,8 @@ final class AuditLogger
 
     public const STOCK_USAGE = 'STOCK_USAGE';
 
+    public const BULK_PRICE_UPDATE = 'BULK_PRICE_UPDATE';
+
     /**
      * Payload keys whose values must never reach the audit trail.
      *

@@ -104,4 +104,13 @@ final class CatalogPolicy
     {
         return $user->role === 'owner';
     }
+
+    public function bulkUpdatePrices(User $user): bool
+    {
+        if ($user->role === 'owner') {
+            return true;
+        }
+
+        return $user->role === 'manager' && $user->branch_id !== null;
+    }
 }
