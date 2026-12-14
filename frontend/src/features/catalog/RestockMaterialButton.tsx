@@ -8,6 +8,7 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
+import { useBranches } from '../../hooks/useBranches';
 import { errorMessage } from '../../lib/errors';
 import { unitLabel } from '../../lib/units';
 
@@ -17,10 +18,26 @@ export function RestockMaterialButton({ material }: { material: Material }) {
     const { user } = useAuth();
     const queryClient = useQueryClient();
     const isOwner = user?.role === 'owner';
+    const branches = useBranches(isOwner);
     const [open, setOpen] = useState(false);
     const [quantity, setQuantity] = useState('1');
     const [branchId, setBranchId] = useState('');
     const [notice, setNotice] = useState<string | null>(null);
+
+    const branchList = branches.data?.data ?? [];
+    const activeBranches = branchList.filter((branch) => branch.is_active);
+    const activeBranchIds = new Set(activeBranches.map((branch) => branch.id));
+    const stockBranchOptions = material.stocks
+        .filter((stock) => !activeBranchIds.has(stock.branch_id))
+        .map((stock) => {
+            const match = branchList.find((branch) => branch.id === stock.branch_id);
+
+            return {
+                id: stock.branch_id,
+                name: match?.name ?? stock.branch_name ?? '-',
+                inactive: match ? !match.is_active : !branches.isLoading,
+            };
+        });
 
     const restock = useMutation({
         mutationFn: () =>
@@ -30,6 +47,7 @@ export function RestockMaterialButton({ material }: { material: Material }) {
                 notes: 'Restocked from admin screen',
             }),
         onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['materials'] });
             void queryClient.invalidateQueries({ queryKey: ['owner', 'materials'] });
             void queryClient.invalidateQueries({ queryKey: ['manager', 'materials'] });
             void queryClient.invalidateQueries({ queryKey: ['manager', 'materials', 'ledgers'] });
@@ -100,9 +118,15 @@ export function RestockMaterialButton({ material }: { material: Material }) {
                             onChange={(event) => setBranchId(event.target.value)}
                         >
                             <option value="">Pilih cabang</option>
-                            {material.stocks.map((stock) => (
-                                <option key={stock.branch_id} value={stock.branch_id}>
-                                    {stock.branch_name ?? '-'}
+                            {activeBranches.map((branch) => (
+                                <option key={branch.id} value={branch.id}>
+                                    {branch.name}
+                                </option>
+                            ))}
+                            {stockBranchOptions.map((branch) => (
+                                <option key={branch.id} value={branch.id}>
+                                    {branch.name}
+                                    {branch.inactive ? ' (nonaktif)' : ''}
                                 </option>
                             ))}
                         </Select>
@@ -110,6 +134,7 @@ export function RestockMaterialButton({ material }: { material: Material }) {
                     <Input
                         label={`Jml (${unitLabel(material.unit)})`}
                         type="number"
+                        step="0.01"
                         min="0.01"
                         max={String(MAX_RESTOCK)}
                         value={quantity}
