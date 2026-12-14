@@ -207,6 +207,54 @@ class InvoiceDiscountApiTest extends TestCase
         $this->assertSame('100000.00', Decimal::money($fresh->grand_total));
     }
 
+    public function test_discount_cap_includes_the_priority_fee_and_rejects_one_cent_over(): void
+    {
+        $invoice = $this->priorityFeeInvoice('INV-B1-FEE-CAP');
+
+        $this->actingAs($this->owner)
+            ->patchJson($this->url($invoice), [
+                'discount' => 110000.01,
+                'reason' => self::REASON,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.discount.0', self::OVER_SUBTOTAL_MESSAGE);
+
+        $this->assertSame('0.00', Decimal::money($invoice->fresh()->discount));
+
+        $this->actingAs($this->owner)
+            ->patchJson($this->url($invoice), [
+                'discount' => 110000,
+                'reason' => self::REASON,
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.discount', '110000.00')
+            ->assertJsonPath('invoice.grand_total', '0.00')
+            ->assertJsonPath('invoice.accounts_receivable', '0.00')
+            ->assertJsonPath('invoice.total_profit', '-60000.00');
+    }
+
+    public function test_discount_leaves_the_priority_fee_inside_the_grand_total_and_profit(): void
+    {
+        $invoice = $this->priorityFeeInvoice('INV-B1-FEE-PARTIAL');
+
+        $this->actingAs($this->owner)
+            ->patchJson($this->url($invoice), [
+                'discount' => 10000,
+                'reason' => self::REASON,
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.discount', '10000.00')
+            ->assertJsonPath('invoice.grand_total', '100000.00')
+            ->assertJsonPath('invoice.accounts_receivable', '100000.00')
+            ->assertJsonPath('invoice.total_profit', '40000.00');
+
+        $fresh = $invoice->fresh();
+
+        $this->assertSame('100000.00', Decimal::money($fresh->grand_total));
+        $this->assertSame('40000.00', Decimal::money($fresh->total_profit));
+        $this->assertSame('10000.00', Decimal::money($fresh->priority_fee));
+    }
+
     public function test_discount_cannot_drop_the_total_below_the_amount_already_paid(): void
     {
         DB::table('payments')->insert([
@@ -347,6 +395,21 @@ class InvoiceDiscountApiTest extends TestCase
     private function url(Invoice $invoice): string
     {
         return "/api/v1/invoices/{$invoice->id}/discount";
+    }
+
+    private function priorityFeeInvoice(string $number): Invoice
+    {
+        $invoice = $this->invoice($this->branchOne, $number);
+        $invoice->update([
+            'priority' => 2,
+            'priority_fee_type' => 'percent',
+            'priority_fee_value' => 10,
+            'priority_fee' => 10000,
+            'grand_total' => 110000,
+            'accounts_receivable' => 110000,
+        ]);
+
+        return $invoice->fresh();
     }
 
     private function invoice(Branch $branch, string $number, int $status = 0): Invoice
