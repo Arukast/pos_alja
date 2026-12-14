@@ -535,7 +535,7 @@ class ProductionAttributeConsumptionTest extends TestCase
             ->value('used_stock'), 0.0001);
     }
 
-    public function test_null_usage_falls_back_to_count_times_quantity_without_area_scaling(): void
+    public function test_null_usage_falls_back_to_unit_one_with_area_scaling(): void
     {
         $this->attribute->update([
             'pricing_unit' => 'per_m2',
@@ -544,20 +544,53 @@ class ProductionAttributeConsumptionTest extends TestCase
 
         $this->start($this->order())->assertOk();
 
-        // Legacy fallback: count 3 x quantity 2 = 6, not 3 x (area 3 x quantity 2) = 18.
-        $this->assertSame(14.0, $this->stock($this->attributeMaterial));
+        // Legacy fallback: 1.0 x count 3 x raw area (3) x quantity 2 = 18.
+        $this->assertSame(2.0, $this->stock($this->attributeMaterial));
     }
 
-    public function test_zero_usage_skips_availability_check_and_deduction(): void
+    public function test_legacy_null_usage_uses_the_same_multiplier_for_every_unit(): void
+    {
+        $cases = [
+            'per_pcs' => 6.0,
+            'per_m2' => 18.0,
+            'per_sheet' => 6.0,
+            'flat' => 1.0,
+        ];
+
+        foreach ($cases as $unit => $expected) {
+            $this->attribute->update(['pricing_unit' => $unit]);
+            $this->mainMaterial->stocks()
+                ->where('branch_id', $this->branch->id)
+                ->update(['current_stock' => 10]);
+            $this->attributeMaterial->stocks()
+                ->where('branch_id', $this->branch->id)
+                ->update(['current_stock' => 20]);
+
+            $order = $this->order();
+
+            $this->start($order)->assertOk();
+
+            $used = (float) StockLedger::query()
+                ->where('material_id', $this->attributeMaterial->id)
+                ->where('reference_id', $order->id)
+                ->where('type', 'usage')
+                ->value('used_stock');
+
+            $this->assertEqualsWithDelta($expected, $used, 0.0001, $unit);
+            $this->assertEqualsWithDelta(20.0 - $expected, $this->stock($this->attributeMaterial), 0.0001, $unit);
+        }
+    }
+
+    public function test_zero_usage_requires_available_material(): void
     {
         $this->attribute->update(['material_usage_per_unit' => '0']);
         $this->attributeMaterial->update(['is_active' => false]);
 
-        $this->start($this->order())->assertOk();
+        $this->start($this->order())
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('attributes');
 
-        $this->assertSame(20.0, $this->stock($this->attributeMaterial));
-        $this->assertSame(0, $this->ledgerCount($this->attributeMaterial, $this->order, 'usage'));
-        $this->assertSame(4.0, $this->stock($this->mainMaterial));
+        $this->assertNoStockMovement();
     }
 
     public function test_cross_branch_linked_material_returns_422_without_stock_movement(): void

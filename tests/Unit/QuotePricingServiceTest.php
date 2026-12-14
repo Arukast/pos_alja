@@ -619,6 +619,40 @@ class QuotePricingServiceTest extends TestCase
         $this->assertSame('15000.00', $result['subtotal']);
     }
 
+    public function test_legacy_linked_attribute_with_null_usage_uses_unit_one_for_cost(): void
+    {
+        $linkedMaterial = $this->lineMaterial('Legacy Laminating', '90000.00', '45000.00');
+        $attribute = $this->lineAttribute('Legacy Finishing', 'per_pcs', 0, 0, $linkedMaterial->id, null);
+        $this->product->update([
+            'selling_unit' => 'm2',
+            'price' => '0.00',
+            'cost' => '0.00',
+        ]);
+
+        $cases = [
+            'per_pcs' => '180000.00',
+            'per_m2' => '1080000.00',
+            'per_sheet' => '180000.00',
+            'flat' => '45000.00',
+        ];
+
+        foreach ($cases as $unit => $expectedCost) {
+            $attribute->update(['pricing_unit' => $unit]);
+
+            $result = $this->quote([
+                'material_id' => null,
+                'selected_attributes' => [$attribute->id],
+                'attribute_quantities' => [$attribute->id => 2],
+                'quantity' => 2,
+                'width' => 3,
+                'length' => 2,
+            ]);
+
+            $this->assertSame($expectedCost, $result['cost'], $unit);
+            $this->assertSame($expectedCost, $result['attribute_charges'][0]['cost'], $unit);
+        }
+    }
+
     public function test_per_m2_attribute_on_a_non_m2_product_is_rejected(): void
     {
         $attribute = $this->lineAttribute('Laminating', 'per_m2', 1000, 500);

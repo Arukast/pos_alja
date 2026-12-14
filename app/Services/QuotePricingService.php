@@ -280,19 +280,21 @@ final class QuotePricingService
                 $overrideUsage === null ? null : (string) $overrideUsage,
                 $attribute->material_usage_per_unit
             );
+            $materialId = is_string($attribute->material_id) ? $attribute->material_id : null;
 
-            if ($usage !== null && is_string($attribute->material_id) && $attribute->material_id !== '') {
+            if ($materialId !== null && $materialId !== '') {
                 $materialCost = $materialCosts[$attributeId] ?? null;
 
                 if ($materialCost === null) {
                     try {
-                        $materialCost = MaterialPricing::effective($attribute->material_id, $branchId)['cost'];
+                        $materialCost = MaterialPricing::effective($materialId, $branchId)['cost'];
                     } catch (ModelNotFoundException) {
                         $materialCost = 0.0;
                     }
                 }
 
-                $cost += (float) $materialCost * (float) $usage * $countFactor * $attrMultiplier;
+                $effectiveUsage = $usage === null ? 1.0 : (float) $usage;
+                $cost += (float) $materialCost * $effectiveUsage * $countFactor * $attrMultiplier;
             }
 
             $sellString = Decimal::money($sell);

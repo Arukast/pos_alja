@@ -140,7 +140,7 @@ final class AttributeMaterialUsageTest extends TestCase
         $this->assertEqualsWithDelta(99.99, $this->stock($this->linkedMaterial), 0.0001);
     }
 
-    public function test_null_usage_adds_no_material_cost_and_stock_falls_back_to_count_times_quantity(): void
+    public function test_null_usage_falls_back_to_unit_one_for_cost_and_stock(): void
     {
         [$product, $mainMaterial] = $this->m2Product();
         $this->attribute->update(['material_usage_per_unit' => null]);
@@ -160,16 +160,16 @@ final class AttributeMaterialUsageTest extends TestCase
         $this->actingAs($this->owner)
             ->getJson("/api/v1/invoices/{$invoiceId}")
             ->assertOk()
-            // No linked-material cost contribution without a usage ratio.
-            ->assertJsonPath('invoice.orders.0.cost', '285000.00');
+            // 276000 product+main + 9000 laminate + 45000 * 1.0 * 1 * 6 = 555000.
+            ->assertJsonPath('invoice.orders.0.cost', '555000.00');
 
         $this->start($created, $orderId)->assertOk();
 
-        // Legacy fallback consumes count * quantity, not area.
-        $this->assertEqualsWithDelta(99.0, $this->stock($this->linkedMaterial), 0.0001);
+        // Legacy fallback: 1.0 * count 1 * raw area (3 x 2) * quantity 1 = 6.
+        $this->assertEqualsWithDelta(94.0, $this->stock($this->linkedMaterial), 0.0001);
     }
 
-    public function test_zero_usage_skips_the_availability_check_and_deduction(): void
+    public function test_zero_usage_still_enforces_material_availability(): void
     {
         [$product, $mainMaterial] = $this->m2Product();
         $this->attribute->update(['material_usage_per_unit' => '0']);
@@ -190,13 +190,98 @@ final class AttributeMaterialUsageTest extends TestCase
 
         $orderId = (string) $created->json('invoice.orders.0.id');
 
-        $this->start($created, $orderId)->assertOk();
+        $this->start($created, $orderId)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('attributes');
 
         $this->assertEqualsWithDelta(100.0, $this->stock($this->linkedMaterial), 0.0001);
         $this->assertSame(0, StockLedger::query()
             ->where('material_id', $this->linkedMaterial->id)
             ->where('reference_id', $orderId)
             ->count());
+    }
+
+    public function test_attribute_writes_reject_guest_and_wrong_roles(): void
+    {
+        $payload = $this->attributePayload();
+
+        $this->postJson('/api/v1/attributes', $payload)->assertUnauthorized();
+        $this->putJson('/api/v1/attributes/'.$this->attribute->id, $payload)->assertUnauthorized();
+
+        foreach (['cashier', 'designer', 'production'] as $role) {
+            $actor = $this->user($role, $this->branch);
+
+            $this->actingAs($actor)
+                ->postJson('/api/v1/attributes', $payload)
+                ->assertForbidden();
+
+            $this->actingAs($actor)
+                ->putJson('/api/v1/attributes/'.$this->attribute->id, $payload)
+                ->assertForbidden();
+        }
+    }
+
+    public function test_manager_cannot_write_foreign_branch_or_branchless_attributes(): void
+    {
+        $otherBranch = $this->branch('Other Usage Branch');
+        $otherManager = $this->user('manager', $otherBranch);
+        $branchlessManager = $this->user('manager', null);
+
+        $foreignAttribute = Attribute::create([
+            'branch_id' => $this->branch->id,
+            'name' => 'Foreign Usage Attribute',
+            'type' => 'finishing',
+            'price' => 1000,
+            'cost' => 500,
+            'is_active' => true,
+        ]);
+
+        $payload = $this->attributePayload(['name' => 'Manager Foreign Create']);
+
+        $this->actingAs($otherManager)
+            ->postJson('/api/v1/attributes', $payload)
+            ->assertForbidden();
+
+        $this->actingAs($otherManager)
+            ->putJson('/api/v1/attributes/'.$foreignAttribute->id, $this->attributePayload())
+            ->assertForbidden();
+
+        $this->actingAs($branchlessManager)
+            ->postJson('/api/v1/attributes', $this->attributePayload())
+            ->assertForbidden();
+
+        $this->actingAs($branchlessManager)
+            ->putJson('/api/v1/attributes/'.$this->attribute->id, $this->attributePayload())
+            ->assertForbidden();
+    }
+
+    public function test_manager_can_create_and_update_own_branch_linked_attribute(): void
+    {
+        $manager = $this->user('manager', $this->branch);
+
+        $created = $this->actingAs($manager)
+            ->postJson('/api/v1/attributes', $this->attributePayload([
+                'name' => 'Manager Linked Usage',
+                'material_id' => $this->linkedMaterial->id,
+                'material_usage_per_unit' => '0.5000',
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('attribute.branch_id', $this->branch->id)
+            ->assertJsonPath('attribute.material_id', $this->linkedMaterial->id)
+            ->assertJsonPath('attribute.material_usage_per_unit', '0.5000');
+
+        $id = (string) $created->json('attribute.id');
+
+        $this->actingAs($manager)
+            ->putJson('/api/v1/attributes/'.$id, $this->attributePayload([
+                'name' => 'Manager Linked Usage',
+                'material_id' => $this->linkedMaterial->id,
+                'material_usage_per_unit' => '0.2500',
+            ]))
+            ->assertOk()
+            ->assertJsonPath('attribute.material_usage_per_unit', '0.2500');
+
+        $this->assertSame('0.2500', Attribute::query()->findOrFail($id)->material_usage_per_unit);
     }
 
     /** @return array{0: Product, 1: Material} */
@@ -275,6 +360,18 @@ final class AttributeMaterialUsageTest extends TestCase
                 'material_usage_per_unit' => $usage,
             ],
         ]);
+    }
+
+    /** @param array<string, mixed> $overrides */
+    private function attributePayload(array $overrides = []): array
+    {
+        return array_merge([
+            'branch_id' => $this->branch->id,
+            'name' => 'Usage Attribute',
+            'type' => 'finishing',
+            'price' => 1000,
+            'cost' => 500,
+        ], $overrides);
     }
 
     /** @param array<string, mixed> $itemOverrides */
