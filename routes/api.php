@@ -15,6 +15,7 @@ use App\Modules\Identity\Http\Controllers\AuthController;
 use App\Modules\Identity\Http\Controllers\BranchController;
 use App\Modules\Identity\Http\Controllers\BranchSettingsController;
 use App\Modules\Identity\Http\Controllers\UserController;
+use App\Modules\Inventory\Http\Controllers\InventoryValuationController;
 use App\Modules\Inventory\Http\Controllers\PurchaseController;
 use App\Modules\Production\Http\Controllers\ProductionController;
 use App\Modules\Production\Http\Controllers\WasteController;
@@ -92,6 +93,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
         Route::get('/purchases', [PurchaseController::class, 'index']);
         Route::post('/purchases', [PurchaseController::class, 'store']);
+
+        Route::get('/inventory/valuation', [InventoryValuationController::class, 'index']);
+        Route::get('/inventory/valuation/export', [InventoryValuationController::class, 'export']);
 
         Route::post('/categories', [CategoryController::class, 'store']);
         Route::put('/categories/{category}', [CategoryController::class, 'update']);

@@ -75,6 +75,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('viewOwnerReports', [ReportPolicy::class, 'viewOwnerReports']);
         Gate::define('viewFinancialReports', [ReportPolicy::class, 'viewFinancialReports']);
         Gate::define('viewLeaderboard', [ReportPolicy::class, 'viewLeaderboard']);
+        Gate::define('viewInventoryValuation', [ReportPolicy::class, 'viewInventoryValuation']);
 
         // Force HTTPS if the request comes from your Tailscale Funnel domain,
         // or if this deployment's APP_URL is https (reverse-proxied, e.g. VPS).
