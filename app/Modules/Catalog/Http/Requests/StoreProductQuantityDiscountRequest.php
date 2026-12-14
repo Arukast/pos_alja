@@ -38,16 +38,17 @@ final class StoreProductQuantityDiscountRequest extends FormRequest
      */
     public function rules(): array
     {
+        $productId = $this->input('product_id');
+        $minQtyRules = ['required', 'integer', 'min:1', 'max:100000'];
+
+        if (is_string($productId) && Str::isUuid($productId)) {
+            $minQtyRules[] = Rule::unique('product_quantity_discounts', 'min_qty')
+                ->where(fn (Builder $query): Builder => $query->where('product_id', $productId));
+        }
+
         return [
             'product_id' => ['bail', 'required', 'uuid', Rule::exists('products', 'id')->whereNull('deleted_at')],
-            'min_qty' => [
-                'required',
-                'integer',
-                'min:1',
-                'max:100000',
-                Rule::unique('product_quantity_discounts', 'min_qty')
-                    ->where(fn (Builder $query): Builder => $query->where('product_id', $this->input('product_id'))),
-            ],
+            'min_qty' => $minQtyRules,
             'discount_percent' => ['required', 'numeric', 'min:0', 'max:100'],
         ];
     }
