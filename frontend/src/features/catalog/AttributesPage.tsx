@@ -38,7 +38,8 @@ async function fetchAllMaterials(): Promise<Material[]> {
 
 export function attributeColumns(
     materials: Material[],
-    showUsage = true
+    showUsage = true,
+    showBranch = true
 ): Array<ResourceColumn<Attribute>> {
     const materialFor = (attribute: Attribute) =>
         materials.find((material) => material.id === attribute.material_id);
@@ -47,9 +48,29 @@ export function attributeColumns(
         {
             header: 'Nama',
             sortKey: 'name',
-            cell: (attribute) => <span className="font-medium">{attribute.name}</span>,
+            cell: (attribute) => {
+                const note = costNote(Number(attribute.cost ?? 0), Number(attribute.price));
+
+                return (
+                    <div>
+                        <span className="font-medium">{attribute.name}</span>
+                        {note ? (
+                            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300 md:hidden">
+                                {note}
+                            </p>
+                        ) : null}
+                    </div>
+                );
+            },
         },
         { header: 'Tipe', className: 'hidden sm:table-cell', cell: (attribute) => attribute.type_name },
+        ...(showBranch
+            ? [{
+                  header: 'Cabang',
+                  className: 'hidden sm:table-cell',
+                  cell: (attribute: Attribute) => attribute.branch?.name ?? '-',
+              }]
+            : []),
         {
             header: 'Bahan',
             className: 'hidden sm:table-cell',
@@ -233,11 +254,7 @@ export function AttributesPage({
     const [copyTarget, setCopyTarget] = useState<Attribute | null>(null);
     const { guard, dialog } = useDeactivationConfirm(tab === 'types' ? 'jenis atribut' : 'atribut');
 
-    const branches = useQuery({
-        queryKey: ['branches', 'options'],
-        queryFn: () => api.branches({ page: 1 }),
-        enabled: queryKeyPrefix === 'owner',
-    });
+    const branches = useBranches(!isManager);
 
     const attributeTypes = useQuery({
         queryKey: ['attribute-types'],
@@ -353,6 +370,18 @@ export function AttributesPage({
             getValue: (attribute) => attribute.cost ?? 0,
         },
         {
+            key: 'base_cost_hint',
+            label: '',
+            type: 'custom',
+            render: (values) => {
+                const note = costNote(Number(values.cost), Number(values.price));
+
+                return note ? (
+                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{note}</p>
+                ) : null;
+            },
+        },
+        {
             key: 'is_active',
             label: 'Aktif',
             type: 'checkbox',
@@ -432,7 +461,7 @@ export function AttributesPage({
                     queryFn={({ page, sort, direction }: TableQueryParams) =>
                         api.attributes({ page, sort, direction }).then((response) => collectionAsPage(response.data))
                     }
-                    columns={attributeColumns(materials.data ?? [])}
+                    columns={attributeColumns(materials.data ?? [], true, !isManager)}
                     fields={attributeFields}
                     rowLabel={(attribute) => attribute.name}
                     notice={notice}

@@ -857,4 +857,37 @@ class ProductCompositionApiTest extends TestCase
             'attribute_type_id' => $this->type->id,
         ]);
     }
+
+    public function test_narrowing_attribute_types_without_attribute_ids_rejects_attached_out_of_type_attribute(): void
+    {
+        $this->product->attributeTypes()->sync([$this->type->id]);
+        $this->product->compatibleAttributes()->sync([$this->attribute->id]);
+
+        $response = $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => $this->product->selling_unit,
+                'attribute_type_ids' => [$this->displayType->id],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('attribute_ids');
+
+        $this->assertContains(
+            'Atribut harus berada dalam tipe yang diizinkan.',
+            $response->json('errors.attribute_ids'),
+        );
+        $this->assertDatabaseHas('attribute_product', [
+            'product_id' => $this->product->id,
+            'attribute_id' => $this->attribute->id,
+        ]);
+        $this->assertDatabaseHas('attribute_type_product', [
+            'product_id' => $this->product->id,
+            'attribute_type_id' => $this->type->id,
+        ]);
+        $this->assertDatabaseMissing('attribute_type_product', [
+            'product_id' => $this->product->id,
+            'attribute_type_id' => $this->displayType->id,
+        ]);
+    }
 }

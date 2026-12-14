@@ -108,7 +108,6 @@ beforeEach(() => {
     invalidateQueries.mockClear();
     responses.set(JSON.stringify(['materials', 'all-options']), [material]);
     responses.set(JSON.stringify(['attribute-types']), { data: [attributeType] });
-    responses.set(JSON.stringify(['branches', 'options']), { data: [branchOne, branchTwo] });
     responses.set(JSON.stringify(['branches', 'selector']), { data: [branchOne, branchTwo] });
 });
 

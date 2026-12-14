@@ -249,6 +249,25 @@ describe('RestockMaterialButton', () => {
         expect(html).toContain('<option value="b2">Cabang Dua</option>');
     });
 
+    it('test_owner_skips_soft_deleted_stock_branch', () => {
+        const html = renderRestock(
+            {
+                stocks: [
+                    stock('b1', 'Cabang Satu'),
+                    stock('b9', 'Cabang Terhapus'),
+                    { ...stock('b10', ''), branch_name: null },
+                ],
+            },
+            { branches: [branchOne, branchTwo] }
+        );
+
+        expect(html).toContain('<option value="b1">Cabang Satu</option>');
+        expect(html).not.toContain('Cabang Terhapus');
+        expect(html).not.toContain('value="b9"');
+        expect(html).not.toContain('value="b10"');
+        expect(html).not.toContain('- (nonaktif)');
+    });
+
     it('test_fractional_quantity_is_submittable', async () => {
         renderRestock({}, { role: 'manager' });
 

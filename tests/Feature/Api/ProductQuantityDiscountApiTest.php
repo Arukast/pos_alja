@@ -428,6 +428,58 @@ final class ProductQuantityDiscountApiTest extends TestCase
         $this->assertDatabaseCount('product_quantity_discounts', 0);
     }
 
+    public function test_store_rejects_malformed_product_uuid_as_422(): void
+    {
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/product-quantity-discounts', [
+                'product_id' => 'not-a-uuid',
+                'min_qty' => 10,
+                'discount_percent' => 15,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('product_id')
+            ->assertJsonMissingValidationErrors(['min_qty', 'discount_percent']);
+
+        $this->assertDatabaseCount('product_quantity_discounts', 0);
+    }
+
+    public function test_branchless_manager_is_forbidden_when_product_cannot_be_resolved(): void
+    {
+        foreach ([
+            ['min_qty' => 10, 'discount_percent' => 15],
+            ['product_id' => (string) Str::uuid(), 'min_qty' => 10, 'discount_percent' => 15],
+            ['product_id' => 'not-a-uuid', 'min_qty' => 10, 'discount_percent' => 15],
+        ] as $payload) {
+            $this->actingAs($this->branchlessManager)
+                ->postJson('/api/v1/product-quantity-discounts', $payload)
+                ->assertForbidden();
+        }
+
+        $this->assertDatabaseCount('product_quantity_discounts', 0);
+    }
+
+    public function test_owner_and_manager_with_branch_get_422_when_product_is_missing_or_unknown(): void
+    {
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/product-quantity-discounts', [
+                'min_qty' => 10,
+                'discount_percent' => 15,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('product_id');
+
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/product-quantity-discounts', [
+                'product_id' => (string) Str::uuid(),
+                'min_qty' => 10,
+                'discount_percent' => 15,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('product_id');
+
+        $this->assertDatabaseCount('product_quantity_discounts', 0);
+    }
+
     public function test_duplicate_product_min_qty_is_rejected(): void
     {
         $first = $this->actingAs($this->owner)

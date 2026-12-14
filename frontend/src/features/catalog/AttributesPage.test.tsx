@@ -274,18 +274,70 @@ describe('AttributesPage pricing units and usage', () => {
         expect(renderToStaticMarkup(<>{usageColumn!.cell(attribute)}</>)).toContain('0.0200 pcs');
     });
 
-    it('test_branch_column_is_removed', () => {
-        const columns = attributeColumns([]);
+    it('test_branch_column_is_owner_only', () => {
+        const ownerColumns = attributeColumns([]);
+        const managerColumns = attributeColumns([], true, false);
 
-        expect(columns.map((column) => column.header)).not.toContain('Cabang');
+        expect(ownerColumns.map((column) => column.header)).toContain('Cabang');
+        expect(managerColumns.map((column) => column.header)).not.toContain('Cabang');
 
-        const { html } = renderSortedAttributes('owner');
-        expect(html).not.toContain('>Cabang</th>');
+        const branchColumn = ownerColumns.find((column) => column.header === 'Cabang');
+        const attribute = {
+            id: 'a1',
+            name: 'Laminating Glossy',
+            type: 'finishing',
+            type_name: 'Finishing',
+            price: '3000.00',
+            cost: '1500.00',
+            is_active: true,
+            branch_id: 'b1',
+            branch: { id: 'b1', name: 'Cabang Satu' },
+            material_id: null,
+            pricing_unit: 'per_pcs',
+            material_usage_per_unit: null,
+        };
+        expect(renderToStaticMarkup(<>{branchColumn!.cell(attribute)}</>)).toContain('Cabang Satu');
+
+        const owner = renderSortedAttributes('owner').html;
+        expect(owner).toContain('>Cabang</th>');
+
+        const manager = renderSortedAttributes('manager').html;
+        expect(manager).not.toContain('>Cabang</th>');
+    });
+
+    it('loads owner branches through the shared useBranches selector query', async () => {
+        const branchesSpy = vi.spyOn(api, 'branches').mockResolvedValue({
+            data: [],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 100, total: 0 },
+        });
+
+        try {
+            const { buildSpy } = renderSortedAttributes('owner');
+            const built = buildSpy.mock.calls
+                .map(([, options]) => options as unknown as {
+                    queryKey: readonly unknown[];
+                    queryFn?: () => Promise<unknown>;
+                })
+                .find(
+                    (entry) =>
+                        JSON.stringify(entry.queryKey) === JSON.stringify(['branches', 'selector'])
+                );
+
+            expect(built).toBeDefined();
+            await built?.queryFn?.();
+
+            expect(branchesSpy).toHaveBeenCalledWith({ per_page: 100 });
+        } finally {
+            branchesSpy.mockRestore();
+        }
     });
 
     it('test_cost_note_hint_renders', () => {
+        renderAttributes('owner');
         const columns = attributeColumns([]);
         const costColumn = columns.find((column) => column.header === 'Biaya');
+        const namaColumn = columns.find((column) => column.header === 'Nama');
         const attribute = {
             id: 'a1',
             name: 'Laminating Glossy',
@@ -310,6 +362,32 @@ describe('AttributesPage pricing units and usage', () => {
             <>{costColumn!.cell({ ...attribute, cost: '3000.00' })}</>
         );
         expect(noExcess).not.toContain('Biaya dasar lebih besar dari harga dasar');
+
+        expect(namaColumn).toBeDefined();
+        const mobileExcess = renderToStaticMarkup(<>{namaColumn!.cell(attribute)}</>);
+        expect(mobileExcess).toContain('Biaya dasar lebih besar dari harga dasar — cek kembali');
+        expect(mobileExcess).toContain('md:hidden');
+        const mobileNoExcess = renderToStaticMarkup(
+            <>{namaColumn!.cell({ ...attribute, cost: '3000.00' })}</>
+        );
+        expect(mobileNoExcess).not.toContain('Biaya dasar lebih besar dari harga dasar');
+
+        const fields = crudProps.fields as Array<{
+            key: string;
+            type?: string;
+            render?: (values: FormValues) => ReactNode;
+        }>;
+        const hint = fields.find((field) => field.key === 'base_cost_hint');
+        expect(hint?.type).toBe('custom');
+        expect(hint?.render).toBeTypeOf('function');
+
+        const hintExcess = renderToStaticMarkup(
+            <>{hint!.render!({ price: '3000', cost: '5000' })}</>
+        );
+        expect(hintExcess).toContain('Biaya dasar lebih besar dari harga dasar — cek kembali');
+        expect(
+            renderToStaticMarkup(<>{hint!.render!({ price: '3000', cost: '3000' })}</>)
+        ).toBe('');
     });
 
     it('test_attribute_form_requires_usage_when_material_selected', () => {
@@ -415,6 +493,7 @@ describe('AttributesPage sorting', () => {
             null,
             null,
             null,
+            null,
             'price',
             'cost',
             'is_active',
@@ -458,7 +537,11 @@ describe('AttributesPage sorting', () => {
             expect(html).not.toContain('Urutkan Aksi');
             expect(html).toMatch(/>Tipe<\/th>/);
             expect(html).toMatch(/>Bahan<\/th>/);
-            expect(html).not.toContain('>Cabang</th>');
+            if (prefix === 'owner') {
+                expect(html).toContain('>Cabang</th>');
+            } else {
+                expect(html).not.toContain('>Cabang</th>');
+            }
             expect(html.match(/aria-sort=/g)).toHaveLength(4);
             expect(html.match(/aria-sort="none"/g)).toHaveLength(4);
         }

@@ -581,16 +581,34 @@ class ProductionAttributeConsumptionTest extends TestCase
         }
     }
 
-    public function test_zero_usage_requires_available_material(): void
+    public function test_zero_usage_skips_availability_check_and_deduction(): void
     {
         $this->attribute->update(['material_usage_per_unit' => '0']);
         $this->attributeMaterial->update(['is_active' => false]);
 
-        $this->start($this->order())
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors('attributes');
+        $this->start($this->order())->assertOk();
 
-        $this->assertNoStockMovement();
+        $this->assertSame(20.0, $this->stock($this->attributeMaterial));
+        $this->assertSame(0, $this->ledgerCount($this->attributeMaterial, $this->order, 'usage'));
+        $this->assertSame(4.0, $this->stock($this->mainMaterial));
+    }
+
+    public function test_zero_override_skips_availability_check_for_inactive_material(): void
+    {
+        $this->attribute->update(['material_usage_per_unit' => '0.0200']);
+        $this->attributeMaterial->update(['is_active' => false]);
+        Product::query()->firstOrFail()->compatibleAttributes()->sync([
+            $this->attribute->id => [
+                'pricing_unit' => 'per_pcs',
+                'material_usage_per_unit' => '0',
+            ],
+        ]);
+
+        $this->start($this->order())->assertOk();
+
+        $this->assertSame(20.0, $this->stock($this->attributeMaterial));
+        $this->assertSame(0, $this->ledgerCount($this->attributeMaterial, $this->order, 'usage'));
+        $this->assertSame(4.0, $this->stock($this->mainMaterial));
     }
 
     public function test_cross_branch_linked_material_returns_422_without_stock_movement(): void

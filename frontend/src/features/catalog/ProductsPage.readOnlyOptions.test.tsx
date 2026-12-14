@@ -312,6 +312,9 @@ describe('read-only product modal compatibility options', () => {
 
         config!.onSuccess();
         expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['products'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['categories'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['owner', 'categories'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['manager', 'categories'] });
         expect(onClose).toHaveBeenCalled();
 
         config!.onError(new Error('Gagal menyalin'));

@@ -30,7 +30,9 @@ final class ListExpensesRequest extends FormRequest
     {
         return [
             'from' => ['nullable', 'date'],
-            'to' => ['nullable', 'date', 'after_or_equal:from'],
+            'to' => $this->filled('from')
+                ? ['nullable', 'date', 'after_or_equal:from']
+                : ['nullable', 'date'],
             'branch_id' => ['nullable', new BranchFilter($this->user())],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
             'sort' => ['nullable', 'string', 'max:50'],

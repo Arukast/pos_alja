@@ -7,6 +7,7 @@ namespace App\Modules\Catalog\Actions;
 use App\Models\ProductCategory;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Support\CatalogNameConflict;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -59,7 +60,11 @@ final class UpdateCategory
                 'category_id' => $category->id,
                 'exception' => $exception->getMessage(),
             ]);
-            throw $exception;
+            CatalogNameConflict::rethrow(
+                $exception,
+                'name',
+                'Nama kategori sudah digunakan.'
+            );
         }
 
         SafeBroadcast::orderUpdated($actor->branch_id, $actor);

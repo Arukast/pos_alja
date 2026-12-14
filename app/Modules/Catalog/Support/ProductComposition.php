@@ -41,7 +41,9 @@ final class ProductComposition
             }
         }
 
-        $attributeIds = array_values($data['attribute_ids'] ?? []);
+        $attributeIds = array_key_exists('attribute_ids', $data)
+            ? array_values($data['attribute_ids'])
+            : $existingAttributeIds;
         $attributes = Attribute::query()
             ->with('typeInfo')
             ->whereIn('id', $attributeIds)

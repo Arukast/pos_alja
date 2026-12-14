@@ -71,6 +71,8 @@ final class SetMaterialBranchPrice
                     $branchId,
                 );
             });
+        } catch (ValidationException $exception) {
+            throw $exception;
         } catch (Throwable $exception) {
             Log::error('Material branch price update failed.', [
                 'user_id' => $actor->id,

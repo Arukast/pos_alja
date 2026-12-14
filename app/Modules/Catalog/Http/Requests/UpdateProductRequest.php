@@ -10,6 +10,7 @@ use App\Models\ProductQuantityDiscount;
 use App\Support\MaterialUnit;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 final class UpdateProductRequest extends FormRequest
@@ -38,11 +39,12 @@ final class UpdateProductRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'branch_id' => ['sometimes', 'uuid', Rule::exists('branches', 'id')->whereNull('deleted_at')],
             'product_category_id' => [
+                'bail',
                 'required',
                 'uuid',
                 'exists:product_categories,id',
                 function (string $attribute, mixed $value, Closure $fail) use ($product): void {
-                    if (! is_string($value)) {
+                    if (! is_string($value) || ! Str::isUuid($value)) {
                         return;
                     }
 
@@ -105,10 +107,15 @@ final class UpdateProductRequest extends FormRequest
             'tiers.*.min_qty' => ['required', 'integer', 'min:1', 'max:100000', 'distinct'],
             'tiers.*.discount_percent' => ['required', 'numeric', 'min:0', 'max:100'],
             'tiers.*.id' => [
+                'bail',
                 'sometimes',
                 'uuid',
                 'distinct',
                 function (string $attribute, mixed $value, Closure $fail) use ($product): void {
+                    if (! is_string($value) || ! Str::isUuid($value)) {
+                        return;
+                    }
+
                     $owned = $product instanceof Product && ProductQuantityDiscount::query()
                         ->whereKey($value)
                         ->where('product_id', $product->id)

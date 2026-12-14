@@ -1579,6 +1579,27 @@ class CatalogWriteApiTest extends TestCase
         }
     }
 
+    public function test_product_write_rejects_malformed_category_uuid_as_422(): void
+    {
+        $payload = [
+            'name' => 'Malformed Category Product',
+            'product_category_id' => 'not-a-uuid',
+            'selling_unit' => 'pcs',
+        ];
+
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/products', $payload)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('product_category_id');
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", $payload)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('product_category_id');
+
+        $this->assertDatabaseMissing('products', ['name' => 'Malformed Category Product']);
+    }
+
     public function test_product_write_rejects_soft_deleted_branch(): void
     {
         $deletedBranch = $this->branch('Deleted Branch');
@@ -2243,6 +2264,23 @@ class CatalogWriteApiTest extends TestCase
             ->assertStatus(422)->assertJsonValidationErrors(['tiers.0.min_qty', 'tiers.0.discount_percent']);
 
         $this->assertSame([10], $this->product->quantityDiscounts()->pluck('min_qty')->all());
+    }
+
+    public function test_update_rejects_malformed_tier_uuid_as_422(): void
+    {
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => 'pcs',
+                'tiers' => [
+                    ['id' => 'not-a-uuid', 'min_qty' => 10, 'discount_percent' => 5],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('tiers.0.id');
+
+        $this->assertSame(0, $this->product->quantityDiscounts()->count());
     }
 
     public function test_swapping_retained_tier_min_qty_succeeds_and_preserves_ids(): void

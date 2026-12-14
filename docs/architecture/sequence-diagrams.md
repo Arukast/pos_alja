@@ -1125,7 +1125,7 @@ sequenceDiagram
     API->>DB: BEGIN, lock order, require status 0
     API->>Usage: usageLines(order, branch)
     Usage->>DB: Load the order material with its yield; load selected attributes withTrashed() and their linked materials
-    Usage->>Usage: Main material /= yield; each attribute line = usage * countFactor * stockMultiplier (null usage: count * quantity; zero usage skipped); aggregate per (branch, material); sort by material id
+    Usage->>Usage: Main material /= yield; each attribute line = usage * countFactor * stockMultiplier (legacy null usage: 1.0 fallback; explicit zero usage/override skipped); aggregate per (branch, material); sort by material id
     alt A linked material is soft-deleted, inactive, branch-inactive, or has no branch-stock row
         Usage-->>API: 422 attributes "Bahan atribut pada pesanan ini tidak tersedia."
         API-->>SPA: 422; status, stock, and ledgers unchanged
@@ -1156,7 +1156,7 @@ sequenceDiagram
     Note over P,API: Reopen (3 -> 0) clears the operator; the next start recomputes and deducts the same aggregated lines again.
 ```
 
-The count map is set by the Designer (`Jumlah <name>` inputs for linked attributes) and persisted on the order, but no new production write permission is introduced. With a usage, `per_pcs`/`per_sheet` consume `usage * count * quantity`, `per_m2` consumes `usage * count * raw area * quantity`, and `flat` consumes `usage` once; a null usage keeps the legacy `count * quantity` fallback, and a zero usage skips the line. The 1 m² charge floor never applies to stock, and two attributes that share a material produce one ledger and one audit entry because the lines are aggregated before deduction.
+The count map is set by the Designer (`Jumlah <name>` inputs for linked attributes) and persisted on the order, but no new production write permission is introduced. With a usage, `per_pcs`/`per_sheet` consume `usage * count * quantity`, `per_m2` consumes `usage * count * raw area * quantity`, and `flat` consumes `usage` once; a legacy null usage falls back to `1.0` with the same unit multiplier, and an explicit zero usage or override skips the line (no availability check and no ledger row). The 1 m² charge floor never applies to stock, and two attributes that share a material produce one ledger and one audit entry because the lines are aggregated before deduction.
 
 ## 7. Reporting And System
 
