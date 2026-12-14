@@ -9,7 +9,9 @@ use App\Models\Branch;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class ForcedPasswordChangeApiTest extends TestCase
@@ -284,6 +286,45 @@ class ForcedPasswordChangeApiTest extends TestCase
             ->assertJsonPath('user.must_change_password', true);
 
         $this->assertSame(2, (int) session('auth_session_version'));
+    }
+
+    public function test_password_change_deletes_other_database_sessions_and_keeps_current_session(): void
+    {
+        config(['session.driver' => 'database']);
+
+        $user = $this->user('cashier', [
+            'username' => 'db-session-user',
+            'must_change_password' => true,
+        ])->refresh();
+
+        $this->withSession(['auth_session_version' => 1]);
+        $currentSessionId = session()->getId();
+        $otherSessionId = (string) Str::uuid();
+
+        foreach ([$currentSessionId, $otherSessionId] as $sessionId) {
+            DB::table('sessions')->insert([
+                'id' => $sessionId,
+                'user_id' => $user->id,
+                'ip_address' => '127.0.0.1',
+                'user_agent' => 'test-agent',
+                'payload' => base64_encode('test-session'),
+                'last_activity' => now()->timestamp,
+            ]);
+        }
+
+        $this->withCredentials()
+            ->withCookie(config('session.cookie'), $currentSessionId)
+            ->actingAs($user)
+            ->putJson('/api/v1/auth/password', [
+                'current_password' => 'password',
+                'password' => 'new-password-123',
+                'password_confirmation' => 'new-password-123',
+            ])
+            ->assertNoContent();
+
+        $this->assertDatabaseMissing('sessions', ['id' => $otherSessionId]);
+        $this->assertDatabaseHas('sessions', ['id' => $currentSessionId]);
+        $this->assertSame(2, $user->fresh()?->session_version);
     }
 
     /**
