@@ -1926,7 +1926,7 @@ class CatalogWriteApiTest extends TestCase
         $this->assertDatabaseHas('product_quantity_discounts', ['id' => $keepId, 'discount_percent' => 7.50]);
     }
 
-    public function test_put_without_tiers_clears_all_tiers_and_empty_array_also_clears(): void
+    public function test_put_without_tiers_preserves_tiers_and_empty_array_clears(): void
     {
         ProductQuantityDiscount::query()->create([
             'product_id' => $this->product->id, 'min_qty' => 10, 'discount_percent' => 5,
@@ -1937,12 +1937,9 @@ class CatalogWriteApiTest extends TestCase
             'product_category_id' => $this->category->id,
             'selling_unit' => 'pcs',
         ])->assertOk();
-        $this->assertSame(0, $this->product->quantityDiscounts()->count());
-        $this->assertSame([], $omitted->json('product.tiers'));
+        $this->assertSame(1, $this->product->quantityDiscounts()->count());
+        $this->assertSame([10], $omitted->json('product.tiers.*.min_qty'));
 
-        ProductQuantityDiscount::query()->create([
-            'product_id' => $this->product->id, 'min_qty' => 20, 'discount_percent' => 8,
-        ]);
         $empty = $this->actingAs($this->owner)->putJson("/api/v1/products/{$this->product->id}", [
             'name' => $this->product->name,
             'product_category_id' => $this->category->id,

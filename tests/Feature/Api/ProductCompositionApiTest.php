@@ -682,4 +682,178 @@ class ProductCompositionApiTest extends TestCase
             'name' => 'Missing Remap Product',
         ]);
     }
+
+    public function test_put_without_tiers_preserves_existing_tiers(): void
+    {
+        $tier = ProductQuantityDiscount::query()->create([
+            'product_id' => $this->product->id,
+            'min_qty' => 10,
+            'discount_percent' => '5.50',
+        ]);
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => $this->product->selling_unit,
+            ])
+            ->assertOk()
+            ->assertJsonCount(1, 'product.tiers')
+            ->assertJsonPath('product.tiers.0.id', $tier->id)
+            ->assertJsonPath('product.tiers.0.min_qty', 10);
+
+        $this->assertDatabaseHas('product_quantity_discounts', [
+            'id' => $tier->id,
+            'product_id' => $this->product->id,
+            'min_qty' => 10,
+        ]);
+    }
+
+    public function test_put_with_empty_tiers_clears_tiers(): void
+    {
+        $tier = ProductQuantityDiscount::query()->create([
+            'product_id' => $this->product->id,
+            'min_qty' => 10,
+            'discount_percent' => '5.50',
+        ]);
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => $this->product->selling_unit,
+                'tiers' => [],
+            ])
+            ->assertOk()
+            ->assertJsonCount(0, 'product.tiers');
+
+        $this->assertDatabaseMissing('product_quantity_discounts', [
+            'id' => $tier->id,
+        ]);
+    }
+
+    public function test_material_yields_empty_resets_pivots_to_default(): void
+    {
+        $this->product->materials()->attach($this->material->id, ['yield_quantity' => '2.5000']);
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => $this->product->selling_unit,
+                'material_ids' => [$this->material->id],
+                'material_yields' => [],
+            ])
+            ->assertOk();
+
+        $this->assertDatabaseHas('material_product', [
+            'product_id' => $this->product->id,
+            'material_id' => $this->material->id,
+            'yield_quantity' => '1.0000',
+        ]);
+    }
+
+    public function test_material_yields_without_material_ids_updates_existing_pivot(): void
+    {
+        $this->product->materials()->attach($this->material->id, ['yield_quantity' => '2.0000']);
+
+        $unattached = Material::create([
+            'name' => 'Unattached Vinyl',
+            'product_category_id' => $this->category->id,
+            'type' => 'roll',
+            'cost' => 100,
+            'price' => 200,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => $this->product->selling_unit,
+                'material_yields' => [
+                    ['material_id' => $this->material->id, 'yield_quantity' => '4.0000'],
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('product.materials.0.yield_quantity', '4.0000');
+
+        $this->assertDatabaseHas('material_product', [
+            'product_id' => $this->product->id,
+            'material_id' => $this->material->id,
+            'yield_quantity' => '4.0000',
+        ]);
+        $this->assertDatabaseMissing('material_product', [
+            'product_id' => $this->product->id,
+            'material_id' => $unattached->id,
+        ]);
+    }
+
+    public function test_attribute_overrides_without_attribute_ids_updates_existing_pivot(): void
+    {
+        $this->product->attributeTypes()->sync([$this->type->id]);
+        $this->product->compatibleAttributes()->sync([$this->attribute->id]);
+
+        $unattached = Attribute::create([
+            'branch_id' => $this->branch->id,
+            'name' => 'Matte',
+            'type' => 'finishing',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => $this->product->selling_unit,
+                'attribute_overrides' => [[
+                    'attribute_id' => $this->attribute->id,
+                    'pricing_unit' => 'per_pcs',
+                    'material_usage_per_unit' => '0.0005',
+                ]],
+            ])
+            ->assertOk()
+            ->assertJsonPath('product.compatible_attributes.0.pricing_unit_override', 'per_pcs')
+            ->assertJsonPath('product.compatible_attributes.0.material_usage_per_unit_override', '0.0005');
+
+        $this->assertDatabaseHas('attribute_product', [
+            'product_id' => $this->product->id,
+            'attribute_id' => $this->attribute->id,
+            'pricing_unit' => 'per_pcs',
+            'material_usage_per_unit' => 0.0005,
+        ]);
+        $this->assertDatabaseMissing('attribute_product', [
+            'product_id' => $this->product->id,
+            'attribute_id' => $unattached->id,
+        ]);
+    }
+
+    public function test_narrowing_attribute_types_rejects_attached_out_of_type_attribute(): void
+    {
+        $this->product->attributeTypes()->sync([$this->type->id]);
+        $this->product->compatibleAttributes()->sync([$this->attribute->id]);
+
+        $response = $this->actingAs($this->owner)
+            ->putJson("/api/v1/products/{$this->product->id}", [
+                'name' => $this->product->name,
+                'product_category_id' => $this->category->id,
+                'selling_unit' => $this->product->selling_unit,
+                'attribute_type_ids' => [$this->displayType->id],
+                'attribute_ids' => [$this->attribute->id],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('attribute_ids');
+
+        $this->assertContains(
+            'Atribut harus berada dalam tipe yang diizinkan.',
+            $response->json('errors.attribute_ids'),
+        );
+        $this->assertDatabaseHas('attribute_product', [
+            'product_id' => $this->product->id,
+            'attribute_id' => $this->attribute->id,
+        ]);
+        $this->assertDatabaseHas('attribute_type_product', [
+            'product_id' => $this->product->id,
+            'attribute_type_id' => $this->type->id,
+        ]);
+    }
 }

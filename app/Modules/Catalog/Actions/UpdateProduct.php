@@ -92,7 +92,9 @@ final class UpdateProduct
                         : (bool) $product->uses_attributes,
                 ]);
 
-                $this->syncTiers($product, $data['tiers'] ?? []);
+                if (array_key_exists('tiers', $data)) {
+                    $this->syncTiers($product, $data['tiers']);
+                }
 
                 $this->composition->sync($product, $data);
 

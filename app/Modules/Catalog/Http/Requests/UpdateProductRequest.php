@@ -23,6 +23,16 @@ final class UpdateProductRequest extends FormRequest
      */
     public function rules(): array
     {
+        $product = $this->route('product');
+        $product = $product instanceof Product ? $product : null;
+
+        $effectiveMaterialIds = is_array($this->input('material_ids'))
+            ? $this->input('material_ids')
+            : ($product?->materials()->pluck('materials.id')->all() ?? []);
+        $effectiveAttributeIds = is_array($this->input('attribute_ids'))
+            ? $this->input('attribute_ids')
+            : ($product?->compatibleAttributes()->pluck('attribute_product.attribute_id')->all() ?? []);
+
         return [
             'name' => ['required', 'string', 'max:255'],
             'branch_id' => ['sometimes', 'uuid', 'exists:branches,id'],
@@ -45,7 +55,7 @@ final class UpdateProductRequest extends FormRequest
             'material_yields.*.material_id' => [
                 'required',
                 'uuid',
-                Rule::in(is_array($this->input('material_ids')) ? $this->input('material_ids') : []),
+                Rule::in($effectiveMaterialIds),
             ],
             'material_yields.*.yield_quantity' => ['required', 'numeric', 'gt:0', 'max:100000'],
             'attribute_overrides' => ['sometimes', 'array'],
@@ -53,7 +63,7 @@ final class UpdateProductRequest extends FormRequest
             'attribute_overrides.*.attribute_id' => [
                 'required',
                 'uuid',
-                Rule::in(is_array($this->input('attribute_ids')) ? $this->input('attribute_ids') : []),
+                Rule::in($effectiveAttributeIds),
             ],
             'attribute_overrides.*.pricing_unit' => [
                 'nullable',
