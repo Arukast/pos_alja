@@ -103,7 +103,7 @@ sequenceDiagram
         API-->>SPA: Normal response
     end
 
-    Note over SPA,MW: Owners skip the branch check. /broadcasting/auth is outside the active middleware, so a deactivated session can still re-authorize a private channel until its next authenticated /api/v1 request. Open sockets are not revoked, and broadcasts carry no money data.
+    Note over SPA,MW: Owners skip the branch check. Channel authorization also runs EnsureAccountIsActive and returns 401 for inactive users or non-owners with an inactive, trashed, or missing branch. Open sockets are not revoked, and broadcasts carry no money data.
 ```
 
 ### 1.4 Manager Branch Settings
