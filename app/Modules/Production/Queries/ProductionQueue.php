@@ -23,22 +23,22 @@ final class ProductionQueue
         $blocked = (bool) ($filters['blocked'] ?? false);
 
         $query = Order::query()
-            ->with(['invoice.customer', 'invoice.designer', 'operator'])
+            ->with(['invoice.branch', 'invoice.customer', 'invoice.designer', 'operator', 'material'])
             ->withExists('wastedMaterials')
             ->whereIn('status', [0, 1, 3])
             ->whereHas('invoice', fn (Builder $query) => $query->where('status', '!=', 3));
 
         if ($blocked) {
             $query->where(function (Builder $query): void {
-                $query->whereHas('invoice', fn (Builder $query) => $query->where('status', 0))
+                $query->whereHas('invoice', fn (Builder $query) => $query->waitingPaymentForProduction())
                     ->orWhere(function (Builder $query): void {
                         $query->where('requires_design', true)
                             ->where('design_status', '!=', 2)
-                            ->whereHas('invoice', fn (Builder $query) => $query->whereIn('status', [1, 2]));
+                            ->whereHas('invoice', fn (Builder $query) => $query->paymentClearedForProduction());
                     });
             });
         } else {
-            $query->whereHas('invoice', fn (Builder $query) => $query->whereIn('status', [1, 2]))
+            $query->whereHas('invoice', fn (Builder $query) => $query->paymentClearedForProduction())
                 ->where(function (Builder $query): void {
                     $query->where('requires_design', false)->orWhere('design_status', 2);
                 });

@@ -13,12 +13,14 @@ use App\Models\Invoice;
 use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\Order;
+use App\Models\OrderStatusLog;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductQuantityDiscount;
 use App\Models\User;
 use App\Modules\Sales\Actions\UpdateInvoiceItems;
+use App\Support\Decimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -786,7 +788,7 @@ class CreateInvoiceApiTest extends TestCase
             ->assertJsonValidationErrors('items');
     }
 
-    /** Fully paid invoices and invoices with an order already in production return 409. */
+    /** A paid invoice stays locked; a line in production only blocks changes to that line. */
     public function test_invoice_item_update_is_blocked_after_payment_or_production(): void
     {
         $invoiceResponse = $this->actingAs($this->designer)
@@ -803,9 +805,222 @@ class CreateInvoiceApiTest extends TestCase
 
         Invoice::query()->whereKey($invoiceId)->update(['status' => 1]);
         Order::query()->whereKey($orderId)->update(['status' => 1]);
+
         $this->actingAs($this->designer)
             ->putJson("/api/v1/invoices/{$invoiceId}/items", $payload)
-            ->assertStatus(409);
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Item yang sudah masuk produksi atau desainnya disetujui tidak dapat dihapus.');
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId, 'quantity' => 3])],
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Item yang sudah masuk produksi atau desainnya disetujui tidak dapat diubah.');
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId])],
+            ])
+            ->assertOk();
+
+        $this->assertSame(1, (int) Order::query()->findOrFail($orderId)->status);
+    }
+
+    /** A locked line is kept verbatim while the pending line is still repriced. */
+    public function test_invoice_edit_updates_only_unlocked_lines(): void
+    {
+        ['invoice_id' => $invoiceId, 'locked_id' => $lockedId, 'editable_id' => $editableId] = $this->invoiceWithLockedAndEditableLines();
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [
+                    $this->item(['id' => $lockedId, 'priority' => 2]),
+                    $this->item(['id' => $editableId, 'quantity' => 3]),
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonCount(2, 'invoice.orders');
+
+        $locked = Order::query()->findOrFail($lockedId);
+
+        $this->assertSame(1, (int) $locked->status);
+        $this->assertSame($this->cashier->id, $locked->operator_id);
+        $this->assertSame(1, (int) $locked->pickup_status);
+        $this->assertSame('2026-12-20', (string) $locked->pickup_date);
+        $this->assertSame('12345.00', Decimal::money($locked->unit_price));
+        $this->assertSame('24690.00', Decimal::money($locked->subtotal));
+        $this->assertSame('9999.00', Decimal::money($locked->cost));
+        $this->assertSame('14691.00', Decimal::money($locked->profit));
+        $this->assertSame('111.00', Decimal::money($locked->discount_amount));
+        $this->assertSame(1, (int) $locked->design_status);
+        $this->assertSame($this->designer->id, $locked->designer_id);
+        $this->assertNotNull($locked->design_approved_at);
+        $this->assertSame(2, (int) $locked->priority);
+        $this->assertSame(1, OrderStatusLog::query()->where('order_id', $lockedId)->count());
+
+        $editable = Order::query()->findOrFail($editableId);
+
+        $this->assertSame(3, (int) $editable->quantity);
+        $this->assertSame('450000.00', Decimal::money($editable->subtotal));
+
+        $invoice = Invoice::query()->findOrFail($invoiceId);
+        $expectedSubtotal = round((float) $locked->subtotal + (float) $editable->subtotal, 2);
+        $expectedCost = round((float) $locked->cost + (float) $editable->cost, 2);
+
+        $this->assertSame(Decimal::money($expectedSubtotal), Decimal::money($invoice->grand_total));
+        $this->assertSame(Decimal::money($expectedCost), Decimal::money($invoice->total_cost));
+        $this->assertSame(Decimal::money($expectedSubtotal - $expectedCost), Decimal::money($invoice->total_profit));
+        $this->assertSame(Decimal::money($expectedSubtotal), Decimal::money($invoice->accounts_receivable));
+    }
+
+    public function test_invoice_edit_rejects_a_modified_locked_line(): void
+    {
+        ['invoice_id' => $invoiceId, 'locked_id' => $lockedId, 'editable_id' => $editableId] = $this->invoiceWithLockedAndEditableLines();
+        $before = Decimal::money(Invoice::query()->findOrFail($invoiceId)->grand_total);
+
+        foreach ([
+            ['quantity' => 3],
+            ['width' => 3],
+            ['length' => 4],
+        ] as $change) {
+            $this->actingAs($this->designer)
+                ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                    'items' => [
+                        $this->item(['id' => $lockedId, 'priority' => 2] + $change),
+                        $this->item(['id' => $editableId]),
+                    ],
+                ])
+                ->assertStatus(409)
+                ->assertJsonPath('message', 'Item yang sudah masuk produksi atau desainnya disetujui tidak dapat diubah.');
+
+            $fresh = Order::query()->findOrFail($lockedId);
+
+            $this->assertSame('24690.00', Decimal::money($fresh->subtotal));
+            $this->assertSame(1, (int) $fresh->status);
+            $this->assertSame($this->designer->id, $fresh->designer_id);
+        }
+
+        $this->assertSame($before, Decimal::money(Invoice::query()->findOrFail($invoiceId)->grand_total));
+        $this->assertSame(2, Order::query()->where('invoice_id', $invoiceId)->count());
+    }
+
+    public function test_invoice_edit_rejects_removing_a_locked_line(): void
+    {
+        ['invoice_id' => $invoiceId, 'locked_id' => $lockedId, 'editable_id' => $editableId] = $this->invoiceWithLockedAndEditableLines();
+        $before = Decimal::money(Invoice::query()->findOrFail($invoiceId)->grand_total);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $editableId, 'quantity' => 3])],
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Item yang sudah masuk produksi atau desainnya disetujui tidak dapat dihapus.');
+
+        $this->assertDatabaseHas('orders', ['id' => $lockedId, 'status' => 1]);
+        $this->assertSame('24690.00', Decimal::money(Order::query()->findOrFail($lockedId)->subtotal));
+        $this->assertSame($before, Decimal::money(Invoice::query()->findOrFail($invoiceId)->grand_total));
+    }
+
+    public function test_invoice_edit_allows_adding_a_line_while_another_is_locked(): void
+    {
+        ['invoice_id' => $invoiceId, 'locked_id' => $lockedId, 'editable_id' => $editableId] = $this->invoiceWithLockedAndEditableLines();
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [
+                    $this->item(['id' => $lockedId, 'priority' => 2]),
+                    $this->item(['id' => $editableId]),
+                    $this->item(['quantity' => 1]),
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonCount(3, 'invoice.orders');
+
+        $newLine = Order::query()
+            ->where('invoice_id', $invoiceId)
+            ->whereNotIn('id', [$lockedId, $editableId])
+            ->firstOrFail();
+
+        $this->assertSame(0, (int) $newLine->status);
+        $this->assertSame(0, (int) $newLine->pickup_status);
+        $this->assertSame(1, (int) $newLine->quantity);
+        $this->assertSame(1, (int) Order::query()->findOrFail($lockedId)->status);
+    }
+
+    public function test_invoice_edit_rejects_a_locked_line_claimed_by_another_designer(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload())
+            ->assertCreated();
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+        $otherDesigner = $this->user('designer', $this->branchOne);
+
+        Order::query()->whereKey($orderId)->update([
+            'designer_id' => $otherDesigner->id,
+            'design_status' => 1,
+        ]);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId, 'file_name' => 'changed.pdf'])],
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Desain sudah diambil oleh '.$otherDesigner->name.'.');
+
+        $fresh = Order::query()->findOrFail($orderId);
+
+        $this->assertSame($otherDesigner->id, $fresh->designer_id);
+        $this->assertSame('banner.pdf', $fresh->file_name);
+    }
+
+    public function test_file_ready_line_stays_unlocked(): void
+    {
+        $fileReadyProduct = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Ready Stock Sticker',
+            'selling_unit' => 'm2',
+            'product_category_id' => $this->material->product_category_id,
+            'requires_design' => false,
+        ]);
+        $fileReadyProduct->materials()->sync([$this->material->id]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item([
+                    'product_id' => $fileReadyProduct->id,
+                    'design_mode' => 'file_ready',
+                ])],
+            ]))
+            ->assertCreated();
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $orderId,
+            'requires_design' => false,
+            'design_status' => 2,
+            'design_approved_at' => null,
+            'status' => 0,
+        ]);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item([
+                    'id' => $orderId,
+                    'product_id' => $fileReadyProduct->id,
+                    'design_mode' => 'file_ready',
+                    'quantity' => 3,
+                ])],
+            ])
+            ->assertOk();
+
+        $order = Order::query()->findOrFail($orderId);
+
+        $this->assertSame(3, (int) $order->quantity);
+        $this->assertSame('450000.00', Decimal::money($order->subtotal));
+        $this->assertSame(0, (int) $order->status);
     }
 
     /** New totals below previously collected payments are rejected without losing payment history. */
@@ -1781,6 +1996,46 @@ class CreateInvoiceApiTest extends TestCase
                 ->assertJsonMissingPath('invoice.orders.0.unit_cost')
                 ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown');
         }
+    }
+
+    /**
+     * Creates an invoice whose first line already started production and whose second line is pending.
+     *
+     * @return array{invoice_id: string, locked_id: string, editable_id: string}
+     */
+    private function invoiceWithLockedAndEditableLines(): array
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [
+                    $this->item(['quantity' => 2]),
+                    $this->item(['quantity' => 1]),
+                ],
+            ]))
+            ->assertCreated();
+        $invoiceId = (string) $created->json('invoice.id');
+        $lockedId = (string) $created->json('invoice.orders.0.id');
+        $editableId = (string) $created->json('invoice.orders.1.id');
+
+        Order::query()->whereKey($lockedId)->update([
+            'status' => 1,
+            'operator_id' => $this->cashier->id,
+            'pickup_status' => 1,
+            'pickup_date' => '2026-12-20',
+            'unit_price' => '12345.00',
+            'subtotal' => '24690.00',
+            'cost' => '9999.00',
+            'profit' => '14691.00',
+            'discount_amount' => '111.00',
+            'requires_design' => true,
+            'design_mode' => 'design_service',
+            'design_status' => 1,
+            'designer_id' => $this->designer->id,
+            'design_approved_at' => '2026-12-10 08:00:00',
+            'priority' => 2,
+        ]);
+
+        return ['invoice_id' => $invoiceId, 'locked_id' => $lockedId, 'editable_id' => $editableId];
     }
 
     /**

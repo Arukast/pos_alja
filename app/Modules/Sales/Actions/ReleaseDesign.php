@@ -10,6 +10,7 @@ use App\Services\AuditLogger;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 final class ReleaseDesign
 {
@@ -44,6 +45,24 @@ final class ReleaseDesign
                 throw ValidationException::withMessages([
                     'designer' => 'Pesanan ini belum diambil desainer.',
                 ]);
+            }
+
+            if ($actor->role === 'designer') {
+                if ($locked->designer_id !== $actor->id) {
+                    throw new HttpException(409, 'Desain ini bukan milik Anda.');
+                }
+
+                if ((int) $locked->status !== 0) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Pesanan yang sudah masuk produksi tidak dapat dilepas oleh desainer.',
+                    ]);
+                }
+
+                if ((int) $locked->design_status !== 1) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Desain yang sudah disetujui hanya dapat dilepas oleh pemilik atau manajer.',
+                    ]);
+                }
             }
 
             $beforeStatus = (int) $locked->design_status;

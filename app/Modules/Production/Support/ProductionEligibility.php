@@ -13,7 +13,7 @@ final class ProductionEligibility
     {
         $invoice = $order->invoice;
 
-        if ($invoice === null || ! in_array((int) $invoice->status, [1, 2], true)) {
+        if ($invoice === null || ! $invoice->isPaymentClearedForProduction()) {
             throw ValidationException::withMessages([
                 'invoice' => 'Pesanan belum memiliki DP atau pembayaran lunas.',
             ]);

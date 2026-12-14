@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
-import type { Invoice } from '../../api/types';
+import type { Invoice, Order } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { formatDateTime } from '../../lib/dates';
 import {
@@ -11,6 +11,7 @@ import {
     CashierPickupPage,
     defaultPickupAt,
     isPickupInFuture,
+    pickupEligibility,
 } from './CashierPickupPage';
 
 const invoice = (overrides: Partial<Invoice>): Invoice => ({
@@ -55,6 +56,51 @@ function renderPickedUp(picked: Invoice): string {
     );
 }
 
+const order = (overrides: Partial<Order>): Order => ({
+    id: 'ord-1',
+    product_id: null,
+    material_id: null,
+    material: null,
+    customer_type: 'Reguler',
+    file_name: 'job-a.pdf',
+    notes: null,
+    area: '0',
+    width: null,
+    length: null,
+    quantity: '1',
+    selected_attributes: [],
+    ordered_at: '2026-11-30',
+    designer_id: null,
+    status: 2,
+    pickup_status: 0,
+    requires_design: false,
+    design_mode: 'file_ready',
+    design_status: 0,
+    design_approved_at: null,
+    priority: 0,
+    is_manual_price: false,
+    ...overrides,
+});
+
+function renderPending(pending: Invoice): string {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(['cashier', 'pickup', 0, '', '', '', 1], {
+        data: [pending],
+        links: { first: null, last: null, prev: null, next: null },
+        meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
+    });
+
+    return renderToStaticMarkup(
+        <QueryClientProvider client={queryClient}>
+            <AuthProvider>
+                <MemoryRouter>
+                    <CashierPickupPage initialPickupStatus={0} />
+                </MemoryRouter>
+            </AuthProvider>
+        </QueryClientProvider>
+    );
+}
+
 describe('CashierPickupPage pickup datetime', () => {
     it('defaults the confirmation input to the current local datetime', () => {
         expect(defaultPickupAt()).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
@@ -80,5 +126,47 @@ describe('CashierPickupPage pickup datetime', () => {
 
         expect(html).toContain(formatDateTime(picked.pickup_date ?? ''));
         expect(html).toContain('INV-001');
+    });
+});
+
+describe('CashierPickupPage pickup eligibility', () => {
+    it('allows pickup only when the invoice has completed orders', () => {
+        expect(pickupEligibility(invoice({ pickup_status: 0, orders: [] }))).toEqual({
+            allowed: false,
+            hint: 'Menunggu produksi selesai',
+        });
+
+        expect(
+            pickupEligibility(
+                invoice({ pickup_status: 0, orders: [order({ id: 'a', status: 2 }), order({ id: 'b', status: 1 })] })
+            )
+        ).toEqual({ allowed: false, hint: 'Menunggu produksi selesai' });
+
+        expect(
+            pickupEligibility(
+                invoice({ pickup_status: 0, orders: [order({ id: 'a', status: 2 }), order({ id: 'b', status: 2 })] })
+            )
+        ).toEqual({ allowed: true, hint: null });
+    });
+
+    it('never allows pickup for an already picked up invoice', () => {
+        expect(pickupEligibility(invoice({ pickup_status: 1, orders: [order({ status: 2 })] }))).toEqual({
+            allowed: false,
+            hint: null,
+        });
+    });
+
+    it('renders a waiting badge instead of the pickup button while production is incomplete', () => {
+        const html = renderPending(invoice({ pickup_status: 0, orders: [order({ status: 1 })] }));
+
+        expect(html).toContain('Menunggu produksi selesai');
+        expect(html).not.toContain('Tandai diambil');
+    });
+
+    it('renders the pickup button once every order is completed', () => {
+        const html = renderPending(invoice({ pickup_status: 0, orders: [order({ status: 2 })] }));
+
+        expect(html).toContain('Tandai diambil');
+        expect(html).not.toContain('Menunggu produksi selesai');
     });
 });

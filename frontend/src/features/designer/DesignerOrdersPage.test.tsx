@@ -1,12 +1,19 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Attribute, Invoice, Order, Payment } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
+import type { AuthUser } from '../../auth/types';
 import { formatDateTime } from '../../lib/dates';
 import { DesignerOrdersPage } from './DesignerOrdersPage';
+
+const auth: { current: AuthUser | null } = { current: null };
+
+vi.mock('../../auth/useAuth', () => ({
+    useAuth: () => ({ user: auth.current, loading: false, login: vi.fn(), logout: vi.fn(), refresh: vi.fn() }),
+}));
 
 const invoice: Invoice = {
     id: 'inv-1',
@@ -149,6 +156,28 @@ function renderOrdersPage(currentInvoice: Invoice = invoice, attributes: Attribu
     );
 }
 
+function designerUser(id = 'u-1'): AuthUser {
+    return {
+        id,
+        name: 'Dewi',
+        username: 'dewi',
+        email: null,
+        role: 'designer',
+        phone: null,
+        address: null,
+        branch: null,
+    };
+}
+
+function ownInvoice(overrides: Partial<Invoice> = {}, order: Partial<Order> = {}): Invoice {
+    return {
+        ...invoice,
+        designer: { id: 'u-1', name: 'Dewi' },
+        orders: [{ ...(invoice.orders ?? [])[0], ...order }],
+        ...overrides,
+    };
+}
+
 describe('DesignerOrdersPage', () => {
     it('renders a sortable invoice header using the wrapper query key', () => {
         const html = renderOrdersPage();
@@ -201,7 +230,17 @@ describe('DesignerOrdersPage', () => {
         expect(html).not.toContain('>Edit<');
     });
 
-    it('shows the design approval lock reason with no edit link', () => {
+    it('keeps the edit link when a single line already started production', () => {
+        const html = renderOrdersPage({
+            ...invoice,
+            orders: [{ ...(invoice.orders ?? [])[0], status: 1 }],
+        });
+
+        expect(html).toContain('>Edit<');
+        expect(html).not.toContain('>Terkunci<');
+    });
+
+    it('keeps the edit link when a single line is design-approved', () => {
         const html = renderOrdersPage({
             ...invoice,
             orders: [{
@@ -213,9 +252,8 @@ describe('DesignerOrdersPage', () => {
             }],
         });
 
-        expect(html).toContain('title="desain sudah disetujui pelanggan"');
-        expect(html).toContain('aria-label="Terkunci: desain sudah disetujui pelanggan"');
-        expect(html).not.toContain('>Edit<');
+        expect(html).toContain('>Edit<');
+        expect(html).not.toContain('>Terkunci<');
     });
 
     it('shows the invoice design summary and the maximum priority across its orders', () => {
@@ -564,5 +602,71 @@ describe('DesignerOrdersPage', () => {
         expect(zero).toContain('<span>DP</span>');
         expect(zero).toContain('<span>Sisa</span>');
         expect(zero).not.toContain('<span>Pelunasan</span>');
+    });
+
+    it('offers Batalkan to the designer on their own unclaimed unstarted draft', () => {
+        auth.current = designerUser();
+
+        const html = renderOrdersPage(ownInvoice());
+
+        expect(html).toContain('>Batalkan<');
+        expect(html).toContain('aria-label="Batalkan INV-001"');
+    });
+
+    it('keeps Batalkan on a draft the designer claimed themselves', () => {
+        auth.current = designerUser();
+
+        const html = renderOrdersPage(
+            ownInvoice({}, { designer_id: 'u-1', designer: { id: 'u-1', name: 'Dewi' }, design_status: 1 })
+        );
+
+        expect(html).toContain('>Batalkan<');
+    });
+
+    it('hides Batalkan on another designers invoice', () => {
+        auth.current = designerUser();
+
+        const html = renderOrdersPage(ownInvoice({ designer: { id: 'u-9', name: 'Sari' } }));
+
+        expect(html).not.toContain('>Batalkan<');
+    });
+
+    it('hides Batalkan when an order is claimed by another designer', () => {
+        auth.current = designerUser();
+
+        const html = renderOrdersPage(
+            ownInvoice({}, { designer_id: 'u-9', designer: { id: 'u-9', name: 'Sari' }, design_status: 1 })
+        );
+
+        expect(html).not.toContain('>Batalkan<');
+    });
+
+    it('hides Batalkan when a design is approved', () => {
+        auth.current = designerUser();
+
+        const approved = renderOrdersPage(
+            ownInvoice({}, { requires_design: true, design_status: 2, design_approved_at: '2026-11-28T10:00:00' })
+        );
+        expect(approved).not.toContain('>Batalkan<');
+
+        const stamped = renderOrdersPage(
+            ownInvoice({}, { design_approved_at: '2026-11-28T10:00:00' })
+        );
+        expect(stamped).not.toContain('>Batalkan<');
+    });
+
+    it('hides Batalkan once an order leaves the queue or the invoice is not an unpaid draft', () => {
+        auth.current = designerUser();
+
+        expect(renderOrdersPage(ownInvoice({}, { status: 1 }))).not.toContain('>Batalkan<');
+        expect(renderOrdersPage(ownInvoice({ status: 1 }))).not.toContain('>Batalkan<');
+        expect(renderOrdersPage(ownInvoice({ status: 3 }))).not.toContain('>Batalkan<');
+    });
+
+    it('hides Batalkan from a logged-out visitor', () => {
+        auth.current = null;
+
+        expect(renderOrdersPage(ownInvoice())).not.toContain('>Batalkan<');
+        expect(renderOrdersPage(invoice)).not.toContain('>Batalkan<');
     });
 });

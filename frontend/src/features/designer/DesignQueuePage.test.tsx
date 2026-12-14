@@ -135,6 +135,7 @@ const baseItem: DesignQueueItem = {
     ordered_at: '2026-11-27',
     deadline: '2026-12-02',
     priority: 3,
+    status: 0,
     invoice_status: 0,
     design_status: 0,
     designer_id: null,
@@ -541,6 +542,50 @@ describe('DesignQueuePage', () => {
         buttons.length = 0;
         renderQueue(claimed);
         expect(button('Lepas INV-001 Spanduk Flexy').loading).toBe(false);
+    });
+
+    it('offers Lepas to the claimant designer on an unstarted, in-progress claim', () => {
+        auth.current = designer();
+        const claimed = {
+            ...baseItem,
+            status: 0,
+            design_status: 1,
+            designer_id: 'u-1',
+            designer: { id: 'u-1', name: 'Dewi' },
+        };
+
+        renderQueue([claimed]);
+        button('Lepas INV-001 Spanduk Flexy').onClick?.();
+        renderQueue([claimed]);
+        confirmProps.at(-1)!.onConfirm();
+        expect(api.releaseDesign).toHaveBeenCalledWith('order-1');
+    });
+
+    it('hides Lepas from the claimant once production starts or the design is approved', () => {
+        auth.current = designer();
+        const base = {
+            ...baseItem,
+            design_status: 1,
+            designer_id: 'u-1',
+            designer: { id: 'u-1', name: 'Dewi' },
+        };
+
+        renderQueue([{ ...base, status: 1 }]);
+        expect(buttons.some((props) => props['aria-label']?.startsWith('Lepas '))).toBe(false);
+
+        buttons.length = 0;
+        renderQueue([{ ...base, status: 0, design_status: 2 }]);
+        expect(buttons.some((props) => props['aria-label']?.startsWith('Lepas '))).toBe(false);
+    });
+
+    it('keeps Lepas hidden from a designer on another designers claim', () => {
+        auth.current = designer();
+        const html = renderQueue([
+            { ...baseItem, design_status: 1, designer_id: 'u-2', designer: { id: 'u-2', name: 'Sari' } },
+        ]);
+
+        expect(html).toContain('Dikerjakan oleh Sari');
+        expect(buttons.some((props) => props['aria-label']?.startsWith('Lepas '))).toBe(false);
     });
 
     it('shows the branch-neutral design queue subtitle', () => {

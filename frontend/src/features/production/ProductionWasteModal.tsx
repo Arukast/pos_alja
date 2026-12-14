@@ -11,7 +11,6 @@ import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { unitLabel } from '../../lib/units';
-import { needsWasteReminder } from './wasteReminder';
 
 const emptyForm = {
     material_id: '',
@@ -82,7 +81,7 @@ export function ProductionWasteModal({
             return;
         }
 
-        if (order && needsWasteReminder(order)) {
+        if (order && order.status === 3 && !order.has_waste) {
             setConfirmingClose(!confirmingClose);
 
             return;

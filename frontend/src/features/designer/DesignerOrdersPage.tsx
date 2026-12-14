@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router';
 
 import { api } from '../../api/queries';
 import type { Invoice } from '../../api/types';
+import { useAuth } from '../../auth/useAuth';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { Badge } from '../../components/ui/Badge';
@@ -31,6 +32,7 @@ import {
 import { selectedAttributeNames } from './attributeOptions';
 import { designSummary } from './designSummary';
 import { editEligibility } from './editEligibility';
+import { CancelInvoiceDialog } from '../orders/CancelInvoiceDialog';
 
 /**
  * Halaman daftar pesanan dan invoice cabang untuk peran desainer (FR8 / PB-02).
@@ -40,9 +42,11 @@ import { editEligibility } from './editEligibility';
  */
 export function DesignerOrdersPage() {
     const navigate = useNavigate();
+    const { user } = useAuth();
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('');
     const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null);
+    const [cancelTarget, setCancelTarget] = useState<Invoice | null>(null);
 
     const trimmedSearch = search.trim();
     const parsedStatus = statusFilter === '' ? undefined : Number(statusFilter);
@@ -87,6 +91,21 @@ export function DesignerOrdersPage() {
         );
     };
 
+    // Mirrors the server guard: the designer's own unpaid draft with no approved, claimed, or started line.
+    const canCancel = (invoice: Invoice): boolean => {
+        if (!user || invoice.status !== 0 || invoice.designer?.id !== user.id) {
+            return false;
+        }
+
+        return (invoice.orders ?? []).every(
+            (order) =>
+                order.status === 0
+                && order.design_approved_at == null
+                && !(order.requires_design && order.design_status === 2)
+                && (order.designer_id == null || order.designer_id === user.id)
+        );
+    };
+
     const renderActions = (invoice: Invoice) => (
         <>
             <button
@@ -102,6 +121,16 @@ export function DesignerOrdersPage() {
             >
                 Tiket
             </Link>
+            {canCancel(invoice) ? (
+                <Button
+                    size="sm"
+                    variant="danger-outline"
+                    aria-label={`Batalkan ${invoice.invoice_number}`}
+                    onClick={() => setCancelTarget(invoice)}
+                >
+                    Batalkan
+                </Button>
+            ) : null}
         </>
     );
 
@@ -502,6 +531,12 @@ export function DesignerOrdersPage() {
                     </div>
                 )}
             </Modal>
+            {cancelTarget ? (
+                <CancelInvoiceDialog
+                    invoice={cancelTarget}
+                    onClose={() => setCancelTarget(null)}
+                />
+            ) : null}
         </div>
     );
 }

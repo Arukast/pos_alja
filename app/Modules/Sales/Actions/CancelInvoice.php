@@ -47,6 +47,16 @@ final class CancelInvoice
                 ]);
             }
 
+            if ($actor->role === 'designer' && $orders->contains(
+                static fn (Order $order): bool => $order->design_approved_at !== null
+                    || ((bool) $order->requires_design && (int) $order->design_status === 2)
+                    || ($order->designer_id !== null && $order->designer_id !== $actor->id)
+            )) {
+                throw ValidationException::withMessages([
+                    'invoice' => 'Desainer tidak dapat membatalkan invoice yang desainnya sudah disetujui atau sedang dikerjakan desainer lain.',
+                ]);
+            }
+
             $before = [
                 'status' => $locked->status,
                 'cancelled_at' => $locked->cancelled_at?->toIso8601String(),

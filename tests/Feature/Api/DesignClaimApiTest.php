@@ -15,10 +15,12 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\User;
+use App\Modules\Sales\Actions\ReleaseDesign;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 use Tests\Traits\CreatesBranchesAndUsers;
 
@@ -38,6 +40,14 @@ class DesignClaimApiTest extends TestCase
     private const UNCLAIMED_RELEASE_MESSAGE = 'Pesanan ini belum diambil desainer.';
 
     private const UNCLAIMED_MESSAGE = 'Desain belum diambil. Ambil desain terlebih dahulu.';
+
+    private const NOT_YOUR_CLAIM_MESSAGE = 'Desain ini bukan milik Anda.';
+
+    private const PRODUCTION_STARTED_MESSAGE =
+        'Pesanan yang sudah masuk produksi tidak dapat dilepas oleh desainer.';
+
+    private const APPROVED_RELEASE_MESSAGE =
+        'Desain yang sudah disetujui hanya dapat dilepas oleh pemilik atau manajer.';
 
     private const MONEY_KEYS = [
         'unit_price',
@@ -109,7 +119,7 @@ class DesignClaimApiTest extends TestCase
                 ->assertForbidden();
         }
 
-        foreach ([$this->designer, $this->cashier, $this->production] as $user) {
+        foreach ([$this->cashier, $this->production] as $user) {
             $this->actingAs($user)
                 ->deleteJson("/api/v1/orders/{$order->id}/design-claim")
                 ->assertForbidden();
@@ -408,11 +418,41 @@ class DesignClaimApiTest extends TestCase
 
     public function test_release_of_an_approved_order_resets_it_to_pending(): void
     {
+        foreach ([$this->manager, $this->owner] as $actor) {
+            Event::fake([OrderUpdated::class]);
+
+            $order = $this->order(['claimant' => $this->designer, 'design_status' => 2]);
+
+            $this->actingAs($actor)
+                ->deleteJson("/api/v1/orders/{$order->id}/design-claim")
+                ->assertOk()
+                ->assertJsonPath('order.designer_id', null)
+                ->assertJsonPath('order.design_status', 0)
+                ->assertJsonPath('order.design_approved_at', null);
+
+            $fresh = $order->fresh();
+            $this->assertNull($fresh->designer_id);
+            $this->assertSame(0, (int) $fresh->design_status);
+            $this->assertNull($fresh->design_approved_at);
+
+            $log = $this->log('DESIGN_RELEASE', $order);
+            $this->assertSame($actor->id, $log->user_id);
+            $this->assertSame($this->designer->id, $log->payload['before']['designer_id']);
+            $this->assertSame($this->designer->name, $log->payload['before']['designer_name']);
+            $this->assertSame(2, $log->payload['before']['design_status']);
+            $this->assertSame(['designer_id' => null, 'design_status' => 0], $log->payload['after']);
+
+            Event::assertDispatchedTimes(OrderUpdated::class, 2);
+        }
+    }
+
+    public function test_designer_can_release_own_claim_at_design_status_one(): void
+    {
         Event::fake([OrderUpdated::class]);
 
-        $order = $this->order(['claimant' => $this->designer, 'design_status' => 2]);
+        $order = $this->order(['claimant' => $this->designer, 'design_status' => 1]);
 
-        $this->actingAs($this->manager)
+        $this->actingAs($this->designer)
             ->deleteJson("/api/v1/orders/{$order->id}/design-claim")
             ->assertOk()
             ->assertJsonPath('order.designer_id', null)
@@ -425,12 +465,87 @@ class DesignClaimApiTest extends TestCase
         $this->assertNull($fresh->design_approved_at);
 
         $log = $this->log('DESIGN_RELEASE', $order);
+        $this->assertSame($this->designer->id, $log->user_id);
+        $this->assertSame($this->branchOne->id, $log->branch_id);
         $this->assertSame($this->designer->id, $log->payload['before']['designer_id']);
-        $this->assertSame($this->designer->name, $log->payload['before']['designer_name']);
-        $this->assertSame(2, $log->payload['before']['design_status']);
         $this->assertSame(['designer_id' => null, 'design_status' => 0], $log->payload['after']);
 
         Event::assertDispatchedTimes(OrderUpdated::class, 2);
+    }
+
+    public function test_designer_cannot_release_another_designers_claim(): void
+    {
+        $order = $this->order(['claimant' => $this->designer, 'design_status' => 1]);
+        $otherDesigner = $this->user('designer', $this->branchOne);
+
+        $this->actingAs($otherDesigner)
+            ->deleteJson("/api/v1/orders/{$order->id}/design-claim")
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'designer_id' => $this->designer->id,
+            'design_status' => 1,
+        ]);
+        $this->assertSame(0, $this->logCount('DESIGN_RELEASE', $order));
+    }
+
+    public function test_release_action_rejects_a_designer_who_does_not_own_the_claim(): void
+    {
+        $order = $this->order(['claimant' => $this->designer, 'design_status' => 1]);
+        $otherDesigner = $this->user('designer', $this->branchOne);
+
+        try {
+            app(ReleaseDesign::class)->execute($order, $otherDesigner);
+            $this->fail('Expected the release action to reject a foreign claim.');
+        } catch (HttpException $exception) {
+            $this->assertSame(409, $exception->getStatusCode());
+            $this->assertSame(self::NOT_YOUR_CLAIM_MESSAGE, $exception->getMessage());
+        }
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'designer_id' => $this->designer->id,
+            'design_status' => 1,
+        ]);
+        $this->assertSame(0, $this->logCount('DESIGN_RELEASE', $order));
+    }
+
+    public function test_designer_cannot_release_after_production_starts(): void
+    {
+        $order = $this->order([
+            'claimant' => $this->designer,
+            'design_status' => 1,
+            'status' => 1,
+        ]);
+
+        $this->actingAs($this->designer)
+            ->deleteJson("/api/v1/orders/{$order->id}/design-claim")
+            ->assertStatus(422)
+            ->assertJsonPath('errors.status.0', self::PRODUCTION_STARTED_MESSAGE);
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $order->id,
+            'designer_id' => $this->designer->id,
+            'design_status' => 1,
+        ]);
+        $this->assertSame(0, $this->logCount('DESIGN_RELEASE', $order));
+    }
+
+    public function test_designer_cannot_release_an_approved_design(): void
+    {
+        $order = $this->order(['claimant' => $this->designer, 'design_status' => 2]);
+
+        $this->actingAs($this->designer)
+            ->deleteJson("/api/v1/orders/{$order->id}/design-claim")
+            ->assertStatus(422)
+            ->assertJsonPath('errors.status.0', self::APPROVED_RELEASE_MESSAGE);
+
+        $fresh = $order->fresh();
+        $this->assertSame($this->designer->id, $fresh->designer_id);
+        $this->assertSame(2, (int) $fresh->design_status);
+        $this->assertNotNull($fresh->design_approved_at);
+        $this->assertSame(0, $this->logCount('DESIGN_RELEASE', $order));
     }
 
     public function test_release_rejects_an_unclaimed_order(): void

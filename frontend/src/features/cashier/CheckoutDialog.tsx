@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { api } from '../../api/queries';
 import type { Invoice } from '../../api/types';
+import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
@@ -37,14 +38,14 @@ export function CheckoutDialog({
     const queryClient = useQueryClient();
     const [mode, setMode] = useState<Mode>(invoice.status === 0 ? 'down_payment' : 'settlement');
     const [amount, setAmount] = useState('');
-    const [discount, setDiscount] = useState('0');
     const [cashReceived, setCashReceived] = useState('');
     const [method, setMethod] = useState('Cash');
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [notice, setNotice] = useState<string | null>(null);
 
     const isFirstDp = Number(invoice.dp_amount) === 0;
-    const minimum = isFirstDp ? firstDpMinimum(invoice.grand_total) : 0;
+    const minPercent = Number(invoice.effective_min_dp_percent ?? 70);
+    const minimum = isFirstDp ? firstDpMinimum(invoice.grand_total, minPercent) : 0;
     const isCash = method === 'Cash';
 
     const refresh = () => {
@@ -80,7 +81,6 @@ export function CheckoutDialog({
     const settle = useMutation({
         mutationFn: () =>
             api.settle(invoice.id, {
-                discount: Number(discount),
                 payment_method: method,
                 cash_received: settlementCashPayload(method, cashReceived, settlementAmount),
             }),
@@ -123,17 +123,13 @@ export function CheckoutDialog({
         setNotice(null);
     };
 
-    // Display only: the server recomputes the settlement amount from receivable minus discount.
+    // Display only: the server recomputes the settlement amount from the receivable.
     const receivable = Number(invoice.accounts_receivable);
-    const discountValue = Number(discount) || 0;
-    const settlementAmount = Math.round(Math.max(0, receivable - discountValue) * 100) / 100;
+    const settlementAmount = Math.round(receivable * 100) / 100;
     const field = settlementCashField(method, settlementAmount);
     const cashValue = Number(cashReceived);
-    // A discount larger than the receivable is rejected by the server, so there is no honest change to show.
     const change =
-        cashReceived !== '' && Number.isFinite(cashValue) && discountValue <= receivable
-            ? cashValue - settlementAmount
-            : null;
+        cashReceived !== '' && Number.isFinite(cashValue) ? cashValue - settlementAmount : null;
 
     const methodField = (
         <Select
@@ -213,24 +209,20 @@ export function CheckoutDialog({
                             </dd>
                         </div>
                     ) : null}
+                    {Number(invoice.discount) > 0 ? (
+                        <div className="flex items-center justify-between gap-4">
+                            <dt className="text-light-muted-strong dark:text-gray-400">Diskon</dt>
+                            <dd className="text-light-text font-semibold tabular-nums dark:text-gray-100">
+                                {formatMoney(invoice.discount)}
+                            </dd>
+                        </div>
+                    ) : null}
                     <div className="flex items-center justify-between gap-4 border-t border-light-border pt-2 dark:border-surface-300">
                         <dt className="text-light-text font-medium dark:text-gray-100">Sisa Tagihan</dt>
                         <dd className="text-light-text font-semibold tabular-nums dark:text-gray-100">
                             {formatMoney(invoice.accounts_receivable)}
                         </dd>
                     </div>
-                    {mode === 'settlement' &&
-                    discountValue <= receivable &&
-                    settlementAmount !== receivable ? (
-                        <div className="flex items-center justify-between gap-4">
-                            <dt className="text-light-text font-medium dark:text-gray-100">
-                                Jumlah pelunasan
-                            </dt>
-                            <dd className="text-light-text font-semibold tabular-nums dark:text-gray-100">
-                                {formatMoney(settlementAmount)}
-                            </dd>
-                        </div>
-                    ) : null}
                 </dl>
 
                 <div
@@ -257,6 +249,11 @@ export function CheckoutDialog({
 
                 {mode === 'down_payment' ? (
                     <>
+                        {invoice.min_dp_override_percent != null ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Badge tone="warning">Diatur khusus</Badge>
+                            </div>
+                        ) : null}
                         <Input
                             label="Jumlah Pembayaran"
                             type="number"
@@ -268,7 +265,7 @@ export function CheckoutDialog({
                             error={errors.amount}
                             hint={
                                 isFirstDp
-                                    ? `Minimal ${formatMoney(minimum)} (70% dari total pesanan).`
+                                    ? `Minimal ${formatMoney(minimum)} (${minPercent}% dari total pesanan).`
                                     : undefined
                             }
                             onChange={(event) => {
@@ -281,19 +278,6 @@ export function CheckoutDialog({
                     </>
                 ) : (
                     <>
-                        <Input
-                            label="Diskon"
-                            type="number"
-                            min="0"
-                            inputMode="numeric"
-                            className="text-right tabular-nums"
-                            value={discount}
-                            error={errors.discount}
-                            onChange={(event) => {
-                                setDiscount(event.target.value);
-                                setErrors((current) => ({ ...current, discount: '' }));
-                            }}
-                        />
                         {methodField}
                         <Input
                             label={field.label}

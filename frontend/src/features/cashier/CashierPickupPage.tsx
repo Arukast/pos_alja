@@ -6,6 +6,7 @@ import { api } from '../../api/queries';
 import type { Invoice } from '../../api/types';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { PickupStatusBadge } from '../../components/StatusBadge';
+import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
@@ -53,6 +54,21 @@ export function isPickupInFuture(value: string): boolean {
     return new Date(value).getTime() > Date.now();
 }
 
+/** Pickup is allowed only for an unpicked invoice whose orders all finished production. */
+export function pickupEligibility(invoice: Invoice): { allowed: boolean; hint: string | null } {
+    if (invoice.pickup_status !== 0) {
+        return { allowed: false, hint: null };
+    }
+
+    const orders = invoice.orders ?? [];
+
+    if (orders.length > 0 && orders.every((order) => order.status === 2)) {
+        return { allowed: true, hint: null };
+    }
+
+    return { allowed: false, hint: 'Menunggu produksi selesai' };
+}
+
 /**
  * State notifikasi toast beserta tingkat nadanya.
  */
@@ -80,6 +96,7 @@ export function CashierPickupPage({
     const [notice, setNotice] = useState<NoticeState | null>(null);
 
     const trimmedSearch = search.trim();
+    const confirmEligibility = confirmTarget ? pickupEligibility(confirmTarget) : null;
 
     const openConfirm = (invoice: Invoice) => {
         setPickupAt(defaultPickupAt());
@@ -186,25 +203,31 @@ export function CashierPickupPage({
                     })
                 }
                 columns={columns}
-                actions={(invoice) => (
-                    <>
-                        {invoice.pickup_status === 0 ? (
-                            <Button
-                                size="sm"
-                                loading={pickup.isPending && pickup.variables?.id === invoice.id}
-                                onClick={() => openConfirm(invoice)}
+                actions={(invoice) => {
+                    const eligibility = pickupEligibility(invoice);
+
+                    return (
+                        <>
+                            {eligibility.allowed ? (
+                                <Button
+                                    size="sm"
+                                    loading={pickup.isPending && pickup.variables?.id === invoice.id}
+                                    onClick={() => openConfirm(invoice)}
+                                >
+                                    Tandai diambil
+                                </Button>
+                            ) : eligibility.hint ? (
+                                <Badge tone="warning">{eligibility.hint}</Badge>
+                            ) : null}
+                            <Link
+                                className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                                to={`/orders/${invoice.id}/receipt`}
                             >
-                                Tandai diambil
-                            </Button>
-                        ) : null}
-                        <Link
-                            className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                            to={`/orders/${invoice.id}/receipt`}
-                        >
-                            Nota
-                        </Link>
-                    </>
-                )}
+                                Nota
+                            </Link>
+                        </>
+                    );
+                }}
                 cardActions={
                     <div className="grid w-full gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
                         <Input
@@ -287,6 +310,11 @@ export function CashierPickupPage({
                                 </dd>
                             </div>
                         </dl>
+                        {confirmEligibility?.hint ? (
+                            <p className="rounded-xl bg-amber-100 px-4 py-3 text-sm font-medium text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+                                {confirmEligibility.hint}
+                            </p>
+                        ) : null}
                         <Input
                             label="Waktu pengambilan"
                             type="datetime-local"

@@ -51,7 +51,7 @@ class BranchApiTest extends TestCase
     public function test_branch_resource_omits_reseller_discount_percent_for_production(): void
     {
         $branch = $this->branch('Main Branch');
-        $branch->update(['reseller_discount_percent' => 12.5]);
+        $branch->update(['reseller_discount_percent' => 12.5, 'min_dp_percent' => 70]);
 
         foreach (['owner', 'manager', 'cashier', 'designer', 'production'] as $role) {
             $request = Request::create('/');
@@ -60,8 +60,10 @@ class BranchApiTest extends TestCase
 
             if ($role === 'production') {
                 $this->assertArrayNotHasKey('reseller_discount_percent', $data);
+                $this->assertArrayNotHasKey('min_dp_percent', $data);
             } else {
                 $this->assertSame('12.50', $data['reseller_discount_percent']);
+                $this->assertSame('70.00', $data['min_dp_percent']);
             }
         }
     }
@@ -356,6 +358,56 @@ class BranchApiTest extends TestCase
             ])
             ->assertStatus(422)
             ->assertJsonValidationErrors('reseller_discount_percent');
+    }
+
+    public function test_owner_can_configure_branch_min_dp_percent_and_validates_bounds(): void
+    {
+        $owner = $this->user('owner', null);
+
+        $this->actingAs($owner)
+            ->postJson('/api/v1/branches', [
+                'name' => 'Default DP Branch',
+                'code' => 'DEFDP',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('branch.min_dp_percent', '70.00');
+
+        $configured = $this->actingAs($owner)
+            ->postJson('/api/v1/branches', [
+                'name' => 'Configured DP Branch',
+                'code' => 'CFGDP',
+                'min_dp_percent' => 60,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('branch.min_dp_percent', '60.00')
+            ->json('branch');
+
+        $this->actingAs($owner)
+            ->putJson("/api/v1/branches/{$configured['id']}", [
+                'name' => 'Configured DP Branch',
+                'code' => 'CFGDP',
+                'min_dp_percent' => 12.5,
+            ])
+            ->assertOk()
+            ->assertJsonPath('branch.min_dp_percent', '12.50');
+
+        $this->actingAs($owner)
+            ->postJson('/api/v1/branches', [
+                'name' => 'Negative DP Branch',
+                'code' => 'NEGDP',
+                'min_dp_percent' => -1,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('min_dp_percent');
+
+        $this->actingAs($owner)
+            ->putJson("/api/v1/branches/{$configured['id']}", [
+                'name' => 'Configured DP Branch',
+                'code' => 'CFGDP',
+                'min_dp_percent' => 100.01,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('min_dp_percent');
     }
 
     public function test_branch_update_without_is_active_preserves_current_status(): void

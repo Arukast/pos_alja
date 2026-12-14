@@ -34,6 +34,7 @@ final class UpdateBranchRequest extends FormRequest
             'phone' => ['nullable', 'string', 'max:50'],
             'is_active' => ['sometimes', 'boolean'],
             'reseller_discount_percent' => ['sometimes', 'numeric', 'min:0', 'max:100'],
+            'min_dp_percent' => ['sometimes', 'numeric', 'min:0', 'max:100'],
             'settings' => ['nullable', 'array'],
         ];
     }

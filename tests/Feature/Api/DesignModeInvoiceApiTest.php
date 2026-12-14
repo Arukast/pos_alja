@@ -253,7 +253,7 @@ final class DesignModeInvoiceApiTest extends TestCase
         }
     }
 
-    public function test_invoice_edit_is_blocked_after_design_approval(): void
+    public function test_invoice_edit_locks_an_approved_design_line(): void
     {
         $created = $this->actingAs($this->designer)
             ->postJson('/api/v1/invoices', $this->payload([
@@ -269,20 +269,32 @@ final class DesignModeInvoiceApiTest extends TestCase
             'design_approved_at' => now(),
         ]);
 
+        // The approved line is preserved verbatim while its signature is unchanged.
         $this->actingAs($this->designer)
             ->putJson("/api/v1/invoices/{$invoiceId}/items", [
                 'items' => [$this->item(['id' => $orderId, 'file_name' => 'approved.pdf'])],
             ])
-            ->assertStatus(409)
-            ->assertJsonPath('message', 'Invoice tidak dapat diubah karena desain sudah disetujui pelanggan.');
+            ->assertOk();
 
         $unchanged = Order::query()->findOrFail($orderId);
         $this->assertSame('approved.pdf', $unchanged->file_name);
         $this->assertSame(2, (int) $unchanged->design_status);
         $this->assertNotNull($unchanged->design_approved_at);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId, 'file_name' => 'other.pdf'])],
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Item yang sudah masuk produksi atau desainnya disetujui tidak dapat diubah.');
+
+        $fresh = Order::query()->findOrFail($orderId);
+        $this->assertSame('approved.pdf', $fresh->file_name);
+        $this->assertSame(2, (int) $fresh->design_status);
+        $this->assertNotNull($fresh->design_approved_at);
     }
 
-    public function test_invoice_edit_is_blocked_when_design_service_order_is_approved_without_timestamp(): void
+    public function test_invoice_edit_locks_a_design_service_line_approved_without_timestamp(): void
     {
         $created = $this->actingAs($this->designer)
             ->postJson('/api/v1/invoices', $this->payload([
@@ -301,10 +313,10 @@ final class DesignModeInvoiceApiTest extends TestCase
 
         $this->actingAs($this->designer)
             ->putJson("/api/v1/invoices/{$invoiceId}/items", [
-                'items' => [$this->item(['id' => $orderId, 'file_name' => 'approved.pdf'])],
+                'items' => [$this->item(['id' => $orderId, 'file_name' => 'other.pdf'])],
             ])
             ->assertStatus(409)
-            ->assertJsonPath('message', 'Invoice tidak dapat diubah karena desain sudah disetujui pelanggan.');
+            ->assertJsonPath('message', 'Item yang sudah masuk produksi atau desainnya disetujui tidak dapat diubah.');
 
         $unchanged = Order::query()->findOrFail($orderId);
         $this->assertSame('approved.pdf', $unchanged->file_name);

@@ -349,6 +349,43 @@ class InvoiceApiTest extends TestCase
     }
 
     /**
+     * Memastikan detail invoice menampilkan minimal DP efektif hanya untuk owner, manajer, dan kasir.
+     */
+    public function test_invoice_detail_exposes_effective_min_dp_to_non_production_roles_only(): void
+    {
+        foreach ([$this->owner, $this->manager, $this->cashier] as $user) {
+            $this->actingAs($user)
+                ->getJson("/api/v1/invoices/{$this->invoiceOne->id}")
+                ->assertOk()
+                ->assertJsonPath('invoice.effective_min_dp_percent', '70.00')
+                ->assertJsonPath('invoice.min_dp_override_percent', null)
+                ->assertJsonPath('invoice.min_dp_override_reason', null);
+        }
+
+        $this->invoiceOne->update([
+            'min_dp_override_percent' => 0,
+            'min_dp_override_reason' => 'Pelanggan langganan',
+            'min_dp_override_by' => $this->manager->id,
+        ]);
+
+        foreach ([$this->owner, $this->manager, $this->cashier] as $user) {
+            $this->actingAs($user)
+                ->getJson("/api/v1/invoices/{$this->invoiceOne->id}")
+                ->assertOk()
+                ->assertJsonPath('invoice.effective_min_dp_percent', '0.00')
+                ->assertJsonPath('invoice.min_dp_override_percent', '0.00')
+                ->assertJsonPath('invoice.min_dp_override_reason', 'Pelanggan langganan');
+        }
+
+        $this->actingAs($this->production)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}")
+            ->assertOk()
+            ->assertJsonMissingPath('invoice.effective_min_dp_percent')
+            ->assertJsonMissingPath('invoice.min_dp_override_percent')
+            ->assertJsonMissingPath('invoice.min_dp_override_reason');
+    }
+
+    /**
      * Memastikan detail invoice memuat label harga dan archetype untuk form edit desainer.
      */
     public function test_invoice_detail_includes_order_identity_snapshots(): void

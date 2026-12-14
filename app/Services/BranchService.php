@@ -30,6 +30,7 @@ class BranchService
                 'phone' => $data['phone'] ?? null,
                 'is_active' => $data['is_active'] ?? true,
                 'reseller_discount_percent' => $resellerDiscount,
+                'min_dp_percent' => round((float) ($data['min_dp_percent'] ?? 70.0), 2),
                 'settings' => $settings,
             ]);
 
@@ -72,6 +73,9 @@ class BranchService
                 'phone' => $data['phone'] ?? null,
                 'is_active' => $data['is_active'] ?? $branch->is_active,
                 'reseller_discount_percent' => $resellerDiscount,
+                'min_dp_percent' => array_key_exists('min_dp_percent', $data)
+                    ? round((float) $data['min_dp_percent'], 2)
+                    : (float) $branch->min_dp_percent,
                 'settings' => $settings,
             ]);
 

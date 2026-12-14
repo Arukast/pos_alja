@@ -84,4 +84,25 @@ describe('CashierPaymentsPage payment queue', () => {
         expect(html).toContain('>Rp 70.000</td>');
         expect(html).toContain('>Rp 0</td>');
     });
+
+    it('shows the effective minimum DP with an override marker', () => {
+        const html = renderPage([
+            invoice({
+                id: 'inv-default',
+                invoice_number: 'INV-DEFAULT',
+                effective_min_dp_percent: '70.00',
+            }),
+            invoice({
+                id: 'inv-override',
+                invoice_number: 'INV-OVERRIDE',
+                effective_min_dp_percent: '25.00',
+                min_dp_override_percent: '25.00',
+            }),
+        ]);
+
+        expect(html).toContain('>Min DP</th>');
+        expect(html).toContain('>70%</td>');
+        expect(html).toContain('25%');
+        expect(html).toContain('Diatur khusus');
+    });
 });

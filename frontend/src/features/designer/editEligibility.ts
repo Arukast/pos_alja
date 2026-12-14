@@ -1,21 +1,14 @@
 export type EditLockReason =
     | 'dibatalkan'
     | 'lunas'
-    | 'sudah diproduksi'
-    | 'desain sudah disetujui pelanggan'
     | 'tarif tidak tersedia'
     | 'harga manual';
 
 export interface EditEligibilityInput {
     status: number;
     orders: Array<{
-        status: number;
         product_id: string | null;
         is_manual_price?: boolean;
-        requires_design?: boolean;
-        design_mode?: 'file_ready' | 'design_service';
-        design_status?: number;
-        design_approved_at?: string | null;
     }> | null | undefined;
 }
 
@@ -24,6 +17,7 @@ export interface EditEligibility {
     reason: EditLockReason | null;
 }
 
+/** Invoice-wide edit locks; individual lines are locked separately by `orderLockReason`. */
 export function editEligibility(invoice: EditEligibilityInput): EditEligibility {
     const orders = invoice.orders ?? [];
 
@@ -33,15 +27,6 @@ export function editEligibility(invoice: EditEligibilityInput): EditEligibility 
 
     if (invoice.status === 2) {
         return { editable: false, reason: 'lunas' };
-    }
-
-    if (orders.some((order) => order.status !== 0)) {
-        return { editable: false, reason: 'sudah diproduksi' };
-    }
-
-    if (orders.some((order) => order.design_approved_at != null
-        || (order.requires_design === true && order.design_status === 2))) {
-        return { editable: false, reason: 'desain sudah disetujui pelanggan' };
     }
 
     if (orders.some((order) => order.product_id === null)) {

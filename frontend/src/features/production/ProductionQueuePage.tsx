@@ -18,7 +18,6 @@ import { formatDate } from '../../lib/dates';
 import { formatQuantity } from '../../lib/money';
 import { FailProductionModal } from './FailProductionModal';
 import { ProductionWasteModal } from './ProductionWasteModal';
-import { needsWasteReminder } from './wasteReminder';
 
 interface ProductionSummary {
     queued: number;
@@ -199,11 +198,6 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                     {order.blocked_reasons.includes('design') ? (
                         <span className="mt-1 block">
                             <Badge tone="info">Menunggu desain</Badge>
-                        </span>
-                    ) : null}
-                    {needsWasteReminder(order) ? (
-                        <span className="mt-1 block">
-                            <Badge tone="warning">Belum ada bahan terbuang</Badge>
                         </span>
                     ) : null}
                     <span className="text-light-muted mt-1 block text-xs lg:hidden">
@@ -399,10 +393,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                 <FailProductionModal
                     order={failOrder}
                     onClose={() => setFailOrder(null)}
-                    onFailed={(failed) => {
-                        setFailOrder(null);
-                        setWasteOrder(failed);
-                    }}
+                    onFailed={() => setFailOrder(null)}
                 />
             ) : null}
             {wasteOrder ? (

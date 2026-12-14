@@ -39,6 +39,7 @@ export interface Branch {
     phone: string | null;
     is_active: boolean;
     reseller_discount_percent: string;
+    min_dp_percent: string;
     settings: Record<string, unknown> | null;
 }
 
@@ -318,6 +319,9 @@ export interface Invoice {
     total_profit?: string;
     orders?: Order[];
     payments?: Payment[];
+    effective_min_dp_percent?: string;
+    min_dp_override_percent?: string | null;
+    min_dp_override_reason?: string | null;
 }
 
 export interface Expense {
@@ -341,6 +345,8 @@ export interface ProductionQueueItem {
     notes: string | null;
     area: string;
     quantity: string;
+    material_id: string | null;
+    material?: string | null;
     ordered_at: string;
     status: number;
     pickup_status: number;
@@ -373,6 +379,7 @@ export interface DesignQueueItem {
     ordered_at: string;
     deadline: string | null;
     priority: number;
+    status: number;
     invoice_status: number | null;
     design_status: number;
     designer?: { id: string; name: string } | null;

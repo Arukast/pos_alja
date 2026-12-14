@@ -108,6 +108,7 @@ const branchOne = {
     phone: null,
     is_active: true,
     reseller_discount_percent: '0.00',
+    min_dp_percent: '70.00',
     settings: null,
 };
 const branchTwo = { ...branchOne, id: 'b2', name: 'Cabang Dua' };

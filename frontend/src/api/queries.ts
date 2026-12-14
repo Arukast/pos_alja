@@ -245,6 +245,15 @@ export const api = {
     ) =>
         mutate<{ invoice: Invoice }>(`/invoices/${invoiceId}/follow-up`, 'PATCH', data),
 
+    overrideInvoiceDp: (
+        invoiceId: string,
+        data: { min_dp_percent: number | null; reason?: string }
+    ) =>
+        mutate<{ invoice: Invoice }>(`/invoices/${invoiceId}/dp-override`, 'PATCH', data),
+
+    applyInvoiceDiscount: (invoiceId: string, data: { discount: number; reason: string }) =>
+        mutate<{ invoice: Invoice }>(`/invoices/${invoiceId}/discount`, 'PATCH', data),
+
     createExpense: (data: MutationBody) =>
         mutate<{ expense: Expense }>('/expenses', 'POST', data),
 
@@ -275,8 +284,15 @@ export const api = {
     completeOrder: (orderId: string) =>
         mutate<{ order: ProductionQueueItem }>(`/orders/${orderId}/complete`, 'POST'),
 
-    failOrder: (orderId: string, data: { note: string }) =>
-        mutate<{ order: ProductionQueueItem }>(`/orders/${orderId}/fail`, 'POST', data),
+    failOrder: (
+        orderId: string,
+        data: {
+            note: string;
+            waste_mode?: 'none' | 'full' | 'partial';
+            waste_items?: Array<{ material_id: string; quantity: number }>;
+            designer_id?: string | null;
+        }
+    ) => mutate<{ order: ProductionQueueItem }>(`/orders/${orderId}/fail`, 'POST', data),
 
     reopenOrder: (orderId: string) =>
         mutate<{ order: ProductionQueueItem }>(`/orders/${orderId}/reopen`, 'POST'),
