@@ -437,7 +437,8 @@ final class ProductQuantityDiscountApiTest extends TestCase
                 'discount_percent' => 15,
             ])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors('product_id');
+            ->assertJsonValidationErrors('product_id')
+            ->assertJsonMissingValidationErrors(['min_qty', 'discount_percent']);
 
         $this->assertDatabaseCount('product_quantity_discounts', 0);
     }
