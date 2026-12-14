@@ -11,6 +11,7 @@ use App\Models\MaterialBranchStock;
 use App\Models\ProductCategory;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 use Tests\Traits\CreatesBranchesAndUsers;
 
@@ -95,6 +96,8 @@ class MaterialBranchPriceApiTest extends TestCase
 
     public function test_owner_full_reset_without_stock_row_returns_422(): void
     {
+        Log::spy();
+
         $this->actingAs($this->owner)
             ->patchJson($this->url(), [
                 'branch_id' => $this->branchTwo->id,
@@ -110,6 +113,7 @@ class MaterialBranchPriceApiTest extends TestCase
             'branch_id' => $this->branchTwo->id,
         ]);
         $this->assertDatabaseCount('activity_logs', 0);
+        Log::shouldNotHaveReceived('error');
     }
 
     public function test_owner_can_set_only_cost(): void

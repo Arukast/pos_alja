@@ -46,8 +46,10 @@ final class CatalogNameConflict
             foreach ([
                 'UNIQUE constraint failed: attributes.branch_id, attributes.name',
                 'UNIQUE constraint failed: products.branch_id, products.name',
+                'UNIQUE constraint failed: product_categories.name',
                 'attributes_branch_id_name_unique',
                 'products_branch_id_name_unique',
+                'product_categories_name_unique',
             ] as $needle) {
                 if (str_contains($message, $needle)) {
                     return true;
