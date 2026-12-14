@@ -51,7 +51,14 @@ class BranchApiTest extends TestCase
     public function test_branch_resource_omits_reseller_discount_percent_for_production(): void
     {
         $branch = $this->branch('Main Branch');
-        $branch->update(['reseller_discount_percent' => 12.5, 'min_dp_percent' => 70]);
+        $branch->update([
+            'reseller_discount_percent' => 12.5,
+            'min_dp_percent' => 70,
+            'priority_high_fee_type' => 'flat',
+            'priority_high_fee_value' => 25000,
+            'priority_urgent_fee_type' => 'percent',
+            'priority_urgent_fee_value' => 15,
+        ]);
 
         foreach (['owner', 'manager', 'cashier', 'designer', 'production'] as $role) {
             $request = Request::create('/');
@@ -61,9 +68,17 @@ class BranchApiTest extends TestCase
             if ($role === 'production') {
                 $this->assertArrayNotHasKey('reseller_discount_percent', $data);
                 $this->assertArrayNotHasKey('min_dp_percent', $data);
+                $this->assertArrayNotHasKey('priority_high_fee_type', $data);
+                $this->assertArrayNotHasKey('priority_high_fee_value', $data);
+                $this->assertArrayNotHasKey('priority_urgent_fee_type', $data);
+                $this->assertArrayNotHasKey('priority_urgent_fee_value', $data);
             } else {
                 $this->assertSame('12.50', $data['reseller_discount_percent']);
                 $this->assertSame('70.00', $data['min_dp_percent']);
+                $this->assertSame('flat', $data['priority_high_fee_type']);
+                $this->assertSame('25000.00', $data['priority_high_fee_value']);
+                $this->assertSame('percent', $data['priority_urgent_fee_type']);
+                $this->assertSame('15.00', $data['priority_urgent_fee_value']);
             }
         }
     }
@@ -420,6 +435,91 @@ class BranchApiTest extends TestCase
             ->putJson("/api/v1/branches/{$branch->id}", ['name' => 'Renamed Branch'])
             ->assertOk()
             ->assertJsonPath('branch.is_active', false);
+    }
+
+    public function test_owner_can_configure_branch_priority_surcharges(): void
+    {
+        $owner = $this->user('owner', null);
+
+        $this->actingAs($owner)
+            ->postJson('/api/v1/branches', [
+                'name' => 'Default Priority Branch',
+                'code' => 'DEFPRIO',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('branch.priority_high_fee_type', 'percent')
+            ->assertJsonPath('branch.priority_high_fee_value', '0.00')
+            ->assertJsonPath('branch.priority_urgent_fee_type', 'percent')
+            ->assertJsonPath('branch.priority_urgent_fee_value', '0.00');
+
+        $configured = $this->actingAs($owner)
+            ->postJson('/api/v1/branches', [
+                'name' => 'Priority Branch',
+                'code' => 'PRIO',
+                'priority_high_fee_type' => 'flat',
+                'priority_high_fee_value' => 25000,
+                'priority_urgent_fee_type' => 'percent',
+                'priority_urgent_fee_value' => 15,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('branch.priority_high_fee_type', 'flat')
+            ->assertJsonPath('branch.priority_high_fee_value', '25000.00')
+            ->assertJsonPath('branch.priority_urgent_fee_type', 'percent')
+            ->assertJsonPath('branch.priority_urgent_fee_value', '15.00')
+            ->json('branch');
+
+        $stored = Branch::query()->findOrFail($configured['id']);
+        $this->assertSame('flat', $stored->priority_high_fee_type);
+        $this->assertSame('25000.00', $stored->priority_high_fee_value);
+
+        $this->actingAs($owner)
+            ->putJson("/api/v1/branches/{$configured['id']}", [
+                'name' => 'Priority Branch',
+                'code' => 'PRIO',
+                'priority_urgent_fee_value' => 12.5,
+            ])
+            ->assertOk()
+            ->assertJsonPath('branch.priority_high_fee_type', 'flat')
+            ->assertJsonPath('branch.priority_high_fee_value', '25000.00')
+            ->assertJsonPath('branch.priority_urgent_fee_type', 'percent')
+            ->assertJsonPath('branch.priority_urgent_fee_value', '12.50');
+    }
+
+    public function test_priority_surcharge_percent_cannot_exceed_one_hundred(): void
+    {
+        $owner = $this->user('owner', null);
+
+        $this->actingAs($owner)
+            ->postJson('/api/v1/branches', [
+                'name' => 'Invalid Priority Branch',
+                'code' => 'INVPRIO',
+                'priority_high_fee_type' => 'percent',
+                'priority_high_fee_value' => 101,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'priority_high_fee_value' => 'Persentase biaya prioritas harus antara 0 dan 100.',
+            ]);
+    }
+
+    public function test_switching_flat_surcharge_to_percent_requires_value_within_bounds(): void
+    {
+        $owner = $this->user('owner', null);
+        $branch = $this->branch('Flat Branch');
+        $branch->update([
+            'priority_high_fee_type' => 'flat',
+            'priority_high_fee_value' => 25000,
+        ]);
+
+        $this->actingAs($owner)
+            ->putJson("/api/v1/branches/{$branch->id}", [
+                'name' => 'Flat Branch',
+                'priority_high_fee_type' => 'percent',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'priority_high_fee_value' => 'Persentase biaya prioritas harus antara 0 dan 100.',
+            ]);
     }
 
     private function branch(string $name, ?string $code = null): Branch

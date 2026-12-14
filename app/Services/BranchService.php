@@ -31,6 +31,10 @@ class BranchService
                 'is_active' => $data['is_active'] ?? true,
                 'reseller_discount_percent' => $resellerDiscount,
                 'min_dp_percent' => round((float) ($data['min_dp_percent'] ?? 70.0), 2),
+                'priority_high_fee_type' => $data['priority_high_fee_type'] ?? 'percent',
+                'priority_high_fee_value' => round((float) ($data['priority_high_fee_value'] ?? 0), 2),
+                'priority_urgent_fee_type' => $data['priority_urgent_fee_type'] ?? 'percent',
+                'priority_urgent_fee_value' => round((float) ($data['priority_urgent_fee_value'] ?? 0), 2),
                 'settings' => $settings,
             ]);
 
@@ -76,6 +80,14 @@ class BranchService
                 'min_dp_percent' => array_key_exists('min_dp_percent', $data)
                     ? round((float) $data['min_dp_percent'], 2)
                     : (float) $branch->min_dp_percent,
+                'priority_high_fee_type' => $data['priority_high_fee_type'] ?? $branch->priority_high_fee_type,
+                'priority_high_fee_value' => array_key_exists('priority_high_fee_value', $data)
+                    ? round((float) $data['priority_high_fee_value'], 2)
+                    : (float) $branch->priority_high_fee_value,
+                'priority_urgent_fee_type' => $data['priority_urgent_fee_type'] ?? $branch->priority_urgent_fee_type,
+                'priority_urgent_fee_value' => array_key_exists('priority_urgent_fee_value', $data)
+                    ? round((float) $data['priority_urgent_fee_value'], 2)
+                    : (float) $branch->priority_urgent_fee_value,
                 'settings' => $settings,
             ]);
 
