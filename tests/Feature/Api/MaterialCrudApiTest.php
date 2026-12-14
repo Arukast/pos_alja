@@ -85,6 +85,8 @@ class MaterialCrudApiTest extends TestCase
             'type' => 'roll',
             'dimensions' => '1m x 20m',
             'unit' => 'roll',
+            'purchase_unit' => null,
+            'conversion_factor' => '1.0000',
             'cost' => '1000.00',
             'price' => '2000.00',
         ];
@@ -123,6 +125,8 @@ class MaterialCrudApiTest extends TestCase
             'type' => 'sheet',
             'dimensions' => '2m x 20m',
             'unit' => 'kg',
+            'purchase_unit' => null,
+            'conversion_factor' => '1.0000',
             'cost' => '1500.00',
             'price' => '2500.00',
         ];

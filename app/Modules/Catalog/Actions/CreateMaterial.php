@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\InventoryService;
 use App\Support\Decimal;
+use App\Support\PurchaseUnit;
 use Illuminate\Support\Facades\DB;
 
 final class CreateMaterial
@@ -26,6 +27,16 @@ final class CreateMaterial
     {
         $initialStock = (float) ($data['initial_stock'] ?? 0);
         $minStock = (float) ($data['min_stock'] ?? 0);
+        $unit = is_string($data['unit'] ?? null) ? $data['unit'] : 'pcs';
+        $purchaseUnit = is_string($data['purchase_unit'] ?? null) && $data['purchase_unit'] !== ''
+            ? $data['purchase_unit']
+            : null;
+        $data['purchase_unit'] = $purchaseUnit;
+        $data['conversion_factor'] = PurchaseUnit::normalizedConversionFactor(
+            $purchaseUnit,
+            $unit,
+            $data['conversion_factor'] ?? null,
+        );
 
         $material = DB::transaction(function () use ($actor, $data, $initialStock, $minStock): Material {
             $material = $this->inventory->createGlobalMaterial($data);
@@ -64,6 +75,8 @@ final class CreateMaterial
      *     type: string|null,
      *     dimensions: string|null,
      *     unit: string,
+     *     purchase_unit: string|null,
+     *     conversion_factor: string,
      *     cost: string,
      *     price: string
      * }
@@ -76,6 +89,8 @@ final class CreateMaterial
             'type' => $material->type,
             'dimensions' => $material->dimensions,
             'unit' => $material->unit,
+            'purchase_unit' => is_string($material->purchase_unit) ? $material->purchase_unit : null,
+            'conversion_factor' => number_format((float) $material->conversion_factor, 4, '.', ''),
             'cost' => Decimal::money($material->cost),
             'price' => Decimal::money($material->price),
         ];

@@ -176,6 +176,94 @@ class MaterialBranchPriceApiTest extends TestCase
         $this->assertTrue((bool) $row->is_active);
     }
 
+    public function test_owner_can_reset_existing_branch_overrides_to_global(): void
+    {
+        $this->branchOneStock()->update([
+            'price' => 3000,
+            'cost' => 1500,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->patchJson($this->url(), [
+                'branch_id' => $this->branchOne->id,
+                'price' => null,
+                'cost' => null,
+            ])
+            ->assertOk()
+            ->assertJsonPath('material.stocks.0.price', null)
+            ->assertJsonPath('material.stocks.0.cost', null)
+            ->assertJsonPath('material.price', '2000.00')
+            ->assertJsonPath('material.cost', '1000.00');
+
+        $row = $this->branchOneStock();
+        $this->assertNull($row->price);
+        $this->assertNull($row->cost);
+
+        $log = ActivityLog::query()
+            ->where('action', 'UPDATE')
+            ->where('model_type', Material::class)
+            ->where('model_id', $this->material->id)
+            ->sole();
+
+        $this->assertSame($this->branchOne->id, $log->branch_id);
+        $this->assertSame([
+            'price' => '3000.00',
+            'cost' => '1500.00',
+        ], $log->payload['before']);
+        $this->assertSame([
+            'price' => null,
+            'cost' => null,
+        ], $log->payload['after']);
+    }
+
+    public function test_manager_can_reset_own_branch_override_and_cross_branch_403(): void
+    {
+        $this->branchOneStock()->update([
+            'price' => 3000,
+            'cost' => 1500,
+        ]);
+
+        $branchTwoStock = MaterialBranchStock::create([
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchTwo->id,
+            'current_stock' => 2,
+            'min_stock' => 1,
+            'price' => 4000,
+            'cost' => 2000,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($this->manager)
+            ->patchJson($this->url(), [
+                'branch_id' => $this->branchTwo->id,
+                'price' => null,
+                'cost' => null,
+            ])
+            ->assertForbidden();
+
+        $branchTwoFresh = $branchTwoStock->fresh();
+        $this->assertNotNull($branchTwoFresh);
+        $this->assertSame('4000.00', $branchTwoFresh->price);
+        $this->assertSame('2000.00', $branchTwoFresh->cost);
+
+        $this->actingAs($this->manager)
+            ->patchJson($this->url(), [
+                'branch_id' => $this->branchOne->id,
+                'price' => null,
+                'cost' => null,
+            ])
+            ->assertOk()
+            ->assertJsonPath('material.stocks.0.branch_id', $this->branchOne->id)
+            ->assertJsonPath('material.stocks.0.price', null)
+            ->assertJsonPath('material.stocks.0.cost', null)
+            ->assertJsonPath('material.price', '2000.00')
+            ->assertJsonPath('material.cost', '1000.00');
+
+        $row = $this->branchOneStock();
+        $this->assertNull($row->price);
+        $this->assertNull($row->cost);
+    }
+
     public function test_manager_foreign_branch_is_403(): void
     {
         $this->actingAs($this->manager)

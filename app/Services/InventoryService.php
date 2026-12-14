@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Support\Decimal;
 use App\Support\MaterialPricing;
+use App\Support\PurchaseUnit;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -51,6 +52,10 @@ class InventoryService
         try {
             return DB::transaction(function () use ($data) {
                 $materialId = (string) Str::uuid();
+                $unit = is_string($data['unit'] ?? null) ? $data['unit'] : 'pcs';
+                $purchaseUnit = is_string($data['purchase_unit'] ?? null) && $data['purchase_unit'] !== ''
+                    ? $data['purchase_unit']
+                    : null;
 
                 return Material::create([
                     'id' => $materialId,
@@ -58,7 +63,13 @@ class InventoryService
                     'product_category_id' => $data['product_category_id'],
                     'type' => $data['type'] ?? null,
                     'dimensions' => $data['dimensions'] ?? null,
-                    'unit' => $data['unit'] ?? 'pcs',
+                    'unit' => $unit,
+                    'purchase_unit' => $purchaseUnit,
+                    'conversion_factor' => PurchaseUnit::normalizedConversionFactor(
+                        $purchaseUnit,
+                        $unit,
+                        $data['conversion_factor'] ?? null,
+                    ),
                     'cost' => (float) ($data['cost'] ?? 0.0),
                     'price' => (float) ($data['price'] ?? 0.0),
                 ]);

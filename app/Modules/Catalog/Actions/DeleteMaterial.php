@@ -45,6 +45,8 @@ final class DeleteMaterial
      *     type: string|null,
      *     dimensions: string|null,
      *     unit: string,
+     *     purchase_unit: string|null,
+     *     conversion_factor: string,
      *     cost: string,
      *     price: string
      * }
@@ -57,6 +59,8 @@ final class DeleteMaterial
             'type' => $material->type,
             'dimensions' => $material->dimensions,
             'unit' => $material->unit,
+            'purchase_unit' => is_string($material->purchase_unit) ? $material->purchase_unit : null,
+            'conversion_factor' => number_format((float) $material->conversion_factor, 4, '.', ''),
             'cost' => Decimal::money($material->cost),
             'price' => Decimal::money($material->price),
         ];
