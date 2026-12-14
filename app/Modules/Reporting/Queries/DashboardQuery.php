@@ -6,6 +6,7 @@ namespace App\Modules\Reporting\Queries;
 
 use App\Models\Expense;
 use App\Models\Invoice;
+use App\Models\MaterialBranchStock;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\ProductQuantityDiscount;
@@ -71,6 +72,7 @@ final class DashboardQuery
             'order_count' => $orders['order_count'],
             'production' => $orders['production'],
             'sparkline' => $this->sparkline->get($branchId, $period),
+            ...$this->inventoryLowStock($branchId),
         ];
     }
 
@@ -149,6 +151,7 @@ final class DashboardQuery
             'stock_ledgers' => StockLedgerResource::collection($stockLedgers),
             'expenses' => ExpenseResource::collection($expenses),
             'leaderboard' => $leaders,
+            ...$this->inventoryLowStock($branchId),
         ];
     }
 
@@ -306,6 +309,89 @@ final class DashboardQuery
                 ->count(),
             'waste_today_by_unit' => $this->wasteByUnit->forBranch($branchId),
             'queue' => ProductionQueueResource::collection($this->productionQueue->paginate($actor, [])),
+        ];
+    }
+
+    /**
+     * @return array{
+     *     low_stock_count: int,
+     *     low_stock_items: list<array{
+     *         material_id: string,
+     *         material_name: string,
+     *         unit: string,
+     *         branch_id: string,
+     *         branch_name: string,
+     *         current_stock: string,
+     *         min_stock: string
+     *     }>
+     * }
+     */
+    private function inventoryLowStock(?string $branchId): array
+    {
+        if ($branchId === null || $branchId === '') {
+            return ['low_stock_count' => 0, 'low_stock_items' => []];
+        }
+
+        $query = MaterialBranchStock::query()
+            ->join('materials', 'materials.id', '=', 'material_branch_stock.material_id')
+            ->join('branches', 'branches.id', '=', 'material_branch_stock.branch_id')
+            ->where('materials.is_active', true)
+            ->whereNull('materials.deleted_at')
+            ->where('material_branch_stock.is_active', true)
+            ->where('branches.is_active', true)
+            ->whereNull('branches.deleted_at')
+            ->whereColumn('material_branch_stock.current_stock', '<=', 'material_branch_stock.min_stock')
+            ->where(function ($query): void {
+                $query->where('material_branch_stock.min_stock', '>', 0)
+                    ->orWhere('material_branch_stock.current_stock', '<', 0);
+            })
+            ->select([
+                'material_branch_stock.material_id',
+                'materials.name as material_name',
+                'materials.unit as unit',
+                'material_branch_stock.branch_id',
+                'branches.name as branch_name',
+                'material_branch_stock.current_stock',
+                'material_branch_stock.min_stock',
+            ]);
+
+        if ($branchId !== 'all') {
+            $query->where('material_branch_stock.branch_id', $branchId);
+        }
+
+        $items = [];
+
+        foreach ($query->get() as $record) {
+            $row = $record->getAttributes();
+            $unit = $row['unit'] ?? null;
+
+            $items[] = [
+                'material_id' => (string) ($row['material_id'] ?? ''),
+                'material_name' => (string) ($row['material_name'] ?? ''),
+                'unit' => is_string($unit) && $unit !== '' ? $unit : '-',
+                'branch_id' => (string) ($row['branch_id'] ?? ''),
+                'branch_name' => (string) ($row['branch_name'] ?? ''),
+                'current_stock' => Decimal::money($row['current_stock'] ?? 0),
+                'min_stock' => Decimal::money($row['min_stock'] ?? 0),
+            ];
+        }
+
+        usort($items, static function (array $left, array $right): int {
+            $difference = Decimal::compare(
+                Decimal::subtract($left['current_stock'], $left['min_stock']),
+                Decimal::subtract($right['current_stock'], $right['min_stock'])
+            );
+
+            return $difference
+                ?: strcmp($left['material_name'], $right['material_name'])
+                ?: strcmp($left['branch_name'], $right['branch_name'])
+                ?: strcmp($left['material_id'], $right['material_id'])
+                ?: strcmp($left['branch_id'], $right['branch_id']);
+        });
+
+        return [
+            'low_stock_count' => count($items),
+            'low_stock_items' => array_slice($items, 0, 5),
         ];
     }
 
