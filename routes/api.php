@@ -17,6 +17,7 @@ use App\Modules\Identity\Http\Controllers\BranchSettingsController;
 use App\Modules\Identity\Http\Controllers\UserController;
 use App\Modules\Inventory\Http\Controllers\InventoryValuationController;
 use App\Modules\Inventory\Http\Controllers\PurchaseController;
+use App\Modules\Inventory\Http\Controllers\StockTransferController;
 use App\Modules\Inventory\Http\Controllers\SupplierController;
 use App\Modules\Production\Http\Controllers\ProductionController;
 use App\Modules\Production\Http\Controllers\WasteController;
@@ -112,6 +113,13 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
         Route::get('/inventory/valuation', [InventoryValuationController::class, 'index']);
         Route::get('/inventory/valuation/export', [InventoryValuationController::class, 'export']);
+
+        Route::get('/stock-transfers/branch-options', [StockTransferController::class, 'branchOptions']);
+        Route::get('/stock-transfers', [StockTransferController::class, 'index']);
+        Route::post('/stock-transfers', [StockTransferController::class, 'store']);
+        Route::get('/stock-transfers/{transfer}', [StockTransferController::class, 'show'])->whereUuid('transfer');
+        Route::post('/stock-transfers/{transfer}/receive', [StockTransferController::class, 'receive'])->whereUuid('transfer');
+        Route::post('/stock-transfers/{transfer}/cancel', [StockTransferController::class, 'cancel'])->whereUuid('transfer');
 
         Route::post('/categories', [CategoryController::class, 'store']);
         Route::put('/categories/{category}', [CategoryController::class, 'update']);
