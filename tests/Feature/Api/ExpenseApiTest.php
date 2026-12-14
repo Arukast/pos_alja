@@ -114,6 +114,17 @@ class ExpenseApiTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_branchless_cashier_cannot_list_expenses(): void
+    {
+        $this->actingAs($this->user('cashier', null))
+            ->getJson('/api/v1/expenses')
+            ->assertForbidden();
+
+        $this->actingAs($this->user('manager', null))
+            ->getJson('/api/v1/expenses')
+            ->assertForbidden();
+    }
+
     public function test_expense_date_filter_and_pagination_shape(): void
     {
         $this->expense($this->branchOne, 'Yesterday', 10000, now()->subDay()->toDateString());

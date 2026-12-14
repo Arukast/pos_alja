@@ -101,6 +101,27 @@ class UserApiTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_branchless_manager_cannot_list_or_create_users(): void
+    {
+        $manager = $this->user('manager', null);
+
+        $this->actingAs($manager)->getJson('/api/v1/users')->assertForbidden();
+
+        $this->actingAs($manager)
+            ->postJson('/api/v1/users', [
+                'name' => 'Branchless Staff',
+                'username' => 'branchless.staff',
+                'email' => 'branchless.staff@example.com',
+                'password' => 'password123',
+                'password_confirmation' => 'password123',
+                'role' => 'cashier',
+                'branch_id' => $this->branchOne->id,
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('users', ['username' => 'branchless.staff']);
+    }
+
     public function test_cashier_cannot_list_or_view_users(): void
     {
         $cashier = $this->user('cashier', $this->branchOne);

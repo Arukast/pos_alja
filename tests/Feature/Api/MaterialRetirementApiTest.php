@@ -355,8 +355,7 @@ class MaterialRetirementApiTest extends TestCase
 
         $this->actingAs($this->user('manager', null))
             ->getJson('/api/v1/materials')
-            ->assertOk()
-            ->assertJsonPath('available_total', 0);
+            ->assertForbidden();
     }
 
     public function test_available_total_ignores_list_filters(): void
@@ -413,6 +412,28 @@ class MaterialRetirementApiTest extends TestCase
             ->assertJsonMissingPath('data.0.is_active')
             ->assertJsonMissingPath('data.0.cost')
             ->assertJsonMissingPath('data.0.price');
+    }
+
+    public function test_branchless_production_cannot_list_materials(): void
+    {
+        $this->actingAs($this->user('production', null))
+            ->getJson('/api/v1/materials')
+            ->assertForbidden();
+    }
+
+    public function test_branchless_manager_cannot_create_materials(): void
+    {
+        $this->actingAs($this->user('manager', null))
+            ->postJson('/api/v1/materials', [
+                'name' => 'Branchless Material',
+                'product_category_id' => $this->category->id,
+                'unit' => 'lembar',
+                'cost' => 1000,
+                'price' => 2000,
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('materials', ['name' => 'Branchless Material']);
     }
 
     /**

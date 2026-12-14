@@ -164,14 +164,12 @@ class LowStockMaterialApiTest extends TestCase
         $this->assertEquals(1, (float) $response->json('data.0.current_stock'));
     }
 
-    public function test_non_owner_without_branch_gets_an_empty_list(): void
+    public function test_non_owner_without_branch_is_denied_materials(): void
     {
         foreach (['/api/v1/materials', '/api/v1/materials?low_stock=1'] as $path) {
             $this->actingAs($this->managerWithoutBranch)
                 ->getJson($path)
-                ->assertOk()
-                ->assertJsonCount(0, 'data')
-                ->assertJsonPath('meta.total', 0);
+                ->assertForbidden();
         }
     }
 
