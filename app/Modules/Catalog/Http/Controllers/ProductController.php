@@ -11,8 +11,10 @@ use App\Modules\Catalog\Actions\CopyProduct;
 use App\Modules\Catalog\Actions\CreateProduct;
 use App\Modules\Catalog\Actions\DeleteProduct;
 use App\Modules\Catalog\Actions\RestoreProduct;
+use App\Modules\Catalog\Actions\SimulateProductPricing;
 use App\Modules\Catalog\Actions\UpdateProduct;
 use App\Modules\Catalog\Http\Requests\CopyProductRequest;
+use App\Modules\Catalog\Http\Requests\SimulateProductPricingRequest;
 use App\Modules\Catalog\Http\Requests\StoreProductRequest;
 use App\Modules\Catalog\Http\Requests\UpdateProductRequest;
 use App\Modules\Catalog\Http\Resources\ProductResource;
@@ -139,6 +141,20 @@ final class ProductController extends Controller
         return response()->json([
             'product' => new ProductResource($copy),
         ], 201);
+    }
+
+    public function simulate(
+        SimulateProductPricingRequest $request,
+        Product $product,
+        SimulateProductPricing $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        return response()->json($action->execute($product, $request->validated()));
     }
 
     public function restore(Request $request, string $product, RestoreProduct $action): JsonResponse
