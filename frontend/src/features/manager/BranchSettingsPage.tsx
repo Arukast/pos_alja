@@ -11,7 +11,7 @@ import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { Toast } from '../../components/ui/Toast';
-import { errorMessage } from '../../lib/errors';
+import { errorMessage, mapApiErrors } from '../../lib/errors';
 
 export interface BranchSettingsForm {
     phone: string;
@@ -62,6 +62,7 @@ export function BranchSettingsPage() {
         queryKey: ['manager', 'branch-settings'],
         queryFn: () => api.branchSettings(),
     });
+    const [errors, setErrors] = useState<Record<string, string>>({});
     const [draft, setDraft] = useState<BranchSettingsForm | null>(null);
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
         null
@@ -78,15 +79,20 @@ export function BranchSettingsPage() {
     const save = useMutation({
         mutationFn: (values: BranchSettingsForm) =>
             api.updateBranchSettings(branchSettingsPayload(values)),
+        onMutate: () => setErrors({}),
         onSuccess: (response) => {
             queryClient.setQueryData(['manager', 'branch-settings'], response);
             setDraft(null);
             void queryClient.invalidateQueries({ queryKey: ['manager', 'branch-settings'] });
             void queryClient.invalidateQueries({ queryKey: ['quote-options'] });
             void queryClient.invalidateQueries({ queryKey: ['branches'] });
+            setErrors({});
             setNotice({ message: 'Pengaturan cabang disimpan.', tone: 'success' });
         },
-        onError: (error) => setNotice({ message: errorMessage(error), tone: 'error' }),
+        onError: (error) => {
+            setErrors(mapApiErrors(error));
+            setNotice({ message: errorMessage(error), tone: 'error' });
+        },
     });
 
     return (
@@ -152,11 +158,13 @@ export function BranchSettingsPage() {
                                 <Input
                                     label="Telepon"
                                     value={form.phone}
+                                    error={errors.phone}
                                     onChange={(event) => setField({ phone: event.target.value })}
                                 />
                                 <Input
                                     label="Alamat"
                                     value={form.address}
+                                    error={errors.address}
                                     onChange={(event) => setField({ address: event.target.value })}
                                 />
                                 <Input
@@ -166,6 +174,7 @@ export function BranchSettingsPage() {
                                     max="100"
                                     step="0.01"
                                     value={form.reseller_discount_percent}
+                                    error={errors.reseller_discount_percent}
                                     onChange={(event) =>
                                         setField({ reseller_discount_percent: event.target.value })
                                     }
@@ -177,6 +186,7 @@ export function BranchSettingsPage() {
                                     max="100"
                                     step="0.01"
                                     value={form.min_dp_percent}
+                                    error={errors.min_dp_percent}
                                     onChange={(event) =>
                                         setField({ min_dp_percent: event.target.value })
                                     }
@@ -189,6 +199,7 @@ export function BranchSettingsPage() {
                                     <Select
                                         label="Tipe Biaya Tinggi"
                                         value={form.priority_high_fee_type}
+                                        error={errors.priority_high_fee_type}
                                         onChange={(event) =>
                                             setField({
                                                 priority_high_fee_type: event.target
@@ -206,8 +217,10 @@ export function BranchSettingsPage() {
                                         label="Nilai Biaya Tinggi"
                                         type="number"
                                         min="0"
+                                        max={form.priority_high_fee_type === 'percent' ? '100' : undefined}
                                         step="0.01"
                                         value={form.priority_high_fee_value}
+                                        error={errors.priority_high_fee_value}
                                         onChange={(event) =>
                                             setField({
                                                 priority_high_fee_value: event.target.value,
@@ -217,6 +230,7 @@ export function BranchSettingsPage() {
                                     <Select
                                         label="Tipe Biaya Urgent"
                                         value={form.priority_urgent_fee_type}
+                                        error={errors.priority_urgent_fee_type}
                                         onChange={(event) =>
                                             setField({
                                                 priority_urgent_fee_type: event.target
@@ -234,8 +248,10 @@ export function BranchSettingsPage() {
                                         label="Nilai Biaya Urgent"
                                         type="number"
                                         min="0"
+                                        max={form.priority_urgent_fee_type === 'percent' ? '100' : undefined}
                                         step="0.01"
                                         value={form.priority_urgent_fee_value}
+                                        error={errors.priority_urgent_fee_value}
                                         onChange={(event) =>
                                             setField({
                                                 priority_urgent_fee_value: event.target.value,

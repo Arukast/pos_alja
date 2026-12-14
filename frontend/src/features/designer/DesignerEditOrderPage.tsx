@@ -16,7 +16,7 @@ import { toInputDate } from '../../lib/dates';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { formatMoney, formatQuantity } from '../../lib/money';
 import { selectableAttributes, selectedAttributeId, setSelectedAttribute, typesForSelection } from './attributeOptions';
-import { PRIORITY_OPTIONS, priorityFeeEstimate, prioritySurchargeHint, QUOTE_DEBOUNCE_MS } from './attributeQuantities';
+import { PRIORITY_OPTIONS, editPriorityFeeEstimate, prioritySurchargeHint, QUOTE_DEBOUNCE_MS } from './attributeQuantities';
 import { editEligibility } from './editEligibility';
 import { materialForProduct, materialOptionsForEdit } from './materialOptions';
 import { lockedItemSubmission, orderLockReason } from './orderSpecs';
@@ -125,7 +125,13 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
         );
     const priorityFee = previewTotal === null
         ? 0
-        : priorityFeeEstimate(previewTotal, priority, optionsQuery.data?.priority_surcharges);
+        : editPriorityFeeEstimate(
+            previewTotal,
+            priority,
+            invoice,
+            lockedReasons.size > 0,
+            optionsQuery.data?.priority_surcharges
+        );
 
     const update = useMutation({
         mutationFn: () => api.updateInvoiceItems(invoiceId, {
@@ -387,7 +393,14 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                         );
                     })}
                     <Input label="Tenggat" type="date" value={deadline} error={errors.deadline} onChange={(event) => setDeadline(event.target.value)} />
-                    <Select label="Prioritas" value={priority} error={errors.priority} onChange={(event) => setPriority(Number(event.target.value))}>
+                    <Select
+                        label="Prioritas"
+                        value={priority}
+                        error={errors.priority}
+                        disabled={lockedReasons.size > 0}
+                        hint={lockedReasons.size > 0 ? 'Prioritas tidak dapat diubah karena ada item yang sudah dikerjakan.' : undefined}
+                        onChange={(event) => setPriority(Number(event.target.value))}
+                    >
                         {PRIORITY_OPTIONS.map((option) => (
                             <option key={option} value={option}>{prioritySurchargeHint(option, optionsQuery.data?.priority_surcharges)}</option>
                         ))}
@@ -398,10 +411,13 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                         ) : previewQuery.isError ? (
                             <p role="alert" className="text-red-600 dark:text-red-400">{errorMessage(previewQuery.error)}</p>
                         ) : previewTotal !== null ? (
-                            <p className="text-light-text dark:text-gray-100">Perkiraan total: <strong>{formatMoney(previewTotal)}</strong></p>
-                        ) : null}
-                        {priorityFee > 0 ? (
-                            <p className="text-light-muted-strong dark:text-gray-400">Biaya prioritas: <strong>{formatMoney(priorityFee)}</strong></p>
+                            <>
+                                <p className="text-light-muted-strong dark:text-gray-400">Subtotal: <strong>{formatMoney(previewTotal)}</strong></p>
+                                {priorityFee > 0 ? (
+                                    <p className="text-light-muted-strong dark:text-gray-400">Biaya prioritas: <strong>{formatMoney(priorityFee)}</strong></p>
+                                ) : null}
+                                <p className="text-light-text dark:text-gray-100">Perkiraan total: <strong>{formatMoney(previewTotal + priorityFee)}</strong></p>
+                            </>
                         ) : null}
                     </div>
                     {notice ? <p role="alert" className="text-sm text-red-600">{notice}</p> : null}
