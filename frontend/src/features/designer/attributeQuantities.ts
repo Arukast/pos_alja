@@ -1,4 +1,5 @@
 import type { Quote, QuoteOptions } from '../../api/queries';
+import type { Invoice } from '../../api/types';
 import { priorityLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
 
@@ -99,6 +100,41 @@ export function priorityFeeEstimate(
     const estimate = surcharge.type === 'flat' ? value : (subtotal * value) / 100;
 
     return Math.round(estimate * 100) / 100;
+}
+
+/**
+ * Perkiraan biaya prioritas pada halaman ubah. Prioritas yang tidak berubah memakai snapshot
+ * terkunci bila ada item terkunci, nol untuk invoice lama tanpa snapshot, dan tarif cabang
+ * terkini bila belum ada item terkunci. Hanya tampilan; server tetap otoritatif.
+ */
+export function editPriorityFeeEstimate(
+    subtotal: number,
+    priority: number,
+    invoice: Pick<Invoice, 'priority' | 'priority_fee_type' | 'priority_fee_value'>,
+    hasLockedLines: boolean,
+    surcharges: PrioritySurcharges | undefined
+): number {
+    if (priority !== (invoice.priority ?? 1)) {
+        return priorityFeeEstimate(subtotal, priority, surcharges);
+    }
+
+    if (invoice.priority_fee_type === null) {
+        return 0;
+    }
+
+    if (!hasLockedLines) {
+        return priorityFeeEstimate(subtotal, priority, surcharges);
+    }
+
+    const value = Number(invoice.priority_fee_value);
+
+    if (!Number.isFinite(value) || value <= 0) {
+        return 0;
+    }
+
+    const pinned = invoice.priority_fee_type === 'flat' ? value : (subtotal * value) / 100;
+
+    return Math.round(pinned * 100) / 100;
 }
 
 function round3(value: number): number {
