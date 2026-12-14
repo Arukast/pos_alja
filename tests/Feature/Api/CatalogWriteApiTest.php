@@ -1134,6 +1134,85 @@ class CatalogWriteApiTest extends TestCase
         $this->assertSame('Packaging', $row['type_name']);
     }
 
+    public function test_attribute_type_allow_multiple_persists_true_false_and_defaults_false(): void
+    {
+        $default = $this->actingAs($this->owner)
+            ->postJson('/api/v1/attribute-types', ['name' => 'Catalog Default Type'])
+            ->assertCreated()
+            ->assertJsonPath('attribute_type.allow_multiple', false)
+            ->json('attribute_type');
+
+        $this->assertDatabaseHas('attribute_types', [
+            'id' => $default['id'],
+            'allow_multiple' => false,
+        ]);
+
+        $multiple = $this->actingAs($this->owner)
+            ->postJson('/api/v1/attribute-types', [
+                'name' => 'Catalog Multi Type',
+                'allow_multiple' => true,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('attribute_type.allow_multiple', true)
+            ->json('attribute_type');
+
+        $this->assertDatabaseHas('attribute_types', [
+            'id' => $multiple['id'],
+            'allow_multiple' => true,
+        ]);
+
+        $single = $this->actingAs($this->owner)
+            ->postJson('/api/v1/attribute-types', [
+                'name' => 'Catalog Single Type',
+                'allow_multiple' => false,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('attribute_type.allow_multiple', false)
+            ->json('attribute_type');
+
+        $this->assertDatabaseHas('attribute_types', [
+            'id' => $single['id'],
+            'allow_multiple' => false,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->putJson('/api/v1/attribute-types/catalog-multi-type', [
+                'name' => 'Catalog Multi Type',
+                'allow_multiple' => false,
+            ])
+            ->assertOk()
+            ->assertJsonPath('attribute_type.allow_multiple', false);
+
+        $this->assertDatabaseHas('attribute_types', [
+            'slug' => 'catalog-multi-type',
+            'allow_multiple' => false,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->putJson('/api/v1/attribute-types/catalog-single-type', [
+                'name' => 'Catalog Single Type',
+                'allow_multiple' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('attribute_type.allow_multiple', true);
+
+        $this->assertDatabaseHas('attribute_types', [
+            'slug' => 'catalog-single-type',
+            'allow_multiple' => true,
+        ]);
+
+        $rows = collect(
+            $this->actingAs($this->owner)
+                ->getJson('/api/v1/attribute-types')
+                ->assertOk()
+                ->json('data')
+        )->keyBy('slug');
+
+        $this->assertFalse($rows['catalog-default-type']['allow_multiple']);
+        $this->assertFalse($rows['catalog-multi-type']['allow_multiple']);
+        $this->assertTrue($rows['catalog-single-type']['allow_multiple']);
+    }
+
     public function test_attribute_type_name_falls_back_to_the_raw_slug(): void
     {
         $attribute = Attribute::create([

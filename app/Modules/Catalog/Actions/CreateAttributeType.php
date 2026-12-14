@@ -15,7 +15,7 @@ use Throwable;
 final class CreateAttributeType
 {
     /**
-     * @param  array{name: string, sort_order?: int|null, is_active?: bool}  $data
+     * @param  array{name: string, sort_order?: int|null, is_active?: bool, allow_multiple?: bool}  $data
      */
     public function execute(array $data, User $actor): AttributeType
     {
@@ -47,6 +47,7 @@ final class CreateAttributeType
                     'slug' => $slug,
                     'sort_order' => $sortOrder,
                     'is_active' => (bool) ($data['is_active'] ?? true),
+                    'allow_multiple' => (bool) ($data['allow_multiple'] ?? false),
                 ]);
             });
         } catch (Throwable $exception) {

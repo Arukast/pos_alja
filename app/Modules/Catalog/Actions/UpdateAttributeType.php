@@ -13,7 +13,7 @@ use Throwable;
 final class UpdateAttributeType
 {
     /**
-     * @param  array{name: string, sort_order?: int|null, is_active?: bool}  $data
+     * @param  array{name: string, sort_order?: int|null, is_active?: bool, allow_multiple?: bool}  $data
      */
     public function execute(AttributeType $type, array $data, User $actor): AttributeType
     {
@@ -27,6 +27,10 @@ final class UpdateAttributeType
 
                 if (array_key_exists('is_active', $data)) {
                     $attributes['is_active'] = (bool) $data['is_active'];
+                }
+
+                if (array_key_exists('allow_multiple', $data)) {
+                    $attributes['allow_multiple'] = (bool) $data['allow_multiple'];
                 }
 
                 $type->update($attributes);

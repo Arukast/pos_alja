@@ -50,7 +50,7 @@ final class DeleteProductQuantityDiscount
     }
 
     /**
-     * @return array{id: string, product_id: string, min_qty: int, discount_percent: string}
+     * @return array{id: string, product_id: string, min_qty: int, tier_basis: string, pricing_mode: string, discount_percent: string, unit_price: ?string}
      */
     private function snapshot(ProductQuantityDiscount $tier): array
     {
@@ -58,7 +58,10 @@ final class DeleteProductQuantityDiscount
             'id' => (string) $tier->id,
             'product_id' => (string) $tier->product_id,
             'min_qty' => (int) $tier->min_qty,
+            'tier_basis' => (string) ($tier->tier_basis ?? 'quantity'),
+            'pricing_mode' => (string) ($tier->pricing_mode ?? 'percent_discount'),
             'discount_percent' => Decimal::money($tier->discount_percent),
+            'unit_price' => $tier->unit_price === null ? null : Decimal::money($tier->unit_price),
         ];
     }
 }

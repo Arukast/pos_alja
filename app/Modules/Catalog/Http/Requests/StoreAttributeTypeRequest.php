@@ -24,6 +24,7 @@ final class StoreAttributeTypeRequest extends FormRequest
             'name' => ['required', 'string', 'max:100', Rule::unique('attribute_types', 'name')],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
             'is_active' => ['sometimes', 'boolean'],
+            'allow_multiple' => ['sometimes', 'boolean'],
         ];
     }
 }

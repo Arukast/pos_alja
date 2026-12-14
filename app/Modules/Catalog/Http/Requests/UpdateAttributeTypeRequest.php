@@ -35,6 +35,7 @@ final class UpdateAttributeTypeRequest extends FormRequest
             ],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
             'is_active' => ['sometimes', 'boolean'],
+            'allow_multiple' => ['sometimes', 'boolean'],
         ];
     }
 }
