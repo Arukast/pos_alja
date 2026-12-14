@@ -25,6 +25,7 @@ final class ProductionOrderResource extends JsonResource
             'quantity' => $this->quantity,
             'ordered_at' => $this->ordered_at,
             'status' => $this->status,
+            'priority' => (int) $this->priority,
             'pickup_status' => $this->pickup_status,
         ];
     }

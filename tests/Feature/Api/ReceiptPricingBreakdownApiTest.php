@@ -158,6 +158,42 @@ final class ReceiptPricingBreakdownApiTest extends TestCase
             ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown');
     }
 
+    public function test_invoice_detail_and_receipt_expose_priority_pricing(): void
+    {
+        $this->branch->update([
+            'priority_urgent_fee_type' => 'flat',
+            'priority_urgent_fee_value' => 25000,
+        ]);
+
+        $invoiceId = (string) $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'priority' => 3,
+                'items' => [$this->item()],
+            ]))
+            ->assertCreated()
+            ->json('invoice.id');
+
+        foreach ([$this->owner, $this->manager, $this->cashier, $this->designer] as $user) {
+            $this->actingAs($user)
+                ->getJson("/api/v1/invoices/{$invoiceId}")
+                ->assertOk()
+                ->assertJsonPath('invoice.priority', 3)
+                ->assertJsonPath('invoice.priority_fee_type', 'flat')
+                ->assertJsonPath('invoice.priority_fee_value', '25000.00')
+                ->assertJsonPath('invoice.priority_fee', '25000.00');
+        }
+
+        foreach ([$this->owner, $this->manager, $this->cashier] as $user) {
+            $this->actingAs($user)
+                ->getJson("/api/v1/invoices/{$invoiceId}/receipt")
+                ->assertOk()
+                ->assertJsonPath('invoice.priority', 3)
+                ->assertJsonPath('invoice.priority_fee_type', 'flat')
+                ->assertJsonPath('invoice.priority_fee_value', '25000.00')
+                ->assertJsonPath('invoice.priority_fee', '25000.00');
+        }
+    }
+
     public function test_production_detail_and_ticket_have_no_money_or_breakdown(): void
     {
         foreach ([
@@ -167,6 +203,14 @@ final class ReceiptPricingBreakdownApiTest extends TestCase
             $this->actingAs($this->production)
                 ->getJson($endpoint)
                 ->assertOk()
+                ->assertJsonPath('invoice.priority', 1)
+                ->assertJsonPath('invoice.orders.0.priority', 1)
+                ->assertJsonMissingPath('invoice.priority_fee')
+                ->assertJsonMissingPath('invoice.priority_fee_type')
+                ->assertJsonMissingPath('invoice.priority_fee_value')
+                ->assertJsonMissingPath('invoice.orders.0.priority_fee')
+                ->assertJsonMissingPath('invoice.orders.0.priority_fee_type')
+                ->assertJsonMissingPath('invoice.orders.0.priority_fee_value')
                 ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown')
                 ->assertJsonMissingPath('invoice.orders.0.unit_price')
                 ->assertJsonMissingPath('invoice.orders.0.unit_cost')
@@ -177,6 +221,18 @@ final class ReceiptPricingBreakdownApiTest extends TestCase
                 ->assertJsonMissingPath('invoice.grand_total')
                 ->assertJsonMissingPath('invoice.accounts_receivable');
         }
+    }
+
+    public function test_production_invoice_list_exposes_priority_without_money(): void
+    {
+        $this->actingAs($this->production)
+            ->getJson('/api/v1/invoices')
+            ->assertOk()
+            ->assertJsonPath('data.0.priority', 1)
+            ->assertJsonMissingPath('data.0.priority_fee')
+            ->assertJsonMissingPath('data.0.priority_fee_type')
+            ->assertJsonMissingPath('data.0.priority_fee_value')
+            ->assertJsonMissingPath('data.0.grand_total');
     }
 
     public function test_production_receipt_is_still_forbidden(): void
