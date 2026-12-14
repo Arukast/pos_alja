@@ -18,6 +18,7 @@ use App\Models\ProductQuantityDiscount;
 use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Modules\Reporting\Actions\ExportReport;
+use App\Support\Decimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use ReflectionMethod;
@@ -461,6 +462,87 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('net_profit', '10000.00');
 
         $this->assertEquals(10.0, (float) $response->json('margin_rate'));
+    }
+
+    public function test_net_profit_totals_match_the_returned_collections(): void
+    {
+        $cancelled = $this->invoice($this->branchOne, $this->designer, 3);
+        $otherBranch = $this->invoice($this->branchTwo, $this->otherDesigner);
+
+        $this->invoice($this->branchOne, $this->designer, 1, 25000);
+
+        $waste = WastedMaterial::create([
+            'branch_id' => $this->branchOne->id,
+            'logged_at' => now(),
+            'material_id' => $this->material->id,
+            'designer_id' => $this->designer->id,
+            'operator_id' => $this->production->id,
+            'quantity' => 3,
+            'unit_cost' => '17.25',
+            'notes' => 'Frozen cost',
+        ]);
+
+        $voided = Expense::create([
+            'branch_id' => $this->branchOne->id,
+            'incurred_at' => now()->toDateString(),
+            'amount' => 9000,
+            'description' => 'Salah input',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Rent',
+            'payment_method' => 'Cash',
+        ]);
+        $voided->voided_at = now();
+        $voided->voided_by = $this->owner->id;
+        $voided->void_reason = 'Salah input nominal';
+        $voided->save();
+
+        $today = now()->toDateString();
+
+        $response = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/net-profit?branch_id={$this->branchOne->id}&start_date={$today}&end_date={$today}")
+            ->assertOk();
+
+        $data = $response->json();
+        $invoiceIds = collect($data['invoices'])->pluck('id')->all();
+
+        $this->assertContains($this->invoiceOne->id, $invoiceIds);
+        $this->assertNotContains($cancelled->id, $invoiceIds);
+        $this->assertNotContains($otherBranch->id, $invoiceIds);
+        $this->assertContains($waste->id, collect($data['wasted_materials'])->pluck('id')->all());
+        $this->assertNotContains($voided->id, collect($data['expenses'])->pluck('id')->all());
+
+        $revenue = array_sum(array_map(
+            static fn (array $invoice): float => (float) $invoice['grand_total'],
+            $data['invoices']
+        ));
+        $invoiceCost = array_sum(array_map(
+            static fn (array $invoice): float => (float) $invoice['total_cost'],
+            $data['invoices']
+        ));
+        $wasteCost = array_sum(array_map(
+            static fn (array $row): float => (float) $row['wasted_cost'],
+            $data['wasted_materials']
+        ));
+        $expensesTotal = array_sum(array_map(
+            static fn (array $expense): float => (float) $expense['amount'],
+            $data['expenses']
+        ));
+        $cashCollected = (float) Payment::query()
+            ->where('branch_id', $this->branchOne->id)
+            ->whereBetween('created_at', [now()->startOfDay(), now()->endOfDay()])
+            ->sum('amount');
+        $netProfit = $revenue - ($invoiceCost + $wasteCost) - $expensesTotal;
+
+        $this->assertSame(Decimal::money($revenue), $data['revenue']);
+        $this->assertSame(Decimal::money($invoiceCost + $wasteCost), $data['total_hpp']);
+        $this->assertSame(Decimal::money($expensesTotal), $data['expenses_total']);
+        $this->assertSame(Decimal::money($cashCollected), $data['cash_collected']);
+        $this->assertSame(Decimal::money($netProfit), $data['net_profit']);
+        $this->assertEqualsWithDelta(
+            $revenue > 0 ? ($netProfit / $revenue) * 100 : 0.0,
+            (float) $data['margin_rate'],
+            0.01
+        );
     }
 
     public function test_owner_base_cost_and_expense_reports(): void
