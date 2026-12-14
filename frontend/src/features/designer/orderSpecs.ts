@@ -22,7 +22,6 @@ export function lockedItemSubmission(order: Order) {
         width: order.width,
         length: order.length,
         selected_attributes: order.selected_attributes ?? [],
-        priority: order.priority,
         design_mode: order.design_mode,
         design_fee: Number(order.design_fee ?? 0),
     };
