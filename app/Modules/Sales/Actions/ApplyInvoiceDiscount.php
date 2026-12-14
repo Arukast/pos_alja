@@ -44,15 +44,16 @@ final class ApplyInvoiceDiscount
             }
 
             $itemsSubtotal = round((float) $orders->sum('subtotal'), 2);
+            $grossTotal = round($itemsSubtotal + (float) $locked->priority_fee, 2);
             $discount = round((float) $data['discount'], 2);
 
-            if ($discount > $itemsSubtotal) {
+            if ($discount > $grossTotal) {
                 throw ValidationException::withMessages([
                     'discount' => 'Diskon tidak boleh melebihi subtotal pesanan.',
                 ]);
             }
 
-            $newGrandTotal = round($itemsSubtotal - $discount, 2);
+            $newGrandTotal = round($grossTotal - $discount, 2);
             $totalPaid = round((float) $locked->payments()->sum('amount'), 2);
 
             if ($newGrandTotal < $totalPaid) {

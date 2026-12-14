@@ -152,10 +152,16 @@ export function ReceiptPage() {
                 </section>
 
                 <div className="mt-2 space-y-0.5 border-t border-dashed border-black pt-2">
-                    {Number(invoice.discount) > 0 ? (
+                    {Number(invoice.discount) > 0 || totals.priorityFee !== null ? (
                         <p className="flex justify-between gap-2">
                             <span>Harga Jual</span>
                             <span className="text-right whitespace-nowrap tabular-nums">{totals.hargaJual}</span>
+                        </p>
+                    ) : null}
+                    {totals.priorityFee !== null && totals.priorityLabel !== null ? (
+                        <p className="flex justify-between gap-2">
+                            <span>{totals.priorityLabel}</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">{totals.priorityFee}</span>
                         </p>
                     ) : null}
                     {Number(invoice.discount) > 0 ? (

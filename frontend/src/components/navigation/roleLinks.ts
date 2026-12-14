@@ -97,6 +97,7 @@ export const roleLinks: Record<string, NavGroup[]> = {
                 { to: '/manager/finishing', label: 'Atribut', icon: Tags },
                 { to: '/manager/categories', label: 'Kategori Produk', icon: Tags },
                 { to: '/manager/products', label: 'Produk', icon: Box },
+                { to: '/manager/branch-settings', label: 'Pengaturan Cabang', icon: Building2 },
             ],
         },
         {

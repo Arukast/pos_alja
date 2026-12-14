@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Modules\Identity\Http\Requests;
 
 use App\Models\Branch;
+use App\Modules\Identity\Http\Requests\Concerns\ValidatesPrioritySurcharges;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 final class StoreBranchRequest extends FormRequest
 {
+    use ValidatesPrioritySurcharges;
+
     public function authorize(): bool
     {
         return $this->user()?->can('create', Branch::class) === true;
@@ -29,6 +32,7 @@ final class StoreBranchRequest extends FormRequest
             'reseller_discount_percent' => ['sometimes', 'numeric', 'min:0', 'max:100'],
             'min_dp_percent' => ['sometimes', 'numeric', 'min:0', 'max:100'],
             'settings' => ['nullable', 'array'],
+            ...$this->prioritySurchargeRules(),
         ];
     }
 }

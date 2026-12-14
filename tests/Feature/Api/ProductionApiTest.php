@@ -156,6 +156,23 @@ class ProductionApiTest extends TestCase
             ->assertJsonMissingPath('data.0.unit_price');
     }
 
+    public function test_queue_exposes_integer_priority_without_priority_fee(): void
+    {
+        $response = $this->actingAs($this->production)
+            ->getJson('/api/v1/production/queue')
+            ->assertOk()
+            ->assertJsonMissingPath('data.0.priority_fee')
+            ->assertJsonMissingPath('data.0.priority_fee_type')
+            ->assertJsonMissingPath('data.0.priority_fee_value')
+            ->assertJsonMissingPath('data.0.invoice.priority_fee')
+            ->assertJsonMissingPath('data.0.invoice.priority_fee_type')
+            ->assertJsonMissingPath('data.0.invoice.priority_fee_value');
+
+        foreach ($response->json('data') as $row) {
+            $this->assertIsInt($row['priority']);
+        }
+    }
+
     public function test_queue_filters_by_status_and_rejects_unknown_status(): void
     {
         $this->actingAs($this->production)

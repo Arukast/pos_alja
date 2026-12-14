@@ -1,14 +1,97 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { Quote, QuoteOptions } from '../../api/queries';
+import { api, type Quote, type QuoteOptions } from '../../api/queries';
 import type { Invoice, Order } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
+import { ApiError } from '../../lib/errors';
 import { DesignerEditOrderPage } from './DesignerEditOrderPage';
 import { lockedItemSubmission } from './orderSpecs';
 import { invoiceItemPreviewRequest } from './quotePreview';
+
+type SelectProps = {
+    label?: string;
+    value?: unknown;
+    onChange?: (event: { target: { value: string } }) => void;
+    [key: string]: unknown;
+};
+
+type MutationConfig = {
+    mutationFn: () => Promise<unknown>;
+    onError?: (error: unknown) => void;
+};
+
+const selectProps: SelectProps[] = [];
+const mutations: MutationConfig[] = [];
+
+vi.mock('@tanstack/react-query', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@tanstack/react-query')>();
+
+    return {
+        ...actual,
+        useMutation: (config: MutationConfig) => {
+            mutations.push(config);
+
+            return { mutate: vi.fn(() => config.mutationFn()), isPending: false };
+        },
+    };
+});
+
+vi.mock('../../components/ui/Select', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../components/ui/Select')>();
+
+    return {
+        ...actual,
+        Select: (props: SelectProps) => {
+            selectProps.push(props);
+
+            return (actual.Select as unknown as (props: SelectProps) => ReactNode)(props);
+        },
+    };
+});
+
+// AuthProvider owns the first two useState calls; the form owns the rest in declaration order.
+const PRIORITY = 4;
+const NOTICE = 6;
+
+let stateCall = 0;
+let stateOverrides: Record<number, unknown> = {};
+const stateWrites: Array<[number, unknown]> = [];
+let captureStateWrites = false;
+
+// SSR cannot keep edited state between renders; capture setter writes and re-render with overrides.
+vi.mock('react', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react')>();
+
+    return {
+        ...actual,
+        useState: (initial: unknown) => {
+            const index = stateCall++;
+            const resolved = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+            const value = index in stateOverrides ? stateOverrides[index] : resolved;
+
+            return [
+                value,
+                (next: unknown) => {
+                    const updated = typeof next === 'function'
+                        ? (next as (current: unknown) => unknown)(value)
+                        : next;
+
+                    if (captureStateWrites) {
+                        stateWrites.push([index, updated]);
+                    }
+                },
+            ];
+        },
+    };
+});
+
+afterEach(() => {
+    vi.restoreAllMocks();
+});
 
 const invoice: Invoice = {
     id: 'inv-1',
@@ -26,6 +109,10 @@ const invoice: Invoice = {
     cancelled_at: null,
     cancel_reason: null,
     source: 0,
+    priority: 1,
+    priority_fee_type: null,
+    priority_fee_value: '0.00',
+    priority_fee: '0.00',
     discount: '0.00',
     dp_amount: '0.00',
     accounts_receivable: '100000.00',
@@ -81,13 +168,32 @@ const options: QuoteOptions = {
     materials: [{ id: 'm-flexy', name: 'Flexy', type: 'roll', dimensions: null }],
     attributes: [],
     attribute_types: [],
+    priority_surcharges: {
+        high: { type: 'percent', value: '0.00' },
+        urgent: { type: 'percent', value: '0.00' },
+    },
+};
+
+const optionsWithSurcharges: QuoteOptions = {
+    ...options,
+    priority_surcharges: {
+        high: { type: 'percent', value: '10.00' },
+        urgent: { type: 'flat', value: '25000.00' },
+    },
 };
 
 function renderEditPage(
     currentInvoice: Invoice = invoice,
     currentOptions: QuoteOptions = options,
-    preview?: { key: string; data: Array<{ quote: Quote }> }
+    preview?: { key: string; data: Array<{ quote: Quote }> },
+    overrides: Record<number, unknown> = {}
 ): string {
+    stateOverrides = overrides;
+    stateCall = 0;
+    selectProps.length = 0;
+    mutations.length = 0;
+    stateWrites.length = 0;
+
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     queryClient.setQueryData(['invoice', 'detail', 'inv-1'], { invoice: currentInvoice });
     queryClient.setQueryData(['quote-options', 'edit'], currentOptions);
@@ -107,6 +213,27 @@ function renderEditPage(
             </AuthProvider>
         </QueryClientProvider>
     );
+}
+
+function changeSelect(label: string, value: string): void {
+    const select = selectProps.find((props) => props.label === label);
+
+    expect(select?.onChange).toBeTypeOf('function');
+    select!.onChange!({ target: { value } });
+}
+
+function reRenderWithWrites(
+    invoiceToRender: Invoice = invoice,
+    base: Record<number, unknown> = {},
+    currentOptions: QuoteOptions = options
+): string {
+    const overrides = { ...base };
+
+    for (const [index, value] of stateWrites) {
+        overrides[index] = value;
+    }
+
+    return renderEditPage(invoiceToRender, currentOptions, undefined, overrides);
 }
 
 describe('DesignerEditOrderPage', () => {
@@ -146,16 +273,103 @@ describe('DesignerEditOrderPage', () => {
         expect(html).toMatch(/<option value="m-kertas"[^>]*>Kertas \(tidak kompatibel\)<\/option>/);
     });
 
-    it('offers a Prioritas select initialized from the saved order', () => {
-        const prioritizedInvoice: Invoice = {
-            ...invoice,
-            orders: [{ ...(invoice.orders ?? [])[0], priority: 3 }],
-        };
-
-        const html = renderEditPage(prioritizedInvoice);
+    it('offers one invoice-level Prioritas select initialized from the saved invoice', () => {
+        const html = renderEditPage({ ...invoice, priority: 3 });
 
         expect(html).toContain('>Prioritas<');
         expect(html).toMatch(/<option value="3" selected="">3 Urgent<\/option>/);
+        expect(selectProps.filter((props) => props.label === 'Prioritas')).toHaveLength(1);
+    });
+
+    it('shows the surcharge hints in the invoice-level Prioritas select', () => {
+        const html = renderEditPage(invoice, optionsWithSurcharges);
+
+        expect(html).toContain('2 Tinggi (+10%)');
+        expect(html).toContain('3 Urgent (+Rp 25.000)');
+    });
+
+    it('sends the invoice-level priority and no per-item priority', async () => {
+        const updateInvoiceItems = vi
+            .spyOn(api, 'updateInvoiceItems')
+            .mockResolvedValue({ invoice } as never);
+
+        renderEditPage(invoice);
+        captureStateWrites = true;
+        changeSelect('Prioritas', '2');
+        captureStateWrites = false;
+
+        expect(stateWrites).toContainEqual([PRIORITY, 2]);
+
+        reRenderWithWrites();
+        await mutations.at(-1)?.mutationFn();
+
+        expect(updateInvoiceItems).toHaveBeenCalledWith(
+            'inv-1',
+            expect.objectContaining({ priority: 2 })
+        );
+
+        const payload = updateInvoiceItems.mock.calls[0][1] as { items: Array<Record<string, unknown>> };
+
+        expect(payload.items[0]).not.toHaveProperty('priority');
+    });
+
+    it('estimates the priority fee from the preview total including the locked subtotal', () => {
+        const partiallyLocked: Invoice = {
+            ...invoice,
+            priority: 2,
+            orders: [
+                { ...(invoice.orders ?? [])[0], status: 1, subtotal: '100000.00' },
+                { ...(invoice.orders ?? [])[0], id: 'order-2' },
+            ],
+        };
+        const editableOrder = (partiallyLocked.orders ?? [])[1];
+        const requests = [invoiceItemPreviewRequest(
+            {
+                product_id: editableOrder.product_id ?? '',
+                material_id: editableOrder.material_id,
+                selected_attributes: editableOrder.selected_attributes,
+                quantity: editableOrder.quantity,
+                width: editableOrder.width ?? '',
+                length: editableOrder.length ?? '',
+            },
+            editableOrder.attribute_quantities ?? {},
+            'Reguler'
+        )];
+
+        const html = renderEditPage(partiallyLocked, optionsWithSurcharges, {
+            key: JSON.stringify(requests),
+            data: [{
+                quote: {
+                    subtotal: '90000.00',
+                    area: 2,
+                    quantity: 1,
+                    unit_price: '45000.00',
+                    charge_multiplier: 1,
+                    quantity_discount_percent: '0.00',
+                    discount_amount: '0.00',
+                },
+            }],
+        });
+
+        expect(html).toContain('Biaya prioritas');
+        expect(html).toContain('Rp 19.000');
+        expect(html).not.toContain('Rp 9.000');
+    });
+
+    it('renders the server 409 message when a priority change is rejected on a locked invoice', () => {
+        const message = 'Prioritas invoice tidak dapat diubah karena terdapat item yang sudah dikerjakan.';
+
+        renderEditPage();
+
+        captureStateWrites = true;
+        mutations.at(-1)?.onError?.(new ApiError(409, { message }));
+        captureStateWrites = false;
+
+        expect(stateWrites).toContainEqual([NOTICE, message]);
+
+        const html = reRenderWithWrites();
+
+        expect(html).toContain(message);
     });
 
     it('offers design mode and fee controls and hides the fee for a file-ready line', () => {
@@ -274,5 +488,6 @@ describe('DesignerEditOrderPage', () => {
         expect(payload.quantity).toBe('2.00');
         expect(payload.width).toBeNull();
         expect(payload.length).toBeNull();
+        expect(payload).not.toHaveProperty('priority');
     });
 });

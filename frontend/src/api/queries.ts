@@ -69,7 +69,25 @@ export interface QuoteOptions {
     materials: Array<{ id: string; name: string; type: string | null; dimensions: string | null }>;
     attributes: Attribute[];
     attribute_types: AttributeType[];
+    priority_surcharges: {
+        high: { type: 'percent' | 'flat'; value: string };
+        urgent: { type: 'percent' | 'flat'; value: string };
+    };
 }
+
+export type BranchSettingsPayload = Partial<
+    Pick<
+        Branch,
+        | 'address'
+        | 'phone'
+        | 'reseller_discount_percent'
+        | 'min_dp_percent'
+        | 'priority_high_fee_type'
+        | 'priority_high_fee_value'
+        | 'priority_urgent_fee_type'
+        | 'priority_urgent_fee_value'
+    >
+>;
 
 export interface Quote {
     unit_price: string;
@@ -98,6 +116,9 @@ export const api = {
 
     branches: (params: QueryParams = {}) =>
         apiFetch<Paginated<Branch>>(`/branches${queryString(params)}`),
+    branchSettings: () => apiFetch<{ branch: Branch }>('/branch-settings'),
+    updateBranchSettings: (data: BranchSettingsPayload) =>
+        mutate<{ branch: Branch }>('/branch-settings', 'PUT', data),
 
     users: (params: QueryParams = {}) =>
         apiFetch<Paginated<UserRecord>>(`/users${queryString(params)}`),

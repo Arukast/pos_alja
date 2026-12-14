@@ -88,7 +88,7 @@ final class InvoiceList
             $direction = $sort['direction'];
 
             $query->orderByRaw(
-                'coalesce((select max(orders.priority) from orders where orders.invoice_id = invoices.id), 1) '.$direction
+                'coalesce((select max(orders.priority) from orders where orders.invoice_id = invoices.id), invoices.priority) '.$direction
             )
                 ->orderBy('created_date', $direction)
                 ->orderBy('created_at', $direction)

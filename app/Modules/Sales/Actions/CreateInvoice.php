@@ -19,6 +19,7 @@ use App\Services\AuditLogger;
 use App\Services\MaterialAvailability;
 use App\Support\AttributeQuantities;
 use App\Support\Decimal;
+use App\Support\PriorityPricing;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -214,12 +215,19 @@ final class CreateInvoice
                     'requires_design' => $designMode === 'design_service',
                     'design_status' => $designMode === 'design_service' ? 0 : 2,
                     'design_approved_at' => null,
-                    'priority' => (int) ($item['priority'] ?? 1),
                 ];
 
                 $subtotal += $lineSubtotal;
                 $totalCost += (float) $quote['cost'];
             }
+
+            $priority = (int) ($data['priority'] ?? 1);
+            $itemsSubtotal = round($subtotal, 2);
+            $priorityPricing = $branch !== null
+                ? PriorityPricing::forInvoice($branch, $priority, $itemsSubtotal)
+                : ['priority_fee_type' => null, 'priority_fee_value' => '0.00', 'priority_fee' => '0.00'];
+            $priorityFee = round((float) $priorityPricing['priority_fee'], 2);
+            $grossTotal = round($itemsSubtotal + $priorityFee, 2);
 
             $discount = round((float) ($data['discount'] ?? 0), 2);
 
@@ -229,13 +237,13 @@ final class CreateInvoice
                 ]);
             }
 
-            if ($discount > $subtotal) {
+            if ($discount > $grossTotal) {
                 throw ValidationException::withMessages([
                     'discount' => 'Diskon tidak boleh melebihi subtotal invoice.',
                 ]);
             }
 
-            $grandTotal = round(max(0, $subtotal - $discount), 2);
+            $grandTotal = round(max(0, $grossTotal - $discount), 2);
             $totalProfit = round($grandTotal - $totalCost, 2);
             $cleanedCode = $branch?->code !== null
                 ? strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $branch->code) ?? '')
@@ -264,6 +272,10 @@ final class CreateInvoice
                 'deadline' => $data['deadline'] ?? null,
                 'pickup_status' => 0,
                 'source' => ($data['source'] ?? 'Offline') === 'Online' ? 1 : 0,
+                'priority' => $priority,
+                'priority_fee_type' => $priorityPricing['priority_fee_type'],
+                'priority_fee_value' => $priorityPricing['priority_fee_value'],
+                'priority_fee' => $priorityPricing['priority_fee'],
             ]);
 
             foreach ($lines as $line) {
@@ -298,7 +310,7 @@ final class CreateInvoice
                     'requires_design' => $line['requires_design'],
                     'design_status' => $line['design_status'],
                     'design_approved_at' => $line['design_approved_at'],
-                    'priority' => $line['priority'],
+                    'priority' => $priority,
                 ]);
 
                 $orderIds[] = $order->id;
@@ -355,6 +367,8 @@ final class CreateInvoice
                     'total_cost' => Decimal::money($totalCost),
                     'total_profit' => Decimal::money($totalProfit),
                     'discount' => Decimal::money($discount),
+                    'priority' => $priority,
+                    'priority_fee' => $priorityPricing['priority_fee'],
                     'order_ids' => $orderIds,
                 ],
                 $branchId,

@@ -544,6 +544,9 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                             {totals ? (
                                 ([
                                     ['Harga Jual', totals.hargaJual],
+                                    ...(totals.priorityFee !== null && totals.priorityLabel !== null
+                                        ? [[totals.priorityLabel, totals.priorityFee] as [string, string]]
+                                        : []),
                                     ['Diskon', totals.diskon],
                                     ['Total', totals.total],
                                     ['DP', totals.dp],

@@ -7,6 +7,7 @@ namespace App\Modules\Sales\Actions;
 use App\Exceptions\InvalidAttributeSelectionException;
 use App\Exceptions\InvalidMaterialSelectionException;
 use App\Exceptions\InvalidProductAttributeSelectionException;
+use App\Models\Branch;
 use App\Models\Invoice;
 use App\Models\Material;
 use App\Models\Order;
@@ -17,6 +18,7 @@ use App\Services\AuditLogger;
 use App\Services\MaterialAvailability;
 use App\Support\AttributeQuantities;
 use App\Support\Decimal;
+use App\Support\PriorityPricing;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -36,7 +38,7 @@ final class UpdateInvoiceItems
     /**
      * Reprices all submitted items, preserves payment rows, and records the change atomically.
      *
-     * @param  array{deadline?: string|null, items: array<int, array<string, mixed>>}  $data
+     * @param  array{deadline?: string|null, priority?: int|string, items: array<int, array<string, mixed>>}  $data
      *
      * @throws ValidationException
      * @throws HttpException
@@ -52,6 +54,11 @@ final class UpdateInvoiceItems
         }
 
         $updatedInvoice = DB::transaction(function () use ($invoice, $data, $designer, $branchId): Invoice {
+            // Locked for the fee snapshot so a concurrent branch rate change cannot interleave.
+            $branch = Branch::query()
+                ->whereKey($branchId)
+                ->lockForUpdate()
+                ->firstOrFail();
             $lockedInvoice = Invoice::query()
                 ->whereKey($invoice->id)
                 ->lockForUpdate()
@@ -88,6 +95,19 @@ final class UpdateInvoiceItems
             }
 
             $lockedOrders = $existingOrders->filter($this->isLocked(...));
+
+            $storedPriority = (int) $lockedInvoice->priority;
+            $newPriority = array_key_exists('priority', $data)
+                ? (int) $data['priority']
+                : $storedPriority;
+            $priorityChanged = $newPriority !== $storedPriority;
+
+            if ($priorityChanged && $lockedOrders->isNotEmpty()) {
+                throw new HttpException(
+                    409,
+                    'Prioritas invoice tidak dapat diubah karena terdapat item yang sudah dikerjakan.'
+                );
+            }
 
             $allowedMaterialIds = $existingOrders
                 ->map(static fn (Order $order): ?string => $order->material_id)
@@ -164,7 +184,6 @@ final class UpdateInvoiceItems
                     && $this->sameNullableNumber($existingOrder->length, $item['length'] ?? null)
                     && $this->normalizeText($existingOrder->file_name) === $this->normalizeText($item['file_name'] ?? null)
                     && $this->normalizeText($existingOrder->notes) === $this->normalizeText($item['notes'] ?? null)
-                    && (int) $existingOrder->priority === (array_key_exists('priority', $item) ? (int) $item['priority'] : (int) $existingOrder->priority)
                     && $suppliedDesignMode === $storedDesignMode
                     && $suppliedDesignFee === $storedDesignFee;
 
@@ -307,9 +326,9 @@ final class UpdateInvoiceItems
                         : ($designMode === 'design_service' ? 0 : 2),
                     'designer_id' => $unchanged ? $existingOrder->designer_id : null,
                     'design_approved_at' => $unchanged ? $existingOrder->design_approved_at : null,
-                    'priority' => array_key_exists('priority', $item)
-                        ? (int) $item['priority']
-                        : ($unchanged ? (int) $existingOrder->priority : 1),
+                    'priority' => $priorityChanged || ! $existingOrder instanceof Order
+                        ? $newPriority
+                        : (int) $existingOrder->priority,
                 ];
                 $subtotal += $lineSubtotal;
                 $totalCost += (float) $quote['cost'];
@@ -324,15 +343,33 @@ final class UpdateInvoiceItems
                 );
             }
 
+            $itemsSubtotal = round($subtotal, 2);
+
+            if (! $priorityChanged && $lockedInvoice->priority_fee_type !== null && $lockedOrders->isNotEmpty()) {
+                // A pinned invoice keeps the rates it was created with while production is underway.
+                $priorityPricing = PriorityPricing::pinned(
+                    (string) $lockedInvoice->priority_fee_type,
+                    (string) $lockedInvoice->priority_fee_value,
+                    $itemsSubtotal,
+                );
+            } elseif (! $priorityChanged && $lockedInvoice->priority_fee_type === null) {
+                // Legacy invoice: never start charging a fee the customer did not agree to.
+                $priorityPricing = ['priority_fee_type' => null, 'priority_fee_value' => '0.00', 'priority_fee' => '0.00'];
+            } else {
+                $priorityPricing = PriorityPricing::forInvoice($branch, $newPriority, $itemsSubtotal);
+            }
+
+            $priorityFee = round((float) $priorityPricing['priority_fee'], 2);
+            $grossTotal = round($itemsSubtotal + $priorityFee, 2);
             $discount = round((float) $lockedInvoice->discount, 2);
 
-            if ($discount > $subtotal) {
+            if ($discount > $grossTotal) {
                 throw ValidationException::withMessages([
                     'discount' => 'Diskon invoice melebihi subtotal item yang baru.',
                 ]);
             }
 
-            $grandTotal = round($subtotal - $discount, 2);
+            $grandTotal = round($grossTotal - $discount, 2);
             $totalPaid = round((float) $lockedInvoice->payments()->sum('amount'), 2);
 
             if ($totalPaid > $grandTotal) {
@@ -344,6 +381,8 @@ final class UpdateInvoiceItems
             $before = [
                 'grand_total' => Decimal::money($lockedInvoice->grand_total),
                 'accounts_receivable' => Decimal::money($lockedInvoice->accounts_receivable),
+                'priority' => $storedPriority,
+                'priority_fee' => Decimal::money($lockedInvoice->priority_fee),
                 'orders' => $existingOrders->map(static fn (Order $order): array => [
                     'id' => $order->id,
                     'product_id' => $order->product_id,
@@ -419,6 +458,10 @@ final class UpdateInvoiceItems
             $lockedInvoice->total_cost = round($totalCost, 2);
             $lockedInvoice->total_profit = round($grandTotal - $totalCost, 2);
             $lockedInvoice->accounts_receivable = $receivable;
+            $lockedInvoice->priority = $newPriority;
+            $lockedInvoice->priority_fee_type = $priorityPricing['priority_fee_type'];
+            $lockedInvoice->priority_fee_value = $priorityPricing['priority_fee_value'];
+            $lockedInvoice->priority_fee = $priorityPricing['priority_fee'];
             $lockedInvoice->dp_amount = round((float) $lockedInvoice->payments()
                 ->where('type', 'down_payment')->sum('amount'), 2);
             $lockedInvoice->status = $receivable === 0.0 ? 2 : ($totalPaid > 0 ? 1 : 0);
@@ -437,6 +480,8 @@ final class UpdateInvoiceItems
                     'after' => [
                         'grand_total' => Decimal::money($grandTotal),
                         'accounts_receivable' => Decimal::money($receivable),
+                        'priority' => $newPriority,
+                        'priority_fee' => $priorityPricing['priority_fee'],
                         'orders' => $lockedInvoice->orders()->get()->map(static fn (Order $order): array => [
                             'id' => $order->id,
                             'product_id' => $order->product_id,

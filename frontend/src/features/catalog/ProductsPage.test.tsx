@@ -88,6 +88,10 @@ const branchOne: Branch = {
     is_active: true,
     reseller_discount_percent: '0.00',
     min_dp_percent: '70.00',
+    priority_high_fee_type: 'percent',
+    priority_high_fee_value: '0.00',
+    priority_urgent_fee_type: 'percent',
+    priority_urgent_fee_value: '0.00',
     settings: null,
 };
 const branchTwo: Branch = { ...branchOne, id: 'b2', name: 'Cabang Dua' };

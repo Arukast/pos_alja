@@ -59,6 +59,51 @@ final class QuoteOptionsApiTest extends TestCase
         $this->assertNotContains($other->id, $ids);
     }
 
+    public function test_quote_options_expose_the_actor_branch_priority_surcharges(): void
+    {
+        $branchOne = Branch::create([
+            'name' => 'Surcharge One',
+            'code' => Str::upper(Str::random(6)),
+            'priority_high_fee_type' => 'percent',
+            'priority_high_fee_value' => 10,
+            'priority_urgent_fee_type' => 'flat',
+            'priority_urgent_fee_value' => 25000,
+        ]);
+        $branchTwo = Branch::create([
+            'name' => 'Surcharge Two',
+            'code' => Str::upper(Str::random(6)),
+            'priority_high_fee_type' => 'flat',
+            'priority_high_fee_value' => 5000,
+            'priority_urgent_fee_type' => 'percent',
+            'priority_urgent_fee_value' => 20,
+        ]);
+
+        $designer = User::factory()->create([
+            'role' => 'designer',
+            'branch_id' => $branchOne->id,
+        ]);
+        $otherDesigner = User::factory()->create([
+            'role' => 'designer',
+            'branch_id' => $branchTwo->id,
+        ]);
+
+        $this->actingAs($designer)
+            ->getJson('/api/v1/quotes/options')
+            ->assertOk()
+            ->assertJsonPath('priority_surcharges.high.type', 'percent')
+            ->assertJsonPath('priority_surcharges.high.value', '10.00')
+            ->assertJsonPath('priority_surcharges.urgent.type', 'flat')
+            ->assertJsonPath('priority_surcharges.urgent.value', '25000.00');
+
+        $this->actingAs($otherDesigner)
+            ->getJson('/api/v1/quotes/options')
+            ->assertOk()
+            ->assertJsonPath('priority_surcharges.high.type', 'flat')
+            ->assertJsonPath('priority_surcharges.high.value', '5000.00')
+            ->assertJsonPath('priority_surcharges.urgent.type', 'percent')
+            ->assertJsonPath('priority_surcharges.urgent.value', '20.00');
+    }
+
     public function test_quote_options_attributes_are_branch_scoped_and_expose_pricing_unit(): void
     {
         $branchOne = Branch::create([

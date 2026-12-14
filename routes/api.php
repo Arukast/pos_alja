@@ -13,6 +13,7 @@ use App\Modules\Catalog\Http\Controllers\ProductQuantityDiscountController;
 use App\Modules\Catalog\Http\Controllers\StockLedgerController;
 use App\Modules\Identity\Http\Controllers\AuthController;
 use App\Modules\Identity\Http\Controllers\BranchController;
+use App\Modules\Identity\Http\Controllers\BranchSettingsController;
 use App\Modules\Identity\Http\Controllers\UserController;
 use App\Modules\Inventory\Http\Controllers\PurchaseController;
 use App\Modules\Production\Http\Controllers\ProductionController;
@@ -49,6 +50,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::put('/branches/{branch}', [BranchController::class, 'update']);
         Route::patch('/branches/{branch}/status', [BranchController::class, 'status']);
         Route::delete('/branches/{branch}', [BranchController::class, 'destroy']);
+
+        Route::get('/branch-settings', [BranchSettingsController::class, 'show']);
+        Route::put('/branch-settings', [BranchSettingsController::class, 'update']);
 
         Route::get('/users', [UserController::class, 'index']);
         Route::post('/users', [UserController::class, 'store']);

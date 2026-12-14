@@ -309,6 +309,14 @@ export function CashierPickupPage({
                                     <dd className="text-right">{confirmTarget.customer.phone}</dd>
                                 </div>
                             ) : null}
+                            {Number(confirmTarget.priority_fee) > 0 ? (
+                                <div className="flex justify-between gap-4">
+                                    <dt className="text-light-muted-strong dark:text-gray-400">Biaya prioritas</dt>
+                                    <dd className="text-right font-semibold tabular-nums">
+                                        {formatMoney(confirmTarget.priority_fee)}
+                                    </dd>
+                                </div>
+                            ) : null}
                             <div className="flex justify-between gap-4">
                                 <dt className="text-light-muted-strong dark:text-gray-400">Total Lunas</dt>
                                 <dd className="text-right font-semibold tabular-nums">

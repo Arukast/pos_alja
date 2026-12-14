@@ -1,4 +1,6 @@
-import type { Quote } from '../../api/queries';
+import type { Quote, QuoteOptions } from '../../api/queries';
+import { priorityLabel } from '../../lib/labels';
+import { formatMoney } from '../../lib/money';
 
 export type DimensionUnit = 'm' | 'cm';
 export type DesignMode = 'design_service' | 'file_ready';
@@ -18,7 +20,6 @@ export interface CartLine {
     width: number;
     length: number;
     quantity: number;
-    priority: number;
     design_mode: DesignMode;
     design_fee: number;
 }
@@ -34,7 +35,6 @@ export interface DraftItemState {
     length: number;
     file_name: string;
     notes: string;
-    priority: number;
     design_mode: DesignMode;
     design_fee: number;
 }
@@ -54,10 +54,52 @@ export const emptyItem: DraftItemState = {
     length: 1,
     file_name: '',
     notes: '',
-    priority: 1,
     design_mode: 'design_service',
     design_fee: 0,
 };
+
+type PrioritySurcharges = QuoteOptions['priority_surcharges'];
+
+function surchargeFor(priority: number, surcharges: PrioritySurcharges | undefined) {
+    return priority === 2 ? surcharges?.high : priority === 3 ? surcharges?.urgent : undefined;
+}
+
+/** Label opsi Prioritas invoice: "2 Tinggi (+10%)", polos saat biaya nol. */
+export function prioritySurchargeHint(
+    priority: number,
+    surcharges: PrioritySurcharges | undefined
+): string {
+    const label = `${priority} ${priorityLabel(priority)}`;
+    const surcharge = surchargeFor(priority, surcharges);
+    const value = Number(surcharge?.value ?? 0);
+
+    if (!surcharge || !Number.isFinite(value) || value <= 0) {
+        return label;
+    }
+
+    // Number() trims stored decimals: "10.00" → "10", "12.50" → "12.5".
+    const amount = surcharge.type === 'flat' ? formatMoney(value) : `${value}%`;
+
+    return `${label} (+${amount})`;
+}
+
+/** Perkiraan biaya prioritas invoice; hanya tampilan, server tetap otoritatif. */
+export function priorityFeeEstimate(
+    subtotal: number,
+    priority: number,
+    surcharges: PrioritySurcharges | undefined
+): number {
+    const surcharge = surchargeFor(priority, surcharges);
+    const value = Number(surcharge?.value ?? 0);
+
+    if (!surcharge || !Number.isFinite(value) || value <= 0) {
+        return 0;
+    }
+
+    const estimate = surcharge.type === 'flat' ? value : (subtotal * value) / 100;
+
+    return Math.round(estimate * 100) / 100;
+}
 
 function round3(value: number): number {
     return Math.round(value * 1000) / 1000;
@@ -201,7 +243,6 @@ export function invoiceItemRequestBody(line: CartLine) {
         length: line.length > 0 ? line.length : undefined,
         selected_attributes: line.selected_attributes,
         attribute_quantities: normalizeAttributeCounts(line.attribute_quantities),
-        priority: line.priority,
         is_manual_price: false,
         design_mode: line.design_mode,
         design_fee: line.design_mode === 'design_service' ? line.design_fee : 0,

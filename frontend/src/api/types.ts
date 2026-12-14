@@ -40,6 +40,10 @@ export interface Branch {
     is_active: boolean;
     reseller_discount_percent: string;
     min_dp_percent: string;
+    priority_high_fee_type: 'percent' | 'flat';
+    priority_high_fee_value: string;
+    priority_urgent_fee_type: 'percent' | 'flat';
+    priority_urgent_fee_value: string;
     settings: Record<string, unknown> | null;
 }
 
@@ -311,6 +315,10 @@ export interface Invoice {
     cancelled_at: string | null;
     cancel_reason: string | null;
     source: number;
+    priority: number;
+    priority_fee_type: 'percent' | 'flat' | null;
+    priority_fee_value: string;
+    priority_fee: string;
     discount: string;
     dp_amount: string;
     accounts_receivable: string;

@@ -5,7 +5,7 @@ import { api } from '../../api/queries';
 import type { Branch, Material, UserRecord } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
 import { ActiveToggleButton } from '../../components/admin/ActiveToggleButton';
-import { CrudPage, type CrudField } from '../../components/admin/CrudPage';
+import { CrudPage, type CrudField, type FormValues } from '../../components/admin/CrudPage';
 import { RoleBadge } from '../../components/RoleBadge';
 import { AttributesPage } from '../catalog/AttributesPage';
 import { CategoriesPage } from '../catalog/CategoriesPage';
@@ -43,6 +43,25 @@ const unitLabelFor = (values: Record<string, unknown>) => unitLabel(String(value
 
 const copyTargetBranches = (branches: Branch[], sourceBranchId: string): Branch[] =>
     branches.filter((branch) => branch.id !== sourceBranchId);
+
+const priorityFeeTypeOptions = [
+    { value: 'percent', label: 'Persen (%)' },
+    { value: 'flat', label: 'Nominal (Rp)' },
+];
+
+const priorityFeeText = (type: 'percent' | 'flat', value: string): string =>
+    type === 'flat' ? formatMoney(Number(value)) : `${Number(value)}%`;
+
+const branchPayload = (values: FormValues) => ({
+    ...values,
+    reseller_discount_percent:
+        values.reseller_discount_percent === '' ? 0 : Number(values.reseller_discount_percent),
+    min_dp_percent: values.min_dp_percent === '' ? 70 : Number(values.min_dp_percent),
+    priority_high_fee_value:
+        values.priority_high_fee_value === '' ? 0 : Number(values.priority_high_fee_value),
+    priority_urgent_fee_value:
+        values.priority_urgent_fee_value === '' ? 0 : Number(values.priority_urgent_fee_value),
+});
 
 export function MaterialBranchPriceModal({
     material,
@@ -456,6 +475,36 @@ export function BranchesPage() {
             defaultValue: 70,
             getValue: (branch) => branch.min_dp_percent,
         },
+        {
+            key: 'priority_high_fee_type',
+            label: 'Tipe Biaya Tinggi',
+            type: 'select',
+            options: priorityFeeTypeOptions,
+            defaultValue: 'percent',
+            getValue: (branch) => branch.priority_high_fee_type,
+        },
+        {
+            key: 'priority_high_fee_value',
+            label: 'Nilai Biaya Tinggi',
+            type: 'number',
+            defaultValue: 0,
+            getValue: (branch) => branch.priority_high_fee_value,
+        },
+        {
+            key: 'priority_urgent_fee_type',
+            label: 'Tipe Biaya Urgent',
+            type: 'select',
+            options: priorityFeeTypeOptions,
+            defaultValue: 'percent',
+            getValue: (branch) => branch.priority_urgent_fee_type,
+        },
+        {
+            key: 'priority_urgent_fee_value',
+            label: 'Nilai Biaya Urgent',
+            type: 'number',
+            defaultValue: 0,
+            getValue: (branch) => branch.priority_urgent_fee_value,
+        },
     ];
 
     return (
@@ -483,6 +532,24 @@ export function BranchesPage() {
                         cell: (branch) => `${Number(branch.reseller_discount_percent)}%`,
                     },
                     {
+                        header: 'Biaya Prioritas',
+                        className: 'hidden whitespace-nowrap lg:table-cell',
+                        cell: (branch) => (
+                            <span className="text-sm">
+                                Tinggi{' '}
+                                {priorityFeeText(
+                                    branch.priority_high_fee_type,
+                                    branch.priority_high_fee_value
+                                )}{' '}
+                                · Urgent{' '}
+                                {priorityFeeText(
+                                    branch.priority_urgent_fee_type,
+                                    branch.priority_urgent_fee_value
+                                )}
+                            </span>
+                        ),
+                    },
+                    {
                         header: 'Status',
                         sortKey: 'is_active',
                         cell: (branch) => (
@@ -494,28 +561,8 @@ export function BranchesPage() {
                 ]}
                 fields={fields}
                 rowLabel={(branch) => branch.name}
-                create={(values) =>
-                    api.admin.createBranch({
-                        ...values,
-                        reseller_discount_percent:
-                            values.reseller_discount_percent === ''
-                                ? 0
-                                : Number(values.reseller_discount_percent),
-                        min_dp_percent:
-                            values.min_dp_percent === '' ? 70 : Number(values.min_dp_percent),
-                    })
-                }
-                update={(id, values) =>
-                    api.admin.updateBranch(id, {
-                        ...values,
-                        reseller_discount_percent:
-                            values.reseller_discount_percent === ''
-                                ? 0
-                                : Number(values.reseller_discount_percent),
-                        min_dp_percent:
-                            values.min_dp_percent === '' ? 70 : Number(values.min_dp_percent),
-                    })
-                }
+                create={(values) => api.admin.createBranch(branchPayload(values))}
+                update={(id, values) => api.admin.updateBranch(id, branchPayload(values))}
                 rowActions={(branch) => (
                     <ActiveToggleButton
                         active={branch.is_active}

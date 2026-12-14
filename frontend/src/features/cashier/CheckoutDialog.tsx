@@ -209,6 +209,14 @@ export function CheckoutDialog({
                             </dd>
                         </div>
                     ) : null}
+                    {Number(invoice.priority_fee) > 0 ? (
+                        <div className="flex items-center justify-between gap-4">
+                            <dt className="text-light-muted-strong dark:text-gray-400">Biaya prioritas</dt>
+                            <dd className="text-light-text font-semibold tabular-nums dark:text-gray-100">
+                                {formatMoney(invoice.priority_fee)}
+                            </dd>
+                        </div>
+                    ) : null}
                     {Number(invoice.discount) > 0 ? (
                         <div className="flex items-center justify-between gap-4">
                             <dt className="text-light-muted-strong dark:text-gray-400">Diskon</dt>

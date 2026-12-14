@@ -38,6 +38,7 @@ import {
     ManagerProductsPage,
     ManagerUsersPage,
 } from '../features/manager/AdminPages';
+import { BranchSettingsPage } from '../features/manager/BranchSettingsPage';
 import { ManagerDashboardPage } from '../features/manager/ManagerDashboardPage';
 import { ProfilePage } from '../features/profile/ProfilePage';
 import { ProductionDashboardPage } from '../features/production/ProductionDashboardPage';
@@ -113,6 +114,7 @@ export const router = createBrowserRouter([
                             { path: 'purchases', element: <PurchasesPage /> },
                             { path: 'ledgers', element: <ManagerLedgersPage /> },
                             { path: 'finishing', element: <ManagerFinishingPage /> },
+                            { path: 'branch-settings', element: <BranchSettingsPage /> },
                             {
                                 path: 'pricing',
                                 element: <Navigate to="/manager/products" replace />,

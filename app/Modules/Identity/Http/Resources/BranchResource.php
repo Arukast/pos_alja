@@ -33,6 +33,10 @@ final class BranchResource extends JsonResource
         if (! ($actor instanceof User && $actor->role === 'production')) {
             $data['reseller_discount_percent'] = Decimal::money($this->reseller_discount_percent);
             $data['min_dp_percent'] = Decimal::money($this->min_dp_percent);
+            $data['priority_high_fee_type'] = $this->priority_high_fee_type;
+            $data['priority_high_fee_value'] = Decimal::money($this->priority_high_fee_value);
+            $data['priority_urgent_fee_type'] = $this->priority_urgent_fee_type;
+            $data['priority_urgent_fee_value'] = Decimal::money($this->priority_urgent_fee_value);
         }
 
         return $data;

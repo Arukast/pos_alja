@@ -50,6 +50,10 @@ const invoice = (overrides: Partial<Invoice>): Invoice => ({
     cancelled_at: null,
     cancel_reason: null,
     source: 0,
+    priority: 1,
+    priority_fee_type: null,
+    priority_fee_value: '0.00',
+    priority_fee: '0.00',
     discount: '0.00',
     dp_amount: '0.00',
     accounts_receivable: '0.00',
@@ -195,6 +199,28 @@ describe('CashierPickupPage pickup eligibility', () => {
         expect(html).toContain('Tandai diambil');
         expect(html).not.toContain('Menunggu produksi selesai');
         expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Tandai diambil<\/button>/);
+    });
+
+    it('shows the priority fee row above Total Lunas when the fee is positive', () => {
+        const ready = invoice({
+            pickup_status: 0,
+            orders: [order({ status: 2 })],
+            priority: 2,
+            priority_fee: '10000.00',
+            grand_total: '110000.00',
+        });
+        const html = renderPending(ready, { [CONFIRM_TARGET]: ready });
+
+        expect(html).toMatch(/<dt[^>]*>Biaya prioritas<\/dt>/);
+        expect(html).toContain('Rp 10.000');
+        expect(html.indexOf('Biaya prioritas')).toBeLessThan(html.indexOf('Total Lunas'));
+    });
+
+    it('omits the priority fee row when the fee is zero', () => {
+        const ready = invoice({ pickup_status: 0, orders: [order({ status: 2 })] });
+        const html = renderPending(ready, { [CONFIRM_TARGET]: ready });
+
+        expect(html).not.toContain('Biaya prioritas');
     });
 
     it('guards the confirmation modal until the invoice is pickup-ready', () => {

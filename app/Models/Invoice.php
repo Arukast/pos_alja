@@ -41,6 +41,10 @@ class Invoice extends Model
         'min_dp_override_percent',
         'min_dp_override_reason',
         'min_dp_override_by',
+        'priority',
+        'priority_fee_type',
+        'priority_fee_value',
+        'priority_fee',
     ];
 
     /**
@@ -50,6 +54,9 @@ class Invoice extends Model
         'cancelled_at' => 'datetime',
         'follow_up' => 'boolean',
         'min_dp_override_percent' => 'decimal:2',
+        'priority' => 'integer',
+        'priority_fee_value' => 'decimal:2',
+        'priority_fee' => 'decimal:2',
     ];
 
     /**

@@ -309,12 +309,39 @@ class OrderPriorityApiTest extends TestCase
             ->assertJsonPath('data.0.priority', 3);
     }
 
-    private function invoice(Branch $branch, string $number, ?string $deadline = null): Invoice
+    public function test_invoice_priority_sort_falls_back_to_the_invoice_priority_column(): void
+    {
+        $noOrders = $this->invoice($this->branchOne, 'INV-PRIORITY-SORT-NO-ORDERS', null, '2026-03-01');
+        $noOrders->update(['priority' => 3]);
+
+        $bumped = $this->invoice($this->branchOne, 'INV-PRIORITY-SORT-BUMPED', null, '2026-03-02');
+        $this->order($bumped, 3);
+
+        // Order priority wins over the invoice column once the invoice has orders.
+        $ignoredColumn = $this->invoice($this->branchOne, 'INV-PRIORITY-SORT-IGNORED-COLUMN', null, '2026-03-03');
+        $ignoredColumn->update(['priority' => 3]);
+        $this->order($ignoredColumn, 2);
+
+        $low = $this->invoice($this->branchOne, 'INV-PRIORITY-SORT-LOW', null, '2026-03-04');
+        $this->order($low, 1);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/invoices?search=INV-PRIORITY-SORT-&sort=priority&direction=desc')
+            ->assertOk()
+            ->assertJsonPath('data.*.invoice_number', [
+                'INV-PRIORITY-SORT-BUMPED',
+                'INV-PRIORITY-SORT-NO-ORDERS',
+                'INV-PRIORITY-SORT-IGNORED-COLUMN',
+                'INV-PRIORITY-SORT-LOW',
+            ]);
+    }
+
+    private function invoice(Branch $branch, string $number, ?string $deadline = null, ?string $createdDate = null): Invoice
     {
         return Invoice::create([
             'invoice_number' => $number,
             'branch_id' => $branch->id,
-            'created_date' => now()->toDateString(),
+            'created_date' => $createdDate ?? now()->toDateString(),
             'customer_id' => $this->customer->id,
             'designer_id' => $this->designer->id,
             'status' => 2,

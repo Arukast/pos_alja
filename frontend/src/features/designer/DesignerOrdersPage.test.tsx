@@ -31,6 +31,10 @@ const invoice: Invoice = {
     cancelled_at: null,
     cancel_reason: null,
     source: 0,
+    priority: 1,
+    priority_fee_type: null,
+    priority_fee_value: '0.00',
+    priority_fee: '0.00',
     discount: '0.00',
     dp_amount: '0.00',
     accounts_receivable: '100000.00',
@@ -319,6 +323,27 @@ describe('DesignerOrdersPage', () => {
         expect(table).toContain('spanduk_toko.pdf');
         expect(table).toContain('>Antrean<');
         expect(table).toContain('1 x Rp 100.000');
+    });
+
+    it('shows the priority fee row between Harga Jual and Diskon', () => {
+        const html = renderOrdersPage({
+            ...invoice,
+            priority: 3,
+            priority_fee_type: 'flat',
+            priority_fee_value: '25000.00',
+            priority_fee: '25000.00',
+            grand_total: '125000.00',
+            accounts_receivable: '125000.00',
+        });
+
+        expect(html).toContain('<span>Biaya prioritas (Urgent)</span>');
+        expect(html).toContain('Rp 25.000');
+        expect(html.indexOf('<span>Harga Jual</span>')).toBeLessThan(html.indexOf('Biaya prioritas'));
+        expect(html.indexOf('Biaya prioritas')).toBeLessThan(html.indexOf('<span>Diskon</span>'));
+    });
+
+    it('omits the priority fee row when the fee is zero', () => {
+        expect(renderOrdersPage()).not.toContain('Biaya prioritas');
     });
 
     it('shows totals in Harga Jual, Diskon, Total, DP, Sisa order with no Tunai or Kembali', () => {

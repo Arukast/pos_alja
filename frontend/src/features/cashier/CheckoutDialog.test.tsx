@@ -127,6 +127,10 @@ const invoice = (status: number): Invoice => ({
     cancelled_at: null,
     cancel_reason: null,
     source: 0,
+    priority: 1,
+    priority_fee_type: null,
+    priority_fee_value: '0.00',
+    priority_fee: '0.00',
     discount: '0.00',
     dp_amount: '0.00',
     accounts_receivable: '100000.00',
@@ -265,6 +269,19 @@ describe('CheckoutDialog settlement cash payload', () => {
             payment_method: 'Transfer',
             cash_received: 100000,
         });
+    });
+});
+
+describe('CheckoutDialog priority fee', () => {
+    it('shows the priority fee row in the breakdown when the fee is positive', () => {
+        const html = renderDialog(1, {}, { priority: 2, priority_fee: '15000.00' });
+
+        expect(html).toMatch(/<dt[^>]*>Biaya prioritas<\/dt>/);
+        expect(html).toContain('Rp 15.000');
+    });
+
+    it('omits the priority fee row when the fee is zero', () => {
+        expect(renderDialog(1)).not.toContain('Biaya prioritas');
     });
 });
 

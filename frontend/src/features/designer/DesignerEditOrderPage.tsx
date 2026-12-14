@@ -14,10 +14,9 @@ import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { toInputDate } from '../../lib/dates';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
-import { priorityLabel } from '../../lib/labels';
 import { formatMoney, formatQuantity } from '../../lib/money';
 import { selectableAttributes, selectedAttributeId, setSelectedAttribute, typesForSelection } from './attributeOptions';
-import { PRIORITY_OPTIONS, QUOTE_DEBOUNCE_MS } from './attributeQuantities';
+import { PRIORITY_OPTIONS, priorityFeeEstimate, prioritySurchargeHint, QUOTE_DEBOUNCE_MS } from './attributeQuantities';
 import { editEligibility } from './editEligibility';
 import { materialForProduct, materialOptionsForEdit } from './materialOptions';
 import { lockedItemSubmission, orderLockReason } from './orderSpecs';
@@ -33,7 +32,6 @@ interface EditableOrderItem {
     width: string;
     length: string;
     selected_attributes: string[];
-    priority: number;
     design_mode: 'file_ready' | 'design_service';
     design_fee: string;
 }
@@ -53,7 +51,6 @@ function editableItem(order: Order): EditableOrderItem {
         width,
         length,
         selected_attributes: order.selected_attributes ?? [],
-        priority: order.priority ?? 1,
         design_mode: order.design_mode ?? (order.requires_design ? 'design_service' : 'file_ready'),
         design_fee: String(order.design_fee ?? '0'),
     };
@@ -89,6 +86,7 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
     const queryClient = useQueryClient();
     const [items, setItems] = useState<EditableOrderItem[]>(() => (invoice.orders ?? []).map(editableItem));
     const [deadline, setDeadline] = useState(toInputDate(invoice.deadline));
+    const [priority, setPriority] = useState(invoice.priority ?? 1);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [notice, setNotice] = useState<string | null>(null);
     const optionsQuery = useQuery({ queryKey: ['quote-options', 'edit'], queryFn: () => api.quoteOptions({ include_inactive_attributes: 1 }) });
@@ -125,10 +123,14 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
             (sum, result, index) => sum + Number(result.quote.subtotal) + previewDesignFees[index],
             lockedSubtotal
         );
+    const priorityFee = previewTotal === null
+        ? 0
+        : priorityFeeEstimate(previewTotal, priority, optionsQuery.data?.priority_surcharges);
 
     const update = useMutation({
         mutationFn: () => api.updateInvoiceItems(invoiceId, {
             deadline: deadline || null,
+            priority,
             items: items.map((item) => {
                 const lockedOrder = item.id === undefined
                     ? undefined
@@ -332,11 +334,6 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                                     )}
                                     <Input label="Nama file / item" value={item.file_name} error={errors[`items.${index}.file_name`]} onChange={(event) => handleItemChange(index, { file_name: event.target.value })} />
                                     <Input label="Jumlah" type="number" min="0.01" step="0.01" value={item.quantity} error={errors[`items.${index}.quantity`]} onChange={(event) => handleItemChange(index, { quantity: event.target.value })} />
-                                    <Select label="Prioritas" value={item.priority} error={errors[`items.${index}.priority`]} onChange={(event) => handleItemChange(index, { priority: Number(event.target.value) })}>
-                                        {PRIORITY_OPTIONS.map((priority) => (
-                                            <option key={priority} value={priority}>{priority} {priorityLabel(priority)}</option>
-                                        ))}
-                                    </Select>
                                     <Select label="Mode desain" value={item.design_mode} error={errors[`items.${index}.design_mode`]} onChange={(event) => {
                                         const designMode = event.target.value as EditableOrderItem['design_mode'];
 
@@ -390,13 +387,21 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                         );
                     })}
                     <Input label="Tenggat" type="date" value={deadline} error={errors.deadline} onChange={(event) => setDeadline(event.target.value)} />
-                    <div aria-live="polite" className="text-sm">
+                    <Select label="Prioritas" value={priority} error={errors.priority} onChange={(event) => setPriority(Number(event.target.value))}>
+                        {PRIORITY_OPTIONS.map((option) => (
+                            <option key={option} value={option}>{prioritySurchargeHint(option, optionsQuery.data?.priority_surcharges)}</option>
+                        ))}
+                    </Select>
+                    <div aria-live="polite" className="space-y-1 text-sm">
                         {previewQuery.isFetching && previewQuery.data === undefined ? (
                             <p className="text-light-muted-strong dark:text-gray-400">Menunggu penawaran...</p>
                         ) : previewQuery.isError ? (
                             <p role="alert" className="text-red-600 dark:text-red-400">{errorMessage(previewQuery.error)}</p>
                         ) : previewTotal !== null ? (
                             <p className="text-light-text dark:text-gray-100">Perkiraan total: <strong>{formatMoney(previewTotal)}</strong></p>
+                        ) : null}
+                        {priorityFee > 0 ? (
+                            <p className="text-light-muted-strong dark:text-gray-400">Biaya prioritas: <strong>{formatMoney(priorityFee)}</strong></p>
                         ) : null}
                     </div>
                     {notice ? <p role="alert" className="text-sm text-red-600">{notice}</p> : null}

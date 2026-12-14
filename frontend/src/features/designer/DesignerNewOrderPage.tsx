@@ -16,7 +16,6 @@ import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, Ta
 import { Toast, type ToastTone } from '../../components/ui/Toast';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { defaultInstitution, institutionOptions } from '../../lib/institutions';
-import { priorityLabel } from '../../lib/labels';
 import { formatMoney, quantityDiscountLabel } from '../../lib/money';
 import { CustomerCreateModal } from '../customers/CustomerCreateModal';
 import {
@@ -32,6 +31,8 @@ import {
     isValidDimension,
     normalizeAttributeCount,
     PRIORITY_OPTIONS,
+    priorityFeeEstimate,
+    prioritySurchargeHint,
     QUOTE_DEBOUNCE_MS,
     quoteRequestBody,
     sameQuoteRequest,
@@ -103,6 +104,7 @@ export function DesignerNewOrderPage() {
     const [cart, setCart] = useState<CartLine[]>([]);
     const [deadline, setDeadline] = useState('');
     const [source, setSource] = useState<'Offline' | 'Online'>('Offline');
+    const [priority, setPriority] = useState(1);
     const [notice, setNotice] = useState<NoticeState | null>(null);
     const [submitErrors, setSubmitErrors] = useState<Record<string, string>>({});
     const [productCategoryId, setProductCategoryId] = useState('');
@@ -237,6 +239,7 @@ export function DesignerNewOrderPage() {
                 discount: 0,
                 deadline: deadline || null,
                 source,
+                priority,
                 items: cart.map(invoiceItemRequestBody),
             });
         },
@@ -253,6 +256,7 @@ export function DesignerNewOrderPage() {
             setItem(emptyItem);
             setDeadline('');
             setSource('Offline');
+            setPriority(1);
             setSubmitErrors({});
             navigate('/designer/orders');
         },
@@ -301,7 +305,6 @@ export function DesignerNewOrderPage() {
                 width: needsWidth ? item.width : 0,
                 length: needsLength ? item.length : 0,
                 quantity: item.quantity,
-                priority: item.priority,
                 design_mode: item.design_mode,
                 design_fee: draftDesignFee,
             },
@@ -320,6 +323,7 @@ export function DesignerNewOrderPage() {
     };
 
     const cartTotal = cart.reduce((total, line) => total + cartLineTotal(line), 0);
+    const priorityFee = priorityFeeEstimate(cartTotal, priority, options?.priority_surcharges);
 
     return (
         <div className="space-y-6">
@@ -636,19 +640,6 @@ export function DesignerNewOrderPage() {
                                                 updateDraftItem({ quantity: Number(event.target.value) })
                                             }
                                         />
-                                        <Select
-                                            label="Prioritas"
-                                            value={item.priority}
-                                            onChange={(event) =>
-                                                updateDraftItem({ priority: Number(event.target.value) })
-                                            }
-                                        >
-                                            {PRIORITY_OPTIONS.map((priority) => (
-                                                <option key={priority} value={priority}>
-                                                    {priority} {priorityLabel(priority)}
-                                                </option>
-                                            ))}
-                                        </Select>
                                         {needsWidth || needsLength ? (
                                             <Select
                                                 label="Satuan dimensi"
@@ -833,6 +824,18 @@ export function DesignerNewOrderPage() {
                                 <option value="Offline">Offline</option>
                                 <option value="Online">Online</option>
                             </Select>
+                            <Select
+                                label="Prioritas"
+                                value={priority}
+                                error={submitErrors.priority}
+                                onChange={(event) => setPriority(Number(event.target.value))}
+                            >
+                                {PRIORITY_OPTIONS.map((option) => (
+                                    <option key={option} value={option}>
+                                        {prioritySurchargeHint(option, options?.priority_surcharges)}
+                                    </option>
+                                ))}
+                            </Select>
                         </div>
 
                         <Table>
@@ -902,6 +905,36 @@ export function DesignerNewOrderPage() {
                                 <TableRow>
                                     <td
                                         colSpan={2}
+                                        className="text-light-muted-strong px-3 py-2 text-right align-middle text-sm dark:text-gray-300"
+                                    >
+                                        Subtotal
+                                    </td>
+                                    <td
+                                        colSpan={2}
+                                        className="text-light-text px-3 py-2 text-right align-middle font-semibold whitespace-nowrap tabular-nums dark:text-gray-100"
+                                    >
+                                        {formatMoney(cartTotal)}
+                                    </td>
+                                </TableRow>
+                                {priorityFee > 0 ? (
+                                    <TableRow>
+                                        <td
+                                            colSpan={2}
+                                            className="text-light-muted-strong px-3 py-2 text-right align-middle text-sm dark:text-gray-300"
+                                        >
+                                            Biaya prioritas
+                                        </td>
+                                        <td
+                                            colSpan={2}
+                                            className="text-light-muted-strong px-3 py-2 text-right align-middle font-semibold whitespace-nowrap tabular-nums dark:text-gray-300"
+                                        >
+                                            {formatMoney(priorityFee)}
+                                        </td>
+                                    </TableRow>
+                                ) : null}
+                                <TableRow>
+                                    <td
+                                        colSpan={2}
                                         className="text-light-text px-3 py-2 text-right align-middle font-semibold dark:text-gray-100"
                                     >
                                         Total
@@ -910,7 +943,7 @@ export function DesignerNewOrderPage() {
                                         colSpan={2}
                                         className="text-brand-fill dark:text-brand-primary-light px-3 py-2 text-right align-middle text-lg font-bold whitespace-nowrap tabular-nums"
                                     >
-                                        {formatMoney(cartTotal)}
+                                        {formatMoney(cartTotal + priorityFee)}
                                     </td>
                                 </TableRow>
                             </tfoot>

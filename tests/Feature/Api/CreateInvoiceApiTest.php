@@ -1657,14 +1657,23 @@ class CreateInvoiceApiTest extends TestCase
 
     public function test_invoice_creation_snapshots_design_requirement_and_priority(): void
     {
-        $this->actingAs($this->designer)
-            ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item(['priority' => 3])]]))
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'priority' => 3,
+                'items' => [$this->item()],
+            ]))
             ->assertCreated()
             ->assertJsonPath('invoice.orders.0.requires_design', true)
             ->assertJsonPath('invoice.orders.0.designer_id', null)
             ->assertJsonPath('invoice.orders.0.design_status', 0)
             ->assertJsonPath('invoice.orders.0.design_approved_at', null)
             ->assertJsonPath('invoice.orders.0.priority', 3);
+
+        $invoice = Invoice::query()->findOrFail($created->json('invoice.id'));
+
+        $this->assertSame(3, (int) $invoice->priority);
+        $this->assertNull($invoice->priority_fee_type);
+        $this->assertSame('0.00', Decimal::money($invoice->priority_fee));
 
         $noDesignProduct = Product::forceCreate([
             'branch_id' => $this->branchOne->id,
@@ -1677,11 +1686,11 @@ class CreateInvoiceApiTest extends TestCase
 
         $created = $this->actingAs($this->designer)
             ->postJson('/api/v1/invoices', $this->payload([
+                'priority' => 3,
                 'items' => [$this->item([
                     'product_id' => $noDesignProduct->id,
                     'width' => null,
                     'length' => null,
-                    'priority' => 3,
                 ])],
             ]))
             ->assertCreated()
@@ -1701,40 +1710,213 @@ class CreateInvoiceApiTest extends TestCase
 
     public function test_invoice_creation_defaults_omitted_priority_to_one(): void
     {
-        $this->actingAs($this->designer)
+        $created = $this->actingAs($this->designer)
             ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item()]]))
             ->assertCreated()
             ->assertJsonPath('invoice.orders.0.priority', 1);
+
+        $invoice = Invoice::query()->findOrFail($created->json('invoice.id'));
+
+        $this->assertSame(1, (int) $invoice->priority);
+        $this->assertNull($invoice->priority_fee_type);
+        $this->assertSame('0.00', Decimal::money($invoice->priority_fee));
     }
 
-    public function test_invoice_items_reject_priority_outside_one_to_three(): void
+    public function test_invoice_creation_rejects_priority_outside_one_to_three(): void
     {
-        $created = $this->actingAs($this->designer)
-            ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item()]]))
-            ->assertCreated();
-        $invoiceId = (string) $created->json('invoice.id');
-
         foreach ([0, -1, 4, 5, 6] as $priority) {
             $this->actingAs($this->designer)
-                ->postJson('/api/v1/invoices', $this->payload([
-                    'items' => [$this->item(['priority' => $priority])],
-                ]))
+                ->postJson('/api/v1/invoices', $this->payload(['priority' => $priority]))
                 ->assertStatus(422)
-                ->assertJsonValidationErrors('items.0.priority');
+                ->assertJsonValidationErrors('priority');
+        }
 
-            $this->actingAs($this->designer)
-                ->putJson("/api/v1/invoices/{$invoiceId}/items", [
-                    'items' => [$this->item(['priority' => $priority])],
-                ])
-                ->assertStatus(422)
-                ->assertJsonValidationErrors('items.0.priority');
+        $this->assertDatabaseCount('invoices', 0);
+    }
+
+    public function test_invoice_creation_applies_percent_priority_fee_on_subtotal_including_design_fee(): void
+    {
+        $this->branchOne->update([
+            'priority_urgent_fee_type' => 'percent',
+            'priority_urgent_fee_value' => 10,
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'priority' => 3,
+                'items' => [$this->item(['design_fee' => 5000])],
+            ]))
+            ->assertCreated()
+            // 300000 material subtotal + 5000 design fee, then 10% urgent fee.
+            ->assertJsonPath('invoice.orders.0.subtotal', '305000.00')
+            ->assertJsonPath('invoice.grand_total', '335500.00')
+            ->assertJsonPath('invoice.accounts_receivable', '335500.00');
+
+        $invoice = Invoice::query()->findOrFail($created->json('invoice.id'));
+
+        $this->assertSame(3, (int) $invoice->priority);
+        $this->assertSame('percent', $invoice->priority_fee_type);
+        $this->assertSame('10.00', Decimal::money($invoice->priority_fee_value));
+        $this->assertSame('30500.00', Decimal::money($invoice->priority_fee));
+        $this->assertSame('95500.00', Decimal::money($invoice->total_profit));
+    }
+
+    public function test_invoice_creation_applies_flat_priority_fee(): void
+    {
+        $this->branchOne->update([
+            'priority_high_fee_type' => 'flat',
+            'priority_high_fee_value' => 25000,
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload(['priority' => 2]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.grand_total', '325000.00');
+
+        $invoice = Invoice::query()->findOrFail($created->json('invoice.id'));
+
+        $this->assertSame(2, (int) $invoice->priority);
+        $this->assertSame('flat', $invoice->priority_fee_type);
+        $this->assertSame('25000.00', Decimal::money($invoice->priority_fee_value));
+        $this->assertSame('25000.00', Decimal::money($invoice->priority_fee));
+    }
+
+    public function test_invoice_creation_charges_no_fee_for_priority_one_or_a_zero_rate(): void
+    {
+        $this->branchOne->update([
+            'priority_high_fee_type' => 'flat',
+            'priority_high_fee_value' => 0,
+            'priority_urgent_fee_type' => 'percent',
+            'priority_urgent_fee_value' => 10,
+        ]);
+
+        foreach ([1, 2] as $priority) {
+            $created = $this->actingAs($this->designer)
+                ->postJson('/api/v1/invoices', $this->payload(['priority' => $priority]))
+                ->assertCreated()
+                ->assertJsonPath('invoice.grand_total', '300000.00');
+
+            $invoice = Invoice::query()->findOrFail($created->json('invoice.id'));
+
+            $this->assertSame($priority, (int) $invoice->priority);
+            $this->assertNull($invoice->priority_fee_type);
+            $this->assertSame('0.00', Decimal::money($invoice->priority_fee_value));
+            $this->assertSame('0.00', Decimal::money($invoice->priority_fee));
         }
     }
 
-    public function test_invoice_edit_preserves_design_snapshot_and_priority_of_an_unchanged_line(): void
+    public function test_invoice_creation_ignores_client_supplied_priority_fee_fields(): void
+    {
+        $this->branchOne->update([
+            'priority_urgent_fee_type' => 'flat',
+            'priority_urgent_fee_value' => 25000,
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'priority' => 3,
+                'priority_fee_type' => 'percent',
+                'priority_fee_value' => 99,
+                'priority_fee' => 999999,
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.grand_total', '325000.00');
+
+        $invoice = Invoice::query()->findOrFail($created->json('invoice.id'));
+
+        $this->assertSame('flat', $invoice->priority_fee_type);
+        $this->assertSame('25000.00', Decimal::money($invoice->priority_fee_value));
+        $this->assertSame('25000.00', Decimal::money($invoice->priority_fee));
+    }
+
+    public function test_invoice_creation_allows_discount_up_to_items_subtotal_plus_priority_fee(): void
+    {
+        $this->branchOne->update([
+            'priority_urgent_fee_type' => 'flat',
+            'priority_urgent_fee_value' => 25000,
+        ]);
+
+        $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'priority' => 3,
+                'discount' => 325000,
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.grand_total', '0.00')
+            ->assertJsonPath('invoice.accounts_receivable', '0.00');
+
+        $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'priority' => 3,
+                'discount' => 325000.01,
+            ]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('discount')
+            ->assertJsonPath('errors.discount.0', 'Diskon tidak boleh melebihi subtotal invoice.');
+
+        $this->assertDatabaseCount('invoices', 1);
+    }
+
+    public function test_invoice_creation_gives_every_order_the_invoice_priority(): void
+    {
+        $this->branchOne->update([
+            'priority_high_fee_type' => 'flat',
+            'priority_high_fee_value' => 10000,
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'priority' => 2,
+                'items' => [
+                    $this->item(['priority' => 1]),
+                    $this->item(['priority' => 3]),
+                ],
+            ]))
+            ->assertCreated()
+            ->assertJsonCount(2, 'invoice.orders')
+            ->assertJsonPath('invoice.orders.0.priority', 2)
+            ->assertJsonPath('invoice.orders.1.priority', 2)
+            // One invoice-level fee, regardless of the number of lines.
+            ->assertJsonPath('invoice.grand_total', '610000.00');
+
+        $this->assertSame(
+            [2, 2],
+            Order::query()
+                ->where('invoice_id', $created->json('invoice.id'))
+                ->pluck('priority')
+                ->map(static fn (mixed $priority): int => (int) $priority)
+                ->all()
+        );
+    }
+
+    public function test_invoice_creation_audits_priority_and_priority_fee(): void
+    {
+        $this->branchOne->update([
+            'priority_urgent_fee_type' => 'percent',
+            'priority_urgent_fee_value' => 10,
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload(['priority' => 3]))
+            ->assertCreated();
+
+        $log = ActivityLog::query()
+            ->where('action', 'CREATE')
+            ->where('model_type', Invoice::class)
+            ->where('model_id', $created->json('invoice.id'))
+            ->firstOrFail();
+
+        $this->assertSame(3, $log->payload['priority']);
+        $this->assertSame('30000.00', $log->payload['priority_fee']);
+    }
+
+    public function test_invoice_edit_preserves_design_snapshot_and_unchanged_order_priority(): void
     {
         $created = $this->actingAs($this->designer)
-            ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item(['priority' => 2])]]))
+            ->postJson('/api/v1/invoices', $this->payload([
+                'priority' => 2,
+                'items' => [$this->item()],
+            ]))
             ->assertCreated();
         $invoiceId = (string) $created->json('invoice.id');
         $orderId = (string) $created->json('invoice.orders.0.id');
@@ -1750,20 +1932,28 @@ class CreateInvoiceApiTest extends TestCase
                 'items' => [$this->item(['id' => $orderId])],
             ])
             ->assertOk()
-            ->assertJsonPath('invoice.orders.0.designer_id', $this->designer->id);
+            ->assertJsonPath('invoice.orders.0.designer_id', $this->designer->id)
+            ->assertJsonPath('invoice.grand_total', '300000.00');
 
         $order = Order::query()->findOrFail($orderId);
+        $invoice = Invoice::query()->findOrFail($invoiceId);
 
         $this->assertSame($this->designer->id, $order->designer_id);
         $this->assertSame(1, (int) $order->design_status);
         $this->assertNull($order->design_approved_at);
+        // The stored line priority is an operational override; an unchanged invoice keeps it.
         $this->assertSame(3, (int) $order->priority);
+        $this->assertSame(2, (int) $invoice->priority);
+        $this->assertSame('0.00', Decimal::money($invoice->priority_fee));
     }
 
     public function test_invoice_edit_resets_design_snapshot_for_changed_and_new_lines(): void
     {
         $created = $this->actingAs($this->designer)
-            ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item(['priority' => 2])]]))
+            ->postJson('/api/v1/invoices', $this->payload([
+                'priority' => 2,
+                'items' => [$this->item()],
+            ]))
             ->assertCreated();
         $invoiceId = (string) $created->json('invoice.id');
         $orderId = (string) $created->json('invoice.orders.0.id');
@@ -1803,7 +1993,8 @@ class CreateInvoiceApiTest extends TestCase
         $this->assertNull($changed->designer_id);
         $this->assertSame(0, (int) $changed->design_status);
         $this->assertNull($changed->design_approved_at);
-        $this->assertSame(1, (int) $changed->priority);
+        // A retained line keeps its stored priority while the invoice priority is unchanged.
+        $this->assertSame(3, (int) $changed->priority);
 
         $this->actingAs($this->designer)
             ->putJson("/api/v1/invoices/{$invoiceId}/items", [
@@ -1813,7 +2004,6 @@ class CreateInvoiceApiTest extends TestCase
                         'product_id' => $noDesignProduct->id,
                         'width' => null,
                         'length' => null,
-                        'priority' => 2,
                     ]),
                 ],
             ])
@@ -1828,7 +2018,284 @@ class CreateInvoiceApiTest extends TestCase
         $this->assertNull($newLine->designer_id);
         $this->assertSame(2, (int) $newLine->design_status);
         $this->assertNull($newLine->design_approved_at);
+        // A new line inherits the invoice priority.
         $this->assertSame(2, (int) $newLine->priority);
+    }
+
+    public function test_invoice_edit_reprices_an_unchanged_priority_at_current_branch_rates(): void
+    {
+        $this->branchOne->update([
+            'priority_urgent_fee_type' => 'percent',
+            'priority_urgent_fee_value' => 10,
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload(['priority' => 3]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.grand_total', '330000.00');
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        $this->branchOne->update(['priority_urgent_fee_value' => 20]);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId])],
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.grand_total', '360000.00')
+            ->assertJsonPath('invoice.accounts_receivable', '360000.00');
+
+        $invoice = Invoice::query()->findOrFail($invoiceId);
+
+        $this->assertSame(3, (int) $invoice->priority);
+        $this->assertSame('percent', $invoice->priority_fee_type);
+        $this->assertSame('20.00', Decimal::money($invoice->priority_fee_value));
+        $this->assertSame('60000.00', Decimal::money($invoice->priority_fee));
+    }
+
+    public function test_invoice_edit_changed_priority_syncs_all_order_lines_and_the_invoice_fee(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item(), $this->item(['quantity' => 1])],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.grand_total', '450000.00');
+        $invoiceId = (string) $created->json('invoice.id');
+        $firstId = (string) $created->json('invoice.orders.0.id');
+        $secondId = (string) $created->json('invoice.orders.1.id');
+
+        $this->branchOne->update([
+            'priority_urgent_fee_type' => 'percent',
+            'priority_urgent_fee_value' => 10,
+        ]);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'priority' => 3,
+                'items' => [
+                    $this->item(['id' => $firstId]),
+                    $this->item(['id' => $secondId, 'quantity' => 1]),
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.grand_total', '495000.00')
+            ->assertJsonPath('invoice.orders.0.priority', 3)
+            ->assertJsonPath('invoice.orders.1.priority', 3);
+
+        $invoice = Invoice::query()->findOrFail($invoiceId);
+
+        $this->assertSame(3, (int) $invoice->priority);
+        $this->assertSame('percent', $invoice->priority_fee_type);
+        $this->assertSame('10.00', Decimal::money($invoice->priority_fee_value));
+        $this->assertSame('45000.00', Decimal::money($invoice->priority_fee));
+        $this->assertSame('495000.00', Decimal::money($invoice->accounts_receivable));
+    }
+
+    public function test_invoice_edit_rejects_a_priority_change_when_a_line_is_locked(): void
+    {
+        ['invoice_id' => $invoiceId, 'locked_id' => $lockedId, 'editable_id' => $editableId]
+            = $this->invoiceWithLockedAndEditableLines();
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'priority' => 3,
+                'items' => [
+                    $this->item(['id' => $lockedId]),
+                    $this->item(['id' => $editableId, 'quantity' => 1]),
+                ],
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Prioritas invoice tidak dapat diubah karena terdapat item yang sudah dikerjakan.');
+
+        $invoice = Invoice::query()->findOrFail($invoiceId);
+
+        $this->assertSame(1, (int) $invoice->priority);
+        $this->assertSame(2, (int) Order::query()->findOrFail($lockedId)->priority);
+        $this->assertSame(1, (int) Order::query()->findOrFail($editableId)->priority);
+    }
+
+    public function test_invoice_edit_pins_the_priority_fee_when_a_line_is_locked(): void
+    {
+        $this->branchOne->update([
+            'priority_urgent_fee_type' => 'percent',
+            'priority_urgent_fee_value' => 10,
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'priority' => 3,
+                'items' => [$this->item(), $this->item(['quantity' => 1])],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.grand_total', '495000.00');
+        $invoiceId = (string) $created->json('invoice.id');
+        $lockedId = (string) $created->json('invoice.orders.0.id');
+        $otherId = (string) $created->json('invoice.orders.1.id');
+
+        Order::query()->whereKey($lockedId)->update(['status' => 1]);
+        $this->branchOne->update(['priority_urgent_fee_value' => 20]);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [
+                    $this->item(['id' => $lockedId]),
+                    $this->item(['id' => $otherId, 'quantity' => 1]),
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.grand_total', '495000.00');
+
+        $invoice = Invoice::query()->findOrFail($invoiceId);
+
+        $this->assertSame(3, (int) $invoice->priority);
+        $this->assertSame('percent', $invoice->priority_fee_type);
+        $this->assertSame('10.00', Decimal::money($invoice->priority_fee_value));
+        $this->assertSame('45000.00', Decimal::money($invoice->priority_fee));
+        $this->assertSame(1, (int) Order::query()->findOrFail($lockedId)->status);
+    }
+
+    public function test_invoice_edit_keeps_zero_fee_for_a_legacy_invoice_with_unchanged_priority(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload(['priority' => 3]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.grand_total', '300000.00');
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        $this->branchOne->update([
+            'priority_urgent_fee_type' => 'percent',
+            'priority_urgent_fee_value' => 10,
+        ]);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId])],
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.grand_total', '300000.00');
+
+        $invoice = Invoice::query()->findOrFail($invoiceId);
+
+        $this->assertSame(3, (int) $invoice->priority);
+        $this->assertNull($invoice->priority_fee_type);
+        $this->assertSame('0.00', Decimal::money($invoice->priority_fee_value));
+        $this->assertSame('0.00', Decimal::money($invoice->priority_fee));
+    }
+
+    public function test_invoice_edit_discount_cap_includes_the_priority_fee(): void
+    {
+        $this->branchOne->update([
+            'priority_urgent_fee_type' => 'flat',
+            'priority_urgent_fee_value' => 25000,
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload(['priority' => 3]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.grand_total', '325000.00');
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        Invoice::query()->whereKey($invoiceId)->update(['discount' => 320000]);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'discount' => 0,
+                'items' => [$this->item(['id' => $orderId])],
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.grand_total', '5000.00')
+            ->assertJsonPath('invoice.accounts_receivable', '5000.00');
+
+        // The discount stays read-only from the stored invoice.
+        $this->assertSame(
+            '320000.00',
+            Decimal::money(Invoice::query()->findOrFail($invoiceId)->discount)
+        );
+
+        Invoice::query()->whereKey($invoiceId)->update(['discount' => 325000.01]);
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId])],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('discount')
+            ->assertJsonPath('errors.discount.0', 'Diskon invoice melebihi subtotal item yang baru.');
+    }
+
+    public function test_invoice_edit_audits_priority_and_priority_fee(): void
+    {
+        $this->branchOne->update([
+            'priority_urgent_fee_type' => 'flat',
+            'priority_urgent_fee_value' => 25000,
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload())
+            ->assertCreated();
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'priority' => 3,
+                'items' => [$this->item(['id' => $orderId])],
+            ])
+            ->assertOk();
+
+        $log = ActivityLog::query()
+            ->where('action', 'UPDATE')
+            ->where('model_type', Invoice::class)
+            ->where('model_id', $invoiceId)
+            ->firstOrFail();
+
+        $this->assertSame(1, $log->payload['before']['priority']);
+        $this->assertSame('0.00', $log->payload['before']['priority_fee']);
+        $this->assertSame(3, $log->payload['after']['priority']);
+        $this->assertSame('25000.00', $log->payload['after']['priority_fee']);
+    }
+
+    public function test_invoice_edit_ignores_a_per_line_priority(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload())
+            ->assertCreated();
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId, 'priority' => 3])],
+            ])
+            ->assertOk();
+
+        $this->assertSame(1, (int) Order::query()->findOrFail($orderId)->priority);
+        $this->assertSame(1, (int) Invoice::query()->findOrFail($invoiceId)->priority);
+    }
+
+    public function test_invoice_edit_rejects_priority_outside_one_to_three(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload())
+            ->assertCreated();
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        foreach ([0, 4] as $priority) {
+            $this->actingAs($this->designer)
+                ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                    'priority' => $priority,
+                    'items' => [$this->item(['id' => $orderId])],
+                ])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('priority');
+        }
+
+        $this->assertSame(1, (int) Invoice::query()->findOrFail($invoiceId)->priority);
     }
 
     public function test_non_claimant_designer_cannot_evict_a_claim_by_editing_a_changed_line(): void
@@ -1938,7 +2405,7 @@ class CreateInvoiceApiTest extends TestCase
         $this->assertNull($fresh->design_approved_at);
     }
 
-    public function test_non_claimant_designer_cannot_change_file_name_notes_or_priority_on_a_claimed_line(): void
+    public function test_non_claimant_designer_cannot_change_file_name_or_notes_on_a_claimed_line(): void
     {
         ['invoice_id' => $invoiceId, 'order_id' => $orderId] = $this->claimedInvoice();
         $otherDesigner = $this->user('designer', $this->branchOne);
@@ -1946,7 +2413,6 @@ class CreateInvoiceApiTest extends TestCase
         foreach ([
             ['file_name' => 'other.pdf'],
             ['notes' => 'other'],
-            ['priority' => 2],
         ] as $payload) {
             $this->actingAs($otherDesigner)
                 ->putJson("/api/v1/invoices/{$invoiceId}/items", [
