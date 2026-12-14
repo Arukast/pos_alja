@@ -272,6 +272,19 @@ describe('CheckoutDialog settlement cash payload', () => {
     });
 });
 
+describe('CheckoutDialog priority fee', () => {
+    it('shows the priority fee row in the breakdown when the fee is positive', () => {
+        const html = renderDialog(1, {}, { priority: 2, priority_fee: '15000.00' });
+
+        expect(html).toMatch(/<dt[^>]*>Biaya prioritas<\/dt>/);
+        expect(html).toContain('Rp 15.000');
+    });
+
+    it('omits the priority fee row when the fee is zero', () => {
+        expect(renderDialog(1)).not.toContain('Biaya prioritas');
+    });
+});
+
 describe('CheckoutDialog manual discount removal', () => {
     it('has no discount input in settlement mode', () => {
         const html = renderDialog(1);

@@ -112,6 +112,41 @@ function renderReceipt(overrides: Partial<Invoice> = {}): string {
     );
 }
 
+describe('TicketPage priority badge', () => {
+    function renderTicket(overrides: Partial<Invoice> = {}): string {
+        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        queryClient.setQueryData(['invoice', 'ticket', 'inv-1'], {
+            invoice: { ...baseInvoice, ...overrides },
+        });
+
+        return renderToStaticMarkup(
+            <QueryClientProvider client={queryClient}>
+                <MemoryRouter initialEntries={['/orders/inv-1/ticket']}>
+                    <Routes>
+                        <Route path="/orders/:id/ticket" element={<TicketPage />} />
+                    </Routes>
+                </MemoryRouter>
+            </QueryClientProvider>
+        );
+    }
+
+    it('shows the priority label as a text badge and no priority money', () => {
+        const html = renderTicket({
+            priority: 2,
+            priority_fee_type: 'percent',
+            priority_fee_value: '10.00',
+            priority_fee: '10000.00',
+            grand_total: '110000.00',
+        });
+
+        expect(html).toContain('>Tinggi<');
+        expect(html).not.toContain('Rp');
+        expect(html).not.toContain('priority_fee');
+        expect(html).not.toContain('Biaya prioritas');
+        expect(html).not.toContain('10.000');
+    });
+});
+
 describe('ReceiptPage', () => {
     it('prints the branded logo header and the Tgl. Pesan meta line', () => {
         const html = renderReceipt();

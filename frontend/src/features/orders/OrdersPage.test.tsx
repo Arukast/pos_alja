@@ -256,6 +256,33 @@ describe('OrdersPage order priority', () => {
     });
 });
 
+describe('OrdersPage priority fee', () => {
+    it('shows the priority fee row between Harga Jual and Diskon', () => {
+        const html = renderOrdersPage(
+            invoice({
+                priority: 2,
+                priority_fee_type: 'percent',
+                priority_fee_value: '10.00',
+                priority_fee: '10000.00',
+                grand_total: '110000.00',
+                accounts_receivable: '110000.00',
+            }),
+            'inv-1'
+        );
+
+        expect(html).toContain('<span>Biaya prioritas (Tinggi 10%)</span>');
+        expect(html).toContain('Rp 10.000');
+        expect(html.indexOf('<span>Harga Jual</span>')).toBeLessThan(html.indexOf('Biaya prioritas'));
+        expect(html.indexOf('Biaya prioritas')).toBeLessThan(html.indexOf('<span>Diskon</span>'));
+    });
+
+    it('omits the priority fee row when the fee is zero', () => {
+        const html = renderOrdersPage(invoice(), 'inv-1');
+
+        expect(html).not.toContain('Biaya prioritas');
+    });
+});
+
 describe('OrdersPage filters', () => {
     it('offers unpaid, cancelled (status 3), and follow-up filters', () => {
         const html = renderOrdersPage(invoice());

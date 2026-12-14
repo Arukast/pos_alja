@@ -6,6 +6,7 @@ import { PrintHeader } from '../../components/PrintHeader';
 import { Button } from '../../components/ui/Button';
 import { Spinner } from '../../components/ui/Spinner';
 import { formatDate } from '../../lib/dates';
+import { priorityLabel } from '../../lib/labels';
 
 const productionStages = [
     { status: 0, label: 'Antrean' },
@@ -65,6 +66,12 @@ export function TicketPage() {
                                 Tiket Perintah Kerja
                             </h1>
                             <p className="text-sm text-gray-600">{invoice.branch?.name ?? '-'}</p>
+                            <span
+                                title={`Prioritas ${invoice.priority}`}
+                                className="mt-2 inline-flex items-center rounded border border-black px-2 py-0.5 text-[11px] font-bold tracking-wider uppercase"
+                            >
+                                {priorityLabel(invoice.priority)}
+                            </span>
                         </div>
                         <dl className="w-full space-y-1 text-sm sm:w-64">
                             <div className="flex justify-between gap-4">
