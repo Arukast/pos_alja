@@ -74,6 +74,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::get('/materials', [MaterialController::class, 'index']);
         Route::get('/product-quantity-discounts', [ProductQuantityDiscountController::class, 'index']);
         Route::get('/stock-ledgers', [StockLedgerController::class, 'index']);
+        Route::get('/stock-ledgers/export', [StockLedgerController::class, 'export']);
 
         Route::get('/materials/similar', [MaterialController::class, 'similar']);
         Route::post('/materials', [MaterialController::class, 'store']);
