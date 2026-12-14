@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Events\OrderUpdated;
+use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\Product;
 use App\Models\ProductCategory;
@@ -11,6 +13,7 @@ use App\Models\ProductQuantityDiscount;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 use Tests\Traits\CreatesBranchesAndUsers;
@@ -85,7 +88,7 @@ final class ProductQuantityDiscountApiTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_manager_can_read_tiers_but_cannot_write_them(): void
+    public function test_manager_can_read_tiers(): void
     {
         DB::table('product_quantity_discounts')->insert([
             'id' => (string) Str::uuid(),
@@ -104,15 +107,261 @@ final class ProductQuantityDiscountApiTest extends TestCase
             ->assertJsonPath('data.0.discount_percent', '10.00')
             ->assertJsonPath('data.0.product.name', $this->product->name);
 
+        $this->assertDatabaseCount('product_quantity_discounts', 1);
+    }
+
+    public function test_manager_creates_updates_and_deletes_own_branch_tiers(): void
+    {
+        $created = $this->actingAs($this->manager)
+            ->postJson('/api/v1/product-quantity-discounts', [
+                'product_id' => $this->product->id,
+                'min_qty' => 10,
+                'discount_percent' => 15,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('tier.product_id', $this->product->id)
+            ->assertJsonPath('tier.product.name', $this->product->name)
+            ->assertJsonPath('tier.min_qty', 10)
+            ->assertJsonPath('tier.discount_percent', '15.00')
+            ->json('tier');
+
+        $this->assertDatabaseHas('product_quantity_discounts', [
+            'id' => $created['id'],
+            'product_id' => $this->product->id,
+            'min_qty' => 10,
+        ]);
+
         $this->actingAs($this->manager)
+            ->putJson("/api/v1/product-quantity-discounts/{$created['id']}", [
+                'min_qty' => 20,
+                'discount_percent' => 25,
+            ])
+            ->assertOk()
+            ->assertJsonPath('tier.product.name', $this->product->name)
+            ->assertJsonPath('tier.min_qty', 20)
+            ->assertJsonPath('tier.discount_percent', '25.00');
+
+        $this->assertDatabaseHas('product_quantity_discounts', [
+            'id' => $created['id'],
+            'min_qty' => 20,
+        ]);
+
+        $this->actingAs($this->manager)
+            ->deleteJson("/api/v1/product-quantity-discounts/{$created['id']}")
+            ->assertNoContent();
+
+        $this->assertDatabaseMissing('product_quantity_discounts', ['id' => $created['id']]);
+    }
+
+    public function test_manager_cannot_write_another_branch_product_tiers(): void
+    {
+        $otherBranch = Branch::create([
+            'name' => 'Branch Two',
+            'code' => Str::upper(Str::random(6)),
+        ]);
+
+        $foreignProduct = Product::forceCreate([
+            'branch_id' => $otherBranch->id,
+            'name' => 'Foreign Banner',
+            'selling_unit' => 'm2',
+            'product_category_id' => $this->product->product_category_id,
+        ]);
+
+        $foreignTier = ProductQuantityDiscount::create([
+            'product_id' => $foreignProduct->id,
+            'min_qty' => 5,
+            'discount_percent' => 10,
+        ]);
+
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/product-quantity-discounts', [
+                'product_id' => $foreignProduct->id,
+                'min_qty' => 15,
+                'discount_percent' => 20,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($this->manager)
+            ->putJson("/api/v1/product-quantity-discounts/{$foreignTier->id}", [
+                'min_qty' => 15,
+                'discount_percent' => 20,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($this->manager)
+            ->deleteJson("/api/v1/product-quantity-discounts/{$foreignTier->id}")
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('product_quantity_discounts', 1);
+        $this->assertDatabaseHas('product_quantity_discounts', [
+            'id' => $foreignTier->id,
+            'min_qty' => 5,
+        ]);
+    }
+
+    public function test_branchless_manager_cannot_write_tiers(): void
+    {
+        $tier = ProductQuantityDiscount::create([
+            'product_id' => $this->product->id,
+            'min_qty' => 5,
+            'discount_percent' => 10,
+        ]);
+
+        $this->actingAs($this->branchlessManager)
+            ->postJson('/api/v1/product-quantity-discounts', [
+                'product_id' => $this->product->id,
+                'min_qty' => 15,
+                'discount_percent' => 20,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($this->branchlessManager)
+            ->putJson("/api/v1/product-quantity-discounts/{$tier->id}", [
+                'min_qty' => 15,
+                'discount_percent' => 20,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($this->branchlessManager)
+            ->deleteJson("/api/v1/product-quantity-discounts/{$tier->id}")
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('product_quantity_discounts', 1);
+        $this->assertDatabaseHas('product_quantity_discounts', [
+            'id' => $tier->id,
+            'min_qty' => 5,
+        ]);
+    }
+
+    public function test_guest_401_and_cashier_403_remain(): void
+    {
+        $tier = ProductQuantityDiscount::create([
+            'product_id' => $this->product->id,
+            'min_qty' => 5,
+            'discount_percent' => 10,
+        ]);
+
+        $this->getJson('/api/v1/product-quantity-discounts')->assertUnauthorized();
+        $this->postJson('/api/v1/product-quantity-discounts', [
+            'product_id' => $this->product->id,
+            'min_qty' => 15,
+            'discount_percent' => 20,
+        ])->assertUnauthorized();
+        $this->putJson("/api/v1/product-quantity-discounts/{$tier->id}", [
+            'min_qty' => 15,
+            'discount_percent' => 20,
+        ])->assertUnauthorized();
+        $this->deleteJson("/api/v1/product-quantity-discounts/{$tier->id}")->assertUnauthorized();
+
+        $this->actingAs($this->cashier)
+            ->getJson('/api/v1/product-quantity-discounts')
+            ->assertForbidden();
+        $this->actingAs($this->cashier)
+            ->postJson('/api/v1/product-quantity-discounts', [
+                'product_id' => $this->product->id,
+                'min_qty' => 15,
+                'discount_percent' => 20,
+            ])
+            ->assertForbidden();
+        $this->actingAs($this->cashier)
+            ->putJson("/api/v1/product-quantity-discounts/{$tier->id}", [
+                'min_qty' => 15,
+                'discount_percent' => 20,
+            ])
+            ->assertForbidden();
+        $this->actingAs($this->cashier)
+            ->deleteJson("/api/v1/product-quantity-discounts/{$tier->id}")
+            ->assertForbidden();
+    }
+
+    public function test_validation_422_for_min_qty_and_discount(): void
+    {
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/product-quantity-discounts', [
+                'product_id' => $this->product->id,
+                'min_qty' => 0,
+                'discount_percent' => 101,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['min_qty', 'discount_percent']);
+
+        $this->product->delete();
+
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/product-quantity-discounts', [
+                'product_id' => $this->product->id,
+                'min_qty' => 10,
+                'discount_percent' => 15,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('product_id');
+
+        $this->assertDatabaseCount('product_quantity_discounts', 0);
+    }
+
+    public function test_tier_write_records_audit_branch_and_broadcast(): void
+    {
+        Event::fake([OrderUpdated::class]);
+
+        $created = $this->actingAs($this->manager)
+            ->postJson('/api/v1/product-quantity-discounts', [
+                'product_id' => $this->product->id,
+                'min_qty' => 10,
+                'discount_percent' => 15,
+            ])
+            ->assertCreated()
+            ->json('tier');
+
+        $log = ActivityLog::query()
+            ->where('action', 'CREATE')
+            ->where('model_type', ProductQuantityDiscount::class)
+            ->where('model_id', $created['id'])
+            ->sole();
+
+        $this->assertSame($this->product->branch_id, $log->branch_id);
+        $this->assertSame($this->manager->id, $log->user_id);
+        $this->assertSame('tier', $log->payload['type'] ?? null);
+
+        Event::assertDispatched(
+            OrderUpdated::class,
+            fn (OrderUpdated $event): bool => $event->branchId === $this->product->branch_id
+        );
+
+        Event::fake([OrderUpdated::class]);
+
+        $ownerTier = $this->actingAs($this->owner)
             ->postJson('/api/v1/product-quantity-discounts', [
                 'product_id' => $this->product->id,
                 'min_qty' => 20,
                 'discount_percent' => 25,
             ])
-            ->assertForbidden();
+            ->assertCreated()
+            ->json('tier');
 
-        $this->assertDatabaseCount('product_quantity_discounts', 1);
+        $ownerLog = ActivityLog::query()
+            ->where('action', 'CREATE')
+            ->where('model_type', ProductQuantityDiscount::class)
+            ->where('model_id', $ownerTier['id'])
+            ->sole();
+
+        $this->assertSame($this->product->branch_id, $ownerLog->branch_id);
+        Event::assertDispatched(
+            OrderUpdated::class,
+            fn (OrderUpdated $event): bool => $event->branchId === $this->product->branch_id
+        );
+    }
+
+    public function test_store_response_eager_loads_product(): void
+    {
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/product-quantity-discounts', [
+                'product_id' => $this->product->id,
+                'min_qty' => 10,
+                'discount_percent' => 15,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('tier.product.id', $this->product->id)
+            ->assertJsonPath('tier.product.name', $this->product->name);
     }
 
     public function test_owner_can_create_update_and_delete_a_tier(): void

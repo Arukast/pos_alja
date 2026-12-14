@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Modules\Catalog\Http\Requests;
 
+use App\Models\Product;
 use App\Models\ProductQuantityDiscount;
+use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -13,7 +15,16 @@ final class UpdateProductQuantityDiscountRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->can('manageProductQuantityDiscounts', ProductQuantityDiscount::class) === true;
+        $actor = $this->user();
+        $tier = $this->route('tier');
+
+        if (! $actor instanceof User || ! $tier instanceof ProductQuantityDiscount) {
+            return false;
+        }
+
+        $product = Product::withTrashed()->find($tier->product_id);
+
+        return $product !== null && $actor->can('manageProductQuantityDiscounts', $product);
     }
 
     /**
