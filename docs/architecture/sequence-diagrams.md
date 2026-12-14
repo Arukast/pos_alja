@@ -106,6 +106,34 @@ sequenceDiagram
     Note over SPA,MW: Owners skip the branch check. /broadcasting/auth is outside the active middleware, so a deactivated session can still re-authorize a private channel until its next authenticated /api/v1 request. Open sockets are not revoked, and broadcasts carry no money data.
 ```
 
+### 1.4 Manager Branch Settings
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor M as Manager
+    participant SPA
+    participant API
+    participant DB
+
+    M->>SPA: Open Pengaturan Cabang
+    SPA->>API: GET /api/v1/branch-settings
+    API->>DB: Read the branch from user()->branch_id
+    alt Not a manager or no branch
+        API-->>SPA: 403
+    else Manager with a branch
+        API-->>SPA: {branch: BranchResource}
+        M->>SPA: Edit phone, address, reseller %, min DP %, and the Tinggi/Urgent priority surcharges
+        SPA->>API: PUT /api/v1/branch-settings (whitelisted keys only)
+        API->>DB: BEGIN, lock branch, validate percent <= 100 against the effective pair
+        API->>DB: Update settings, mirror reseller into branches.settings, write UPDATE audit, COMMIT
+        API-->>SPA: {branch: BranchResource}
+        SPA->>SPA: Invalidate the branch-settings, quote-options, and branches query keys
+    end
+```
+
+The Manager can never change the branch name, code, or active status here; those stay Owner-only through Branch CRUD. The four `priority_*` values feed `App\Support\PriorityPricing` on the next invoice create or priority change, and omitted keys keep their stored values.
+
 ## 2. Catalog
 
 ### 2.1 Product Search, Filter, And Pagination
@@ -320,11 +348,13 @@ sequenceDiagram
     API->>PriceCalc: Enforce active types and one attribute per type; product + material / yield + attribute pricing unit/usage, customer type, branch reseller discount
     PriceCalc-->>API: Unit price, area, subtotal
     API-->>SPA: Quote
-    SPA->>API: POST /api/v1/invoices (institution = chosen customer label; per-line design_mode/design_fee)
+    SPA->>API: POST /api/v1/invoices (institution = chosen customer label; top-level priority; per-line design_mode/design_fee)
     API->>DB: BEGIN, lock branch for numbering, recompute every line
     API->>API: Validate institution against customer.institutions; default to first label when omitted
     API->>API: Derive requires_design/design_status from design_mode; add design_fee once per line; force 0 for file_ready
-    API->>DB: Create invoice (institution snapshot), orders (with selected_attributes, design fields), status logs, audit
+    API->>API: Resolve the priority surcharge: no fee for priority 1 or a zero rate; percent on the full line subtotal; flat once
+    API->>API: Reject a discount above itemsSubtotal + priority_fee
+    API->>DB: Create invoice (institution and priority fee snapshot), orders at the invoice priority, status logs, audit
     API->>DB: COMMIT
     API-->>SPA: 201 invoice
     API->>R: OrderUpdated on branch/owners
@@ -332,7 +362,7 @@ sequenceDiagram
     API-->>SPA: Money-free production ticket data
 ```
 
-The institution shown on the invoice comes from the `invoices.institution` snapshot, never from the customer's live labels, so a later `PUT /api/v1/customers/{customer}` does not change past invoices. A label outside the customer's `institutions` list is rejected with 422 on `institution` before the invoice transaction commits. Each line also snapshots `design_mode` and `design_fee` (FR8): `design_service` starts at `design_status = 0` and charges the fee once per line after discounts, while `file_ready` stores `0.00`, starts at `design_status = 2`, and never enters the design queue. The live preview request/cancel flow is 3.8.
+The institution shown on the invoice comes from the `invoices.institution` snapshot, never from the customer's live labels, so a later `PUT /api/v1/customers/{customer}` does not change past invoices. A label outside the customer's `institutions` list is rejected with 422 on `institution` before the invoice transaction commits. Each line also snapshots `design_mode` and `design_fee` (FR8): `design_service` starts at `design_status = 0` and charges the fee once per line after discounts, while `file_ready` stores `0.00`, starts at `design_status = 2`, and never enters the design queue. The live preview request/cancel flow is 3.8. Priority is invoice-level: every order stores the invoice priority, and the invoice snapshots `priority_fee_type`/`priority_fee_value`/`priority_fee`, so the grand total, the first-DP floor, and reporting include the fee without a separate revenue column.
 
 ### 3.2 Update Order Before Production
 
@@ -363,18 +393,21 @@ sequenceDiagram
         API-->>SPA: 409 Invoice dengan harga manual tidak dapat diubah.
     else A locked line is dropped or changed (content or quantity/width/length)
         API-->>SPA: 409 Item yang sudah masuk produksi atau desainnya disetujui tidak dapat diubah/dihapus.
+    else The invoice priority changes while any line is locked
+        API-->>SPA: 409 Prioritas invoice tidak dapat diubah karena terdapat item yang sudah dikerjakan.
     else New total below total paid
         API-->>SPA: 422 would create a negative receivable
     else Editable
         API->>DB: Preserve locked lines verbatim; price unlocked/new lines, recalculate discount and receivable
-        API->>DB: Insert audit log with before/after
+        API->>DB: Sync order priorities and resolve the invoice fee (branch rate, or the pinned stored rate when unchanged)
+        API->>DB: Insert audit log with before/after (including priority and priority_fee)
         API->>DB: COMMIT
         API-->>SPA: Updated invoice
         API->>R: OrderUpdated
     end
 ```
 
-A line is locked when `status != 0`, `design_approved_at` is set, or `requires_design = true` with `design_status = 2`; a `file_ready` line at `design_status = 2` with `design_approved_at = null` stays editable. Locked lines keep their status, operator, pickup, price, cost, profit, discount, design snapshot, and priority, and are never reset to `status = 0`. The designer list keeps only the invoice-wide reasons `dibatalkan`, `lunas`, `tarif tidak tersedia`, and `harga manual`; the edit page marks each locked card `Terkunci: Sudah diproduksi` or `Terkunci: Desain disetujui`.
+A line is locked when `status != 0`, `design_approved_at` is set, or `requires_design = true` with `design_status = 2`; a `file_ready` line at `design_status = 2` with `design_approved_at = null` stays editable. Locked lines keep their status, operator, pickup, price, cost, profit, discount, design snapshot, and priority, and are never reset to `status = 0`. The designer list keeps only the invoice-wide reasons `dibatalkan`, `lunas`, `tarif tidak tersedia`, and `harga manual`; the edit page marks each locked card `Terkunci: Sudah diproduksi` or `Terkunci: Desain disetujui`. A changed invoice priority reprices the fee from the branch rate and syncs every order line; an unchanged priority on a partially locked invoice reuses the stored `priority_fee_type`/`priority_fee_value`, and a legacy invoice with a null type keeps charging nothing.
 
 ### 3.3 Update Design Status
 
@@ -521,7 +554,7 @@ sequenceDiagram
     end
 ```
 
-Priority is also set per line by `items.{index}.priority` on invoice create and item updates. Both queues sort by `priority DESC`, `deadline ASC` (nulls last), then the creation/order timestamp, so a higher priority moves the order to the front.
+Priority is an invoice-level field set with the top-level `priority` on invoice create and item edit; every order line inherits it, and `PATCH /orders/{order}/priority` adjusts one order without changing the invoice or its fee. Both queues sort by `priority DESC`, `deadline ASC` (nulls last), then the creation/order timestamp, so a higher priority moves the order to the front. The invoice fee is resolved only on create or when the invoice priority changes; this operational write never charges or refunds money.
 
 ### 3.7 Claim And Release Design
 
@@ -1396,4 +1429,4 @@ Every request shown above:
 5. Denies the 80 mm receipt to production because it contains money; the money-free production ticket is available to every authenticated role.
 6. Uses private Reverb channels for branch events; the owner channel is separate.
 7. Runs multi-table mutations inside one database transaction with `lockForUpdate()` on invoices, orders, and stock rows.
-8. Follows `docs/requirements/access-matrix.md` for design status, design claim/release, design queue, priority, cancellation, follow-up, and expenses: only a designer claims (own branch, status `0` or `1`), only owner/manager release (any status), every designer status move requires the claimant, and owner/manager overrides never transfer the claim. Designer and production are denied expense writes, a cashier creates in their own branch with `payment_method = Cash`, a manager creates and voids in their own branch, and the owner creates and voids in any branch.
+8. Follows `docs/requirements/access-matrix.md` for design status, design claim/release, design queue, priority, cancellation, follow-up, expenses, and own-branch settings: only a designer claims (own branch, status `0` or `1`), only owner/manager release (any status), every designer status move requires the claimant, owner/manager overrides never transfer the claim, and `GET/PUT /branch-settings` is manager-only on the actor's own branch (owner uses Branch CRUD). Designer and production are denied expense writes, a cashier creates in their own branch with `payment_method = Cash`, a manager creates and voids in their own branch, and the owner creates and voids in any branch.

@@ -172,11 +172,14 @@ The design source is light-only. Dark mode is a required variant of the same sys
   The same rows render in the two detail modals after the dimensions line with material-only spec text.
   Without priced rows the existing unpriced line remains. The 80 mm column keeps these rows inside its
   width with no horizontal overflow at 390, 768, or 1440 px.
-- Totals print in a fixed order: `Harga Jual` (`grand_total + discount`) and `Diskon` only when the discount is
-  positive, `TOTAL` (`grand_total`) always, `DP` (only when positive), `Pelunasan` (`grand_total - dp_amount`,
-  display-only) when settled with a DP, and `Sisa` when the receivable remains. The old `Dibayar`/`Sisa Tagihan`
-  labels are gone. The DP row uses `DP (QRIS)`, `DP (Tunai)`, or `DP (Transfer)` when all down-payment rows
-  share one method, otherwise plain `DP`.
+- Totals print in a fixed order: `Harga Jual` (`grand_total + discount - priority_fee`, the pre-fee,
+  pre-discount sell subtotal) when the discount or the priority fee is non-zero, then
+  `Biaya prioritas (Tinggi 10%)` for a percent fee or `Biaya prioritas (Urgent)` for a flat fee when
+  `priority_fee` is positive, then `Diskon` only when the discount is positive, `TOTAL` (`grand_total`)
+  always, `DP` (only when positive), `Pelunasan` (`grand_total - dp_amount`, display-only) when settled
+  with a DP, and `Sisa` when the receivable remains. The old `Dibayar`/`Sisa Tagihan` labels are gone.
+  The DP row uses `DP (QRIS)`, `DP (Tunai)`, or `DP (Transfer)` when all down-payment rows share one
+  method, otherwise plain `DP`.
 - Below the totals there is no tender row. `Kembali` appears only when the latest payment (greatest `created_at`,
   `id` tie-break) has a derived positive `change_amount`; a legacy null cash row or zero change prints no
   `Kembali`. No payments means no row here. The payment block prints `Pembayaran: {method} - {type}` with a
