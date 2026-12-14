@@ -36,14 +36,23 @@ trait ValidatesPrioritySurcharges
     }
 
     /**
+     * The branch whose stored surcharges seed the effective pair.
+     */
+    protected function prioritySurchargeBranch(): ?Branch
+    {
+        $branch = $this->route('branch');
+
+        return $branch instanceof Branch ? $branch : null;
+    }
+
+    /**
      * Reject a percent surcharge above 100 using the effective pair, so switching a
      * stored flat fee to percent without a new value is still validated.
      */
     public function after(): Closure
     {
         return function (Validator $validator): void {
-            $branch = $this->route('branch');
-            $branch = $branch instanceof Branch ? $branch : null;
+            $branch = $this->prioritySurchargeBranch();
 
             $stored = [
                 'high' => [$branch?->priority_high_fee_type, $branch?->priority_high_fee_value],

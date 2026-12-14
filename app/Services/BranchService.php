@@ -109,6 +109,60 @@ class BranchService
     }
 
     /**
+     * Update a manager's own branch settings and log activity.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateBranchSettings(Branch $branch, array $data, User $actor): Branch
+    {
+        return DB::transaction(function () use ($branch, $data, $actor): Branch {
+            $locked = Branch::query()
+                ->whereKey($branch->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $oldData = $locked->toArray();
+
+            $resellerDiscount = array_key_exists('reseller_discount_percent', $data)
+                ? (float) $data['reseller_discount_percent']
+                : (float) $locked->reseller_discount_percent;
+            $settings = is_array($locked->settings) ? $locked->settings : [];
+            $settings['reseller_discount_percent'] = $resellerDiscount;
+
+            $locked->update([
+                'phone' => array_key_exists('phone', $data) ? $data['phone'] : $locked->phone,
+                'address' => array_key_exists('address', $data) ? $data['address'] : $locked->address,
+                'reseller_discount_percent' => $resellerDiscount,
+                'min_dp_percent' => array_key_exists('min_dp_percent', $data)
+                    ? round((float) $data['min_dp_percent'], 2)
+                    : (float) $locked->min_dp_percent,
+                'priority_high_fee_type' => $data['priority_high_fee_type'] ?? $locked->priority_high_fee_type,
+                'priority_high_fee_value' => array_key_exists('priority_high_fee_value', $data)
+                    ? round((float) $data['priority_high_fee_value'], 2)
+                    : (float) $locked->priority_high_fee_value,
+                'priority_urgent_fee_type' => $data['priority_urgent_fee_type'] ?? $locked->priority_urgent_fee_type,
+                'priority_urgent_fee_value' => array_key_exists('priority_urgent_fee_value', $data)
+                    ? round((float) $data['priority_urgent_fee_value'], 2)
+                    : (float) $locked->priority_urgent_fee_value,
+                'settings' => $settings,
+            ]);
+
+            $this->audit->record(
+                $actor,
+                'UPDATE',
+                "Memperbarui pengaturan cabang: {$locked->name}",
+                $locked,
+                [
+                    'before' => $oldData,
+                    'after' => $locked->fresh()->toArray(),
+                ],
+            );
+
+            return $locked;
+        });
+    }
+
+    /**
      * Toggle branch active status and log activity.
      */
     public function toggleBranchStatus(Branch $branch, User $actor): Branch
