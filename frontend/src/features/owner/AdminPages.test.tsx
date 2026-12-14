@@ -3,8 +3,9 @@ import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Branch, UserRecord } from '../../api/types';
+import type { Branch, BranchReceiptSettings, UserRecord } from '../../api/types';
 import { formatLocalDateTime } from '../../lib/dates';
+import { DEFAULT_RECEIPT_SETTINGS, formatTermsText } from '../../lib/receiptSettings';
 
 type CapturedButton = {
     children?: ReactNode;
@@ -48,6 +49,7 @@ const state = vi.hoisted(() => ({
     branches: [] as Branch[],
     users: [] as UserRecord[],
     invalidateQueries: vi.fn(),
+    branchesApi: vi.fn(),
     createBranch: vi.fn(),
     updateBranch: vi.fn(),
     resetUserPassword: vi.fn(),
@@ -101,13 +103,7 @@ vi.mock('../../hooks/useBranches', () => ({
 vi.mock('../../api/queries', () => ({
     api: {
         users: (...args: unknown[]) => state.usersApi(...args),
-        branches: vi.fn(() =>
-            Promise.resolve({
-                data: state.branches,
-                links: { first: null, last: null, prev: null, next: null },
-                meta: { current_page: 1, last_page: 1, per_page: 15, total: state.branches.length },
-            })
-        ),
+        branches: (...args: unknown[]) => state.branchesApi(...args),
         admin: {
             createBranch: (...args: unknown[]) => state.createBranch(...args),
             updateBranch: (...args: unknown[]) => state.updateBranch(...args),
@@ -220,6 +216,15 @@ const branch = (overrides: Partial<Branch> = {}): Branch => ({
     ...overrides,
 });
 
+const receiptSettings = (
+    overrides: Partial<BranchReceiptSettings> = {}
+): BranchReceiptSettings => ({
+    ...DEFAULT_RECEIPT_SETTINGS,
+    has_custom_terms: false,
+    has_custom_footer: false,
+    ...overrides,
+});
+
 const user = (overrides: Partial<UserRecord> = {}): UserRecord => ({
     id: 'u2',
     name: 'Staf Cabang',
@@ -265,10 +270,10 @@ function renderOwnerUsers(overrides: Record<number, unknown> = {}): string {
     );
 }
 
-function renderBranches(): string {
-    resetRenderState();
+function renderBranches(overrides: Record<number, unknown> = {}): string {
+    resetRenderState(overrides);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(['owner', 'branches', '', '', 1], page(state.branches));
+    client.setQueryData(['owner', 'branches', '', '', '', 1], page(state.branches));
 
     return renderToStaticMarkup(
         <QueryClientProvider client={client}>
@@ -292,6 +297,14 @@ beforeEach(() => {
     state.branches = [branch()];
     state.users = [];
     state.invalidateQueries.mockClear();
+    state.branchesApi.mockReset();
+    state.branchesApi.mockImplementation(() =>
+        Promise.resolve({
+            data: state.branches,
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 15, total: state.branches.length },
+        })
+    );
     state.createBranch.mockReset();
     state.updateBranch.mockReset();
     state.resetUserPassword.mockReset();
@@ -624,5 +637,194 @@ describe('BranchesPage', () => {
                     && input.includes('step="0.01"')
             )
         ).toBe(true);
+    });
+
+    it('renders a debounced Cari box wired to the branch search query', async () => {
+        const html = renderBranches({ 2: 'Cabang Emas' });
+
+        expect(html).toContain('Cari cabang');
+        expect(html).toContain('placeholder="Nama atau kode cabang"');
+        expect(state.crudProps!.queryKey).toEqual(['owner', 'branches', 'Cabang Emas']);
+        expect(state.crudProps!.pageResetKey).toBe('Cabang Emas');
+
+        state.branchesApi.mockClear();
+        const queryFn = state.crudProps!.queryFn as (params: {
+            page: number;
+            sort?: string;
+            direction?: string;
+        }) => Promise<unknown>;
+
+        await queryFn({ page: 2, sort: 'name', direction: 'asc' });
+
+        expect(state.branchesApi).toHaveBeenCalledTimes(1);
+        expect(state.branchesApi).toHaveBeenCalledWith({
+            search: 'Cabang Emas',
+            page: 2,
+            sort: 'name',
+            direction: 'asc',
+        });
+    });
+
+    it('adds Minimal DP and Alamat columns with responsive hidden classes', () => {
+        renderBranches();
+
+        const columns = state.crudProps!.columns as Array<{
+            header: string;
+            className?: string;
+            cell: (row: Branch) => unknown;
+        }>;
+        const minDp = columns.find((column) => column.header === 'Minimal DP');
+        const address = columns.find((column) => column.header === 'Alamat');
+        const row = branch({ min_dp_percent: '55.00', address: 'Jl. Melati 2' });
+
+        expect(minDp?.className).toContain('hidden md:table-cell');
+        expect(minDp?.cell(row)).toBe('55%');
+        expect(address?.className).toContain('hidden xl:table-cell');
+        expect(address?.cell(row)).toBe('Jl. Melati 2');
+        expect(address?.cell(branch({ address: null }))).toBe('-');
+    });
+
+    it('adds Pengaturan Nota fields with default placeholders and custom-value extraction', () => {
+        const html = renderBranches();
+        const fields = state.crudProps!.fields as Array<{
+            key: string;
+            label: string;
+            type?: string;
+            defaultValue?: unknown;
+            placeholder?: string;
+            section?: string;
+            options?: Array<{ value: string; label: string }>;
+            getValue?: (row: Branch) => unknown;
+        }>;
+        const field = (key: string) => fields.find((candidate) => candidate.key === key);
+
+        expect(html).toContain('Pengaturan Nota');
+        expect(html).toContain('Lebar Kertas Nota');
+        expect(html).toContain('Catatan Header');
+        expect(html).toContain('Informasi Pembayaran');
+        expect(html).toContain('Syarat &amp; Ketentuan');
+        expect(html).toContain('Footer Nota');
+        expect(html).toContain('>80mm</option>');
+        expect(html).toContain('>58mm</option>');
+        expect((html.match(/<textarea/g) ?? []).length).toBeGreaterThanOrEqual(2);
+
+        expect(field('receipt_paper_width')).toMatchObject({
+            type: 'select',
+            defaultValue: '80mm',
+            section: 'Pengaturan Nota',
+            options: [
+                { value: '80mm', label: '80mm' },
+                { value: '58mm', label: '58mm' },
+            ],
+        });
+        expect(field('receipt_header_note')).toMatchObject({
+            type: 'text',
+            section: 'Pengaturan Nota',
+        });
+        expect(field('receipt_payment_info')).toMatchObject({
+            type: 'textarea',
+            section: 'Pengaturan Nota',
+        });
+        expect(field('receipt_terms')).toMatchObject({
+            type: 'textarea',
+            section: 'Pengaturan Nota',
+            placeholder: formatTermsText(DEFAULT_RECEIPT_SETTINGS.terms),
+        });
+        expect(field('receipt_footer')).toMatchObject({
+            type: 'text',
+            section: 'Pengaturan Nota',
+            placeholder: DEFAULT_RECEIPT_SETTINGS.footer,
+        });
+
+        const customBranch = branch({
+            receipt_settings: receiptSettings({
+                paper_width: '58mm',
+                header_note: 'WA CS 0812',
+                payment_info: 'Transfer BCA 123',
+                terms: ['1. Baris satu', '2. Baris dua'],
+                footer: 'Sampai jumpa',
+                has_custom_terms: true,
+                has_custom_footer: true,
+            }),
+        });
+
+        expect(field('receipt_paper_width')?.getValue?.(customBranch)).toBe('58mm');
+        expect(field('receipt_header_note')?.getValue?.(customBranch)).toBe('WA CS 0812');
+        expect(field('receipt_payment_info')?.getValue?.(customBranch)).toBe('Transfer BCA 123');
+        expect(field('receipt_terms')?.getValue?.(customBranch)).toBe(
+            '1. Baris satu\n2. Baris dua'
+        );
+        expect(field('receipt_footer')?.getValue?.(customBranch)).toBe('Sampai jumpa');
+
+        const uncustomized = branch({ receipt_settings: receiptSettings() });
+        expect(field('receipt_paper_width')?.getValue?.(uncustomized)).toBe('80mm');
+        expect(field('receipt_header_note')?.getValue?.(uncustomized)).toBe('');
+        expect(field('receipt_payment_info')?.getValue?.(uncustomized)).toBe('');
+        expect(field('receipt_terms')?.getValue?.(uncustomized)).toBe('');
+        expect(field('receipt_footer')?.getValue?.(uncustomized)).toBe('');
+    });
+
+    it('sends flat receipt keys and converts empty values to null on create and update', async () => {
+        renderBranches();
+        const create = state.crudProps!.create as (
+            values: Record<string, unknown>
+        ) => Promise<unknown>;
+        const baseValues = {
+            name: 'Cabang Baru',
+            code: '',
+            phone: '',
+            address: '',
+            reseller_discount_percent: '5',
+            min_dp_percent: '70',
+            priority_high_fee_type: 'percent',
+            priority_high_fee_value: '0',
+            priority_urgent_fee_type: 'percent',
+            priority_urgent_fee_value: '0',
+        };
+
+        await create({
+            ...baseValues,
+            receipt_paper_width: '58mm',
+            receipt_header_note: '   ',
+            receipt_payment_info: '',
+            receipt_terms: ' \n ',
+            receipt_footer: '   ',
+        });
+
+        expect(state.createBranch).toHaveBeenCalledWith(
+            expect.objectContaining({
+                receipt_paper_width: '58mm',
+                receipt_header_note: null,
+                receipt_payment_info: null,
+                receipt_terms: null,
+                receipt_footer: null,
+            })
+        );
+
+        state.updateBranch.mockClear();
+        const update = state.crudProps!.update as (
+            id: string,
+            values: Record<string, unknown>
+        ) => Promise<unknown>;
+
+        await update('b1', {
+            ...baseValues,
+            receipt_paper_width: '58mm',
+            receipt_header_note: ' WA CS 0812 ',
+            receipt_payment_info: ' Transfer BCA 123 ',
+            receipt_terms: ' 1. Baris pertama \n\n 2. Baris kedua ',
+            receipt_footer: ' Sampai jumpa ',
+        });
+
+        expect(state.updateBranch).toHaveBeenCalledWith(
+            'b1',
+            expect.objectContaining({
+                receipt_paper_width: '58mm',
+                receipt_header_note: 'WA CS 0812',
+                receipt_payment_info: 'Transfer BCA 123',
+                receipt_terms: ['1. Baris pertama', '2. Baris kedua'],
+                receipt_footer: 'Sampai jumpa',
+            })
+        );
     });
 });

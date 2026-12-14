@@ -87,7 +87,13 @@ export type BranchSettingsPayload = Partial<
         | 'priority_urgent_fee_type'
         | 'priority_urgent_fee_value'
     >
->;
+> & {
+    receipt_paper_width?: '80mm' | '58mm';
+    receipt_header_note?: string | null;
+    receipt_payment_info?: string | null;
+    receipt_terms?: string[] | null;
+    receipt_footer?: string | null;
+};
 
 export interface Quote {
     unit_price: string;

@@ -1,3 +1,12 @@
+import type { ReceiptSettings } from '../lib/receiptSettings';
+
+export type { ReceiptSettings };
+
+export interface BranchReceiptSettings extends ReceiptSettings {
+    has_custom_terms: boolean;
+    has_custom_footer: boolean;
+}
+
 export interface Paginated<T> {
     data: T[];
     links: {
@@ -44,7 +53,8 @@ export interface Branch {
     priority_high_fee_value: string;
     priority_urgent_fee_type: 'percent' | 'flat';
     priority_urgent_fee_value: string;
-    settings: Record<string, unknown> | null;
+    settings?: Record<string, unknown> | null;
+    receipt_settings?: BranchReceiptSettings;
 }
 
 export interface UserRecord {
@@ -296,7 +306,13 @@ export interface Payment {
 export interface Invoice {
     id: string;
     invoice_number: string;
-    branch: { id: string; name: string; address?: string | null; phone?: string | null } | null;
+    branch: {
+        id: string;
+        name: string;
+        address?: string | null;
+        phone?: string | null;
+        receipt_settings?: ReceiptSettings;
+    } | null;
     customer: {
         id: string;
         name: string;

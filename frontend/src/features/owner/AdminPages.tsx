@@ -29,6 +29,7 @@ import { formatLocalDateTime } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { roleLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
+import { DEFAULT_RECEIPT_SETTINGS, formatTermsText, parseTermsText } from '../../lib/receiptSettings';
 import { quantityWithUnit, unitLabel, unitOptions } from '../../lib/units';
 
 const branchOptions = (branches: Array<{ id: string; name: string; is_active: boolean }>) =>
@@ -52,19 +53,36 @@ const priorityFeeTypeOptions = [
     { value: 'flat', label: 'Nominal (Rp)' },
 ];
 
+const receiptPaperWidthOptions = [
+    { value: '80mm', label: '80mm' },
+    { value: '58mm', label: '58mm' },
+];
+
 const priorityFeeText = (type: 'percent' | 'flat', value: string): string =>
     type === 'flat' ? formatMoney(Number(value)) : `${Number(value)}%`;
 
-const branchPayload = (values: FormValues) => ({
-    ...values,
-    reseller_discount_percent:
-        values.reseller_discount_percent === '' ? 0 : Number(values.reseller_discount_percent),
-    min_dp_percent: values.min_dp_percent === '' ? 70 : Number(values.min_dp_percent),
-    priority_high_fee_value:
-        values.priority_high_fee_value === '' ? 0 : Number(values.priority_high_fee_value),
-    priority_urgent_fee_value:
-        values.priority_urgent_fee_value === '' ? 0 : Number(values.priority_urgent_fee_value),
-});
+const branchPayload = (values: FormValues) => {
+    const receiptTerms = parseTermsText(String(values.receipt_terms ?? ''));
+    const receiptHeaderNote = String(values.receipt_header_note ?? '').trim();
+    const receiptPaymentInfo = String(values.receipt_payment_info ?? '').trim();
+    const receiptFooter = String(values.receipt_footer ?? '').trim();
+
+    return {
+        ...values,
+        reseller_discount_percent:
+            values.reseller_discount_percent === '' ? 0 : Number(values.reseller_discount_percent),
+        min_dp_percent: values.min_dp_percent === '' ? 70 : Number(values.min_dp_percent),
+        priority_high_fee_value:
+            values.priority_high_fee_value === '' ? 0 : Number(values.priority_high_fee_value),
+        priority_urgent_fee_value:
+            values.priority_urgent_fee_value === '' ? 0 : Number(values.priority_urgent_fee_value),
+        receipt_paper_width: values.receipt_paper_width === '58mm' ? '58mm' : '80mm',
+        receipt_header_note: receiptHeaderNote === '' ? null : receiptHeaderNote,
+        receipt_payment_info: receiptPaymentInfo === '' ? null : receiptPaymentInfo,
+        receipt_terms: receiptTerms.length > 0 ? receiptTerms : null,
+        receipt_footer: receiptFooter === '' ? null : receiptFooter,
+    };
+};
 
 export function MaterialBranchPriceModal({
     material,
@@ -568,6 +586,14 @@ export function BranchesPage() {
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
         null
     );
+    const [searchInput, setSearchInput] = useState('');
+    const [search, setSearch] = useState('');
+
+    useEffect(() => {
+        const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
+
+        return () => window.clearTimeout(timer);
+    }, [searchInput]);
 
     const toggleBranch = useMutation({
         mutationFn: (id: string) => api.admin.toggleBranch(id),
@@ -649,6 +675,54 @@ export function BranchesPage() {
             step: '0.01',
             getValue: (branch) => branch.priority_urgent_fee_value,
         },
+        {
+            key: 'receipt_paper_width',
+            label: 'Lebar Kertas Nota',
+            type: 'select',
+            options: receiptPaperWidthOptions,
+            defaultValue: '80mm',
+            section: 'Pengaturan Nota',
+            getValue: (branch) => branch.receipt_settings?.paper_width ?? '80mm',
+        },
+        {
+            key: 'receipt_header_note',
+            label: 'Catatan Header',
+            type: 'text',
+            section: 'Pengaturan Nota',
+            placeholder: 'Contoh: WA CS 0812-3456-7890 / jam operasional',
+            getValue: (branch) => branch.receipt_settings?.header_note ?? '',
+        },
+        {
+            key: 'receipt_payment_info',
+            label: 'Informasi Pembayaran',
+            type: 'textarea',
+            section: 'Pengaturan Nota',
+            placeholder: 'Contoh: Transfer BCA 123456789 a.n. Alja Digital Printing',
+            getValue: (branch) => branch.receipt_settings?.payment_info ?? '',
+        },
+        {
+            key: 'receipt_terms',
+            label: 'Syarat & Ketentuan',
+            type: 'textarea',
+            section: 'Pengaturan Nota',
+            placeholder: formatTermsText(DEFAULT_RECEIPT_SETTINGS.terms),
+            hint: 'Satu baris per syarat. Kosongkan untuk memakai teks bawaan.',
+            getValue: (branch) =>
+                branch.receipt_settings?.has_custom_terms
+                    ? formatTermsText(branch.receipt_settings.terms)
+                    : '',
+        },
+        {
+            key: 'receipt_footer',
+            label: 'Footer Nota',
+            type: 'text',
+            section: 'Pengaturan Nota',
+            placeholder: DEFAULT_RECEIPT_SETTINGS.footer,
+            getValue: (branch) =>
+                branch.receipt_settings?.has_custom_footer
+                    ? branch.receipt_settings.footer
+                    : '',
+        },
     ];
 
     return (
@@ -657,8 +731,24 @@ export function BranchesPage() {
                 eyebrow="Administrasi"
                 title="Manajemen Cabang"
                 description="Data cabang, detail kontak, diskon reseller, dan status aktif."
-                queryKey={['owner', 'branches']}
-                queryFn={({ page, sort, direction }) => api.branches({ page, sort, direction })}
+                pageResetKey={search}
+                queryKey={['owner', 'branches', search]}
+                queryFn={({ page, sort, direction }) =>
+                    api.branches({ search, page, sort, direction })
+                }
+                summary={
+                    <Card>
+                        <CardBody>
+                            <Input
+                                label="Cari cabang"
+                                type="search"
+                                placeholder="Nama atau kode cabang"
+                                value={searchInput}
+                                onChange={(event) => setSearchInput(event.target.value)}
+                            />
+                        </CardBody>
+                    </Card>
+                }
                 columns={[
                     {
                         header: 'Nama',
@@ -670,10 +760,20 @@ export function BranchesPage() {
                     { header: 'Kode', sortKey: 'code', className: 'hidden md:table-cell', cell: (branch) => branch.code ?? '-' },
                     { header: 'Telepon', sortKey: 'phone', className: 'hidden md:table-cell', cell: (branch) => branch.phone ?? '-' },
                     {
+                        header: 'Alamat',
+                        className: 'hidden xl:table-cell',
+                        cell: (branch) => branch.address ?? '-',
+                    },
+                    {
                         header: 'Diskon Reseller',
                         sortKey: 'reseller_discount_percent',
                         className: 'hidden text-right tabular-nums whitespace-nowrap md:table-cell',
                         cell: (branch) => `${Number(branch.reseller_discount_percent)}%`,
+                    },
+                    {
+                        header: 'Minimal DP',
+                        className: 'hidden md:table-cell',
+                        cell: (branch) => `${Number(branch.min_dp_percent)}%`,
                     },
                     {
                         header: 'Biaya Prioritas',

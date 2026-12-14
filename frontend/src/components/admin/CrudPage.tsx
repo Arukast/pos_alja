@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { Paginated } from '../../api/types';
 import { PageBanner } from '../PageBanner';
@@ -13,6 +13,7 @@ import { Modal } from '../ui/Modal';
 import { Pagination } from '../ui/Pagination';
 import { Select } from '../ui/Select';
 import { Spinner } from '../ui/Spinner';
+import { Textarea } from '../ui/Textarea';
 import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../ui/Table';
 import { Toast } from '../ui/Toast';
 import type { ResourceColumn } from '../ResourceTable';
@@ -26,7 +27,7 @@ export type FormValues = Record<string, FormValue>;
 export interface CrudField<T> {
     key: string;
     label: string;
-    type?: 'text' | 'number' | 'email' | 'password' | 'select' | 'checkbox' | 'multiselect' | 'custom';
+    type?: 'text' | 'number' | 'email' | 'password' | 'select' | 'checkbox' | 'multiselect' | 'custom' | 'textarea';
     options?: Array<{ value: string; label: string }> | ((row: T | null, values: FormValues) => Array<{ value: string; label: string }>);
     emptyOptionLabel?: string;
     required?: boolean;
@@ -34,6 +35,8 @@ export interface CrudField<T> {
     getValue?: (row: T) => FormValue | null | undefined;
     labelFor?: (values: FormValues) => string;
     hint?: string;
+    placeholder?: string;
+    section?: string;
     disabledWhen?: (values: FormValues) => boolean;
     hideWhen?: (values: FormValues) => boolean;
     onChange?: (value: FormValue, values: FormValues) => FormValues | void;
@@ -418,7 +421,7 @@ export function CrudPage<T extends { id: string }>({
                 }
             >
                 <div className="space-y-4">
-                    {fields.map((field) => {
+                    {fields.map((field, index) => {
                         if (editing && field.hideOnEdit) {
                             return null;
                         }
@@ -436,13 +439,16 @@ export function CrudPage<T extends { id: string }>({
                         const applyChange = (next: FormValue) => {
                             setValues(field.onChange?.(next, values) ?? { ...values, [field.key]: next });
                         };
+                        const showSection =
+                            Boolean(field.section) && fields[index - 1]?.section !== field.section;
+                        let content: ReactNode;
 
                         if (field.type === 'multiselect') {
                             const selectedIds = (Array.isArray(value) ? value : []) as string[];
                             const disabled = field.disabledWhen?.(values) ?? false;
 
-                            return (
-                                <fieldset key={field.key} className="space-y-2">
+                            content = (
+                                <fieldset className="space-y-2">
                                     <legend className="text-light-muted block text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
                                         {label}
                                     </legend>
@@ -482,12 +488,9 @@ export function CrudPage<T extends { id: string }>({
                                     ) : null}
                                 </fieldset>
                             );
-                        }
-
-                        if (field.type === 'checkbox') {
-                            return (
+                        } else if (field.type === 'checkbox') {
+                            content = (
                                 <Checkbox
-                                    key={field.key}
                                     label={label}
                                     checked={Boolean(value)}
                                     error={error}
@@ -495,12 +498,9 @@ export function CrudPage<T extends { id: string }>({
                                     onChange={(event) => applyChange(event.target.checked)}
                                 />
                             );
-                        }
-
-                        if (field.type === 'select') {
-                            return (
+                        } else if (field.type === 'select') {
+                            content = (
                                 <Select
-                                    key={field.key}
                                     label={label}
                                     value={String(value)}
                                     error={error}
@@ -509,7 +509,9 @@ export function CrudPage<T extends { id: string }>({
                                     disabled={readOnly}
                                     onChange={(event) => applyChange(event.target.value)}
                                 >
-                                    <option value="">{field.emptyOptionLabel ?? 'Pilih'}</option>
+                                    <option value="">
+                                        {field.emptyOptionLabel ?? field.placeholder ?? 'Pilih'}
+                                    </option>
                                     {(fieldOptions ?? []).map((option) => (
                                         <option key={option.value} value={option.value}>
                                             {option.label}
@@ -517,27 +519,51 @@ export function CrudPage<T extends { id: string }>({
                                     ))}
                                 </Select>
                             );
-                        }
-
-                        if (field.type === 'custom') {
-                            return <div key={field.key}>{field.render?.(values, setValues, errors, readOnly) ?? null}</div>;
+                        } else if (field.type === 'custom') {
+                            content = (
+                                <div>{field.render?.(values, setValues, errors, readOnly) ?? null}</div>
+                            );
+                        } else if (field.type === 'textarea') {
+                            content = (
+                                <Textarea
+                                    label={label}
+                                    hint={field.hint}
+                                    value={String(value)}
+                                    error={error}
+                                    required={field.required}
+                                    placeholder={field.placeholder}
+                                    disabled={readOnly}
+                                    onChange={(event) => applyChange(event.target.value)}
+                                />
+                            );
+                        } else {
+                            content = (
+                                <Input
+                                    label={label}
+                                    hint={field.hint}
+                                    type={field.type ?? 'text'}
+                                    value={String(value)}
+                                    error={error}
+                                    required={field.required}
+                                    placeholder={field.placeholder}
+                                    min={field.min}
+                                    max={field.max}
+                                    step={field.step}
+                                    disabled={readOnly}
+                                    onChange={(event) => applyChange(event.target.value)}
+                                />
+                            );
                         }
 
                         return (
-                            <Input
-                                key={field.key}
-                                label={label}
-                                hint={field.hint}
-                                type={field.type ?? 'text'}
-                                value={String(value)}
-                                error={error}
-                                required={field.required}
-                                min={field.min}
-                                max={field.max}
-                                step={field.step}
-                                disabled={readOnly}
-                                onChange={(event) => applyChange(event.target.value)}
-                            />
+                            <Fragment key={field.key}>
+                                {showSection ? (
+                                    <h3 className="border-light-border dark:border-surface-300 border-t pt-2 text-sm font-semibold">
+                                        {field.section}
+                                    </h3>
+                                ) : null}
+                                {content}
+                            </Fragment>
                         );
                     })}
 
