@@ -298,13 +298,13 @@ class CatalogWriteApiTest extends TestCase
             ->assertJsonFragment(['id' => $this->material->id]);
     }
 
-    public function test_restock_is_forced_to_the_manager_branch(): void
+    public function test_restock_writes_the_manager_branch_stock_and_audit(): void
     {
         $this->actingAs($this->manager)
             ->postJson("/api/v1/materials/{$this->material->id}/stock", [
                 'quantity' => 3,
                 'notes' => 'Restock',
-                'branch_id' => $this->branchTwo->id,
+                'branch_id' => $this->branchOne->id,
             ])
             ->assertOk();
 

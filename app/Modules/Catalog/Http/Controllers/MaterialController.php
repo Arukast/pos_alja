@@ -8,13 +8,17 @@ use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Material;
 use App\Models\User;
+use App\Modules\Catalog\Actions\ActivateMaterial;
 use App\Modules\Catalog\Actions\CopyMaterial;
+use App\Modules\Catalog\Actions\RestockMaterial;
 use App\Modules\Catalog\Actions\SetMaterialActive;
 use App\Modules\Catalog\Actions\SetMaterialBranchAvailability;
 use App\Modules\Catalog\Actions\SetMaterialBranchPrice;
 use App\Modules\Catalog\Actions\SetMinimumStock;
+use App\Modules\Catalog\Http\Requests\ActivateMaterialRequest;
 use App\Modules\Catalog\Http\Requests\AdjustStockRequest;
 use App\Modules\Catalog\Http\Requests\CopyMaterialRequest;
+use App\Modules\Catalog\Http\Requests\RestockMaterialRequest;
 use App\Modules\Catalog\Http\Requests\SetMaterialBranchPriceRequest;
 use App\Modules\Catalog\Http\Requests\SetMinimumStockRequest;
 use App\Modules\Catalog\Http\Requests\StoreMaterialRequest;
@@ -26,7 +30,6 @@ use App\Modules\Catalog\Queries\MaterialQueries;
 use App\Modules\Inventory\Actions\AdjustStock;
 use App\Services\AuditLogger;
 use App\Services\InventoryService;
-use App\Support\BranchScope;
 use App\Support\Decimal;
 use App\Support\MaterialUnit;
 use Illuminate\Http\JsonResponse;
@@ -228,52 +231,17 @@ final class MaterialController extends Controller
     }
 
     public function stock(
-        Request $request,
+        RestockMaterialRequest $request,
         Material $material,
-        InventoryService $inventory,
-        AuditLogger $audit
+        RestockMaterial $action
     ): JsonResponse {
-        Gate::authorize('restock', $material);
-
-        $data = $request->validate([
-            'quantity' => ['required', 'numeric', 'gt:0', 'max:999999.99'],
-            'notes' => ['nullable', 'string', 'max:255'],
-            'branch_id' => ['nullable', 'uuid', 'exists:branches,id'],
-        ]);
-
         $actor = $request->user();
 
         if (! $actor instanceof User) {
             abort(401);
         }
 
-        $branchId = BranchScope::writeBranchId($actor, $data['branch_id'] ?? null);
-
-        DB::transaction(function () use ($inventory, $material, $data, $branchId, $actor, $audit): void {
-            $movement = $inventory->addStock(
-                $material,
-                (float) $data['quantity'],
-                $data['notes'] ?? null,
-                $branchId
-            );
-
-            $audit->record(
-                $actor,
-                'STOCK',
-                "Menambah stok bahan: {$material->name}",
-                $material,
-                [
-                    'quantity' => (float) $data['quantity'],
-                    'stock_before' => $movement['old_stock'],
-                    'stock_after' => $movement['new_stock'],
-                    'delta' => round($movement['new_stock'] - $movement['old_stock'], 2),
-                    'notes' => $data['notes'] ?? null,
-                    'branch_id' => $branchId,
-                    'ledger_id' => $movement['ledger_id'],
-                ],
-                $branchId,
-            );
-        });
+        $action->execute($material, $request->validated(), $actor);
 
         return response()->json([
             'material' => new MaterialResource(
@@ -303,68 +271,17 @@ final class MaterialController extends Controller
     }
 
     public function activate(
-        Request $request,
+        ActivateMaterialRequest $request,
         Material $material,
-        InventoryService $inventory,
-        AuditLogger $audit
+        ActivateMaterial $action
     ): JsonResponse {
-        Gate::authorize('activate', $material);
-
-        $data = $request->validate([
-            'branch_id' => ['nullable', 'uuid', 'exists:branches,id'],
-            'initial_stock' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
-            'min_stock' => ['nullable', 'numeric', 'min:0', 'max:999999.99'],
-        ]);
-
         $actor = $request->user();
 
         if (! $actor instanceof User) {
             abort(401);
         }
 
-        $branchId = BranchScope::writeBranchId($actor, $data['branch_id'] ?? null);
-        $initialStock = (float) ($data['initial_stock'] ?? 0);
-        $minStock = (float) ($data['min_stock'] ?? 0);
-
-        DB::transaction(function () use ($material, $branchId, $initialStock, $minStock, $inventory, $actor, $audit): void {
-            $stock = $material->branchStocks()->where('branch_id', $branchId)->first();
-
-            if ($stock === null) {
-                $result = $inventory->initializeBranchStock(
-                    $material->id,
-                    $branchId,
-                    $initialStock,
-                    $minStock
-                );
-
-                $stock = $result['stock'];
-                $createdStockRow = $result['created'];
-                $stockBefore = $createdStockRow ? 0.0 : (float) $stock->current_stock;
-            } else {
-                $createdStockRow = false;
-                $stockBefore = (float) $stock->current_stock;
-            }
-
-            if (! $stock->is_active) {
-                $stock->update(['is_active' => true]);
-            }
-
-            $audit->record(
-                $actor,
-                'ACTIVATE',
-                "Mengaktifkan bahan di cabang: {$material->name}",
-                $material,
-                [
-                    'branch_id' => $branchId,
-                    'created_stock_row' => $createdStockRow,
-                    'initial_stock' => $createdStockRow ? $initialStock : 0.0,
-                    'min_stock' => (float) $stock->min_stock,
-                    'stock_before' => $stockBefore,
-                    'stock_after' => (float) $stock->current_stock,
-                ],
-                $branchId,
-            );
-        });
+        $action->execute($material, $request->validated(), $actor);
 
         return response()->json([
             'material' => new MaterialResource(

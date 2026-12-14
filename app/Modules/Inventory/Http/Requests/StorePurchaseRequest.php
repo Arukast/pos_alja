@@ -21,7 +21,7 @@ final class StorePurchaseRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'branch_id' => ['nullable', 'uuid', 'exists:branches,id'],
+            'branch_id' => ['nullable', 'uuid', Rule::exists('branches', 'id')->whereNull('deleted_at')],
             'purchased_at' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
             'supplier' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:1000'],
@@ -30,7 +30,7 @@ final class StorePurchaseRequest extends FormRequest
             'items.*.material_id' => [
                 'required',
                 'uuid',
-                Rule::exists('materials', 'id')->whereNull('deleted_at'),
+                Rule::exists('materials', 'id')->whereNull('deleted_at')->where('is_active', true),
             ],
             'items.*.quantity' => ['required', 'decimal:0,2', 'regex:/^\d+(\.\d{1,2})?$/', 'min:0.01', 'max:999999.99'],
             'items.*.unit_cost' => ['required', 'decimal:0,2', 'regex:/^\d+(\.\d{1,2})?$/', 'min:0', 'max:9999999.99'],

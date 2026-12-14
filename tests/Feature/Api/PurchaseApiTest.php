@@ -168,30 +168,62 @@ class PurchaseApiTest extends TestCase
             ->assertOk();
     }
 
-    public function test_manager_branch_is_forced_when_recording_a_purchase(): void
+    public function test_manager_cannot_record_a_purchase_for_another_branch(): void
     {
         $payload = $this->payload(['branch_id' => $this->branchTwo->id]);
 
-        $response = $this->actingAs($this->manager)
+        $this->actingAs($this->manager)
             ->postJson('/api/v1/purchases', $payload)
-            ->assertCreated();
+            ->assertForbidden();
 
-        $response->assertJsonPath('purchase.branch.id', $this->branchOne->id);
-
-        $this->assertDatabaseHas('purchases', [
-            'id' => $response->json('purchase.id'),
-            'branch_id' => $this->branchOne->id,
-            'user_id' => $this->manager->id,
-        ]);
+        $this->assertDatabaseCount('purchases', 0);
+        $this->assertDatabaseCount('purchase_items', 0);
+        $this->assertDatabaseCount('stock_ledgers', 0);
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->materialA->id,
             'branch_id' => $this->branchOne->id,
-            'current_stock' => 8,
+            'current_stock' => 5,
         ]);
         $this->assertDatabaseMissing('material_branch_stock', [
             'material_id' => $this->materialA->id,
             'branch_id' => $this->branchTwo->id,
         ]);
+    }
+
+    public function test_manager_without_branch_cannot_record_a_purchase(): void
+    {
+        $this->actingAs($this->managerWithoutBranch)
+            ->postJson('/api/v1/purchases', $this->payload())
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('purchases', 0);
+        $this->assertDatabaseCount('stock_ledgers', 0);
+    }
+
+    public function test_purchase_rejects_a_soft_deleted_branch(): void
+    {
+        $this->branchOne->delete();
+
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/purchases', $this->payload())
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['branch_id']);
+
+        $this->assertDatabaseCount('purchases', 0);
+        $this->assertDatabaseCount('stock_ledgers', 0);
+    }
+
+    public function test_purchase_rejects_a_globally_inactive_material(): void
+    {
+        $this->materialA->update(['is_active' => false]);
+
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $this->payload())
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['items.0.material_id']);
+
+        $this->assertDatabaseCount('purchases', 0);
+        $this->assertDatabaseCount('stock_ledgers', 0);
     }
 
     public function test_owner_must_send_a_branch_when_recording_a_purchase(): void

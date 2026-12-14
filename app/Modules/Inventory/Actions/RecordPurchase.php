@@ -28,7 +28,7 @@ final class RecordPurchase
      */
     public function execute(array $data, User $actor): array
     {
-        $branchId = BranchScope::writeBranchId($actor, $data['branch_id'] ?? null);
+        $branchId = BranchScope::authorizeWriteBranchId($actor, $data['branch_id'] ?? null);
         $key = (string) $data['idempotency_key'];
 
         $existing = $this->findExisting($branchId, $key);
