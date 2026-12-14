@@ -52,6 +52,13 @@ export function ProductMaterialYieldField({
             ) : null}
             {selected.map((material) => {
                 const yieldQuantity = yieldFor(material.id);
+                const index = yields.findIndex(
+                    (row) => String(row.material_id) === material.id
+                );
+                const error =
+                    (index >= 0
+                        ? errors[`material_yields.${index}.yield_quantity`]
+                        : undefined) ?? errors[`material_yields.${material.id}`];
 
                 return (
                     <div
@@ -66,7 +73,7 @@ export function ProductMaterialYieldField({
                             min={0.0001}
                             step="0.0001"
                             value={yieldQuantity === undefined ? '1' : String(yieldQuantity)}
-                            error={errors[`material_yields.${material.id}`]}
+                            error={error}
                             disabled={disabled}
                             onChange={(event) => updateRow(material.id, event.target.value)}
                         />
