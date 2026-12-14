@@ -28,6 +28,10 @@ class MaterialWriteScopeApiTest extends TestCase
 
     private User $branchlessManager;
 
+    private User $cashier;
+
+    private User $designer;
+
     private User $production;
 
     private Material $material;
@@ -42,6 +46,8 @@ class MaterialWriteScopeApiTest extends TestCase
         $this->owner = $this->user('owner', null);
         $this->manager = $this->user('manager', $this->branchA);
         $this->branchlessManager = $this->user('manager', null);
+        $this->cashier = $this->user('cashier', $this->branchA);
+        $this->designer = $this->user('designer', $this->branchA);
         $this->production = $this->user('production', $this->branchA);
 
         $category = ProductCategory::create([
@@ -65,6 +71,25 @@ class MaterialWriteScopeApiTest extends TestCase
     {
         $this->postJson($this->stockUrl(), ['quantity' => 1])->assertUnauthorized();
         $this->postJson($this->activateUrl(), ['branch_id' => $this->branchA->id])->assertUnauthorized();
+
+        $this->assertDatabaseCount('stock_ledgers', 0);
+        $this->assertDatabaseCount('activity_logs', 0);
+    }
+
+    public function test_wrong_roles_cannot_restock_or_activate(): void
+    {
+        foreach ([$this->cashier, $this->designer, $this->production] as $user) {
+            $this->actingAs($user)
+                ->postJson($this->stockUrl(), [
+                    'quantity' => 3,
+                    'branch_id' => $this->branchA->id,
+                ])
+                ->assertForbidden();
+
+            $this->actingAs($user)
+                ->postJson($this->activateUrl(), ['branch_id' => $this->branchA->id])
+                ->assertForbidden();
+        }
 
         $this->assertDatabaseCount('stock_ledgers', 0);
         $this->assertDatabaseCount('activity_logs', 0);
@@ -128,6 +153,46 @@ class MaterialWriteScopeApiTest extends TestCase
 
         $this->assertDatabaseCount('stock_ledgers', 0);
         $this->assertDatabaseCount('activity_logs', 0);
+    }
+
+    public function test_manager_cannot_activate_another_branch(): void
+    {
+        $this->actingAs($this->manager)
+            ->postJson($this->activateUrl(), ['branch_id' => $this->branchB->id])
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('stock_ledgers', 0);
+        $this->assertDatabaseCount('activity_logs', 0);
+        $this->assertDatabaseMissing('material_branch_stock', [
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchB->id,
+        ]);
+    }
+
+    public function test_owner_must_name_a_branch_to_activate(): void
+    {
+        $this->actingAs($this->owner)
+            ->postJson($this->activateUrl(), [])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Cabang wajib diisi.');
+
+        $this->assertDatabaseCount('activity_logs', 0);
+    }
+
+    public function test_activate_rejects_soft_deleted_branch(): void
+    {
+        $this->branchB->delete();
+
+        $this->actingAs($this->owner)
+            ->postJson($this->activateUrl(), ['branch_id' => $this->branchB->id])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['branch_id']);
+
+        $this->assertDatabaseCount('activity_logs', 0);
+        $this->assertDatabaseMissing('material_branch_stock', [
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchB->id,
+        ]);
     }
 
     public function test_manager_restocks_own_branch_and_production_sees_no_money(): void
