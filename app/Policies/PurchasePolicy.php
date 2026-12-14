@@ -30,4 +30,14 @@ final class PurchasePolicy
             && $user->branch_id !== null
             && $purchase->branch_id === $user->branch_id;
     }
+
+    public function void(User $user, Purchase $purchase): bool
+    {
+        return $this->pay($user, $purchase);
+    }
+
+    public function returnItems(User $user, Purchase $purchase): bool
+    {
+        return $this->pay($user, $purchase);
+    }
 }

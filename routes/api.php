@@ -97,6 +97,10 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/purchases', [PurchaseController::class, 'store']);
         Route::post('/purchases/{purchase}/payments', [PurchaseController::class, 'pay'])
             ->whereUuid('purchase');
+        Route::post('/purchases/{purchase}/void', [PurchaseController::class, 'void'])
+            ->whereUuid('purchase');
+        Route::post('/purchases/{purchase}/returns', [PurchaseController::class, 'returnItems'])
+            ->whereUuid('purchase');
 
         Route::get('/suppliers', [SupplierController::class, 'index']);
         Route::post('/suppliers', [SupplierController::class, 'store']);

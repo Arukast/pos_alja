@@ -10,12 +10,17 @@ use App\Models\User;
 use App\Modules\Inventory\Actions\ExportPurchases;
 use App\Modules\Inventory\Actions\RecordPurchase;
 use App\Modules\Inventory\Actions\RecordPurchasePayment;
+use App\Modules\Inventory\Actions\RecordPurchaseReturn;
+use App\Modules\Inventory\Actions\VoidPurchase;
 use App\Modules\Inventory\Http\Requests\ExportPurchasesRequest;
 use App\Modules\Inventory\Http\Requests\ListPurchasesRequest;
 use App\Modules\Inventory\Http\Requests\StorePurchasePaymentRequest;
 use App\Modules\Inventory\Http\Requests\StorePurchaseRequest;
+use App\Modules\Inventory\Http\Requests\StorePurchaseReturnRequest;
+use App\Modules\Inventory\Http\Requests\VoidPurchaseRequest;
 use App\Modules\Inventory\Http\Resources\PurchasePaymentResource;
 use App\Modules\Inventory\Http\Resources\PurchaseResource;
+use App\Modules\Inventory\Http\Resources\PurchaseReturnResource;
 use App\Modules\Inventory\Queries\PurchaseList;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -95,6 +100,44 @@ final class PurchaseController extends Controller
         return response()->json([
             'payment' => new PurchasePaymentResource($result['payment']),
             'purchase' => new PurchaseResource($result['purchase']),
+        ], 201);
+    }
+
+    public function void(
+        VoidPurchaseRequest $request,
+        Purchase $purchase,
+        VoidPurchase $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $reason = (string) $request->validated()['reason'];
+        $updated = $action->execute($purchase, $reason, $actor);
+
+        return response()->json([
+            'purchase' => new PurchaseResource($updated),
+        ], 200);
+    }
+
+    public function returnItems(
+        StorePurchaseReturnRequest $request,
+        Purchase $purchase,
+        RecordPurchaseReturn $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $result = $action->execute($purchase, $request->validated(), $actor);
+
+        return response()->json([
+            'purchase' => new PurchaseResource($result['purchase']),
+            'purchase_return' => new PurchaseReturnResource($result['purchase_return']),
         ], 201);
     }
 }
