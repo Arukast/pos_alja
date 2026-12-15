@@ -55,7 +55,7 @@ final class UpdateProductRequest extends FormRequest
 
         return [
             'name' => ['required', 'string', 'max:255'],
-            'branch_id' => ['sometimes', 'uuid', Rule::exists('branches', 'id')->whereNull('deleted_at')],
+            'branch_id' => ['sometimes', 'bail', 'uuid', Rule::exists('branches', 'id')->whereNull('deleted_at')],
             'sku' => [
                 'nullable',
                 'string',
@@ -120,13 +120,13 @@ final class UpdateProductRequest extends FormRequest
             'requires_design' => ['sometimes', 'boolean'],
             'uses_attributes' => ['sometimes', 'boolean'],
             'material_ids' => ['sometimes', 'array'],
-            'material_ids.*' => ['uuid', 'distinct', Rule::exists('materials', 'id')->whereNull('deleted_at')],
+            'material_ids.*' => ['bail', 'uuid', 'distinct', Rule::exists('materials', 'id')->whereNull('deleted_at')],
             'attribute_type_ids' => ['sometimes', 'array'],
-            'attribute_type_ids.*' => ['uuid', 'distinct', 'exists:attribute_types,id'],
+            'attribute_type_ids.*' => ['bail', 'uuid', 'distinct', 'exists:attribute_types,id'],
             'required_attribute_type_ids' => ['sometimes', 'array'],
-            'required_attribute_type_ids.*' => ['uuid', 'distinct', 'exists:attribute_types,id'],
+            'required_attribute_type_ids.*' => ['bail', 'uuid', 'distinct', 'exists:attribute_types,id'],
             'attribute_ids' => ['sometimes', 'array'],
-            'attribute_ids.*' => ['uuid', 'distinct', Rule::exists('attributes', 'id')->whereNull('deleted_at')],
+            'attribute_ids.*' => ['bail', 'uuid', 'distinct', Rule::exists('attributes', 'id')->whereNull('deleted_at')],
             'bom_items' => ['sometimes', 'array'],
             'bom_items.*' => ['array'],
             'bom_items.*.material_id' => [
@@ -165,12 +165,13 @@ final class UpdateProductRequest extends FormRequest
             'variants.*.sku' => ['nullable', 'string', 'max:64'],
             'variants.*.price_delta' => ['sometimes', 'numeric', 'between:-9999999999.99,9999999999.99'],
             'variants.*.cost_delta' => ['sometimes', 'numeric', 'between:-9999999999.99,9999999999.99'],
-            'variants.*.material_id' => ['nullable', 'uuid', Rule::exists('materials', 'id')->whereNull('deleted_at')],
+            'variants.*.material_id' => ['bail', 'nullable', 'uuid', Rule::exists('materials', 'id')->whereNull('deleted_at')],
             'variants.*.sort_order' => ['sometimes', 'integer'],
             'variants.*.is_active' => ['sometimes', 'boolean'],
             'material_yields' => ['sometimes', 'array'],
             'material_yields.*' => ['array'],
             'material_yields.*.material_id' => [
+                'bail',
                 'required',
                 'uuid',
                 'distinct',
@@ -188,6 +189,7 @@ final class UpdateProductRequest extends FormRequest
             ],
             'attribute_overrides.*' => ['array'],
             'attribute_overrides.*.attribute_id' => [
+                'bail',
                 'required',
                 'uuid',
                 'distinct',
