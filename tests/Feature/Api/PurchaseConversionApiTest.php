@@ -291,6 +291,54 @@ class PurchaseConversionApiTest extends TestCase
         $this->assertDatabaseCount('purchases', 1);
     }
 
+    public function test_due_date_uses_today_floor_when_purchased_at_is_omitted(): void
+    {
+        $today = now()->toDateString();
+        $yesterday = now()->subDay()->toDateString();
+
+        $missingPurchasedAt = $this->payload([
+            'due_date' => $yesterday,
+            'payment_method' => 'Tempo',
+        ]);
+        unset($missingPurchasedAt['purchased_at']);
+
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $missingPurchasedAt)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['due_date']);
+
+        $dueToday = $this->payload([
+            'due_date' => $today,
+            'payment_method' => 'Tempo',
+        ]);
+        unset($dueToday['purchased_at']);
+
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $dueToday)
+            ->assertCreated()
+            ->assertJsonPath('purchase.due_date', $today);
+
+        $historicalDate = now()->subDays(10)->toDateString();
+
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $this->payload([
+                'purchased_at' => $historicalDate,
+                'due_date' => $historicalDate,
+                'payment_method' => 'Tempo',
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('purchase.due_date', $historicalDate);
+
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $this->payload([
+                'purchased_at' => now()->subDays(2)->toDateString(),
+                'due_date' => now()->subDays(3)->toDateString(),
+                'payment_method' => 'Tempo',
+            ]))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['due_date']);
+    }
+
     public function test_supplier_invoice_payment_method_and_due_date(): void
     {
         $supplier = $this->supplier('PT Sumber Kertas', 14);

@@ -35,7 +35,7 @@ final class StorePurchaseRequest extends FormRequest
             'payment_method' => ['sometimes', 'string', Rule::in(['Cash', 'Transfer', 'QRIS', 'Tempo'])],
             'due_date' => $this->filled('purchased_at')
                 ? ['nullable', 'date', 'after_or_equal:purchased_at']
-                : ['nullable', 'date'],
+                : ['nullable', 'date', 'after_or_equal:today'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'idempotency_key' => ['required', 'uuid'],
             'items' => ['required', 'array', 'min:1', 'max:50'],

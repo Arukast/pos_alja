@@ -42,7 +42,7 @@ final class PurchaseList
         array $filters = []
     ): LengthAwarePaginator {
         $query = $this->filteredQuery($actor, $branchId, $filters)
-            ->with(['branch', 'user', 'items.material']);
+            ->with(['branch', 'user', 'items.material', 'voidedByUser']);
 
         $sort = Sorting::resolve($filters, $actor->role, self::SORTABLE, self::RESTRICTED);
 

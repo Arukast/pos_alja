@@ -326,7 +326,7 @@ export function MaterialBranchPriceModal({
         <Modal
             open
             onClose={() => {
-                if (!save.isPending) {
+                if (!save.isPending && !reset.isPending) {
                     onClose();
                 }
             }}
