@@ -1,12 +1,25 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import type { Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { api } from '../../api/queries';
 import type { Invoice, Order } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
+import { AuthContext } from '../../auth/context';
+import type { AuthUser } from '../../auth/types';
+import { buildWhatsAppUrl, waOrderReadyMessage, waPaymentReminderMessage } from '../../lib/whatsapp';
+import {
+    clickElement,
+    fireEvent,
+    installMiniDom,
+    MiniElement,
+    type MiniDom,
+} from '../../test/miniDom';
 import { buildFollowUpPayload, FollowUpDialog } from './FollowUpDialog';
-import { cancelEligibility, OrdersPage } from './OrdersPage';
+import { buildDeliveryPayload, cancelEligibility, OrdersPage } from './OrdersPage';
 
 const order = (overrides: Partial<Order> = {}): Order => ({
     id: 'order-1',
@@ -111,42 +124,49 @@ describe('OrdersPage cancel action', () => {
         expect(html).toContain('>Batalkan<');
     });
 
-    it('hides the cancel action and explains why when an order already entered production', () => {
-        const blocked = invoice({ orders: [order({ status: 1 })] });
-        const html = renderOrdersPage(blocked);
-
-        expect(cancelEligibility(blocked)).toEqual({
-            allowed: false,
-            reason: 'Semua pesanan harus masih menunggu produksi.',
-        });
-        expect(html).not.toContain('>Batalkan<');
-        expect(html).toContain('>Terkunci<');
-        expect(html).toContain('title="Semua pesanan harus masih menunggu produksi."');
+    it('allows cancellation for paid and DP invoices with no picked-up items', () => {
+        for (const current of [
+            invoice({ status: 1, dp_amount: '50000.00', accounts_receivable: '50000.00' }),
+            invoice({ status: 2, dp_amount: '0.00', accounts_receivable: '0.00' }),
+        ]) {
+            expect(cancelEligibility(current)).toEqual({ allowed: true, reason: null });
+            expect(renderOrdersPage(current)).toContain('>Batalkan<');
+        }
     });
 
-    it('hides the cancel action for a paid invoice with a blocking explanation', () => {
-        const paid = invoice({ status: 1 });
-        const html = renderOrdersPage(paid);
+    it('allows cancellation after production started when nothing has been picked up', () => {
+        const started = invoice({ orders: [order({ status: 1 })] });
 
-        expect(cancelEligibility(paid)).toEqual({
-            allowed: false,
-            reason: 'Hanya invoice yang belum dibayar dapat dibatalkan.',
-        });
-        expect(html).not.toContain('>Batalkan<');
-        expect(html).toContain('>Terkunci<');
-        expect(html).toContain('title="Hanya invoice yang belum dibayar dapat dibatalkan."');
+        expect(cancelEligibility(started)).toEqual({ allowed: true, reason: null });
+        expect(renderOrdersPage(started)).toContain('>Batalkan<');
     });
 
-    it('hides cancellation when a down payment already exists', () => {
-        const downPaid = invoice({ dp_amount: '50000.00' });
-        const html = renderOrdersPage(downPaid);
+    it('hides cancellation for a cancelled invoice', () => {
+        const cancelled = invoice({ status: 3 });
+        const html = renderOrdersPage(cancelled);
 
-        expect(cancelEligibility(downPaid)).toEqual({
+        expect(cancelEligibility(cancelled)).toEqual({
             allowed: false,
-            reason: 'Hanya invoice yang belum dibayar dapat dibatalkan.',
+            reason: 'Invoice sudah dibatalkan.',
         });
         expect(html).not.toContain('>Batalkan<');
-        expect(html).toContain('title="Hanya invoice yang belum dibayar dapat dibatalkan."');
+        expect(html).toContain('title="Invoice sudah dibatalkan."');
+    });
+
+    it('hides cancellation when any item or part of the invoice was picked up', () => {
+        const reason = 'Invoice yang sudah diambil sebagian atau seluruhnya tidak dapat dibatalkan.';
+
+        for (const blocked of [
+            invoice({ orders: [order({ pickup_status: 1 })] }),
+            invoice({ pickup_status: 1 }),
+            invoice({ pickup_status: 2 }),
+        ]) {
+            expect(cancelEligibility(blocked)).toEqual({ allowed: false, reason });
+            const html = renderOrdersPage(blocked);
+            expect(html).not.toContain('>Batalkan<');
+            expect(html).toContain('>Terkunci<');
+            expect(html).toContain(`title="${reason}"`);
+        }
     });
 });
 
@@ -479,5 +499,490 @@ describe('OrdersPage submitter and item labels', () => {
         expect(table).toContain('>Item</p>');
         expect(table).toContain('desain_baru.pdf');
         expect(table.match(/desain_baru\.pdf/g)).toHaveLength(1);
+    });
+});
+
+describe('OrdersPage delivery details and edit form', () => {
+    it('shows delivery fields, editable logistics controls, and Biaya kirim in totals', () => {
+        const html = renderOrdersPage(
+            invoice({
+                delivery_method: 'delivery',
+                delivery_fee: '20000.00',
+                delivery_address: 'Jl. Mawar 1',
+                delivery_courier: 'JNE',
+                delivery_tracking_number: 'JNE-123',
+                grand_total: '120000.00',
+                accounts_receivable: '120000.00',
+            }),
+            'inv-1'
+        );
+
+        expect(html).toContain('Metode pengiriman');
+        expect(html).toMatch(/<option value="delivery" selected="">/);
+        expect(html).toContain('Jl. Mawar 1');
+        expect(html).toContain('value="JNE"');
+        expect(html).toContain('JNE-123');
+        expect(html).toContain('>Simpan Pengiriman<');
+        expect(html).toContain('<span>Biaya kirim</span>');
+        expect(html).toContain('Rp 20.000');
+        expect(html).toContain('>Rp 100.000<');
+    });
+
+    it('omits the Biaya kirim row when the delivery fee is zero', () => {
+        const html = renderOrdersPage(invoice({ delivery_fee: '0.00' }), 'inv-1');
+
+        expect(html).not.toContain('<span>Biaya kirim</span>');
+    });
+
+    it('builds trimmed delivery payloads and clears courier fields for pickup', () => {
+        expect(buildDeliveryPayload({
+            deliveryMethod: 'delivery',
+            deliveryAddress: '  Jl. Melati 2  ',
+            deliveryCourier: '  SiCepat  ',
+            deliveryTrackingNumber: '   ',
+        })).toEqual({
+            delivery_method: 'delivery',
+            delivery_address: 'Jl. Melati 2',
+            delivery_courier: 'SiCepat',
+            delivery_tracking_number: null,
+        });
+
+        expect(buildDeliveryPayload({
+            deliveryMethod: 'pickup',
+            deliveryAddress: 'Jl. Diabaikan',
+            deliveryCourier: 'JNE',
+            deliveryTrackingNumber: 'JNE-1',
+        })).toEqual({
+            delivery_method: 'pickup',
+            delivery_address: null,
+            delivery_courier: null,
+            delivery_tracking_number: null,
+        });
+    });
+});
+
+describe('OrdersPage outsource metadata and actions', () => {
+    it('shows Makloon metadata and vendor actions for an outsourced order at vendor', () => {
+        const html = renderOrdersPage(
+            invoice({
+                orders: [order({
+                    status: 1,
+                    is_outsourced: true,
+                    outsource_status: 'at_vendor',
+                    outsource_vendor_name: 'CV Offset Jaya',
+                    outsource_notes: 'Buku 100 halaman',
+                    outsource_cost: '75000.00',
+                })],
+            }),
+            'inv-1'
+        );
+
+        expect(html).toContain('Makloon');
+        expect(html).toContain('CV Offset Jaya');
+        expect(html).toContain('Di Vendor');
+        expect(html).toContain('Buku 100 halaman');
+        expect(html).toContain('Rp 75.000');
+        expect(html).toContain('>Terima dari Vendor<');
+        expect(html).toContain('>Batalkan Makloon<');
+        expect(html).not.toContain('>Kirim ke Makloon<');
+    });
+
+    it('offers Kirim ke Makloon only for pending in-house orders', () => {
+        const eligible = renderOrdersPage(invoice({ orders: [order({ status: 0 })] }), 'inv-1');
+
+        expect(eligible).toContain('>Kirim ke Makloon<');
+        expect(eligible).not.toContain('>Terima dari Vendor<');
+        expect(eligible).not.toContain('>Batalkan Makloon<');
+
+        const started = renderOrdersPage(invoice({ orders: [order({ status: 1 })] }), 'inv-1');
+        expect(started).not.toContain('>Kirim ke Makloon<');
+
+        const received = renderOrdersPage(
+            invoice({
+                orders: [order({
+                    status: 2,
+                    is_outsourced: true,
+                    outsource_status: 'received',
+                    outsource_vendor_name: 'CV Offset Jaya',
+                })],
+            }),
+            'inv-1'
+        );
+        expect(received).toContain('Diterima');
+        expect(received).not.toContain('>Kirim ke Makloon<');
+        expect(received).not.toContain('>Terima dari Vendor<');
+        expect(received).not.toContain('>Batalkan Makloon<');
+    });
+});
+
+describe('OrdersPage WhatsApp actions', () => {
+    const phoneCustomer = { id: 'cust-1', name: 'Toko Sinar', phone: '081234567890' };
+
+    it('shows Pesanan Selesai only for a completed unpicked order with a phone', () => {
+        const ready = invoice({
+            customer: phoneCustomer,
+            branch: { id: 'branch-1', name: 'Cabang Alja' },
+            orders: [order({ status: 2, pickup_status: 0 })],
+        });
+        const html = renderOrdersPage(ready);
+        const expected = buildWhatsAppUrl(
+            '081234567890',
+            waOrderReadyMessage({
+                invoiceNumber: 'INV-001',
+                customerName: 'Toko Sinar',
+                branchName: 'Cabang Alja',
+            })
+        );
+
+        expect(expected).not.toBeNull();
+        expect(html).toContain('Pesanan Selesai');
+        expect(html).toContain(expected!);
+
+        expect(
+            renderOrdersPage(
+                invoice({
+                    customer: phoneCustomer,
+                    orders: [order({ status: 1, pickup_status: 0 })],
+                })
+            )
+        ).not.toContain('Pesanan Selesai');
+
+        expect(
+            renderOrdersPage(
+                invoice({
+                    customer: phoneCustomer,
+                    orders: [order({ status: 2, pickup_status: 1 })],
+                })
+            )
+        ).not.toContain('Pesanan Selesai');
+
+        expect(
+            renderOrdersPage(
+                invoice({
+                    customer: { id: 'cust-1', name: 'Toko Sinar', phone: null },
+                    orders: [order({ status: 2, pickup_status: 0 })],
+                })
+            )
+        ).not.toContain('Pesanan Selesai');
+    });
+
+    it('shows Pengingat Pembayaran with detail branch payment info and hides it when ineligible', () => {
+        const paymentInfo = 'Transfer BCA 123 a.n. Alja Digital';
+        const reminder = invoice({
+            status: 1,
+            accounts_receivable: '75000.00',
+            customer: phoneCustomer,
+            branch: {
+                id: 'branch-1',
+                name: 'Cabang Alja',
+                receipt_settings: {
+                    paper_width: '80mm',
+                    header_note: null,
+                    payment_info: paymentInfo,
+                    terms: [],
+                    footer: 'Terima kasih',
+                },
+            },
+            orders: [order({ status: 1 })],
+        });
+        const html = renderOrdersPage(reminder, 'inv-1');
+        const expected = buildWhatsAppUrl(
+            '081234567890',
+            waPaymentReminderMessage({
+                invoiceNumber: 'INV-001',
+                customerName: 'Toko Sinar',
+                accountsReceivable: '75000.00',
+                paymentInfo,
+            })
+        );
+
+        expect(expected).not.toBeNull();
+        expect(html).toContain('Pengingat Pembayaran');
+        expect(html).toContain(expected!);
+
+        expect(
+            renderOrdersPage(
+                invoice({
+                    customer: phoneCustomer,
+                    accounts_receivable: '0.00',
+                }),
+                'inv-1'
+            )
+        ).not.toContain('Pengingat Pembayaran');
+
+        expect(
+            renderOrdersPage(
+                invoice({
+                    customer: phoneCustomer,
+                    status: 3,
+                    accounts_receivable: '50000.00',
+                }),
+                'inv-1'
+            )
+        ).not.toContain('Pengingat Pembayaran');
+
+        expect(
+            renderOrdersPage(
+                invoice({
+                    customer: { id: 'cust-2', name: 'Tanpa HP', phone: null },
+                    accounts_receivable: '50000.00',
+                }),
+                'inv-1'
+            )
+        ).not.toContain('Pengingat Pembayaran');
+    });
+});
+
+function elementsOf(root: MiniElement): MiniElement[] {
+    return [
+        root,
+        ...root.childNodes
+            .filter((child): child is MiniElement => child instanceof MiniElement)
+            .flatMap(elementsOf),
+    ];
+}
+
+function findButton(root: MiniElement, label: string, pick: 'first' | 'last' = 'first'): MiniElement {
+    const matches = elementsOf(root).filter(
+        (element) => element.localName === 'button' && element.textContent.trim() === label
+    );
+    const button = pick === 'last' ? matches.at(-1) : matches[0];
+
+    expect(button, `button ${label}`).toBeDefined();
+
+    return button!;
+}
+
+function findField(root: MiniElement, labelText: string): MiniElement {
+    const label = elementsOf(root).find(
+        (element) => element.localName === 'label' && element.textContent.trim().startsWith(labelText)
+    );
+    const id = label?.getAttribute('for');
+    const field = id
+        ? elementsOf(root).find(
+              (element) =>
+                  ['input', 'textarea', 'select'].includes(element.localName)
+                  && element.getAttribute('id') === id
+          )
+        : undefined;
+
+    expect(field, `field ${labelText}`).toBeDefined();
+
+    return field!;
+}
+
+function setFieldValue(root: MiniElement, labelText: string, value: string): void {
+    const field = findField(root, labelText);
+
+    field.value = value;
+    fireEvent(field, 'input', { data: value });
+    fireEvent(field, 'change', { data: value });
+}
+
+describe('OrdersPage detail interactions', () => {
+    let dom: MiniDom;
+    let container: MiniElement;
+    let root: Root;
+    let createRootFn: typeof import('react-dom/client').createRoot;
+    let queryClient: QueryClient;
+    let currentInvoice: Invoice;
+
+    beforeAll(async () => {
+        dom = installMiniDom();
+        const reactDomClient = await import('react-dom/client');
+        createRootFn = reactDomClient.createRoot;
+    });
+
+    beforeEach(() => {
+        const pageLinks = { first: null, last: null, prev: null, next: null };
+        const pageMeta = { current_page: 1, last_page: 1, per_page: 20, total: 1 };
+
+        currentInvoice = invoice();
+        queryClient = new QueryClient({
+            defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+        });
+        container = dom.createContainer();
+        root = createRootFn(container as unknown as Element);
+
+        vi.spyOn(api, 'invoices').mockImplementation(async () => ({
+            data: [currentInvoice],
+            links: pageLinks,
+            meta: pageMeta,
+        }));
+        vi.spyOn(api, 'invoice').mockImplementation(async () => ({ invoice: currentInvoice }));
+        vi.spyOn(api, 'suppliers').mockResolvedValue({
+            data: [],
+            links: pageLinks,
+            meta: pageMeta,
+        });
+        vi.spyOn(api, 'assignOutsource').mockResolvedValue({ order: order() });
+        vi.spyOn(api, 'receiveOutsource').mockResolvedValue({ order: order() });
+        vi.spyOn(api, 'cancelOutsource').mockResolvedValue({ order: order() });
+        vi.spyOn(api, 'updateInvoiceDelivery').mockImplementation(async () => ({
+            invoice: currentInvoice,
+        }));
+    });
+
+    afterEach(async () => {
+        await act(async () => {
+            root.unmount();
+        });
+        container.remove();
+        vi.restoreAllMocks();
+    });
+
+    async function mount(current: Invoice): Promise<void> {
+        currentInvoice = current;
+        const pageLinks = { first: null, last: null, prev: null, next: null };
+        const pageMeta = { current_page: 1, last_page: 1, per_page: 20, total: 1 };
+
+        queryClient.setQueryData(listKey, {
+            data: [current],
+            links: pageLinks,
+            meta: pageMeta,
+        });
+        queryClient.setQueryData(['invoice', 'detail', current.id], { invoice: current });
+
+        const authUser: AuthUser = {
+            id: 'u-1',
+            name: 'Owner',
+            username: 'owner',
+            email: null,
+            role: 'owner',
+            phone: null,
+            address: null,
+            branch: null,
+            must_change_password: false,
+            last_login_at: null,
+        };
+
+        await act(async () => {
+            root.render(
+                <QueryClientProvider client={queryClient}>
+                    <AuthContext.Provider
+                        value={{
+                            user: authUser,
+                            loading: false,
+                            login: async () => authUser,
+                            logout: async () => undefined,
+                            refresh: async () => undefined,
+                        }}
+                    >
+                        <OrdersPage initialDetailInvoiceId={current.id} />
+                    </AuthContext.Provider>
+                </QueryClientProvider>
+            );
+        });
+    }
+
+    it('opens the assign dialog and calls assignOutsource from the detail order action', async () => {
+        await mount(invoice({ orders: [order({ id: 'order-1', status: 0 })] }));
+
+        await act(async () => {
+            clickElement(findButton(container, 'Kirim ke Makloon'));
+        });
+        await act(async () => {
+            setFieldValue(container, 'Nama vendor', 'CV Offset Jaya');
+        });
+        await act(async () => {
+            setFieldValue(container, 'Biaya makloon', '150000');
+        });
+        await act(async () => {
+            clickElement(findButton(container, 'Kirim ke Makloon', 'last'));
+        });
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        expect(api.assignOutsource).toHaveBeenCalledWith('order-1', {
+            outsource_cost: 150000,
+            vendor_name: 'CV Offset Jaya',
+        });
+    });
+
+    it('opens the receive dialog and calls receiveOutsource', async () => {
+        await mount(
+            invoice({
+                orders: [order({
+                    id: 'order-1',
+                    status: 1,
+                    is_outsourced: true,
+                    outsource_status: 'at_vendor',
+                    outsource_vendor_name: 'CV Offset Jaya',
+                })],
+            })
+        );
+
+        await act(async () => {
+            clickElement(findButton(container, 'Terima dari Vendor'));
+        });
+        await act(async () => {
+            clickElement(findButton(container, 'Terima dari Vendor', 'last'));
+        });
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        expect(api.receiveOutsource).toHaveBeenCalledWith('order-1', {});
+    });
+
+    it('confirms and calls cancelOutsource from the detail order action', async () => {
+        await mount(
+            invoice({
+                orders: [order({
+                    id: 'order-1',
+                    status: 1,
+                    is_outsourced: true,
+                    outsource_status: 'at_vendor',
+                    outsource_vendor_name: 'CV Offset Jaya',
+                })],
+            })
+        );
+
+        await act(async () => {
+            clickElement(findButton(container, 'Batalkan Makloon'));
+        });
+        await act(async () => {
+            clickElement(findButton(container, 'Batalkan Makloon', 'last'));
+        });
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        expect(api.cancelOutsource).toHaveBeenCalledWith('order-1');
+    });
+
+    it('submits the delivery edit form payload through updateInvoiceDelivery', async () => {
+        await mount(
+            invoice({
+                delivery_method: 'delivery',
+                delivery_address: 'Jl. Mawar 1',
+                delivery_courier: 'JNE',
+                delivery_tracking_number: 'JNE-123',
+            })
+        );
+
+        await act(async () => {
+            setFieldValue(container, 'Alamat pengiriman', 'Jl. Melati 2');
+        });
+        await act(async () => {
+            setFieldValue(container, 'Kurir', 'SiCepat');
+        });
+        await act(async () => {
+            setFieldValue(container, 'Nomor resi', 'SC-9');
+        });
+        await act(async () => {
+            clickElement(findButton(container, 'Simpan Pengiriman'));
+        });
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        expect(api.updateInvoiceDelivery).toHaveBeenCalledWith('inv-1', {
+            delivery_method: 'delivery',
+            delivery_address: 'Jl. Melati 2',
+            delivery_courier: 'SiCepat',
+            delivery_tracking_number: 'SC-9',
+        });
     });
 });
