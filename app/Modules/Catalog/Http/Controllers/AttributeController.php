@@ -8,8 +8,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Attribute;
 use App\Models\User;
 use App\Modules\Catalog\Actions\CopyAttribute;
+use App\Modules\Catalog\Actions\CopyAttributeMulti;
 use App\Modules\Catalog\Actions\CreateAttribute;
 use App\Modules\Catalog\Actions\UpdateAttribute;
+use App\Modules\Catalog\Http\Requests\CopyAttributeMultiRequest;
 use App\Modules\Catalog\Http\Requests\CopyAttributeRequest;
 use App\Modules\Catalog\Http\Requests\ListAttributesRequest;
 use App\Modules\Catalog\Http\Requests\StoreAttributeRequest;
@@ -115,6 +117,24 @@ final class AttributeController extends Controller
 
         return response()->json([
             'attribute' => new AttributeResource($copy),
+        ], 201);
+    }
+
+    public function copyMulti(
+        CopyAttributeMultiRequest $request,
+        Attribute $attribute,
+        CopyAttributeMulti $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $attributes = $action->execute($attribute, $request->validated(), $actor);
+
+        return response()->json([
+            'attributes' => AttributeResource::collection($attributes)->resolve($request),
         ], 201);
     }
 }

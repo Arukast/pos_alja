@@ -8,11 +8,13 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\User;
 use App\Modules\Catalog\Actions\CopyProduct;
+use App\Modules\Catalog\Actions\CopyProductMulti;
 use App\Modules\Catalog\Actions\CreateProduct;
 use App\Modules\Catalog\Actions\DeleteProduct;
 use App\Modules\Catalog\Actions\RestoreProduct;
 use App\Modules\Catalog\Actions\SimulateProductPricing;
 use App\Modules\Catalog\Actions\UpdateProduct;
+use App\Modules\Catalog\Http\Requests\CopyProductMultiRequest;
 use App\Modules\Catalog\Http\Requests\CopyProductRequest;
 use App\Modules\Catalog\Http\Requests\SimulateProductPricingRequest;
 use App\Modules\Catalog\Http\Requests\StoreProductRequest;
@@ -140,6 +142,25 @@ final class ProductController extends Controller
 
         return response()->json([
             'product' => new ProductResource($copy),
+        ], 201);
+    }
+
+    public function copyMulti(
+        CopyProductMultiRequest $request,
+        Product $product,
+        CopyProductMulti $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $result = $action->execute($product, $request->validated(), $actor);
+
+        return response()->json([
+            'products' => ProductResource::collection($result['products'])->resolve($request),
+            'skipped' => $result['skipped'],
         ], 201);
     }
 
