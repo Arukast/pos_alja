@@ -31,9 +31,13 @@ export function receiptTotals(invoice: Invoice): {
     priorityLabel: string | null;
 } {
     const priorityFee = Number(invoice.priority_fee ?? 0);
+    const rawDeliveryFee = Number(invoice.delivery_fee ?? 0);
+    const deliveryFee = Number.isFinite(rawDeliveryFee) ? rawDeliveryFee : 0;
 
     return {
-        hargaJual: formatMoney(Number(invoice.grand_total) + Number(invoice.discount) - priorityFee),
+        hargaJual: formatMoney(
+            Number(invoice.grand_total) + Number(invoice.discount) - priorityFee - deliveryFee
+        ),
         diskon: formatMoney(invoice.discount),
         total: formatMoney(invoice.grand_total),
         dp: formatMoney(invoice.dp_amount),
@@ -41,6 +45,14 @@ export function receiptTotals(invoice: Invoice): {
         priorityFee: priorityFee > 0 ? formatMoney(priorityFee) : null,
         priorityLabel: priorityFeeLabel(invoice),
     };
+}
+
+export function deliveryFeeRow(invoice: Invoice): { label: string; amount: string } | null {
+    const fee = Number(invoice.delivery_fee ?? 0);
+
+    return Number.isFinite(fee) && fee > 0
+        ? { label: 'Biaya kirim', amount: formatMoney(fee) }
+        : null;
 }
 
 export function downPaymentLabel(invoice: Invoice): string {
@@ -52,6 +64,38 @@ export function downPaymentLabel(invoice: Invoice): string {
     }
 
     return 'DP';
+}
+
+export function cancellationSummary(invoice: Invoice): string[] {
+    const lines: string[] = [];
+    const forfeited = Number(invoice.forfeited_amount ?? 0);
+
+    if (Number.isFinite(forfeited) && forfeited > 0) {
+        lines.push(`DP Hangus: ${formatMoney(forfeited)}`);
+    }
+
+    const refunded = Number(invoice.refunded_amount ?? 0);
+
+    if (Number.isFinite(refunded) && refunded > 0) {
+        lines.push(`Pengembalian Dana (${paymentMethodLabel(latestRefundMethod(invoice))}): ${formatMoney(refunded)}`);
+    }
+
+    return lines;
+}
+
+function latestRefundMethod(invoice: Invoice): string {
+    const refunds = [...(invoice.refunds ?? [])].sort(
+        (a, b) => a.refunded_at.localeCompare(b.refunded_at) || a.id.localeCompare(b.id)
+    );
+    const latestRefund = refunds[refunds.length - 1];
+
+    if (latestRefund?.refund_method) {
+        return latestRefund.refund_method;
+    }
+
+    const payment = latestPayment(invoice);
+
+    return payment?.payment_method ?? 'Cash';
 }
 
 export function sortedPayments(invoice: Invoice): Payment[] {

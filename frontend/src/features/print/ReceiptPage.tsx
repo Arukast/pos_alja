@@ -13,6 +13,8 @@ import {
     attributePriceRows,
     basePriceRow,
     billingLine,
+    cancellationSummary,
+    deliveryFeeRow,
     designFeeRow,
     downPaymentLabel,
     latestPayment,
@@ -72,6 +74,10 @@ export function ReceiptPage() {
     const payment = latestPayment(invoice);
     const tendered = tenderedAndChange(invoice);
     const settings = resolveReceiptSettings(invoice.branch?.receipt_settings);
+    const deliveryFee = deliveryFeeRow(invoice);
+    const deliveryCourier = invoice.delivery_courier?.trim() ?? '';
+    const deliveryTrackingNumber = invoice.delivery_tracking_number?.trim() ?? '';
+    const cancellationLines = invoice.status === 3 ? cancellationSummary(invoice) : [];
 
     return (
         <main className="print-backdrop min-h-screen p-4 text-white sm:p-6 print:min-h-0 print:p-0">
@@ -107,13 +113,30 @@ export function ReceiptPage() {
                     <p>Pelanggan: {invoice.customer?.name ?? '-'}</p>
                 </div>
 
+                {invoice.delivery_method === 'delivery'
+                    && (deliveryCourier !== '' || deliveryTrackingNumber !== '') ? (
+                    <div className="mb-2 space-y-0.5">
+                        {deliveryCourier ? <p>Pengiriman: {deliveryCourier}</p> : null}
+                        {deliveryTrackingNumber ? <p>Resi: {deliveryTrackingNumber}</p> : null}
+                    </div>
+                ) : null}
+
                 {invoice.status === 3 ? (
-                    <p
-                        data-testid="cancelled-banner"
-                        className="my-2 border-2 border-black py-2 text-center text-base font-bold tracking-[0.2em]"
-                    >
-                        DIBATALKAN
-                    </p>
+                    <>
+                        <p
+                            data-testid="cancelled-banner"
+                            className="my-2 border-2 border-black py-2 text-center text-base font-bold tracking-[0.2em]"
+                        >
+                            DIBATALKAN
+                        </p>
+                        {cancellationLines.length > 0 ? (
+                            <div data-testid="cancellation-summary" className="my-2 space-y-0.5">
+                                {cancellationLines.map((line) => (
+                                    <p key={line}>{line}</p>
+                                ))}
+                            </div>
+                        ) : null}
+                    </>
                 ) : null}
 
                 <section>
@@ -187,7 +210,7 @@ export function ReceiptPage() {
                 </section>
 
                 <div className="mt-2 space-y-0.5 border-t border-dashed border-black pt-2">
-                    {Number(invoice.discount) > 0 || totals.priorityFee !== null ? (
+                    {Number(invoice.discount) > 0 || totals.priorityFee !== null || deliveryFee !== null ? (
                         <p className="flex justify-between gap-2">
                             <span>Harga Jual</span>
                             <span className="text-right whitespace-nowrap tabular-nums">{totals.hargaJual}</span>
@@ -197,6 +220,12 @@ export function ReceiptPage() {
                         <p className="flex justify-between gap-2">
                             <span>{totals.priorityLabel}</span>
                             <span className="text-right whitespace-nowrap tabular-nums">{totals.priorityFee}</span>
+                        </p>
+                    ) : null}
+                    {deliveryFee !== null ? (
+                        <p className="flex justify-between gap-2">
+                            <span>{deliveryFee.label}</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">{deliveryFee.amount}</span>
                         </p>
                     ) : null}
                     {Number(invoice.discount) > 0 ? (
