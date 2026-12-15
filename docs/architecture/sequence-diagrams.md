@@ -346,7 +346,7 @@ sequenceDiagram
     SPA->>API: GET /api/v1/quotes/options
     API-->>SPA: Branch catalog, no cost/profit for designer
     SPA->>API: POST /api/v1/quotes (after a 350 ms debounce; stale responses ignored)
-    API->>PriceCalc: Enforce active types and one attribute per type; product + material / yield + attribute pricing unit/usage, customer type, branch reseller discount
+    API->>PriceCalc: Enforce active types, allow_multiple/required rules, and variant selection; product + material / yield + attribute pricing unit/usage, customer type, branch reseller discount
     PriceCalc-->>API: Unit price, area, subtotal
     API-->>SPA: Quote
     SPA->>API: POST /api/v1/invoices (institution = chosen customer label; top-level priority; per-line design_mode/design_fee)
@@ -474,7 +474,7 @@ sequenceDiagram
         API-->>SPA: 422 selected_attributes
     else Valid
         API->>API: Skip MaterialAvailability because material_id is null
-        API->>PriceCalc: CalculateQuote enforces product/material/type/attribute capability and one attribute per type
+        API->>PriceCalc: CalculateQuote enforces product/material/type/attribute capability, allow_multiple/required rules, and variant selection
         PriceCalc->>DB: Load product, material price/cost, active attributes, branch reseller percent, product tiers
         PriceCalc-->>API: base = material + attribute prices; Reseller base discount; charge multiplier (`max(area * quantity, 1)` for `m2`, minimum 1 m²; `quantity` otherwise); highest eligible tier
         API-->>SPA: Quote with unit_price, area, quantity, subtotal; no cost/profit, no pricing identity
@@ -1419,7 +1419,205 @@ sequenceDiagram
     Note over DB: backup:tick reads the row on its next minute, so no scheduler restart is needed.
 ```
 
-## 8. Authorization Rules
+## 8. Batch 4 Catalog And Pricing V2 Flows
+
+### 8.1 Quote/Invoice V2: Variant, Required/Multi-Select Attributes, Pricing, Persistence, Breakdown
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor D as Designer
+    participant SPA
+    participant API as Quote/Invoice API
+    participant Calc as CalculateQuote
+    participant Pricing as QuotePricingService
+    participant DB
+
+    D->>SPA: Choose product; the form reveals variant/sides/pages/multi-select/required controls
+    SPA->>API: GET /quotes/options
+    API-->>SPA: Active products + capability fields + active variants + allow_multiple/is_required types, no cost
+    D->>SPA: Select variant, sides, pages, attributes/quantities
+    SPA->>API: POST /quotes {product_id, variant_id, sides, page_count, selected_attributes, attribute_quantities, width/length}
+    API->>Calc: execute()
+    Calc->>DB: Load product in branch with variants and type pivots
+    alt Active variants exist but variant_id is missing/inactive/foreign
+        Calc-->>API: InvalidVariantSelectionException
+        API-->>SPA: 422 variant_id Varian wajib dipilih/Varian tidak aktif
+    else Required type missing, or duplicate type with allow_multiple=false
+        Calc-->>API: InvalidProductAttributeSelection/InvalidAttributeSelection
+        API-->>SPA: 422 selected_attributes
+    else meter_lari missing length or per_m2 attribute without area
+        Calc-->>API: InvalidArgumentException
+        API-->>SPA: 422 (quote or selected_attributes)
+    else Valid
+        Calc->>Pricing: calculate() -> priceLine()
+        Pricing->>Pricing: charge floor/sides/sheets/variant deltas/BOM/attributes/tier/reseller/min charge/setup fee
+        Pricing-->>Calc: sell-side line + internal cost fields
+        Calc-->>API: quote result
+        API-->>SPA: Quote with applied_unit_price/setup_fee/bom_sell/tier_pricing_mode/min_charge_applied/sides/page_count/variant_id
+    end
+    SPA->>API: POST /invoices (or PUT /invoices/{id}/items)
+    API->>DB: BEGIN; lock invoice/branch; recompute all lines; validate branch product
+    API->>DB: Persist orders.variant_id/variant_name/sides/page_count/setup_fee plus existing snapshots
+    API->>DB: Audit CREATE/UPDATE; COMMIT
+    API-->>SPA: Invoice
+    SPA->>API: GET /invoices/{id}/receipt (or detail)
+    API->>Pricing: OrderPricingBreakdown::resolveMany()
+    Pricing-->>API: base_amount/attributes/design_fee/line_total + conditional v2 keys
+    API-->>SPA: Receipt/detail with variant, 2 Sisi, N hal, Biaya setup, breakdown
+```
+
+### 8.2 Production Usage: Availability, Deduction, And Reversal
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor P as Production
+    participant API
+    participant Usage as ProductionMaterialUsage
+    participant Avail as MaterialAvailability
+    participant Inv as InventoryService
+    participant DB
+
+    P->>API: POST /orders/{order}/start
+    API->>DB: BEGIN; lock order; require status 0, payment-cleared invoice, design approved when required
+    API->>Usage: usageLines(order, branchId)
+    Usage->>Usage: Build main + BOM + variant + attribute lines with sheets/yield
+    loop Each required material
+        Usage->>Avail: isAvailable(material, branch)
+        alt Main/BOM/variant unavailable
+            Usage-->>API: 422 materials Bahan pada pesanan ini tidak tersedia.
+        else Attribute material unavailable
+            Usage-->>API: 422 attributes Bahan atribut pada pesanan ini tidak tersedia.
+        end
+    end
+    API->>Inv: Deduct each aggregated material line (usage ledger)
+    API->>DB: status 1, operator, status log with material_usage, audit, COMMIT
+    API-->>P: Money-free order
+    P->>API: POST /orders/{order}/fail {note, waste_mode, ...}
+    API->>DB: BEGIN; lock order and stock ledgers; require status 1
+    API->>DB: Reverse net usage per (material_id, branch_id) as usage_reversal
+    API->>DB: Apply waste mode (none/full/partial), status 3, logs/audit, COMMIT
+    API-->>P: Money-free order
+```
+
+### 8.3 Bulk Price Dry-Run, Confirm, Audit, And Broadcast
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Owner or Manager
+    participant SPA
+    participant API
+    participant Action as BulkUpdateCatalogPrices
+    participant DB
+    participant Audit as AuditLogger
+    participant R as Reverb
+
+    A->>SPA: Select rows, open Ubah Harga Massal
+    SPA->>API: POST /catalog/bulk-price {target_type, branch_id, ids, field, mode, value, round_to, dry_run: true}
+    API->>Action: execute(dryRun=true)
+    Action->>DB: Load targets, validate branch/scope and stock rows
+    alt Unknown/deleted ids or unstocked branch material
+        Action-->>API: 422 ids
+        API-->>SPA: 422
+    else Cross-branch ids or manager foreign branch
+        Action-->>API: 403
+        API-->>SPA: 403
+    else Valid dry-run
+        Action-->>API: items[] + affected_count (no writes)
+        API-->>SPA: Preview with before/after and cost_exceeds_price
+    end
+    A->>SPA: Konfirmasi Perubahan
+    SPA->>API: POST /catalog/bulk-price (same payload, dry_run: false)
+    API->>Action: execute(dryRun=false)
+    Action->>DB: BEGIN; lock targets; compute and update requested columns
+    Action->>Audit: BULK_PRICE_UPDATE {target_type, branch_id, field, mode, value, round_to, affected_count, changes}
+    Action->>DB: COMMIT
+    Action->>R: OrderUpdated on target branch after commit (null branch for global master)
+    API-->>SPA: items[] + affected_count
+```
+
+### 8.4 Multi-Branch Copy: Attribute Clone/Conflict, Transaction, Audit, Broadcast
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Owner
+    participant SPA
+    participant API
+    participant Action as CopyProductMulti/CopyAttributeMulti
+    participant DB
+    participant Audit as AuditLogger
+    participant R as Reverb
+
+    O->>SPA: Open Salin produkt/atribut and choose target branches
+    SPA->>API: POST /products/{id}/copy-multi or /attributes/{id}/copy-multi {branch_ids, auto_copy_attributes?, on_duplicate?}
+    API->>Action: execute()
+    Action->>DB: BEGIN; load active non-deleted target branches
+    alt Invalid/duplicate source branch
+        Action-->>API: 422 branch_ids
+        API-->>SPA: 422
+    else Product name exists in a target branch (fail)
+        Action-->>API: 422 branch_ids naming branches
+        API-->>SPA: 422
+    else Product name exists (skip)
+        Action->>Action: Record skipped{branch_id, branch_name}; continue
+    else Attribute target already exists
+        Action-->>API: 422 branch_ids naming branches
+        API-->>SPA: 422
+    else Valid
+        loop Each copied product/attribute branch
+            opt Product auto_copy_attributes
+                Action->>DB: Find same-name/same-type target attribute
+                alt Same type and active
+                    Action->>Action: Reuse target attribute
+                else Same name, different type
+                    Action-->>API: 422 attribute_ids type conflict
+                else Inactive target attribute
+                    Action-->>API: 422 attribute_ids inactive
+                else Missing
+                    Action->>DB: Clone attribute with is_active/money/material/unit/usage
+                    Action->>Audit: CREATE copy attribute for target branch
+                end
+            end
+            Action->>DB: Create product/attribute; sync BOM/variants/requirements/tiers or clone attribute
+            Action->>Audit: CREATE copy row with source_id and before/after for target branch
+        end
+        Action->>DB: COMMIT
+        Action->>R: OrderUpdated for every affected target branch after commit
+        API-->>SPA: 201 {products, skipped} or {attributes}; skipped notice in SPA
+    end
+```
+
+### 8.5 Margin Simulator: No-Write Draft Pricing
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Owner or Manager
+    participant SPA
+    participant API
+    participant Action as SimulateProductPricing
+    participant Pricing as QuotePricingService
+    participant DB
+
+    A->>SPA: Klik Simulasi Margin (row or edit form with unsaved draft)
+    SPA->>API: POST /products/{id}/simulate {draft?, sample_quantities?, variant_id?, width/length/sides/pages?, attributes?, material_id?}
+    API->>Action: execute()
+    Action->>DB: Load product with tiers, BOM, variants; resolve active attributes/overrides
+    Action->>Action: Clone product and apply draft fields/tiers in memory; never save
+    loop Each sample quantity
+        Action->>Pricing: priceLine(reseller_percent = 0)
+        Action->>Pricing: priceLine(reseller_percent = branch reseller percent)
+        Action->>Action: Build reguler/reseller cell (subtotal, cost, profit, margin, applied_unit_price, negative_margin)
+    end
+    Action-->>API: rows[] + has_negative_margin
+    API-->>SPA: Simulation matrix; negative cells highlighted
+    Note over Action,DB: No save(), no audit row, no broadcast; inactive products are allowed.
+```
+
+## 9. Authorization Rules
 
 Every request shown above:
 
@@ -1431,3 +1629,4 @@ Every request shown above:
 6. Uses private Reverb channels for branch events; the owner channel is separate.
 7. Runs multi-table mutations inside one database transaction with `lockForUpdate()` on invoices, orders, and stock rows.
 8. Follows `docs/requirements/access-matrix.md` for design status, design claim/release, design queue, priority, cancellation, follow-up, expenses, and own-branch settings: only a designer claims (own branch, status `0` or `1`), only owner/manager release (any status), every designer status move requires the claimant, owner/manager overrides never transfer the claim, and `GET/PUT /branch-settings` is manager-only on the actor's own branch (owner uses Branch CRUD). Designer and production are denied expense writes, a cashier creates in their own branch with `payment_method = Cash`, a manager creates and voids in their own branch, and the owner creates and voids in any branch.
+9. Batch 4: `POST /products/{id}/simulate` is owner any branch or manager own branch; `POST /catalog/bulk-price` is owner any selected branch or manager own branch (manager material writes are branch overrides only, never the global master); both copy-multi routes are Owner-only; designer `/quotes/options` and quote responses stay sell-side only, and every production response stays money-free.
