@@ -161,11 +161,16 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
         Route::get('/backups', [BackupController::class, 'index']);
         Route::post('/backups', [BackupController::class, 'store']);
+        Route::post('/backups/prune', [BackupController::class, 'prune'])
+            ->middleware('throttle:sensitive');
         Route::get('/backups/{backup}/download', [BackupController::class, 'download']);
         Route::patch('/backups/{backup}/pin', [BackupController::class, 'pin']);
+        Route::delete('/backups/{backup}', [BackupController::class, 'destroy']);
 
         Route::get('/backup-settings', [BackupSettingController::class, 'show']);
         Route::put('/backup-settings', [BackupSettingController::class, 'update']);
+        Route::post('/backup-settings/test-r2', [BackupSettingController::class, 'testR2'])
+            ->middleware('throttle:sensitive');
     });
 
     // Tombstone: category deletion is removed, but DELETE must stay detectable as 404, not 405.

@@ -8,9 +8,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Backup;
 use App\Models\BackupSetting;
 use App\Models\User;
+use App\Modules\Audit\Actions\PruneBackups;
 use App\Modules\Audit\Http\Requests\ListBackupsRequest;
 use App\Modules\Audit\Http\Requests\PinBackupRequest;
 use App\Modules\Audit\Http\Resources\BackupResource;
+use App\Modules\Audit\Http\Resources\BackupSettingResource;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupDispatcher;
 use App\Services\BackupService;
@@ -19,6 +21,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
@@ -196,6 +199,94 @@ final class BackupController extends Controller
             $path,
             is_string($filename) ? $filename : null,
         );
+    }
+
+    public function prune(
+        Request $request,
+        BackupService $service,
+        PruneBackups $action,
+    ): JsonResponse {
+        Gate::authorize('prune', Backup::class);
+
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        if ($service->hasActiveBackup()) {
+            return response()->json([
+                'message' => 'Backup lain sedang berjalan.',
+            ], 409);
+        }
+
+        $settings = BackupSetting::current();
+        $result = $action->execute($actor, $settings);
+
+        return response()->json([
+            'message' => $result['errors'] === []
+                ? 'Retensi backup berhasil diterapkan.'
+                : 'Retensi selesai sebagian. Periksa pesan kesalahan.',
+            'pruned' => $result['pruned'],
+            'errors' => (object) $result['errors'],
+            'settings' => new BackupSettingResource($settings),
+        ]);
+    }
+
+    public function destroy(
+        Request $request,
+        Backup $backup,
+        AuditLogger $audit,
+    ): Response {
+        Gate::authorize('delete', $backup);
+
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        DB::transaction(function () use ($backup, $actor, $audit): void {
+            $locked = Backup::query()
+                ->whereKey($backup->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $localPath = $locked->local_path;
+            $localExists = is_string($localPath)
+                && $localPath !== ''
+                && Storage::disk((string) config('backup.disks.local'))->exists($localPath);
+
+            if (
+                (bool) $locked->is_pinned
+                || in_array($locked->status, ['queued', 'running'], true)
+                || $localExists
+                || $locked->remote_path !== null
+            ) {
+                throw ValidationException::withMessages([
+                    'backup' => 'Hanya backup gagal atau kosong yang belum disematkan yang dapat dihapus.',
+                ]);
+            }
+
+            $audit->record(
+                $actor,
+                AuditLogger::DELETE,
+                'Menghapus backup: '.($locked->filename ?? '-'),
+                $locked,
+                [
+                    'backup_id' => $locked->id,
+                    'trigger' => $locked->trigger,
+                    'destination' => $locked->destination,
+                    'status' => $locked->status,
+                    'filename' => $locked->filename,
+                    'error' => $locked->error,
+                ],
+            );
+
+            $locked->delete();
+        });
+
+        return response()->noContent();
     }
 
     public function pin(
