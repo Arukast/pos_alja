@@ -137,3 +137,27 @@ describe('ManagerDashboardPage low-stock alert', () => {
         expect(html).not.toContain('low_stock=1');
     });
 });
+
+describe('ManagerDashboardPage makloon counter', () => {
+    it('renders Makloon Aktif with outsourced_active value alongside production counts', () => {
+        const base = dashboard();
+        state.dashboard = {
+            ...base,
+            production: { ...base.production, outsourced_active: 4 },
+        };
+
+        const html = renderPage();
+
+        expect(html).toContain('Makloon Aktif');
+        expect(html).toMatch(/Makloon Aktif<\/p><p[^>]*>4<\/p>/);
+    });
+
+    it('defaults Makloon Aktif to zero when outsourced_active is absent', () => {
+        state.dashboard = dashboard();
+
+        const html = renderPage();
+
+        expect(html).toContain('Makloon Aktif');
+        expect(html).toMatch(/Makloon Aktif<\/p><p[^>]*>0<\/p>/);
+    });
+});

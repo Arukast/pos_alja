@@ -43,6 +43,8 @@ export function NetProfitPage() {
         queryFn: () => api.report.netProfit(reportParams),
     });
 
+    const refundsTotal = query.data?.refunds_total;
+
     return (
         <div className="space-y-6">
             <PageBanner
@@ -83,7 +85,9 @@ export function NetProfitPage() {
 
             {query.data ? (
                 <>
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+                    <div
+                        className={`grid gap-4 sm:grid-cols-2 ${refundsTotal !== undefined ? 'xl:grid-cols-6' : 'xl:grid-cols-5'}`}
+                    >
                         <StatCard
                             label="Laba Bersih"
                             value={formatMoney(query.data.net_profit)}
@@ -97,8 +101,19 @@ export function NetProfitPage() {
                         <StatCard
                             label="Kas Diterima"
                             value={formatMoney(query.data.cash_collected)}
-                            hint="Pembayaran yang diterima pada periode ini"
+                            hint={
+                                refundsTotal !== undefined
+                                    ? 'Kas diterima bersih setelah pengembalian dana'
+                                    : 'Pembayaran yang diterima pada periode ini'
+                            }
                         />
+                        {refundsTotal !== undefined ? (
+                            <StatCard
+                                label="Pengembalian Dana"
+                                value={formatMoney(refundsTotal)}
+                                hint="Total dana dikembalikan pada periode ini"
+                            />
+                        ) : null}
                         <StatCard
                             label="Total HPP"
                             value={formatMoney(query.data.total_hpp)}
