@@ -21,6 +21,7 @@ use App\Support\AttributeQuantities;
 use App\Support\Decimal;
 use App\Support\PriorityPricing;
 use App\Support\SafeBroadcast;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -191,6 +192,7 @@ final class UpdateInvoiceItems
                     && $this->sameNullableNumber($existingOrder->length, $item['length'] ?? null)
                     && $this->normalizeText($existingOrder->file_name) === $this->normalizeText($item['file_name'] ?? null)
                     && $this->normalizeText($existingOrder->notes) === $this->normalizeText($item['notes'] ?? null)
+                    && $this->sameNullableDate($existingOrder->getAttribute('deadline'), $item['deadline'] ?? null)
                     && $suppliedDesignMode === $storedDesignMode
                     && $suppliedDesignFee === $storedDesignFee;
 
@@ -329,6 +331,7 @@ final class UpdateInvoiceItems
                     'discount_amount' => $quote['discount_amount'],
                     'file_name' => $this->normalizeText($item['file_name'] ?? null),
                     'notes' => $this->normalizeText($item['notes'] ?? null),
+                    'deadline' => $this->normalizeOptionalDate($item['deadline'] ?? null),
                     'area' => $quote['area'],
                     'width' => $item['width'] ?? null,
                     'length' => $item['length'] ?? null,
@@ -416,6 +419,7 @@ final class UpdateInvoiceItems
                     'page_count' => (int) ($order->page_count ?? 1),
                     'file_name' => $order->file_name,
                     'notes' => $order->notes,
+                    'deadline' => $order->getAttribute('deadline'),
                     'quantity' => (string) $order->quantity,
                     'width' => $order->width,
                     'length' => $order->length,
@@ -519,6 +523,7 @@ final class UpdateInvoiceItems
                             'page_count' => (int) ($order->page_count ?? 1),
                             'file_name' => $order->file_name,
                             'notes' => $order->notes,
+                            'deadline' => $order->getAttribute('deadline'),
                             'quantity' => (string) $order->quantity,
                             'width' => $order->width,
                             'length' => $order->length,
@@ -609,5 +614,31 @@ final class UpdateInvoiceItems
         $trimmed = trim($value);
 
         return $trimmed === '' ? null : $trimmed;
+    }
+
+    /** Compares optional dates after normalizing both sides to YYYY-MM-DD. */
+    private function sameNullableDate(mixed $stored, mixed $submitted): bool
+    {
+        return $this->normalizeOptionalDate($stored) === $this->normalizeOptionalDate($submitted);
+    }
+
+    /** Normalizes an optional date value to a YYYY-MM-DD string. */
+    private function normalizeOptionalDate(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('Y-m-d');
+        }
+
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $trimmed = trim($value);
+
+        return $trimmed === '' ? null : Carbon::parse($trimmed)->toDateString();
     }
 }

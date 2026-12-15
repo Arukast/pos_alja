@@ -22,6 +22,7 @@ use App\Support\AttributeQuantities;
 use App\Support\Decimal;
 use App\Support\PriorityPricing;
 use App\Support\SafeBroadcast;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -228,6 +229,7 @@ final class CreateInvoice
                     'requires_design' => $designMode === 'design_service',
                     'design_status' => $designMode === 'design_service' ? 0 : 2,
                     'design_approved_at' => null,
+                    'deadline' => $this->normalizeOptionalDate($item['deadline'] ?? null),
                 ];
 
                 $subtotal += $lineSubtotal;
@@ -329,6 +331,7 @@ final class CreateInvoice
                     'design_status' => $line['design_status'],
                     'design_approved_at' => $line['design_approved_at'],
                     'priority' => $priority,
+                    'deadline' => $line['deadline'],
                 ]);
 
                 $orderIds[] = $order->id;
@@ -450,5 +453,27 @@ final class CreateInvoice
         $trimmed = trim($value);
 
         return $trimmed === '' ? null : $trimmed;
+    }
+
+    /**
+     * Merapikan tenggat item opsional menjadi tanggal YYYY-MM-DD.
+     */
+    private function normalizeOptionalDate(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('Y-m-d');
+        }
+
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $trimmed = trim($value);
+
+        return $trimmed === '' ? null : Carbon::parse($trimmed)->toDateString();
     }
 }

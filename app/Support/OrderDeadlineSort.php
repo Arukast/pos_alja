@@ -13,7 +13,7 @@ final class OrderDeadlineSort
      */
     public static function deadlineExpression(): string
     {
-        return '(select deadline from invoices where invoices.id = orders.invoice_id)';
+        return 'COALESCE(orders.deadline, (select deadline from invoices where invoices.id = orders.invoice_id))';
     }
 
     /**

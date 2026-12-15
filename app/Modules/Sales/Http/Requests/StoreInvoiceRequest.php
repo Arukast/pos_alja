@@ -56,6 +56,7 @@ final class StoreInvoiceRequest extends FormRequest
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['bail', 'required', 'uuid', 'exists:products,id'],
             'items.*.material_id' => ['bail', 'nullable', 'uuid', 'exists:materials,id'],
+            'items.*.deadline' => ['nullable', 'date'],
             'items.*.variant_id' => ['bail', 'nullable', 'uuid', 'exists:product_variants,id'],
             'items.*.sides' => ['sometimes', 'nullable', 'integer', 'in:1,2'],
             'items.*.page_count' => ['sometimes', 'nullable', 'integer', 'min:1'],

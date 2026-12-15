@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Modules\Sales\Http\Resources;
 
+use App\Models\Invoice;
 use App\Models\Order;
 use App\Support\Decimal;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Carbon;
 
 /** @mixin Order */
 final class OrderResource extends JsonResource
@@ -72,6 +74,8 @@ final class OrderResource extends JsonResource
             'cost' => $this->when($showCost, fn (): string => Decimal::money($this->cost)),
             'profit' => $this->when($showCost, fn (): string => Decimal::money($this->profit)),
             'ordered_at' => $this->ordered_at,
+            'deadline' => $this->normalizeDate($this->resource->getAttribute('deadline')),
+            'effective_deadline' => $this->effectiveDeadline(),
             'designer_id' => $this->designer_id,
             'designer' => $this->whenLoaded('designer', fn (): ?array => $this->designer ? [
                 'id' => $this->designer->id,
@@ -88,5 +92,33 @@ final class OrderResource extends JsonResource
             'priority' => (int) $this->priority,
             'is_manual_price' => (bool) $this->is_manual_price,
         ];
+    }
+
+    private function effectiveDeadline(): ?string
+    {
+        $deadline = $this->normalizeDate($this->resource->getAttribute('deadline'));
+
+        if ($deadline !== null) {
+            return $deadline;
+        }
+
+        $invoiceDeadline = $this->relationLoaded('invoice')
+            ? $this->invoice?->deadline
+            : Invoice::query()->whereKey($this->invoice_id)->value('deadline');
+
+        return $this->normalizeDate($invoiceDeadline);
+    }
+
+    private function normalizeDate(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('Y-m-d');
+        }
+
+        return Carbon::parse((string) $value)->toDateString();
     }
 }

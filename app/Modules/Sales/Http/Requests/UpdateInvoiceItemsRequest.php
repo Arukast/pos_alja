@@ -55,6 +55,7 @@ final class UpdateInvoiceItemsRequest extends FormRequest
             'items.*.id' => ['bail', 'nullable', 'uuid', 'distinct', 'exists:orders,id'],
             'items.*.product_id' => ['bail', 'required', 'uuid', 'exists:products,id'],
             'items.*.material_id' => ['bail', 'nullable', 'uuid', 'exists:materials,id'],
+            'items.*.deadline' => ['nullable', 'date'],
             'items.*.variant_id' => ['bail', 'nullable', 'uuid', 'exists:product_variants,id'],
             'items.*.sides' => ['sometimes', 'nullable', 'integer', 'in:1,2'],
             'items.*.page_count' => ['sometimes', 'nullable', 'integer', 'min:1'],
