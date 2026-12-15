@@ -130,3 +130,72 @@ describe('TicketPage per-item deadline', () => {
         expect(html).toContain(formatDate('2026-12-02'));
     });
 });
+
+describe('TicketPage Makloon badge', () => {
+    it('shows a Makloon badge only on outsourced item rows', () => {
+        const html = renderTicket({
+            ...baseInvoice,
+            orders: [
+                {
+                    ...baseOrder,
+                    id: 'order-outsourced',
+                    product: 'Buku Offset',
+                    file_name: 'buku.pdf',
+                    is_outsourced: true,
+                },
+                {
+                    ...baseOrder,
+                    id: 'order-inhouse',
+                    product: 'Spanduk Flexy',
+                    file_name: 'banner.pdf',
+                    is_outsourced: false,
+                },
+                {
+                    ...baseOrder,
+                    id: 'order-legacy',
+                    product: 'Kartu Nama',
+                    file_name: 'kartu.pdf',
+                },
+            ],
+        });
+
+        expect(html).toContain('>Makloon<');
+        expect((html.match(/>Makloon</g) ?? []).length).toBe(1);
+    });
+
+    it('omits the Makloon badge when is_outsourced is false or undefined', () => {
+        const html = renderTicket({
+            ...baseInvoice,
+            orders: [
+                { ...baseOrder, id: 'order-1', is_outsourced: false },
+                { ...baseOrder, id: 'order-2' },
+            ],
+        });
+
+        expect(html).not.toContain('Makloon');
+    });
+
+    it('keeps ticket output free of vendor and cost details for outsourced items', () => {
+        const html = renderTicket({
+            ...baseInvoice,
+            orders: [
+                {
+                    ...baseOrder,
+                    is_outsourced: true,
+                    outsource_status: 'at_vendor',
+                    outsource_vendor_name: 'Vendor Offset',
+                    outsource_cost: '75000.00',
+                    outsource_notes: 'Rahasia vendor',
+                },
+            ],
+        });
+
+        expect(html).toContain('>Makloon<');
+        expect(html).not.toContain('Vendor Offset');
+        expect(html).not.toContain('75.000');
+        expect(html).not.toContain('75000');
+        expect(html).not.toContain('at_vendor');
+        expect(html).not.toContain('Rahasia vendor');
+        expect(html).not.toContain('Rp');
+    });
+});

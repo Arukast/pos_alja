@@ -133,7 +133,12 @@ export function TicketPage() {
                                 orders.map((order) => (
                                     <tr key={order.id} className="border-b border-gray-300 align-top">
                                         <td className="break-words py-2 pr-2">
-                                            <p>{order.product ?? order.file_name ?? '-'}</p>
+                                            <p className="flex flex-wrap items-center gap-1.5">
+                                                <span>{order.product ?? order.file_name ?? '-'}</span>
+                                                {order.is_outsourced === true ? (
+                                                    <span className="inline-flex items-center rounded border border-black px-1.5 py-0.5 text-[10px] font-bold tracking-wide uppercase">Makloon</span>
+                                                ) : null}
+                                            </p>
                                             {order.product && order.file_name ? (
                                                 <p className="text-gray-600">{order.file_name}</p>
                                             ) : null}
