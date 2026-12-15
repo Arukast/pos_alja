@@ -13,4 +13,6 @@ export interface AuthUser {
     phone: string | null;
     address: string | null;
     branch: AuthBranch | null;
+    must_change_password: boolean;
+    last_login_at?: string | null;
 }

@@ -61,6 +61,10 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::patch('/users/{user}/status', [UserController::class, 'status']);
         Route::delete('/users/{user}', [UserController::class, 'destroy']);
         Route::post('/users/{user}/restore', [UserController::class, 'restore']);
+        Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])
+            ->middleware('throttle:sensitive');
+        Route::post('/users/{user}/revoke-sessions', [UserController::class, 'revokeSessions'])
+            ->middleware('throttle:sensitive');
 
         Route::get('/categories', [CategoryController::class, 'index']);
         Route::get('/attribute-types', [AttributeTypeController::class, 'index']);
@@ -152,15 +156,21 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::get('/reports/sparkline', [ReportController::class, 'sparkline']);
         Route::get('/reports/designer-leaderboard', [ReportController::class, 'leaderboard']);
         Route::get('/audit-logs', [AuditController::class, 'index']);
+        Route::get('/audit-logs/export', [AuditController::class, 'export']);
         Route::get('/audit-logs/{activityLog}', [AuditController::class, 'show']);
 
         Route::get('/backups', [BackupController::class, 'index']);
         Route::post('/backups', [BackupController::class, 'store']);
+        Route::post('/backups/prune', [BackupController::class, 'prune'])
+            ->middleware('throttle:sensitive');
         Route::get('/backups/{backup}/download', [BackupController::class, 'download']);
         Route::patch('/backups/{backup}/pin', [BackupController::class, 'pin']);
+        Route::delete('/backups/{backup}', [BackupController::class, 'destroy']);
 
         Route::get('/backup-settings', [BackupSettingController::class, 'show']);
         Route::put('/backup-settings', [BackupSettingController::class, 'update']);
+        Route::post('/backup-settings/test-r2', [BackupSettingController::class, 'testR2'])
+            ->middleware('throttle:sensitive');
     });
 
     // Tombstone: category deletion is removed, but DELETE must stay detectable as 404, not 405.

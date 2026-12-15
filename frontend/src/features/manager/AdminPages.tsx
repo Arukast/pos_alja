@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { api } from '../../api/queries';
 import type { Material, UserRecord } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
 import { ActiveToggleButton } from '../../components/admin/ActiveToggleButton';
 import { CrudPage, type CrudField } from '../../components/admin/CrudPage';
+import { ResetUserPasswordModal } from '../../components/admin/ResetUserPasswordModal';
 import { PageBanner } from '../../components/PageBanner';
 import { ResourceTable } from '../../components/ResourceTable';
 import { RoleBadge } from '../../components/RoleBadge';
@@ -21,25 +22,46 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { Input } from '../../components/ui/Input';
+import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { StatCard } from '../../components/ui/StatCard';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
 import { costNote } from '../../lib/costNote';
 import { ledgerTypeLabel, roleLabel } from '../../lib/labels';
-import { formatDate } from '../../lib/dates';
+import { formatDate, formatLocalDateTime } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { formatMoney } from '../../lib/money';
 import { ledgerQuantity, quantityWithUnit, unitLabel, unitOptions } from '../../lib/units';
 
 const unitLabelFor = (values: Record<string, unknown>) => unitLabel(String(values.unit ?? ''));
 
+const managerRoleOptions = [
+    { value: 'cashier', label: roleLabel('cashier') },
+    { value: 'designer', label: roleLabel('designer') },
+    { value: 'production', label: roleLabel('production') },
+];
+
 export function ManagerUsersPage() {
     const { user: authUser } = useAuth();
     const queryClient = useQueryClient();
+    const [searchInput, setSearchInput] = useState('');
+    const [search, setSearch] = useState('');
+    const [role, setRole] = useState('');
+    const [status, setStatus] = useState('');
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
         null
     );
+    const [resetTarget, setResetTarget] = useState<UserRecord | null>(null);
+    const [revokeTarget, setRevokeTarget] = useState<UserRecord | null>(null);
+
+    useEffect(() => {
+        const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
+
+        return () => window.clearTimeout(timer);
+    }, [searchInput]);
 
     const toggleStatus = useMutation({
         mutationFn: (id: string) => api.admin.toggleUser(id),
@@ -54,6 +76,20 @@ export function ManagerUsersPage() {
         onError: (error) => setNotice({ message: errorMessage(error), tone: 'error' }),
     });
 
+    const revokeSessions = useMutation({
+        mutationFn: (id: string) => api.admin.revokeUserSessions(id),
+        onSuccess: (response) => {
+            void queryClient.invalidateQueries({ queryKey: ['manager', 'users'] });
+            void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            setRevokeTarget(null);
+            setNotice({ message: response.message, tone: 'success' });
+        },
+        onError: (error) => {
+            setRevokeTarget(null);
+            setNotice({ message: errorMessage(error), tone: 'error' });
+        },
+    });
+
     const fields: Array<CrudField<UserRecord>> = [
         { key: 'name', label: 'Nama', required: true },
         { key: 'username', label: 'Nama Pengguna', required: true },
@@ -64,11 +100,7 @@ export function ManagerUsersPage() {
             key: 'role',
             label: 'Peran',
             type: 'select',
-            options: [
-                { value: 'cashier', label: roleLabel('cashier') },
-                { value: 'designer', label: roleLabel('designer') },
-                { value: 'production', label: roleLabel('production') },
-            ],
+            options: managerRoleOptions,
         },
         { key: 'phone', label: 'Telepon' },
         { key: 'address', label: 'Alamat' },
@@ -77,11 +109,57 @@ export function ManagerUsersPage() {
     return (
         <>
             <CrudPage
+                pageResetKey={`${search}:${role}:${status}`}
                 eyebrow="Administrasi"
                 title="Manajemen Pengguna"
                 description="Akun staf cabang dan penugasan peran."
-                queryKey={['manager', 'users']}
-                queryFn={({ page, sort, direction }) => api.users({ page, sort, direction })}
+                queryKey={['manager', 'users', search, role, status]}
+                queryFn={({ page, sort, direction }) =>
+                    api.users({
+                        page,
+                        search,
+                        role,
+                        is_active: status === '' ? undefined : status,
+                        sort,
+                        direction,
+                    })
+                }
+                summary={
+                    <Card>
+                        <CardBody>
+                            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                                <Input
+                                    label="Cari pengguna"
+                                    type="search"
+                                    placeholder="Nama, username, email, telepon"
+                                    value={searchInput}
+                                    onChange={(event) => setSearchInput(event.target.value)}
+                                />
+                                <Select
+                                    label="Peran"
+                                    value={role}
+                                    onChange={(event) => setRole(event.target.value)}
+                                >
+                                    <option value="">Semua peran</option>
+                                    {managerRoleOptions.map((option) => (
+                                        <option key={option.value} value={option.value}>
+                                            {option.label}
+                                        </option>
+                                    ))}
+                                </Select>
+                                <Select
+                                    label="Status"
+                                    value={status}
+                                    onChange={(event) => setStatus(event.target.value)}
+                                >
+                                    <option value="">Semua</option>
+                                    <option value="1">Aktif</option>
+                                    <option value="0">Nonaktif</option>
+                                </Select>
+                            </div>
+                        </CardBody>
+                    </Card>
+                }
                 columns={[
                     {
                         header: 'Nama',
@@ -126,6 +204,15 @@ export function ManagerUsersPage() {
                             </Badge>
                         ),
                     },
+                    {
+                        header: 'Login Terakhir',
+                        sortKey: 'last_login_at',
+                        className: 'hidden lg:table-cell',
+                        cell: (user) =>
+                            user.last_login_at
+                                ? formatLocalDateTime(user.last_login_at)
+                                : 'Belum pernah',
+                    },
                 ]}
                 fields={fields}
                 rowLabel={(user) => user.name}
@@ -138,20 +225,70 @@ export function ManagerUsersPage() {
                 }
                 rowActions={(user) =>
                     user.id === authUser?.id ? null : (
-                        <ActiveToggleButton
-                            active={user.is_active}
-                            pending={toggleStatus.isPending && toggleStatus.variables === user.id}
-                            confirmTitle={`Nonaktifkan ${user.name}?`}
-                            confirmDescription="Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali."
-                            ariaLabel={`${user.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${user.name}`}
-                            onClick={() => toggleStatus.mutate(user.id)}
-                        />
+                        <>
+                            <ActiveToggleButton
+                                active={user.is_active}
+                                pending={
+                                    toggleStatus.isPending && toggleStatus.variables === user.id
+                                }
+                                confirmTitle={`Nonaktifkan ${user.name}?`}
+                                confirmDescription="Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali."
+                                ariaLabel={`${user.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${user.name}`}
+                                onClick={() => toggleStatus.mutate(user.id)}
+                            />
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                aria-label={`Reset sandi ${user.name}`}
+                                onClick={() => {
+                                    setNotice(null);
+                                    setResetTarget(user);
+                                }}
+                            >
+                                Reset Sandi
+                            </Button>
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                aria-label={`Keluar paksa ${user.name}`}
+                                onClick={() => {
+                                    setNotice(null);
+                                    setRevokeTarget(user);
+                                }}
+                            >
+                                Keluar Paksa
+                            </Button>
+                        </>
                     )
                 }
                 createLabel="Tambah akun staf"
                 notice={notice}
                 onNoticeChange={setNotice}
             />
+            {resetTarget ? (
+                <ResetUserPasswordModal
+                    user={resetTarget}
+                    open
+                    onClose={() => setResetTarget(null)}
+                    onSuccess={(message) => {
+                        void queryClient.invalidateQueries({ queryKey: ['manager', 'users'] });
+                        void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+                        setResetTarget(null);
+                        setNotice({ message, tone: 'success' });
+                    }}
+                />
+            ) : null}
+            {revokeTarget ? (
+                <ConfirmDialog
+                    open
+                    onClose={() => setRevokeTarget(null)}
+                    onConfirm={() => revokeSessions.mutate(revokeTarget.id)}
+                    title={`Keluarkan paksa ${revokeTarget.name}?`}
+                    description="Pengguna akan dikeluarkan dari semua perangkat dan harus masuk kembali."
+                    confirmLabel="Keluar Paksa"
+                    loading={revokeSessions.isPending}
+                />
+            ) : null}
         </>
     );
 }

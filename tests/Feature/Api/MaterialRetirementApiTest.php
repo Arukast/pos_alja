@@ -145,7 +145,7 @@ class MaterialRetirementApiTest extends TestCase
         $this->assertNull($log->branch_id);
     }
 
-    public function test_manager_toggles_own_branch_material_availability_without_audit_or_ledger(): void
+    public function test_manager_toggles_own_branch_material_availability_with_audit_and_without_ledger(): void
     {
         $material = $this->material();
         $stock = $this->stock($material, $this->branchOne, 5, 1);
@@ -161,7 +161,18 @@ class MaterialRetirementApiTest extends TestCase
             'is_active' => false,
         ]);
         $this->assertDatabaseCount('stock_ledgers', 0);
-        $this->assertDatabaseCount('activity_logs', 0);
+        $log = ActivityLog::query()
+            ->where('action', 'UPDATE')
+            ->where('model_type', Material::class)
+            ->where('model_id', $material->id)
+            ->sole();
+        $this->assertSame('Mengubah ketersediaan cabang bahan: Vinyl Roll', $log->description);
+        $this->assertSame($this->branchOne->id, $log->branch_id);
+        $this->assertSame([
+            'branch_id' => $this->branchOne->id,
+            'before' => ['is_active' => true],
+            'after' => ['is_active' => false],
+        ], $log->payload);
     }
 
     public function test_global_material_active_toggle_enforces_auth_and_roles(): void

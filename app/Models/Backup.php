@@ -27,6 +27,8 @@ class Backup extends Model
         'user_id',
         'started_at',
         'finished_at',
+        'sha256',
+        'verified_at',
     ];
 
     protected $casts = [
@@ -35,6 +37,7 @@ class Backup extends Model
         'meta' => 'array',
         'started_at' => 'datetime',
         'finished_at' => 'datetime',
+        'verified_at' => 'datetime',
     ];
 
     /**

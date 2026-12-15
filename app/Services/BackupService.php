@@ -89,6 +89,8 @@ final class BackupService
         $localPath = null;
         $remotePath = null;
         $sizeBytes = null;
+        $sha256 = null;
+        $verifiedAt = null;
 
         if ($wantsLocal) {
             $this->rememberPending($backup, ['pending_local' => $relativePath]);
@@ -97,6 +99,7 @@ final class BackupService
                 Storage::disk($localDisk)->makeDirectory(dirname($relativePath));
                 $source = Storage::disk($localDisk)->path($relativePath);
                 $this->dumper->dump($source);
+                [$sha256, $verifiedAt] = $this->verifyAndHash($source);
                 $localPath = $relativePath;
                 $sizeBytes = $this->size($source);
             } catch (Throwable $e) {
@@ -128,6 +131,7 @@ final class BackupService
                 if ($tempPath !== null) {
                     File::ensureDirectoryExists(dirname($tempPath));
                     $this->dumper->dump($tempPath);
+                    [$sha256, $verifiedAt] = $this->verifyAndHash($tempPath);
                     $sizeBytes = $this->size($tempPath);
                 }
 
@@ -167,6 +171,8 @@ final class BackupService
             $status = 'failed';
             $error = $remoteError ?? 'Backup gagal.';
             $sizeBytes = null;
+            $sha256 = null;
+            $verifiedAt = null;
         } elseif ($remoteRequired && $remotePath === null) {
             $status = 'partial';
             $error = $remoteError;
@@ -207,7 +213,20 @@ final class BackupService
             }
         }
 
-        $this->finalize($backup, $status, $localPath, $remotePath, $sizeBytes, $error, $meta, $actor);
+        $this->finalize($backup, $status, $localPath, $remotePath, $sizeBytes, $error, $meta, $actor, $sha256, $verifiedAt);
+    }
+
+    /**
+     * Whether a queued or running backup is within the configured stale window.
+     */
+    public function hasActiveBackup(): bool
+    {
+        $staleMinutes = (int) config('backup.stale_minutes', 30);
+
+        return Backup::query()
+            ->whereIn('status', ['queued', 'running'])
+            ->where('created_at', '>=', now()->subMinutes($staleMinutes))
+            ->exists();
     }
 
     /**
@@ -250,6 +269,8 @@ final class BackupService
             'local_path' => null,
             'error' => $e->getMessage(),
             'meta' => $meta,
+            'sha256' => null,
+            'verified_at' => null,
             'finished_at' => now(),
         ])->save();
 
@@ -265,6 +286,8 @@ final class BackupService
         ?string $error,
         array $meta,
         ?User $actor,
+        ?string $sha256 = null,
+        ?CarbonInterface $verifiedAt = null,
     ): void {
         unset($meta['pending_local'], $meta['pending_temp']);
 
@@ -275,6 +298,8 @@ final class BackupService
             'size_bytes' => $sizeBytes,
             'error' => $error,
             'meta' => $meta,
+            'sha256' => $sha256,
+            'verified_at' => $verifiedAt,
             'finished_at' => now(),
         ])->save();
 
@@ -348,6 +373,26 @@ final class BackupService
         $size = filesize($absolutePath);
 
         return $size === false ? null : $size;
+    }
+
+    /**
+     * Verify a freshly written dump and return its SHA-256 checksum and verification time.
+     *
+     * @return array{0: string, 1: CarbonInterface}
+     */
+    private function verifyAndHash(string $source): array
+    {
+        $this->dumper->verify($source);
+
+        $verifiedAt = now();
+
+        $sha256 = @hash_file('sha256', $source);
+
+        if ($sha256 === false) {
+            throw new RuntimeException('Gagal menghitung checksum SHA-256 berkas backup.');
+        }
+
+        return [$sha256, $verifiedAt];
     }
 
     private function deleteQuietly(string $disk, string $path): void

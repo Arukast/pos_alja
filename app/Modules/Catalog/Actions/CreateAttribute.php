@@ -7,6 +7,7 @@ namespace App\Modules\Catalog\Actions;
 use App\Models\Attribute;
 use App\Models\AttributeType;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Support\BranchScope;
 use App\Support\CatalogNameConflict;
 use App\Support\SafeBroadcast;
@@ -17,6 +18,8 @@ use Throwable;
 
 final class CreateAttribute
 {
+    public function __construct(private readonly AuditLogger $audit) {}
+
     /**
      * @param  array{
      *     name: string,
@@ -63,17 +66,30 @@ final class CreateAttribute
         }
 
         try {
-            $attribute = DB::transaction(fn (): Attribute => Attribute::create([
-                'name' => $data['name'],
-                'type' => $data['type'],
-                'branch_id' => $branchId,
-                'price' => $data['price'],
-                'cost' => $data['cost'],
-                'material_id' => $data['material_id'] ?? null,
-                'pricing_unit' => ($data['pricing_unit'] ?? null) ?: 'per_pcs',
-                'material_usage_per_unit' => $data['material_usage_per_unit'] ?? null,
-                'is_active' => (bool) ($data['is_active'] ?? true),
-            ]));
+            $attribute = DB::transaction(function () use ($branchId, $data, $actor): Attribute {
+                $attribute = Attribute::create([
+                    'name' => $data['name'],
+                    'type' => $data['type'],
+                    'branch_id' => $branchId,
+                    'price' => $data['price'],
+                    'cost' => $data['cost'],
+                    'material_id' => $data['material_id'] ?? null,
+                    'pricing_unit' => ($data['pricing_unit'] ?? null) ?: 'per_pcs',
+                    'material_usage_per_unit' => $data['material_usage_per_unit'] ?? null,
+                    'is_active' => (bool) ($data['is_active'] ?? true),
+                ]);
+
+                $this->audit->record(
+                    $actor,
+                    AuditLogger::CREATE,
+                    "Membuat atribut: {$attribute->name}",
+                    $attribute,
+                    $attribute->toArray(),
+                    $attribute->branch_id,
+                );
+
+                return $attribute;
+            });
         } catch (Throwable $exception) {
             Log::error('Attribute creation failed.', [
                 'user_id' => $actor->id,

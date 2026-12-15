@@ -683,6 +683,172 @@ describe('ReceiptPage', () => {
         expect(html).not.toContain('Subtotal');
     });
 
+    it('renders the 80mm default receipt settings when custom settings are absent', () => {
+        const html = renderReceipt({
+            branch: { id: 'b-1', name: 'Cabang Utama', address: 'Jl. Mawar 1', phone: '08123456789' },
+        });
+
+        expect(html).toContain('w-[80mm]');
+        expect(html).toContain('text-[11px]');
+        expect(html).toContain('w-[55mm]');
+        expect(html).toContain('@page { size: 80mm auto; margin: 0; }');
+        expect(html).toContain('Syarat &amp; Ketentuan:');
+        expect(html).toContain('6. Wajib tunjukkan nota saat pengambilan.');
+        expect(html).toContain('Terima kasih atas pesanan Anda.');
+        expect(html).not.toContain('data-testid="payment-info"');
+    });
+
+    it('renders 58mm receipt settings with width-specific article and logo classes', () => {
+        const html = renderReceipt({
+            branch: {
+                id: 'b-1',
+                name: 'Cabang Utama',
+                receipt_settings: {
+                    paper_width: '58mm',
+                    header_note: null,
+                    payment_info: null,
+                    terms: ['1. Pesanan ACC & DP tidak dapat dibatalkan.'],
+                    footer: 'Terima kasih atas pesanan Anda.',
+                },
+            },
+        });
+
+        expect(html).toContain('w-[58mm]');
+        expect(html).toContain('text-[10px]');
+        expect(html).toContain('w-[40mm]');
+        expect(html).toContain('@page { size: 58mm auto; margin: 0; }');
+        expect(html).not.toContain('w-[80mm]');
+        expect(html).not.toContain('w-[55mm]');
+    });
+
+    it('renders custom 80mm article and logo classes explicitly', () => {
+        const html = renderReceipt({
+            branch: {
+                id: 'b-1',
+                name: 'Cabang Utama',
+                receipt_settings: {
+                    paper_width: '80mm',
+                    header_note: null,
+                    payment_info: null,
+                    terms: ['1. Pesanan ACC & DP tidak dapat dibatalkan.'],
+                    footer: 'Terima kasih atas pesanan Anda.',
+                },
+            },
+        });
+
+        expect(html).toContain('w-[80mm]');
+        expect(html).toContain('text-[11px]');
+        expect(html).toContain('w-[55mm]');
+        expect(html).toContain('@page { size: 80mm auto; margin: 0; }');
+    });
+
+    it('renders header_note directly beneath the branch phone and omits it when empty', () => {
+        const html = renderReceipt({
+            branch: {
+                id: 'b-1',
+                name: 'Cabang Utama',
+                phone: '08123456789',
+                receipt_settings: {
+                    paper_width: '80mm',
+                    header_note: 'WA CS 0899',
+                    payment_info: null,
+                    terms: ['1. Pesanan ACC & DP tidak dapat dibatalkan.'],
+                    footer: 'Terima kasih atas pesanan Anda.',
+                },
+            },
+        });
+
+        expect(html).toContain('WA CS 0899');
+        expect(html.indexOf('08123456789')).toBeLessThan(html.indexOf('WA CS 0899'));
+        expect(html.indexOf('WA CS 0899')).toBeLessThan(html.indexOf('Invoice:'));
+
+        const absent = renderReceipt({
+            branch: {
+                id: 'b-1',
+                name: 'Cabang Utama',
+                phone: '08123456789',
+                receipt_settings: {
+                    paper_width: '80mm',
+                    header_note: '   ',
+                    payment_info: null,
+                    terms: ['1. Pesanan ACC & DP tidak dapat dibatalkan.'],
+                    footer: 'Terima kasih atas pesanan Anda.',
+                },
+            },
+        });
+        const header = absent.slice(
+            absent.indexOf('08123456789'),
+            absent.indexOf('</header>')
+        );
+
+        expect(header).not.toContain('<p>');
+    });
+
+    it('renders payment_info in a dashed box only for unpaid and down-payment invoices', () => {
+        const branch = {
+            id: 'b-1',
+            name: 'Cabang Utama',
+            receipt_settings: {
+                paper_width: '80mm' as const,
+                header_note: null,
+                payment_info: 'Transfer BCA 123456 a.n. Alja',
+                terms: ['1. Pesanan ACC & DP tidak dapat dibatalkan.'],
+                footer: 'Terima kasih atas pesanan Anda.',
+            },
+        };
+
+        for (const status of [0, 1]) {
+            const html = renderReceipt({ status, branch });
+            const tag = html.match(/<div[^>]*data-testid="payment-info"[^>]*>/)?.[0] ?? '';
+
+            expect(html).toContain('Transfer BCA 123456 a.n. Alja');
+            expect(tag).toContain('border-dashed');
+        }
+
+        for (const status of [2, 3]) {
+            const html = renderReceipt({ status, branch });
+
+            expect(html).not.toContain('Transfer BCA 123456 a.n. Alja');
+            expect(html).not.toContain('data-testid="payment-info"');
+        }
+
+        const empty = renderReceipt({
+            status: 0,
+            branch: {
+                ...branch,
+                receipt_settings: { ...branch.receipt_settings, payment_info: '   ' },
+            },
+        });
+
+        expect(empty).not.toContain('data-testid="payment-info"');
+    });
+
+    it('renders custom terms lines and footer in place of the defaults', () => {
+        const html = renderReceipt({
+            branch: {
+                id: 'b-1',
+                name: 'Cabang Utama',
+                receipt_settings: {
+                    paper_width: '80mm',
+                    header_note: null,
+                    payment_info: null,
+                    terms: ['1. Baris pertama kustom.', 'Baris kedua kustom.'],
+                    footer: 'Sampai jumpa di cabang kami.',
+                },
+            },
+        });
+
+        expect(html).toContain('Syarat &amp; Ketentuan:');
+        expect(html).toContain('<p>1. Baris pertama kustom.</p>');
+        expect(html).toContain('<p>Baris kedua kustom.</p>');
+        expect(html).toContain('Sampai jumpa di cabang kami.');
+        expect(html).not.toContain('6. Wajib tunjukkan nota saat pengambilan.');
+        expect(html).not.toContain('Terima kasih atas pesanan Anda.');
+        expect(html.indexOf('1. Baris pertama kustom.')).toBeLessThan(
+            html.indexOf('Sampai jumpa di cabang kami.')
+        );
+    });
+
     it('breaks payment ties by id for the latest payment', () => {
         const higherId: Payment = {
             ...basePayment,

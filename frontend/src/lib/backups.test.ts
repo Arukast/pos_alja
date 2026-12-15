@@ -7,6 +7,8 @@ import {
     backupStatusLabel,
     backupStatusTone,
     backupTriggerLabel,
+    canDeleteBackup,
+    canPinBackup,
     formatBackupTime,
     formatBytes,
     isBackupStale,
@@ -28,6 +30,8 @@ function backupAt(ageMs: number, overrides: Partial<Backup> = {}): Backup {
         status: 'queued',
         filename: 'backup-2026-11-26.sql.gz',
         size_bytes: null,
+        sha256: null,
+        verified_at: null,
         local_available: false,
         remote_available: false,
         is_pinned: false,
@@ -162,9 +166,115 @@ describe('isBackupStale', () => {
         expect(isBackupStale(backupAt(MANUAL_LOCK_MS, { status: 'running' }), NOW)).toBe(false);
     });
 
+    it('marks a stale queued row as stale and keeps a fresh queued row current', () => {
+        expect(isBackupStale(backupAt(31 * 60_000, { status: 'queued' }), NOW)).toBe(true);
+        expect(isBackupStale(backupAt(MANUAL_LOCK_MS, { status: 'queued' }), NOW)).toBe(false);
+        expect(isBackupStale(backupAt(60_000, { status: 'queued' }), NOW)).toBe(false);
+    });
+
     it('does not mark an inactive row stale', () => {
         expect(isBackupStale(backupAt(31 * 60_000, { status: 'success' }), NOW)).toBe(false);
-        expect(isBackupStale(backupAt(31 * 60_000, { status: 'queued' }), NOW)).toBe(false);
+        expect(isBackupStale(backupAt(31 * 60_000, { status: 'partial' }), NOW)).toBe(false);
+        expect(isBackupStale(backupAt(31 * 60_000, { status: 'failed' }), NOW)).toBe(false);
+    });
+});
+
+describe('canPinBackup', () => {
+    it('allows success or partial backups with any available copy', () => {
+        expect(
+            canPinBackup(backupAt(0, { status: 'success', local_available: true }))
+        ).toBe(true);
+        expect(
+            canPinBackup(backupAt(0, { status: 'partial', remote_available: true }))
+        ).toBe(true);
+    });
+
+    it('rejects failed, active, and unavailable rows', () => {
+        expect(canPinBackup(backupAt(0, { status: 'failed', local_available: true }))).toBe(false);
+        expect(canPinBackup(backupAt(0, { status: 'queued', local_available: true }))).toBe(false);
+        expect(canPinBackup(backupAt(0, { status: 'running', remote_available: true }))).toBe(false);
+        expect(
+            canPinBackup(
+                backupAt(0, {
+                    status: 'success',
+                    local_available: false,
+                    remote_available: false,
+                })
+            )
+        ).toBe(false);
+    });
+
+    it('always allows unpinning an already pinned row even when failed', () => {
+        expect(
+            canPinBackup(
+                backupAt(0, {
+                    status: 'failed',
+                    is_pinned: true,
+                    local_available: false,
+                    remote_available: false,
+                })
+            )
+        ).toBe(true);
+    });
+});
+
+describe('canDeleteBackup', () => {
+    it('allows deleting unpinned inactive rows without any available copy', () => {
+        expect(
+            canDeleteBackup(
+                backupAt(0, {
+                    status: 'failed',
+                    local_available: false,
+                    remote_available: false,
+                })
+            )
+        ).toBe(true);
+        expect(
+            canDeleteBackup(
+                backupAt(0, {
+                    status: 'success',
+                    local_available: false,
+                    remote_available: false,
+                })
+            )
+        ).toBe(true);
+    });
+
+    it('rejects pinned, active, or available rows', () => {
+        expect(
+            canDeleteBackup(
+                backupAt(0, {
+                    status: 'failed',
+                    is_pinned: true,
+                    local_available: false,
+                    remote_available: false,
+                })
+            )
+        ).toBe(false);
+        expect(
+            canDeleteBackup(
+                backupAt(0, {
+                    status: 'queued',
+                    local_available: false,
+                    remote_available: false,
+                })
+            )
+        ).toBe(false);
+        expect(
+            canDeleteBackup(
+                backupAt(0, {
+                    status: 'running',
+                    local_available: false,
+                    remote_available: false,
+                })
+            )
+        ).toBe(false);
+        expect(canDeleteBackup(backupAt(0, { status: 'failed', local_available: true }))).toBe(
+            false
+        );
+        expect(canDeleteBackup(backupAt(0, { status: 'partial', remote_available: true }))).toBe(
+            false
+        );
     });
 });
 

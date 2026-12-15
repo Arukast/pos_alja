@@ -313,7 +313,11 @@ class AuthTest extends TestCase
             ])
             ->assertNoContent();
 
-        $this->assertTrue(Hash::check('new-password', $user->refresh()->password));
+        $fresh = $user->refresh();
+        $this->assertTrue(Hash::check('new-password', $fresh->password));
+        $this->assertSame(2, $fresh->session_version);
+        $this->assertFalse($fresh->must_change_password);
+        $this->assertSame(2, (int) session('auth_session_version'));
     }
 
     public function test_password_routes_are_throttled(): void

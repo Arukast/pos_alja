@@ -6,6 +6,7 @@ import type { Branch, Material, UserRecord } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
 import { ActiveToggleButton } from '../../components/admin/ActiveToggleButton';
 import { CrudPage, type CrudField, type FormValues } from '../../components/admin/CrudPage';
+import { ResetUserPasswordModal } from '../../components/admin/ResetUserPasswordModal';
 import { RoleBadge } from '../../components/RoleBadge';
 import { AttributesPage } from '../catalog/AttributesPage';
 import { CategoriesPage } from '../catalog/CategoriesPage';
@@ -18,14 +19,17 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { useBranches } from '../../hooks/useBranches';
 import { costNote } from '../../lib/costNote';
+import { formatLocalDateTime } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { roleLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
+import { DEFAULT_RECEIPT_SETTINGS, formatTermsText, parseTermsText } from '../../lib/receiptSettings';
 import { quantityWithUnit, unitLabel, unitOptions } from '../../lib/units';
 
 const branchOptions = (branches: Array<{ id: string; name: string; is_active: boolean }>) =>
@@ -49,19 +53,36 @@ const priorityFeeTypeOptions = [
     { value: 'flat', label: 'Nominal (Rp)' },
 ];
 
+const receiptPaperWidthOptions = [
+    { value: '80mm', label: '80mm' },
+    { value: '58mm', label: '58mm' },
+];
+
 const priorityFeeText = (type: 'percent' | 'flat', value: string): string =>
     type === 'flat' ? formatMoney(Number(value)) : `${Number(value)}%`;
 
-const branchPayload = (values: FormValues) => ({
-    ...values,
-    reseller_discount_percent:
-        values.reseller_discount_percent === '' ? 0 : Number(values.reseller_discount_percent),
-    min_dp_percent: values.min_dp_percent === '' ? 70 : Number(values.min_dp_percent),
-    priority_high_fee_value:
-        values.priority_high_fee_value === '' ? 0 : Number(values.priority_high_fee_value),
-    priority_urgent_fee_value:
-        values.priority_urgent_fee_value === '' ? 0 : Number(values.priority_urgent_fee_value),
-});
+const branchPayload = (values: FormValues) => {
+    const receiptTerms = parseTermsText(String(values.receipt_terms ?? ''));
+    const receiptHeaderNote = String(values.receipt_header_note ?? '').trim();
+    const receiptPaymentInfo = String(values.receipt_payment_info ?? '').trim();
+    const receiptFooter = String(values.receipt_footer ?? '').trim();
+
+    return {
+        ...values,
+        reseller_discount_percent:
+            values.reseller_discount_percent === '' ? 0 : Number(values.reseller_discount_percent),
+        min_dp_percent: values.min_dp_percent === '' ? 70 : Number(values.min_dp_percent),
+        priority_high_fee_value:
+            values.priority_high_fee_value === '' ? 0 : Number(values.priority_high_fee_value),
+        priority_urgent_fee_value:
+            values.priority_urgent_fee_value === '' ? 0 : Number(values.priority_urgent_fee_value),
+        receipt_paper_width: values.receipt_paper_width === '58mm' ? '58mm' : '80mm',
+        receipt_header_note: receiptHeaderNote === '' ? null : receiptHeaderNote,
+        receipt_payment_info: receiptPaymentInfo === '' ? null : receiptPaymentInfo,
+        receipt_terms: receiptTerms.length > 0 ? receiptTerms : null,
+        receipt_footer: receiptFooter === '' ? null : receiptFooter,
+    };
+};
 
 export function MaterialBranchPriceModal({
     material,
@@ -276,9 +297,13 @@ export function OwnerUsersPage() {
     const [searchInput, setSearchInput] = useState('');
     const [search, setSearch] = useState('');
     const [role, setRole] = useState('');
+    const [branch, setBranch] = useState('all');
+    const [status, setStatus] = useState('');
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
         null
     );
+    const [resetTarget, setResetTarget] = useState<UserRecord | null>(null);
+    const [revokeTarget, setRevokeTarget] = useState<UserRecord | null>(null);
 
     useEffect(() => {
         const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
@@ -297,6 +322,20 @@ export function OwnerUsersPage() {
             });
         },
         onError: (error) => setNotice({ message: errorMessage(error), tone: 'error' }),
+    });
+
+    const revokeSessions = useMutation({
+        mutationFn: (id: string) => api.admin.revokeUserSessions(id),
+        onSuccess: (response) => {
+            void queryClient.invalidateQueries({ queryKey: ['owner', 'users'] });
+            void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            setRevokeTarget(null);
+            setNotice({ message: response.message, tone: 'success' });
+        },
+        onError: (error) => {
+            setRevokeTarget(null);
+            setNotice({ message: errorMessage(error), tone: 'error' });
+        },
     });
 
     const fields: Array<CrudField<UserRecord>> = [
@@ -331,41 +370,66 @@ export function OwnerUsersPage() {
     return (
         <>
             <CrudPage
-                pageResetKey={`${search}:${role}`}
+                pageResetKey={`${search}:${role}:${branch}:${status}`}
                 eyebrow="Pemilik"
                 title="Manajemen Pengguna"
                 description="Akun staf, peran, dan penugasan cabang untuk semua cabang."
-                queryKey={['owner', 'users', search, role]}
+                queryKey={['owner', 'users', search, role, branch, status]}
                 queryFn={({ page, sort, direction }) =>
-                    api.users({ page, search, role, sort, direction })
+                    api.users({
+                        page,
+                        search,
+                        role,
+                        branch_id: branch,
+                        is_active: status === '' ? undefined : status,
+                        sort,
+                        direction,
+                    })
                 }
                 summary={
                     <Card>
                         <CardBody>
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                                <div className="w-full sm:max-w-xs">
-                                    <Input
-                                        label="Cari pengguna"
-                                        type="search"
-                                        placeholder="Nama atau nama pengguna"
-                                        value={searchInput}
-                                        onChange={(event) => setSearchInput(event.target.value)}
-                                    />
-                                </div>
-                                <div className="w-full sm:w-48">
-                                    <Select
-                                        label="Peran"
-                                        value={role}
-                                        onChange={(event) => setRole(event.target.value)}
-                                    >
-                                        <option value="">Semua peran</option>
-                                        {roleOptions.map((option) => (
-                                            <option key={option.value} value={option.value}>
-                                                {option.label}
-                                            </option>
-                                        ))}
-                                    </Select>
-                                </div>
+                            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                <Input
+                                    label="Cari pengguna"
+                                    type="search"
+                                    placeholder="Nama, username, email, telepon"
+                                    value={searchInput}
+                                    onChange={(event) => setSearchInput(event.target.value)}
+                                />
+                                <Select
+                                    label="Peran"
+                                    value={role}
+                                    onChange={(event) => setRole(event.target.value)}
+                                >
+                                    <option value="">Semua peran</option>
+                                    {roleOptions.map((option) => (
+                                        <option key={option.value} value={option.value}>
+                                            {option.label}
+                                        </option>
+                                    ))}
+                                </Select>
+                                <Select
+                                    label="Cabang"
+                                    value={branch}
+                                    onChange={(event) => setBranch(event.target.value)}
+                                >
+                                    <option value="all">Semua cabang</option>
+                                    {(branches.data?.data ?? []).map((item) => (
+                                        <option key={item.id} value={item.id}>
+                                            {item.name}
+                                        </option>
+                                    ))}
+                                </Select>
+                                <Select
+                                    label="Status"
+                                    value={status}
+                                    onChange={(event) => setStatus(event.target.value)}
+                                >
+                                    <option value="">Semua</option>
+                                    <option value="1">Aktif</option>
+                                    <option value="0">Nonaktif</option>
+                                </Select>
                             </div>
                         </CardBody>
                     </Card>
@@ -406,6 +470,11 @@ export function OwnerUsersPage() {
                         cell: (user) => <RoleBadge role={user.role} />,
                     },
                     {
+                        header: 'Telepon',
+                        className: 'hidden lg:table-cell',
+                        cell: (user) => user.phone ?? '-',
+                    },
+                    {
                         header: 'Status',
                         sortKey: 'is_active',
                         cell: (user) => (
@@ -427,6 +496,15 @@ export function OwnerUsersPage() {
                             </span>
                         ),
                     },
+                    {
+                        header: 'Login Terakhir',
+                        sortKey: 'last_login_at',
+                        className: 'hidden xl:table-cell',
+                        cell: (user) =>
+                            user.last_login_at
+                                ? formatLocalDateTime(user.last_login_at)
+                                : 'Belum pernah',
+                    },
                 ]}
                 fields={fields}
                 rowLabel={(user) => user.name}
@@ -435,20 +513,70 @@ export function OwnerUsersPage() {
                 canEditRow={(user) => user.id !== authUser?.id}
                 rowActions={(user) =>
                     user.id === authUser?.id ? null : (
-                        <ActiveToggleButton
-                            active={user.is_active}
-                            pending={toggleStatus.isPending && toggleStatus.variables === user.id}
-                            confirmTitle={`Nonaktifkan ${user.name}?`}
-                            confirmDescription="Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali."
-                            ariaLabel={`${user.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${user.name}`}
-                            onClick={() => toggleStatus.mutate(user.id)}
-                        />
+                        <>
+                            <ActiveToggleButton
+                                active={user.is_active}
+                                pending={
+                                    toggleStatus.isPending && toggleStatus.variables === user.id
+                                }
+                                confirmTitle={`Nonaktifkan ${user.name}?`}
+                                confirmDescription="Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali."
+                                ariaLabel={`${user.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${user.name}`}
+                                onClick={() => toggleStatus.mutate(user.id)}
+                            />
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                aria-label={`Reset sandi ${user.name}`}
+                                onClick={() => {
+                                    setNotice(null);
+                                    setResetTarget(user);
+                                }}
+                            >
+                                Reset Sandi
+                            </Button>
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                aria-label={`Keluar paksa ${user.name}`}
+                                onClick={() => {
+                                    setNotice(null);
+                                    setRevokeTarget(user);
+                                }}
+                            >
+                                Keluar Paksa
+                            </Button>
+                        </>
                     )
                 }
                 createLabel="Tambah pengguna"
                 notice={notice}
                 onNoticeChange={setNotice}
             />
+            {resetTarget ? (
+                <ResetUserPasswordModal
+                    user={resetTarget}
+                    open
+                    onClose={() => setResetTarget(null)}
+                    onSuccess={(message) => {
+                        void queryClient.invalidateQueries({ queryKey: ['owner', 'users'] });
+                        void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+                        setResetTarget(null);
+                        setNotice({ message, tone: 'success' });
+                    }}
+                />
+            ) : null}
+            {revokeTarget ? (
+                <ConfirmDialog
+                    open
+                    onClose={() => setRevokeTarget(null)}
+                    onConfirm={() => revokeSessions.mutate(revokeTarget.id)}
+                    title={`Keluarkan paksa ${revokeTarget.name}?`}
+                    description="Pengguna akan dikeluarkan dari semua perangkat dan harus masuk kembali."
+                    confirmLabel="Keluar Paksa"
+                    loading={revokeSessions.isPending}
+                />
+            ) : null}
         </>
     );
 }
@@ -458,6 +586,14 @@ export function BranchesPage() {
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
         null
     );
+    const [searchInput, setSearchInput] = useState('');
+    const [search, setSearch] = useState('');
+
+    useEffect(() => {
+        const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
+
+        return () => window.clearTimeout(timer);
+    }, [searchInput]);
 
     const toggleBranch = useMutation({
         mutationFn: (id: string) => api.admin.toggleBranch(id),
@@ -539,6 +675,54 @@ export function BranchesPage() {
             step: '0.01',
             getValue: (branch) => branch.priority_urgent_fee_value,
         },
+        {
+            key: 'receipt_paper_width',
+            label: 'Lebar Kertas Nota',
+            type: 'select',
+            options: receiptPaperWidthOptions,
+            defaultValue: '80mm',
+            section: 'Pengaturan Nota',
+            getValue: (branch) => branch.receipt_settings?.paper_width ?? '80mm',
+        },
+        {
+            key: 'receipt_header_note',
+            label: 'Catatan Header',
+            type: 'text',
+            section: 'Pengaturan Nota',
+            placeholder: 'Contoh: WA CS 0812-3456-7890 / jam operasional',
+            getValue: (branch) => branch.receipt_settings?.header_note ?? '',
+        },
+        {
+            key: 'receipt_payment_info',
+            label: 'Informasi Pembayaran',
+            type: 'textarea',
+            section: 'Pengaturan Nota',
+            placeholder: 'Contoh: Transfer BCA 123456789 a.n. Alja Digital Printing',
+            getValue: (branch) => branch.receipt_settings?.payment_info ?? '',
+        },
+        {
+            key: 'receipt_terms',
+            label: 'Syarat & Ketentuan',
+            type: 'textarea',
+            section: 'Pengaturan Nota',
+            placeholder: formatTermsText(DEFAULT_RECEIPT_SETTINGS.terms),
+            hint: 'Satu baris per syarat. Kosongkan untuk memakai teks bawaan.',
+            getValue: (branch) =>
+                branch.receipt_settings?.has_custom_terms
+                    ? formatTermsText(branch.receipt_settings.terms)
+                    : '',
+        },
+        {
+            key: 'receipt_footer',
+            label: 'Footer Nota',
+            type: 'text',
+            section: 'Pengaturan Nota',
+            placeholder: DEFAULT_RECEIPT_SETTINGS.footer,
+            getValue: (branch) =>
+                branch.receipt_settings?.has_custom_footer
+                    ? branch.receipt_settings.footer
+                    : '',
+        },
     ];
 
     return (
@@ -547,8 +731,24 @@ export function BranchesPage() {
                 eyebrow="Administrasi"
                 title="Manajemen Cabang"
                 description="Data cabang, detail kontak, diskon reseller, dan status aktif."
-                queryKey={['owner', 'branches']}
-                queryFn={({ page, sort, direction }) => api.branches({ page, sort, direction })}
+                pageResetKey={search}
+                queryKey={['owner', 'branches', search]}
+                queryFn={({ page, sort, direction }) =>
+                    api.branches({ search, page, sort, direction })
+                }
+                summary={
+                    <Card>
+                        <CardBody>
+                            <Input
+                                label="Cari cabang"
+                                type="search"
+                                placeholder="Nama atau kode cabang"
+                                value={searchInput}
+                                onChange={(event) => setSearchInput(event.target.value)}
+                            />
+                        </CardBody>
+                    </Card>
+                }
                 columns={[
                     {
                         header: 'Nama',
@@ -560,10 +760,20 @@ export function BranchesPage() {
                     { header: 'Kode', sortKey: 'code', className: 'hidden md:table-cell', cell: (branch) => branch.code ?? '-' },
                     { header: 'Telepon', sortKey: 'phone', className: 'hidden md:table-cell', cell: (branch) => branch.phone ?? '-' },
                     {
+                        header: 'Alamat',
+                        className: 'hidden xl:table-cell',
+                        cell: (branch) => branch.address ?? '-',
+                    },
+                    {
                         header: 'Diskon Reseller',
                         sortKey: 'reseller_discount_percent',
                         className: 'hidden text-right tabular-nums whitespace-nowrap md:table-cell',
                         cell: (branch) => `${Number(branch.reseller_discount_percent)}%`,
+                    },
+                    {
+                        header: 'Minimal DP',
+                        className: 'hidden md:table-cell',
+                        cell: (branch) => `${Number(branch.min_dp_percent)}%`,
                     },
                     {
                         header: 'Biaya Prioritas',

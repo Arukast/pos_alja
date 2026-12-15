@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
@@ -19,7 +20,10 @@ const envelope: Paginated<Row> = {
     meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
 };
 
-function renderTable(initialSort?: TableSort): { html: string; queryClient: QueryClient } {
+function renderTable(
+    initialSort?: TableSort,
+    cardActions?: ReactNode
+): { html: string; queryClient: QueryClient } {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     queryClient.setQueryData(
         ['unit', 'list', initialSort?.sort ?? '', initialSort?.direction ?? '', 1],
@@ -34,6 +38,7 @@ function renderTable(initialSort?: TableSort): { html: string; queryClient: Quer
                     queryKey={['unit', 'list']}
                     queryFn={async () => envelope}
                     columns={columns}
+                    cardActions={cardActions}
                     initialSort={initialSort}
                 />
             </AuthProvider>
@@ -56,5 +61,18 @@ describe('ResourceTable initialSort', () => {
 
         expect(queryClient.getQueryData(['unit', 'list', '', '', 1])).toEqual(envelope);
         expect(html).not.toContain('aria-sort="descending"');
+    });
+});
+
+describe('ResourceTable cardActions layout', () => {
+    it('stacks card actions below the heading on small screens and keeps them side by side from sm up', () => {
+        const { html } = renderTable(undefined, <button type="button">Filter</button>);
+
+        expect(html).toMatch(
+            /<header[^>]*class="[^"]*flex-col[^"]*sm:flex-row[^"]*"/
+        );
+        expect(html).toMatch(
+            /<div[^>]*class="[^"]*w-full[^"]*min-w-0[^"]*sm:ml-auto[^"]*sm:w-auto[^"]*"/
+        );
     });
 });

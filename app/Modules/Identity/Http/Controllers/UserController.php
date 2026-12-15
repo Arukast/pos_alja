@@ -6,6 +6,8 @@ namespace App\Modules\Identity\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Modules\Identity\Http\Requests\ListUsersRequest;
+use App\Modules\Identity\Http\Requests\ResetUserPasswordRequest;
 use App\Modules\Identity\Http\Requests\StoreUserRequest;
 use App\Modules\Identity\Http\Requests\UpdateUserRequest;
 use App\Modules\Identity\Http\Resources\UserResource;
@@ -13,14 +15,13 @@ use App\Services\UserService;
 use App\Support\Sorting;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 
 final class UserController extends Controller
 {
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(ListUsersRequest $request): AnonymousResourceCollection
     {
         $actor = $request->user();
 
@@ -28,46 +29,74 @@ final class UserController extends Controller
             abort(401);
         }
 
-        Gate::authorize('viewAny', User::class);
-
         $search = trim($request->string('search')->toString());
+        $role = $request->filled('role') ? $request->string('role')->toString() : null;
+        $branchId = $request->filled('branch_id') ? $request->string('branch_id')->toString() : null;
+        $hasIsActive = $request->filled('is_active');
+        $isActive = $request->boolean('is_active');
+        $perPage = (int) ($request->validated('per_page') ?? 20);
+        $includeDeleted = $request->boolean('include_deleted') && $actor->role === 'owner';
 
         $sort = Sorting::resolve(
             $request->only(['sort', 'direction']),
             $actor->role,
-            ['name', 'username', 'email', 'role', 'is_active', 'branch_id', 'created_at']
+            [
+                'name',
+                'username',
+                'email',
+                'role',
+                'is_active',
+                'branch_id',
+                'branch_name',
+                'last_login_at',
+                'created_at',
+            ]
         );
-
-        $includeDeleted = $request->boolean('include_deleted') && $actor->role === 'owner';
 
         $query = User::query()
             ->with('branch')
             ->when($actor->role === 'manager', function (Builder $query) use ($actor): void {
-                $query->where('branch_id', $actor->branch_id)
-                    ->whereIn('role', ['cashier', 'designer', 'production']);
+                $query->where('users.branch_id', $actor->branch_id)
+                    ->whereIn('users.role', ['cashier', 'designer', 'production']);
             })
+            ->when(
+                $actor->role === 'owner' && $branchId !== null && $branchId !== '' && $branchId !== 'all',
+                fn (Builder $query) => $query->where('users.branch_id', $branchId)
+            )
             ->when(
                 $includeDeleted,
                 fn (Builder $query) => $query->withTrashed()
             )
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $query) use ($search): void {
-                    $query->whereLike('name', "%{$search}%", false)
-                        ->orWhereLike('username', "%{$search}%", false);
+                    $query->whereLike('users.name', "%{$search}%", false)
+                        ->orWhereLike('users.username', "%{$search}%", false)
+                        ->orWhereLike('users.email', "%{$search}%", false)
+                        ->orWhereLike('users.phone', "%{$search}%", false);
                 });
             })
             ->when(
-                $request->filled('role'),
-                fn (Builder $query) => $query->where('role', $request->string('role')->toString())
+                $role !== null && $role !== '',
+                fn (Builder $query) => $query->where('users.role', $role)
+            )
+            ->when(
+                $hasIsActive,
+                fn (Builder $query) => $query->where('users.is_active', $isActive)
             );
 
-        if ($sort === null) {
-            $query->orderBy('name');
+        if ($sort !== null && in_array($sort['column'], ['branch_id', 'branch_name'], true)) {
+            $query->leftJoin('branches', 'branches.id', '=', 'users.branch_id')
+                ->select('users.*')
+                ->orderByRaw('CASE WHEN branches.name IS NULL THEN 1 ELSE 0 END ASC')
+                ->orderBy('branches.name', $sort['direction'])
+                ->orderBy('users.id', $sort['direction']);
+        } elseif ($sort === null) {
+            $query->orderBy('users.name');
         } else {
             Sorting::apply($query, $sort);
         }
 
-        return UserResource::collection($query->paginate(20)->withQueryString());
+        return UserResource::collection($query->paginate($perPage)->withQueryString());
     }
 
     public function show(User $user): JsonResponse
@@ -111,6 +140,46 @@ final class UserController extends Controller
 
         return response()->json([
             'user' => new UserResource($updated->loadMissing('branch')),
+        ]);
+    }
+
+    public function resetPassword(
+        ResetUserPasswordRequest $request,
+        User $user,
+        UserService $service
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $updated = $service->resetPassword(
+            $user,
+            (string) $request->validated('password'),
+            $actor
+        );
+
+        return response()->json([
+            'message' => 'Kata sandi pengguna berhasil direset.',
+            'user' => new UserResource($updated->loadMissing('branch')),
+        ]);
+    }
+
+    public function revokeSessions(User $user, UserService $service): JsonResponse
+    {
+        Gate::authorize('revokeSessions', $user);
+
+        $actor = request()->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $service->revokeSessions($user, $actor);
+
+        return response()->json([
+            'message' => 'Semua sesi pengguna telah diakhiri.',
         ]);
     }
 

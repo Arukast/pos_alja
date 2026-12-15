@@ -54,4 +54,22 @@ final class PgDumpDatabaseDumper implements DatabaseDumper
             ));
         }
     }
+
+    public function verify(string $absolutePath): void
+    {
+        if (! config('backup.verify_dump', true)) {
+            return;
+        }
+
+        $result = Process::timeout((int) config('backup.timeout'))
+            ->run([
+                (string) config('backup.pg_restore_binary', 'pg_restore'),
+                '--list',
+                $absolutePath,
+            ]);
+
+        if ($result->failed()) {
+            throw new RuntimeException('Verifikasi berkas backup gagal.');
+        }
+    }
 }

@@ -85,6 +85,64 @@ class PgDumpDatabaseDumperTest extends TestCase
         Process::assertNothingRan();
     }
 
+    public function test_verify_runs_pg_restore_list_without_password_environment(): void
+    {
+        $this->usePostgresConnection();
+        config(['backup.timeout' => 300]);
+        Process::fake();
+
+        (new PgDumpDatabaseDumper)->verify('/srv/backups/pos_alja.dump');
+
+        Process::assertRan(function (PendingProcess $process, ProcessResult $result): bool {
+            $this->assertSame(
+                ['pg_restore', '--list', '/srv/backups/pos_alja.dump'],
+                $process->command,
+            );
+            $this->assertSame([], $process->environment);
+            $this->assertSame(300, $process->timeout);
+            $this->assertStringNotContainsString('p@ss-secret', $result->command());
+
+            return true;
+        });
+    }
+
+    public function test_verify_uses_the_configured_pg_restore_binary(): void
+    {
+        config(['backup.pg_restore_binary' => '/usr/local/bin/pg_restore']);
+        Process::fake();
+
+        (new PgDumpDatabaseDumper)->verify('/srv/backups/pos_alja.dump');
+
+        Process::assertRan(function (PendingProcess $process): bool {
+            $this->assertSame(
+                ['/usr/local/bin/pg_restore', '--list', '/srv/backups/pos_alja.dump'],
+                $process->command,
+            );
+
+            return true;
+        });
+    }
+
+    public function test_verify_non_zero_exit_throws_the_exact_failure_message(): void
+    {
+        Process::fake(['*' => Process::result(errorOutput: 'boom', exitCode: 1)]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Verifikasi berkas backup gagal.');
+
+        (new PgDumpDatabaseDumper)->verify('/srv/backups/pos_alja.dump');
+    }
+
+    public function test_verify_is_skipped_when_dump_verification_is_disabled(): void
+    {
+        config(['backup.verify_dump' => false]);
+        Process::fake();
+
+        (new PgDumpDatabaseDumper)->verify('/srv/backups/pos_alja.dump');
+
+        Process::assertNothingRan();
+    }
+
     public function test_database_dumper_interface_is_bound_to_pg_dump_implementation(): void
     {
         $this->assertInstanceOf(PgDumpDatabaseDumper::class, $this->app->make(DatabaseDumper::class));

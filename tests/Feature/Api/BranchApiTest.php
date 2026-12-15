@@ -71,6 +71,8 @@ class BranchApiTest extends TestCase
             $data = (new BranchResource($branch))->resolve($request);
 
             if ($role === 'production') {
+                $this->assertArrayNotHasKey('settings', $data);
+                $this->assertArrayNotHasKey('receipt_settings', $data);
                 $this->assertArrayNotHasKey('reseller_discount_percent', $data);
                 $this->assertArrayNotHasKey('min_dp_percent', $data);
                 $this->assertArrayNotHasKey('priority_high_fee_type', $data);
@@ -78,6 +80,8 @@ class BranchApiTest extends TestCase
                 $this->assertArrayNotHasKey('priority_urgent_fee_type', $data);
                 $this->assertArrayNotHasKey('priority_urgent_fee_value', $data);
             } else {
+                $this->assertArrayHasKey('settings', $data);
+                $this->assertArrayHasKey('receipt_settings', $data);
                 $this->assertSame('12.50', $data['reseller_discount_percent']);
                 $this->assertSame('70.00', $data['min_dp_percent']);
                 $this->assertSame('flat', $data['priority_high_fee_type']);
@@ -105,6 +109,25 @@ class BranchApiTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.code', 'MAIN');
+    }
+
+    public function test_branch_search_is_case_insensitive_for_name_and_code(): void
+    {
+        $owner = $this->user('owner', null);
+        $this->branch('Cabang Utama', 'JKT-01');
+        $this->branch('Cabang Kedua', 'BDG-02');
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/branches?search=cabang utama')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.name', 'Cabang Utama');
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/branches?search=jkt')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.code', 'JKT-01');
     }
 
     public function test_include_deleted_includes_soft_deleted_branches(): void

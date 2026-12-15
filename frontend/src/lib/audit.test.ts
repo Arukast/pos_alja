@@ -7,8 +7,8 @@ describe('auditPayloadView', () => {
         expect(auditPayloadView({ after: { name: 'Kertas', nested: { gramasi: 80 } } })).toEqual({
             kind: 'comparison',
             rows: [
-                { key: 'name', before: '-', after: 'Kertas' },
-                { key: 'nested', before: '-', after: '{"gramasi":80}' },
+                { key: 'name', before: '-', after: 'Kertas', changed: true },
+                { key: 'nested', before: '-', after: '{"gramasi":80}', changed: true },
             ],
         });
     });
@@ -17,8 +17,8 @@ describe('auditPayloadView', () => {
         expect(auditPayloadView({ before: { name: 'Kertas', tags: ['a'] }, after: null })).toEqual({
             kind: 'comparison',
             rows: [
-                { key: 'name', before: 'Kertas', after: '-' },
-                { key: 'tags', before: '["a"]', after: '-' },
+                { key: 'name', before: 'Kertas', after: '-', changed: true },
+                { key: 'tags', before: '["a"]', after: '-', changed: true },
             ],
         });
     });
@@ -32,11 +32,48 @@ describe('auditPayloadView', () => {
         ).toEqual({
             kind: 'comparison',
             rows: [
-                { key: 'name', before: 'Lama', after: 'Baru' },
-                { key: 'quantity', before: '2', after: '-' },
-                { key: 'deleted', before: 'false', after: '-' },
-                { key: 'nested', before: '-', after: '{"unit":"rim"}' },
+                { key: 'name', before: 'Lama', after: 'Baru', changed: true },
+                { key: 'quantity', before: '2', after: '-', changed: true },
+                { key: 'deleted', before: 'false', after: '-', changed: true },
+                { key: 'nested', before: '-', after: '{"unit":"rim"}', changed: true },
             ],
+        });
+    });
+
+    it('marks rows changed only when the displayed before and after values differ', () => {
+        expect(
+            auditPayloadView({
+                before: { name: 'Lama', quantity: 2, same: true },
+                after: { name: 'Baru', quantity: 2, same: true },
+            })
+        ).toEqual({
+            kind: 'comparison',
+            rows: [
+                { key: 'name', before: 'Lama', after: 'Baru', changed: true },
+                { key: 'quantity', before: '2', after: '2', changed: false },
+                { key: 'same', before: 'true', after: 'true', changed: false },
+            ],
+        });
+    });
+
+    it('recognizes before/after objects even when sibling metadata keys exist', () => {
+        expect(
+            auditPayloadView({
+                before: { min_stock: '5.00' },
+                after: { min_stock: '10.00' },
+                branch_id: 'b1',
+                password_changed: true,
+            })
+        ).toEqual({
+            kind: 'comparison',
+            rows: [{ key: 'min_stock', before: '5.00', after: '10.00', changed: true }],
+        });
+    });
+
+    it('ignores metadata keys next to before/after objects', () => {
+        expect(auditPayloadView({ before: { a: 1 }, reason: 'koreksi' })).toEqual({
+            kind: 'comparison',
+            rows: [{ key: 'a', before: '1', after: '-', changed: true }],
         });
     });
 
@@ -54,18 +91,9 @@ describe('auditPayloadView', () => {
         });
     });
 
-    it('falls back to key/value rows when before/after are mixed with other keys', () => {
-        expect(auditPayloadView({ before: { a: 1 }, reason: 'koreksi' })).toEqual({
-            kind: 'fields',
-            rows: [
-                { key: 'before', value: '{"a":1}' },
-                { key: 'reason', value: 'koreksi' },
-            ],
-        });
-    });
-
-    it('returns empty for null and empty payloads', () => {
+    it('returns empty for null, undefined, and empty payloads', () => {
         expect(auditPayloadView(null)).toEqual({ kind: 'empty' });
+        expect(auditPayloadView(undefined)).toEqual({ kind: 'empty' });
         expect(auditPayloadView({})).toEqual({ kind: 'empty' });
     });
 });
