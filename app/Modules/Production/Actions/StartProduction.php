@@ -28,7 +28,7 @@ final class StartProduction
     {
         $updated = DB::transaction(function () use ($order, $operator): Order {
             $locked = Order::query()
-                ->with(['invoice', 'material', 'product'])
+                ->with(['invoice', 'material', 'product.bomItems', 'product.compatibleAttributes', 'variant'])
                 ->whereKey($order->id)
                 ->lockForUpdate()
                 ->firstOrFail();

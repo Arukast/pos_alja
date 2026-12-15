@@ -48,13 +48,13 @@ final class QuoteRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'product_id' => ['required', 'uuid', 'exists:products,id'],
-            'material_id' => ['nullable', 'uuid', 'exists:materials,id'],
-            'variant_id' => ['nullable', 'uuid', 'exists:product_variants,id'],
+            'product_id' => ['bail', 'required', 'uuid', 'exists:products,id'],
+            'material_id' => ['bail', 'nullable', 'uuid', 'exists:materials,id'],
+            'variant_id' => ['bail', 'nullable', 'uuid', 'exists:product_variants,id'],
             'sides' => ['sometimes', 'nullable', 'integer', 'in:1,2'],
             'page_count' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'selected_attributes' => ['nullable', 'array'],
-            'selected_attributes.*' => ['uuid', 'exists:attributes,id'],
+            'selected_attributes.*' => ['bail', 'uuid', 'exists:attributes,id'],
             'attribute_quantities' => ['nullable', 'array'],
             'attribute_quantities.*' => ['integer:strict', 'min:1', 'max:1000'],
             'quantity' => ['required', 'numeric', 'gt:0', 'max:100000'],
@@ -100,7 +100,7 @@ final class QuoteRequest extends FormRequest
         $validator->after(function (Validator $validator): void {
             $productId = $this->input('product_id');
 
-            if (! is_string($productId)) {
+            if (! is_string($productId) || ! Str::isUuid($productId)) {
                 return;
             }
 
@@ -125,7 +125,7 @@ final class QuoteRequest extends FormRequest
         $validator->after(function (Validator $validator): void {
             $productId = $this->input('product_id');
 
-            if (! is_string($productId)) {
+            if (! is_string($productId) || ! Str::isUuid($productId)) {
                 return;
             }
 
@@ -157,7 +157,7 @@ final class QuoteRequest extends FormRequest
             }
 
             $ids = array_values(array_filter(array_map(
-                static fn (mixed $id): ?string => is_string($id) && $id !== '' ? strtolower($id) : null,
+                static fn (mixed $id): ?string => is_string($id) && Str::isUuid($id) ? strtolower($id) : null,
                 $selected
             )));
 
