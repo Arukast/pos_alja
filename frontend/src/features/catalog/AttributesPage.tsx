@@ -16,6 +16,7 @@ import type { ResourceColumn } from '../../components/ResourceTable';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody } from '../../components/ui/Card';
+import { Checkbox } from '../../components/ui/Checkbox';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
@@ -281,23 +282,47 @@ export function CopyAttributeModal({
 }) {
     const branches = useBranches();
     const queryClient = useQueryClient();
-    const [branchId, setBranchId] = useState('');
+    const [selectedBranchIds, setSelectedBranchIds] = useState<string[]>([]);
     const copy = useMutation({
-        mutationFn: (targetBranchId: string) =>
-            api.copyAttribute(attribute.id, { branch_id: targetBranchId }),
+        mutationFn: (payload: { branch_ids: string[] }) =>
+            api.copyAttributeMulti(attribute.id, payload),
         onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: ['attributes'] });
-            void queryClient.invalidateQueries({ queryKey: ['attribute-types', 'product-options'] });
-            void queryClient.invalidateQueries({ queryKey: ['quote-options'] });
-            void queryClient.invalidateQueries({ queryKey: [queryKeyPrefix, 'attributes'] });
+            const otherQueryKeyPrefix = queryKeyPrefix === 'owner' ? 'manager' : 'owner';
+            const invalidationKeys: Array<readonly unknown[]> = [
+                ['attributes'],
+                [queryKeyPrefix, 'attributes'],
+                [otherQueryKeyPrefix, 'attributes'],
+                ['attributes', 'product-options'],
+                ['attribute-types'],
+                ['attribute-types', 'product-options'],
+                ['products'],
+                ['quote-options'],
+            ];
+
+            for (const queryKey of invalidationKeys) {
+                void queryClient.invalidateQueries({ queryKey });
+            }
+
             onNotice({ message: 'Atribut disalin.', tone: 'success' });
             onClose();
         },
         onError: (error) => onNotice({ message: errorMessage(error), tone: 'error' }),
     });
     const branchOptions = (branches.data?.data ?? [])
-        .filter((branch) => branch.id !== attribute.branch_id)
-        .map((branch) => ({ value: branch.id, label: branch.name }));
+        .filter((branch) => branch.is_active !== false && branch.id !== attribute.branch_id)
+        .map((branch) => ({ id: branch.id, name: branch.name }));
+    const selectedPayloadBranchIds = branchOptions
+        .map((branch) => branch.id)
+        .filter((branchId) => selectedBranchIds.includes(branchId));
+    const toggleBranch = (branchId: string, checked: boolean) => {
+        setSelectedBranchIds((current) =>
+            checked
+                ? current.includes(branchId)
+                    ? current
+                    : [...current, branchId]
+                : current.filter((id) => id !== branchId)
+        );
+    };
 
     return (
         <Modal
@@ -308,7 +333,7 @@ export function CopyAttributeModal({
                 }
             }}
             title={`Salin ${attribute.name}`}
-            description="Pilih cabang tujuan atribut."
+            description="Pilih satu atau beberapa cabang tujuan atribut."
             footer={
                 <>
                     <Button variant="secondary" disabled={copy.isPending} onClick={onClose}>
@@ -316,8 +341,10 @@ export function CopyAttributeModal({
                     </Button>
                     <Button
                         loading={copy.isPending}
-                        disabled={!branchId}
-                        onClick={() => copy.mutate(branchId)}
+                        disabled={selectedPayloadBranchIds.length === 0}
+                        onClick={() =>
+                            copy.mutate({ branch_ids: selectedPayloadBranchIds })
+                        }
                     >
                         Salin atribut
                     </Button>
@@ -325,18 +352,29 @@ export function CopyAttributeModal({
             }
         >
             <div className="space-y-4">
-                <Select
-                    label="Cabang"
-                    value={branchId}
-                    onChange={(event) => setBranchId(event.target.value)}
-                >
-                    <option value="">Pilih cabang</option>
-                    {branchOptions.map((option) => (
-                        <option key={option.value} value={option.value}>
-                            {option.label}
-                        </option>
-                    ))}
-                </Select>
+                <fieldset className="space-y-2">
+                    <legend className="text-light-muted block text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                        Cabang tujuan
+                    </legend>
+                    {branchOptions.length === 0 ? (
+                        <p className="text-light-muted text-sm dark:text-gray-400">
+                            Tidak ada cabang aktif lain.
+                        </p>
+                    ) : (
+                        <div className="grid gap-1 sm:grid-cols-2">
+                            {branchOptions.map((branch) => (
+                                <Checkbox
+                                    key={branch.id}
+                                    label={branch.name}
+                                    checked={selectedPayloadBranchIds.includes(branch.id)}
+                                    onChange={(event) =>
+                                        toggleBranch(branch.id, event.target.checked)
+                                    }
+                                />
+                            ))}
+                        </div>
+                    )}
+                </fieldset>
             </div>
         </Modal>
     );

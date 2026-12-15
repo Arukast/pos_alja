@@ -1113,6 +1113,16 @@ describe('products page', () => {
         expect(api.simulateProduct).not.toHaveBeenCalled();
     });
 
+    it('test_owner_product_rows_offer_copy_action_and_manager_rows_do_not', () => {
+        renderProductsPage('owner');
+        const ownerActions = crudProps.rowActions as (row: Product) => ReactNode;
+        expect(findButton(ownerActions(productRow), 'Salin')).not.toBeNull();
+
+        renderProductsPage('manager');
+        const managerActions = crudProps.rowActions as (row: Product) => ReactNode;
+        expect(findButton(managerActions(productRow), 'Salin')).toBeNull();
+    });
+
     it.each(['designer', 'cashier', 'production'])(
         'test_simulator_actions_are_hidden_for_%s_role',
         (role) => {

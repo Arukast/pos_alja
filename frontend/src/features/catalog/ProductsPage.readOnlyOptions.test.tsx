@@ -7,8 +7,12 @@ import type { Attribute, AttributeType, Material, Product } from '../../api/type
 import { CopyProductModal } from './ProductsPage';
 
 type CopyMutation = {
-    mutationFn: (branchId: string) => Promise<unknown>;
-    onSuccess: () => void;
+    mutationFn: (payload: {
+        branch_ids: string[];
+        auto_copy_attributes?: boolean;
+        on_duplicate?: 'fail' | 'skip';
+    }) => Promise<unknown>;
+    onSuccess: (result: unknown) => void;
     onError: (error: unknown) => void;
 };
 
@@ -287,7 +291,7 @@ describe('read-only product modal compatibility options', () => {
         expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ branch_id: 'b2' }));
     });
 
-    it('copy modal posts the chosen branch and invalidates product queries', async () => {
+    it('copy modal posts selected branch ids and invalidates catalog queries', async () => {
         const onClose = vi.fn();
         const onNotice = vi.fn();
         const html = renderToStaticMarkup(
@@ -299,25 +303,50 @@ describe('read-only product modal compatibility options', () => {
             />
         );
 
-        expect(html).not.toContain('<option value="b1">');
-        expect(html).toContain('<option value="b2">Cabang Dua</option>');
+        expect(html).not.toContain('Cabang Satu');
+        expect(html).toContain('Cabang Dua');
+        expect(html).toContain('Otomatis salin atribut yang belum ada');
+        expect(html).toContain('Gagal jika sudah ada');
+        expect(html).toContain('Lewati yang sudah ada');
         expect(html).toContain('Salin');
 
         const config = captured.mutation;
         expect(config).not.toBeNull();
 
-        const copySpy = vi.spyOn(api, 'copyProduct').mockResolvedValue({ product });
-        await config!.mutationFn('b2');
-        expect(copySpy).toHaveBeenCalledWith('p1', { branch_id: 'b2' });
+        const copySpy = vi.spyOn(api, 'copyProductMulti').mockResolvedValue({
+            products: [product],
+            skipped: [],
+        });
+        await config!.mutationFn({
+            branch_ids: ['b2'],
+            auto_copy_attributes: true,
+            on_duplicate: 'fail',
+        });
+        expect(copySpy).toHaveBeenCalledWith('p1', {
+            branch_ids: ['b2'],
+            auto_copy_attributes: true,
+            on_duplicate: 'fail',
+        });
 
-        config!.onSuccess();
+        config!.onSuccess({ products: [product], skipped: [] });
         expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['products'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['owner', 'products'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['attributes'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['owner', 'attributes'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['manager', 'attributes'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({
+            queryKey: ['attribute-types', 'product-options'],
+        });
         expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['categories'] });
         expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['owner', 'categories'] });
         expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['manager', 'categories'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['quote-options'] });
         expect(onClose).toHaveBeenCalled();
 
         config!.onError(new Error('Gagal menyalin'));
-        expect(onNotice).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error' }));
+        expect(onNotice).toHaveBeenCalledWith({
+            message: 'Gagal menyalin',
+            tone: 'error',
+        });
     });
 });

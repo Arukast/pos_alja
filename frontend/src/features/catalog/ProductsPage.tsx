@@ -2,12 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
 import { api } from '../../api/queries';
-import type { Attribute, Material, Product } from '../../api/types';
+import type { Attribute, CopyProductMultiPayload, Material, Product } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
 import { CrudPage, type CrudField, type FormValue, type FormValues } from '../../components/admin/CrudPage';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody } from '../../components/ui/Card';
+import { Checkbox } from '../../components/ui/Checkbox';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
@@ -104,27 +105,60 @@ export function CopyProductModal({
 }) {
     const branches = useBranches();
     const queryClient = useQueryClient();
-    const [branchId, setBranchId] = useState('');
+    const [selectedBranchIds, setSelectedBranchIds] = useState<string[]>([]);
+    const [autoCopyAttributes, setAutoCopyAttributes] = useState(true);
+    const [onDuplicate, setOnDuplicate] = useState<'fail' | 'skip'>('fail');
     const copy = useMutation({
-        mutationFn: (targetBranchId: string) =>
-            api.copyProduct(product.id, { branch_id: targetBranchId }),
-        onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: ['products'] });
-            void queryClient.invalidateQueries({ queryKey: [queryKeyPrefix, 'products'] });
-            void queryClient.invalidateQueries({ queryKey: ['categories'] });
-            void queryClient.invalidateQueries({ queryKey: ['owner', 'categories'] });
-            void queryClient.invalidateQueries({ queryKey: ['manager', 'categories'] });
-            onNotice({ message: 'Produk disalin.', tone: 'success' });
+        mutationFn: (payload: CopyProductMultiPayload) =>
+            api.copyProductMulti(product.id, payload),
+        onSuccess: (result) => {
+            const invalidationKeys: Array<readonly unknown[]> = [
+                ['products'],
+                [queryKeyPrefix, 'products'],
+                ['attributes'],
+                ['owner', 'attributes'],
+                ['manager', 'attributes'],
+                ['attributes', 'product-options'],
+                ['attribute-types'],
+                ['attribute-types', 'product-options'],
+                ['categories'],
+                ['owner', 'categories'],
+                ['manager', 'categories'],
+                ['quote-options'],
+            ];
+
+            for (const queryKey of invalidationKeys) {
+                void queryClient.invalidateQueries({ queryKey });
+            }
+
+            const skippedNames = (result.skipped ?? [])
+                .map((item) => item.branch_name?.trim() || item.branch_id)
+                .filter((name) => name !== '');
+            const message =
+                skippedNames.length > 0
+                    ? `Produk disalin. Cabang dilewati karena sudah ada: ${skippedNames.join(', ')}.`
+                    : 'Produk disalin.';
+
+            onNotice({ message, tone: 'success' });
             onClose();
         },
         onError: (error) => onNotice({ message: errorMessage(error), tone: 'error' }),
     });
     const branchOptions = (branches.data?.data ?? [])
-        .filter((branch) => branch.id !== product.branch_id)
-        .map((branch) => ({
-            value: branch.id,
-            label: branch.name,
-        }));
+        .filter((branch) => branch.is_active !== false && branch.id !== product.branch_id)
+        .map((branch) => ({ id: branch.id, name: branch.name }));
+    const selectedPayloadBranchIds = branchOptions
+        .map((branch) => branch.id)
+        .filter((branchId) => selectedBranchIds.includes(branchId));
+    const toggleBranch = (branchId: string, checked: boolean) => {
+        setSelectedBranchIds((current) =>
+            checked
+                ? current.includes(branchId)
+                    ? current
+                    : [...current, branchId]
+                : current.filter((id) => id !== branchId)
+        );
+    };
 
     return (
         <Modal
@@ -135,7 +169,7 @@ export function CopyProductModal({
                 }
             }}
             title={`Salin ${product.name}`}
-            description="Pilih cabang tujuan produk."
+            description="Pilih satu atau beberapa cabang tujuan produk."
             footer={
                 <>
                     <Button variant="secondary" disabled={copy.isPending} onClick={onClose}>
@@ -143,8 +177,14 @@ export function CopyProductModal({
                     </Button>
                     <Button
                         loading={copy.isPending}
-                        disabled={!branchId}
-                        onClick={() => copy.mutate(branchId)}
+                        disabled={selectedPayloadBranchIds.length === 0}
+                        onClick={() =>
+                            copy.mutate({
+                                branch_ids: selectedPayloadBranchIds,
+                                auto_copy_attributes: autoCopyAttributes,
+                                on_duplicate: onDuplicate,
+                            })
+                        }
                     >
                         Salin produk
                     </Button>
@@ -152,17 +192,42 @@ export function CopyProductModal({
             }
         >
             <div className="space-y-4">
+                <fieldset className="space-y-2">
+                    <legend className="text-light-muted block text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                        Cabang tujuan
+                    </legend>
+                    {branchOptions.length === 0 ? (
+                        <p className="text-light-muted text-sm dark:text-gray-400">
+                            Tidak ada cabang aktif lain.
+                        </p>
+                    ) : (
+                        <div className="grid gap-1 sm:grid-cols-2">
+                            {branchOptions.map((branch) => (
+                                <Checkbox
+                                    key={branch.id}
+                                    label={branch.name}
+                                    checked={selectedPayloadBranchIds.includes(branch.id)}
+                                    onChange={(event) =>
+                                        toggleBranch(branch.id, event.target.checked)
+                                    }
+                                />
+                            ))}
+                        </div>
+                    )}
+                </fieldset>
+                <Checkbox
+                    label="Otomatis salin atribut yang belum ada"
+                    checked={autoCopyAttributes}
+                    onChange={(event) => setAutoCopyAttributes(event.target.checked)}
+                />
                 <Select
-                    label="Cabang"
-                    value={branchId}
-                    onChange={(event) => setBranchId(event.target.value)}
+                    label="Penanganan duplikat"
+                    hint="Berlaku jika nama produk sudah ada di cabang tujuan."
+                    value={onDuplicate}
+                    onChange={(event) => setOnDuplicate(event.target.value as 'fail' | 'skip')}
                 >
-                    <option value="">Pilih cabang</option>
-                    {branchOptions.map((option) => (
-                        <option key={option.value} value={option.value}>
-                            {option.label}
-                        </option>
-                    ))}
+                    <option value="fail">Gagal jika sudah ada</option>
+                    <option value="skip">Lewati yang sudah ada</option>
                 </Select>
             </div>
         </Modal>
