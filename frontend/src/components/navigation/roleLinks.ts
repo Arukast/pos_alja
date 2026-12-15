@@ -94,6 +94,7 @@ export const roleLinks: Record<string, NavGroup[]> = {
                 { to: '/manager/base-cost', label: 'Rincian Biaya Dasar', icon: Wallet },
                 { to: '/manager/net-profit', label: 'Rincian Laba Bersih', icon: PiggyBank },
                 { to: '/manager/expenses', label: 'Rincian Pengeluaran', icon: Receipt },
+                { to: '/manager/audit', label: 'Jejak Audit', icon: ClipboardList },
             ],
         },
         {

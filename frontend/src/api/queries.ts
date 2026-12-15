@@ -1,13 +1,17 @@
-import { API_BASE, apiDownload, apiFetch } from '../lib/api';
+import { apiDownload, apiFetch } from '../lib/api';
 import type {
     ActivityLog,
     Attribute,
+    AttributeCollectionResponse,
     AttributeType,
     Backup,
     BackupSettings,
     BaseCostReport,
     Branch,
+    BulkPriceUpdateResponse,
     Category,
+    CopyAttributeMultiResponse,
+    CopyProductMultiResponse,
     Customer,
     DashboardPayload,
     DesignQueueItem,
@@ -25,6 +29,7 @@ import type {
     Payment,
     Product,
     ProductQuantityDiscount,
+    ProductSimulationResponse,
     ProductionQueueItem,
     Purchase,
     PurchasePage,
@@ -95,7 +100,13 @@ export type BranchSettingsPayload = Partial<
         | 'priority_urgent_fee_type'
         | 'priority_urgent_fee_value'
     >
->;
+> & {
+    receipt_paper_width?: '80mm' | '58mm';
+    receipt_header_note?: string | null;
+    receipt_payment_info?: string | null;
+    receipt_terms?: string[] | null;
+    receipt_footer?: string | null;
+};
 
 export interface Quote {
     unit_price: string;
@@ -106,6 +117,14 @@ export interface Quote {
     quantity_discount_percent: string;
     discount_amount: string;
     subtotal: string;
+    applied_unit_price?: string;
+    setup_fee?: string;
+    bom_sell?: string;
+    tier_pricing_mode?: 'percent_discount' | 'fixed_unit_price';
+    min_charge_applied?: boolean;
+    sides?: number;
+    page_count?: number;
+    variant_id?: string | null;
 }
 
 type MutationBody = object | undefined;
@@ -135,7 +154,7 @@ export const api = {
         apiFetch<{ data: Category[] }>(`/categories${queryString(params)}`),
 
     attributes: (params: QueryParams = {}) =>
-        apiFetch<{ data: Attribute[] }>(`/attributes${queryString(params)}`),
+        apiFetch<AttributeCollectionResponse>(`/attributes${queryString(params)}`),
 
     attributeTypes: (params: QueryParams = {}) =>
         apiFetch<{ data: AttributeType[] }>(`/attribute-types${queryString(params)}`),
@@ -218,6 +237,22 @@ export const api = {
     auditLogs: (params: QueryParams = {}) =>
         apiFetch<Paginated<ActivityLog>>(`/audit-logs${queryString(params)}`),
 
+    auditLog: (id: string) => apiFetch<{ activity_log: ActivityLog }>(`/audit-logs/${id}`),
+
+    exportAuditLogs: (params: QueryParams & { format: 'xlsx' | 'csv' }) => {
+        const scope =
+            typeof params.branch_id === 'string'
+            && params.branch_id !== ''
+            && params.branch_id !== 'all'
+                ? 'cabang'
+                : 'all';
+
+        return apiDownload(
+            `/audit-logs/export${queryString(params)}`,
+            `jejak-audit-${scope}.${params.format}`
+        );
+    },
+
     backups: (params: QueryParams = {}) =>
         apiFetch<Paginated<Backup>>(`/backups${queryString(params)}`),
 
@@ -227,13 +262,24 @@ export const api = {
     pinBackup: (id: string, pinned: boolean) =>
         mutate<{ backup: Backup }>(`/backups/${id}/pin`, 'PATCH', { pinned }),
 
+    pruneBackups: () =>
+        mutate<{
+            message: string;
+            pruned: { local: number; remote: number };
+            errors: Record<string, string>;
+            settings: BackupSettings;
+        }>('/backups/prune', 'POST'),
+
+    deleteBackup: (id: string) => mutate<void>(`/backups/${id}`, 'DELETE'),
+
     backupSettings: () =>
         apiFetch<{ settings: BackupSettings }>('/backup-settings'),
 
     updateBackupSettings: (data: MutationBody) =>
         mutate<{ settings: BackupSettings }>('/backup-settings', 'PUT', data),
 
-    backupDownloadUrl: (id: string) => `${API_BASE}/backups/${id}/download`,
+    testR2: () =>
+        mutate<{ ok: boolean; message: string }>('/backup-settings/test-r2', 'POST'),
 
     report: {
         grossRevenue: (params: ReportParams) =>
@@ -387,8 +433,20 @@ export const api = {
     copyProduct: (id: string, data: MutationBody) =>
         mutate<{ product: Product }>(`/products/${id}/copy`, 'POST', data),
 
+    copyProductMulti: (id: string, data: MutationBody) =>
+        mutate<CopyProductMultiResponse>(`/products/${id}/copy-multi`, 'POST', data),
+
+    simulateProduct: (id: string, data: MutationBody, init?: RequestInit) =>
+        mutate<ProductSimulationResponse>(`/products/${id}/simulate`, 'POST', data, init),
+
+    bulkUpdatePrice: (data: MutationBody) =>
+        mutate<BulkPriceUpdateResponse>('/catalog/bulk-price', 'POST', data),
+
     copyAttribute: (id: string, data: MutationBody) =>
         mutate<{ attribute: Attribute }>(`/attributes/${id}/copy`, 'POST', data),
+
+    copyAttributeMulti: (id: string, data: MutationBody) =>
+        mutate<CopyAttributeMultiResponse>(`/attributes/${id}/copy-multi`, 'POST', data),
 
     copyMaterial: (id: string, data: MutationBody) =>
         mutate<{ material: Material }>(`/materials/${id}/copy`, 'POST', data),
@@ -451,6 +509,17 @@ export const api = {
             mutate<{ user: UserRecord }>(`/users/${id}`, 'PUT', data),
         toggleUser: (id: string) =>
             mutate<{ user: UserRecord }>(`/users/${id}/status`, 'PATCH'),
+        resetUserPassword: (
+            id: string,
+            data: { password: string; password_confirmation: string }
+        ) =>
+            mutate<{ message: string; user: UserRecord }>(
+                `/users/${id}/reset-password`,
+                'POST',
+                data
+            ),
+        revokeUserSessions: (id: string) =>
+            mutate<{ message: string }>(`/users/${id}/revoke-sessions`, 'POST'),
         deleteUser: (id: string) => mutate<void>(`/users/${id}`, 'DELETE'),
         restoreUser: (id: string) =>
             mutate<{ user: UserRecord }>(`/users/${id}/restore`, 'POST'),

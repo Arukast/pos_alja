@@ -6,10 +6,13 @@ namespace App\Modules\Sales\Queries;
 
 use App\Models\Attribute;
 use App\Models\Order;
+use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Services\QuotePricingService;
 use App\Support\AttributeQuantities;
 use App\Support\Decimal;
 use App\Support\MaterialPricing;
+use App\Support\PrintingUnits;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -23,12 +26,7 @@ final class OrderPricingBreakdown
      * Build a read-only per-order price breakdown from persisted order snapshots.
      *
      * @param  iterable<Order>  $orders
-     * @return array<string, array{
-     *     base_amount: string,
-     *     design_fee: string,
-     *     attributes: list<array{id: string, name: string, quantity: int, pricing_unit: string, multiplier: float, amount: string}>,
-     *     line_total: string
-     * }>
+     * @return array<string, array<string, mixed>>
      */
     public function resolveMany(iterable $orders, ?string $branchId): array
     {
@@ -43,6 +41,7 @@ final class OrderPricingBreakdown
         $attributeIds = [];
         $productIds = [];
         $materialIds = [];
+        $variantIds = [];
 
         foreach ($orderList as $order) {
             $rawSelected = $order->selected_attributes;
@@ -76,10 +75,21 @@ final class OrderPricingBreakdown
                     $materialIds[$materialId] = true;
                 }
             }
+
+            if (is_string($order->variant_id) && $order->variant_id !== '') {
+                $variantIds[strtolower($order->variant_id)] = true;
+            }
         }
 
         $attributeIds = array_values(array_unique($attributeIds));
         $productIds = array_keys($productIds);
+
+        $variants = $variantIds === []
+            ? collect()
+            : ProductVariant::query()
+                ->whereIn('id', array_keys($variantIds))
+                ->get()
+                ->keyBy(static fn (ProductVariant $variant): string => strtolower($variant->id));
 
         $attributes = $attributeIds === []
             ? collect()
@@ -126,6 +136,13 @@ final class OrderPricingBreakdown
             $materialId = is_string($order->material_id) && $order->material_id !== ''
                 ? strtolower($order->material_id)
                 : null;
+            $variantId = is_string($order->variant_id) && $order->variant_id !== ''
+                ? strtolower($order->variant_id)
+                : null;
+            $variant = $variantId === null ? null : $variants->get($variantId);
+            $variantName = is_string($order->variant_name) && $order->variant_name !== ''
+                ? $order->variant_name
+                : $variant?->name;
 
             if ($materialId !== null && ! array_key_exists($materialId, $materialMoney)) {
                 try {
@@ -143,7 +160,7 @@ final class OrderPricingBreakdown
 
             $factor = (1.0 - ((float) $order->reseller_discount_percent / 100.0))
                 * (1.0 - ((float) $order->quantity_discount_percent / 100.0));
-            $chargeMultiplier = $product?->selling_unit === 'm2'
+            $legacyChargeMultiplier = $product?->selling_unit === 'm2'
                 ? max((float) $order->area * (float) $order->quantity, 1.0)
                 : (float) $order->quantity;
 
@@ -181,10 +198,59 @@ final class OrderPricingBreakdown
                 }
             }
 
+            $sellingUnit = $product?->selling_unit;
+            $width = $sellingUnit === 'm2' ? (float) $order->width : 0.0;
+            $length = in_array($sellingUnit, ['m2', 'meter_lari'], true) ? (float) $order->length : 0.0;
+            $explicitArea = $sellingUnit === 'm2' ? (float) $order->area : null;
+            $sides = (int) ($order->sides ?? 1);
+            $pageCount = (int) ($order->page_count ?? 1);
+            $setupFee = (float) ($order->setup_fee ?? 0);
+            $snapshotTierPercent = (float) $order->quantity_discount_percent;
             $rows = [];
             $attributeSum = 0.0;
+            $line = null;
 
             try {
+                $tierOverride = null;
+                $chargeMultiplier = $legacyChargeMultiplier;
+
+                if ($product instanceof Product) {
+                    $product->loadMissing(['quantityDiscounts', 'bomItems']);
+                    $charge = PrintingUnits::charge(
+                        $product,
+                        $width,
+                        $length,
+                        (float) $order->quantity,
+                        $explicitArea
+                    );
+                    $chargeMultiplier = $charge['charge_multiplier'];
+                    $resolvedTier = $this->pricing->resolveTier(
+                        $product,
+                        (float) $order->quantity,
+                        $chargeMultiplier
+                    );
+
+                    if ($resolvedTier !== null) {
+                        $tierOverride = [
+                            'min_qty' => $resolvedTier['min_qty'],
+                            'tier_basis' => $resolvedTier['tier_basis'],
+                            'pricing_mode' => $resolvedTier['pricing_mode'],
+                            'discount_percent' => $snapshotTierPercent,
+                            'unit_price' => $resolvedTier['pricing_mode'] === 'fixed_unit_price'
+                                ? $resolvedTier['unit_price']
+                                : null,
+                        ];
+                    } elseif ($snapshotTierPercent > 0.0) {
+                        $tierOverride = [
+                            'min_qty' => 0,
+                            'tier_basis' => 'quantity',
+                            'pricing_mode' => 'percent_discount',
+                            'discount_percent' => $snapshotTierPercent,
+                            'unit_price' => null,
+                        ];
+                    }
+                }
+
                 $line = $this->pricing->priceLine([
                     'product' => $product,
                     'material_id' => $materialId,
@@ -201,11 +267,17 @@ final class OrderPricingBreakdown
                     'attribute_overrides' => $product === null ? [] : ($overrides[$product->id] ?? []),
                     'attribute_material_costs' => $attributeMaterialCosts,
                     'quantity' => (float) $order->quantity,
-                    'area' => $product?->selling_unit === 'm2' ? (float) $order->area : null,
-                    'width' => $product?->selling_unit === 'm2' ? (float) $order->width : 0.0,
-                    'length' => $product?->selling_unit === 'm2' ? (float) $order->length : 0.0,
+                    'area' => $explicitArea,
+                    'width' => $width,
+                    'length' => $length,
+                    'sides' => $sides,
+                    'page_count' => $pageCount,
+                    'variant' => $variant,
+                    'variant_id' => $variantId,
+                    'variant_name' => $variantName,
+                    'setup_fee' => $setupFee,
                     'reseller_percent' => (float) $order->reseller_discount_percent,
-                    'tier_percent' => (float) $order->quantity_discount_percent,
+                    'tier_override' => $tierOverride,
                 ]);
 
                 foreach ($line['attribute_charges'] as $charge) {
@@ -235,7 +307,7 @@ final class OrderPricingBreakdown
                         : 0.0;
                     $count = AttributeQuantities::countFor($attributeId, $quantities);
                     $amount = Decimal::money(
-                        ((float) $attribute->price + $linkedPrice) * $count * $chargeMultiplier * $factor
+                        ((float) $attribute->price + $linkedPrice) * $count * $legacyChargeMultiplier * $factor
                     );
                     $attributeSum += (float) $amount;
                     $rows[] = [
@@ -243,7 +315,7 @@ final class OrderPricingBreakdown
                         'name' => $attribute->name,
                         'quantity' => $count,
                         'pricing_unit' => (string) ($attribute->pricing_unit ?: 'per_pcs'),
-                        'multiplier' => $chargeMultiplier,
+                        'multiplier' => $legacyChargeMultiplier,
                         'amount' => $amount,
                     ];
                 }
@@ -252,12 +324,53 @@ final class OrderPricingBreakdown
             $lineTotal = (float) $order->subtotal;
             $designFee = (float) ($order->design_fee ?? 0);
 
-            $breakdown[$order->id] = [
-                'base_amount' => Decimal::money(max(0.0, $lineTotal - $attributeSum - $designFee)),
+            $row = [
+                'base_amount' => Decimal::money(max(0.0, $lineTotal - $attributeSum - $designFee - $setupFee)),
                 'design_fee' => Decimal::money($designFee),
                 'attributes' => $rows,
                 'line_total' => Decimal::money($lineTotal),
             ];
+
+            if ($variantId !== null) {
+                $row['variant_id'] = $order->variant_id;
+                $row['variant_name'] = $variantName;
+            }
+
+            if ($sides === 2) {
+                $row['sides'] = 2;
+            }
+
+            if ($pageCount !== 1) {
+                $row['page_count'] = $pageCount;
+            }
+
+            if ($setupFee > 0.0) {
+                $row['setup_fee'] = $line !== null
+                    ? (string) $line['setup_fee']
+                    : Decimal::money($setupFee);
+            }
+
+            if ($line !== null && (float) $line['bom_sell'] > 0.0) {
+                $row['bom_sell'] = (string) $line['bom_sell'];
+            }
+
+            if ($line !== null && (float) $line['bom_cost'] > 0.0) {
+                $row['bom_cost'] = (string) $line['bom_cost'];
+            }
+
+            if ($line !== null && (string) $line['tier_pricing_mode'] !== 'percent_discount') {
+                $row['tier_pricing_mode'] = (string) $line['tier_pricing_mode'];
+            }
+
+            if ($line !== null && $line['min_charge_applied'] === true) {
+                $row['min_charge_applied'] = true;
+            }
+
+            if ($line !== null && (string) $line['applied_unit_price'] !== (string) $line['unit_price']) {
+                $row['applied_unit_price'] = (string) $line['applied_unit_price'];
+            }
+
+            $breakdown[$order->id] = $row;
         }
 
         return $breakdown;

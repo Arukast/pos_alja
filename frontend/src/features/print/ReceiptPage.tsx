@@ -7,6 +7,7 @@ import { Spinner } from '../../components/ui/Spinner';
 import { formatDateTime } from '../../lib/dates';
 import { paymentMethodLabel, paymentTypeLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
+import { resolveReceiptSettings, type ReceiptSettings } from '../../lib/receiptSettings';
 import {
     attributeLine,
     attributePriceRows,
@@ -20,9 +21,26 @@ import {
     receiptStatusLabel,
     receiptTotals,
     sameFormattedTime,
+    setupFeeRow,
     showInputter,
+    specV2Line,
     tenderedAndChange,
 } from '../../lib/receipt';
+
+const articleWidthClasses: Record<ReceiptSettings['paper_width'], string> = {
+    '80mm': 'w-[80mm] text-[11px]',
+    '58mm': 'w-[58mm] text-[10px]',
+};
+
+const logoWidthClasses: Record<ReceiptSettings['paper_width'], string> = {
+    '80mm': 'w-[55mm]',
+    '58mm': 'w-[40mm]',
+};
+
+const headerWidthClasses: Record<ReceiptSettings['paper_width'], string> = {
+    '80mm': 'max-w-[80mm]',
+    '58mm': 'max-w-[58mm]',
+};
 
 export function ReceiptPage() {
     const { id = '' } = useParams();
@@ -53,28 +71,34 @@ export function ReceiptPage() {
     const totals = receiptTotals(invoice);
     const payment = latestPayment(invoice);
     const tendered = tenderedAndChange(invoice);
+    const settings = resolveReceiptSettings(invoice.branch?.receipt_settings);
 
     return (
         <main className="print-backdrop min-h-screen p-4 text-white sm:p-6 print:min-h-0 print:p-0">
             <h1 className="sr-only">Nota</h1>
-            <div className="no-print mx-auto mb-4 flex max-w-[80mm] justify-end gap-2">
+            <div
+                className={`no-print mx-auto mb-4 flex ${headerWidthClasses[settings.paper_width]} justify-end gap-2`}
+            >
                 <Button variant="secondary" onClick={() => navigate(-1)}>
                     Kembali
                 </Button>
                 <Button onClick={() => window.print()}>Cetak nota</Button>
             </div>
 
-            <article className="mx-auto w-[80mm] break-words bg-white p-4 text-[11px] leading-snug text-black shadow-2xl print:shadow-none">
-                <style>{`@media print { .no-print { display: none !important; } @page { size: 80mm auto; margin: 0; } }`}</style>
+            <article
+                className={`mx-auto ${articleWidthClasses[settings.paper_width]} break-words bg-white p-4 leading-snug text-black shadow-2xl print:shadow-none`}
+            >
+                <style>{`@media print { .no-print { display: none !important; } @page { size: ${settings.paper_width} auto; margin: 0; } }`}</style>
                 <header className="text-center">
                     <img
                         src="/images/logo-alja-print.png"
                         alt="Alja Digital Printing"
-                        className="mx-auto w-[55mm]"
+                        className={`mx-auto ${logoWidthClasses[settings.paper_width]}`}
                     />
                     {invoice.branch?.name ? <p className="mt-1">{invoice.branch.name}</p> : null}
                     {invoice.branch?.address ? <p>{invoice.branch.address}</p> : null}
                     {invoice.branch?.phone ? <p>{invoice.branch.phone}</p> : null}
+                    {settings.header_note ? <p>{settings.header_note}</p> : null}
                 </header>
 
                 <div className="my-2 border-y border-dashed border-black py-1.5">
@@ -102,15 +126,18 @@ export function ReceiptPage() {
                                 const primary = order.product ?? order.material ?? 'Item';
                                 const material = materialLine(order, Boolean(order.product));
                                 const attributes = attributeLine(order);
+                                const v2Spec = specV2Line(order);
                                 const baseRow = basePriceRow(order);
                                 const attributeRows = attributePriceRows(order);
                                 const designFee = designFeeRow(order);
+                                const setupFee = setupFeeRow(order);
                                 const billing = billingLine(order);
 
                                 return (
                                     <li key={order.id} className="break-words">
                                         <p className="font-semibold">{primary}</p>
                                         {material ? <p>{material}</p> : null}
+                                        {v2Spec ? <p>{v2Spec}</p> : null}
                                         {baseRow ? (
                                             <p className="flex justify-between gap-2 tabular-nums">
                                                 <span>{baseRow.label}</span>
@@ -132,6 +159,14 @@ export function ReceiptPage() {
                                                 <span>{designFee.label}</span>
                                                 <span className="text-right whitespace-nowrap">
                                                     {designFee.amount}
+                                                </span>
+                                            </p>
+                                        ) : null}
+                                        {setupFee ? (
+                                            <p className="flex justify-between gap-2 tabular-nums">
+                                                <span>{setupFee.label}</span>
+                                                <span className="text-right whitespace-nowrap">
+                                                    {setupFee.amount}
                                                 </span>
                                             </p>
                                         ) : null}
@@ -202,6 +237,15 @@ export function ReceiptPage() {
                     ) : null}
                 </div>
 
+                {settings.payment_info !== null && (invoice.status === 0 || invoice.status === 1) ? (
+                    <div
+                        data-testid="payment-info"
+                        className="mt-2 border border-dashed border-black p-2 whitespace-pre-line"
+                    >
+                        {settings.payment_info}
+                    </div>
+                ) : null}
+
                 <div className="mt-2 border-t border-dashed border-black pt-2">
                     {payment ? (
                         <>
@@ -226,14 +270,11 @@ export function ReceiptPage() {
                     <p className="font-semibold">Status: {receiptStatusLabel(invoice.status)}</p>
                     <div className="mt-1 text-left">
                         <p className="font-semibold">Syarat &amp; Ketentuan:</p>
-                        <p>1. Pesanan ACC &amp; DP tidak dapat dibatalkan.</p>
-                        <p>2. Kesalahan desain/ketik pada file siap cetak di luar tanggung jawab kami.</p>
-                        <p>3. Toleransi perbedaan warna layar &amp; cetak.</p>
-                        <p>4. Komplain maks. 1x24 jam setelah ambil.</p>
-                        <p>5. Batas simpan barang maks. 30 hari.</p>
-                        <p>6. Wajib tunjukkan nota saat pengambilan.</p>
+                        {settings.terms.map((term, index) => (
+                            <p key={`${index}-${term}`}>{term}</p>
+                        ))}
                     </div>
-                    <p className="mt-1">Terima kasih atas pesanan Anda.</p>
+                    <p className="mt-1">{settings.footer}</p>
                 </footer>
             </article>
         </main>

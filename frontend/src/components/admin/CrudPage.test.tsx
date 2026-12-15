@@ -14,6 +14,7 @@ vi.mock('../ui/Modal', () => ({
 }));
 
 let buttonProps: Array<Record<string, unknown>> = [];
+let checkboxProps: Array<Record<string, unknown>> = [];
 let stateCall = 0;
 let stateOverrides: Record<number, unknown> = {};
 const stateWrites: Array<[number, unknown]> = [];
@@ -59,6 +60,19 @@ vi.mock('../ui/Button', async (importOriginal) => {
     };
 });
 
+vi.mock('../ui/Checkbox', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../ui/Checkbox')>();
+
+    return {
+        ...actual,
+        Checkbox: (props: Record<string, unknown>) => {
+            checkboxProps.push(props);
+
+            return (actual.Checkbox as unknown as (props: Record<string, unknown>) => ReactNode)(props);
+        },
+    };
+});
+
 import { CrudPage, valuesForFields, type CrudField } from './CrudPage';
 
 interface Row { id: string; name: string; flag: boolean; tags: string[]; is_active: boolean }
@@ -71,6 +85,7 @@ function renderPage(
 ): string {
     stateOverrides = overrides;
     stateCall = 0;
+    checkboxProps = [];
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     client.setQueryData(['items', '', '', 1], {
         data: [row],
@@ -244,6 +259,75 @@ describe('CrudPage', () => {
         intercepted?.save();
 
         await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    });
+
+    it('test_selectable_pages_render_header_and_row_checkboxes_and_report_selection', () => {
+        const onSelectionChange = vi.fn();
+        const html = renderPage(
+            [{ key: 'name', label: 'Nama' }],
+            {
+                selectable: true,
+                selectedIds: ['r1'],
+                onSelectionChange,
+            }
+        );
+
+        expect(html).toContain('aria-label="Pilih semua item di halaman ini"');
+        expect(html).toContain('aria-label="Pilih Spanduk"');
+
+        const header = checkboxProps.find(
+            (props) => props['aria-label'] === 'Pilih semua item di halaman ini'
+        );
+        const rowCheckbox = checkboxProps.find((props) => props['aria-label'] === 'Pilih Spanduk');
+        expect(header?.checked).toBe(true);
+        expect(rowCheckbox?.checked).toBe(true);
+
+        (rowCheckbox?.onChange as ((event: { target: { checked: boolean } }) => void) | undefined)?.({
+            target: { checked: false },
+        });
+        expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+
+        (header?.onChange as ((event: { target: { checked: boolean } }) => void) | undefined)?.({
+            target: { checked: false },
+        });
+        expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+    });
+
+    it('test_select_all_adds_current_page_rows_and_preserves_rows_from_other_pages', () => {
+        const onSelectionChange = vi.fn();
+        renderPage(
+            [{ key: 'name', label: 'Nama' }],
+            {
+                selectable: true,
+                selectedIds: ['other-page-id'],
+                onSelectionChange,
+            }
+        );
+
+        const header = checkboxProps.find(
+            (props) => props['aria-label'] === 'Pilih semua item di halaman ini'
+        );
+        const rowCheckbox = checkboxProps.find((props) => props['aria-label'] === 'Pilih Spanduk');
+        expect(header?.checked).toBe(false);
+        expect(rowCheckbox?.checked).toBe(false);
+
+        (header?.onChange as ((event: { target: { checked: boolean } }) => void) | undefined)?.({
+            target: { checked: true },
+        });
+        expect(onSelectionChange).toHaveBeenLastCalledWith(['other-page-id', 'r1']);
+
+        (rowCheckbox?.onChange as ((event: { target: { checked: boolean } }) => void) | undefined)?.({
+            target: { checked: true },
+        });
+        expect(onSelectionChange).toHaveBeenLastCalledWith(['other-page-id', 'r1']);
+    });
+
+    it('test_non_selectable_pages_render_no_selection_column', () => {
+        const html = renderPage([{ key: 'name', label: 'Nama' }]);
+
+        expect(checkboxProps).toHaveLength(0);
+        expect(html).not.toContain('Pilih semua item di halaman ini');
+        expect(html).not.toContain('aria-label="Pilih Spanduk"');
     });
 
     it('test_guardSave_intercepts_the_edit_row_before_update', async () => {

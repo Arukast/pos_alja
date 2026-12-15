@@ -102,6 +102,7 @@ const dashboard = (overrides: Partial<OwnerDashboard> = {}): OwnerDashboard => (
     sparkline: { points: [100, 200], labels: ['08', '12'] },
     low_stock_count: 2,
     low_stock_items: [lowStockItem()],
+    backup_alert: null,
     ...overrides,
 });
 

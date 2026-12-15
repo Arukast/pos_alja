@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
@@ -21,8 +22,14 @@ const envelope: Paginated<Row> = {
 
 function renderTable(
     initialSort?: TableSort,
-    props: Partial<Parameters<typeof ResourceTable>[0]> = {}
+    second: Partial<Parameters<typeof ResourceTable>[0]> | ReactNode = {}
 ): { html: string; queryClient: QueryClient } {
+    const isProps =
+        second === null || (typeof second === 'object' && !isValidElement(second));
+    const props = isProps
+        ? (second as Partial<Parameters<typeof ResourceTable>[0]> | null) ?? {}
+        : {};
+    const cardActions = isProps ? undefined : (second as ReactNode);
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     queryClient.setQueryData(
         ['unit', 'list', initialSort?.sort ?? '', initialSort?.direction ?? '', 1],
@@ -37,6 +44,7 @@ function renderTable(
                     queryKey={['unit', 'list']}
                     queryFn={async () => envelope}
                     columns={columns}
+                    cardActions={cardActions}
                     initialSort={initialSort}
                     {...props}
                 />
@@ -86,5 +94,18 @@ describe('ResourceTable responsive layout', () => {
 
         expect(html).toMatch(/<header[^>]*class="[^"]*flex-col[^"]*sm:flex-row/);
         expect(html).toContain('w-full min-w-0 sm:ml-auto sm:w-auto sm:flex-1');
+    });
+});
+
+describe('ResourceTable cardActions layout', () => {
+    it('stacks card actions below the heading on small screens and keeps them side by side from sm up', () => {
+        const { html } = renderTable(undefined, <button type="button">Filter</button>);
+
+        expect(html).toMatch(
+            /<header[^>]*class="[^"]*flex-col[^"]*sm:flex-row[^"]*"/
+        );
+        expect(html).toMatch(
+            /<div[^>]*class="[^"]*w-full[^"]*min-w-0[^"]*sm:ml-auto[^"]*sm:w-auto[^"]*"/
+        );
     });
 });

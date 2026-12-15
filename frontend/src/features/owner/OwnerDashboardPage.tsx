@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 
 import { api } from '../../api/queries';
+import type { BackupAlert } from '../../api/types';
 import { LowStockAlertCard } from '../../components/LowStockAlertCard';
 import { PageBanner } from '../../components/PageBanner';
 import { Sparkline } from '../../components/Sparkline';
@@ -12,6 +13,8 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { StatCard } from '../../components/ui/StatCard';
+import { backupStatusLabel, backupTriggerLabel } from '../../lib/backups';
+import { formatLocalDateTime } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
 
 const periodLabels: Record<string, string> = {
@@ -19,6 +22,43 @@ const periodLabels: Record<string, string> = {
     weekly: 'Mingguan',
     monthly: 'Bulanan',
 };
+
+function BackupAlertBanner({ alert }: { alert: BackupAlert }) {
+    const failed = alert.status === 'failed';
+    const summary = failed
+        ? 'Backup terakhir gagal.'
+        : alert.stale
+          ? 'Backup terakhir mungkin macet dan belum selesai.'
+          : 'Backup terakhir hanya berhasil sebagian.';
+    const toneClasses = failed
+        ? 'border-red-200 bg-red-50 text-red-900 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-200'
+        : 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200';
+    const linkClasses = failed
+        ? 'focus-visible:ring-red-600 inline-flex shrink-0 items-center justify-center rounded-xl border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-800 transition hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none dark:border-red-400/40 dark:bg-red-950/40 dark:text-red-100 dark:hover:bg-red-900/40'
+        : 'focus-visible:ring-amber-600 inline-flex shrink-0 items-center justify-center rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100 dark:hover:bg-amber-900/40';
+
+    return (
+        <section role="alert" className={`rounded-2xl border px-4 py-3 text-sm ${toneClasses}`}>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0 space-y-1">
+                    <p className="font-semibold">Perhatian Backup</p>
+                    <p>{summary}</p>
+                    <p className="text-xs opacity-90">
+                        Status: {backupStatusLabel(alert.status)} · Pemicu:{' '}
+                        {backupTriggerLabel(alert.trigger)} · Waktu:{' '}
+                        {formatLocalDateTime(alert.created_at)}
+                    </p>
+                    {alert.error ? (
+                        <p className="text-xs break-words font-medium">{alert.error}</p>
+                    ) : null}
+                </div>
+                <Link to="/owner/backups" className={linkClasses}>
+                    Buka Backup Data
+                </Link>
+            </div>
+        </section>
+    );
+}
 
 // Ratio only: amounts keep going through formatMoney. Zero revenue has no share.
 function shareOfRevenue(part: string, baseline: string, suffix: string): string {
@@ -78,6 +118,8 @@ export function OwnerDashboardPage() {
                 title="Dasbor Pemilik"
                 description="Pendapatan akrual, kas diterima, biaya, laba, dan pengeluaran lintas cabang."
             />
+
+            {data?.backup_alert ? <BackupAlertBanner alert={data.backup_alert} /> : null}
 
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
                 <div className="w-full sm:w-56">

@@ -20,6 +20,10 @@ export function RequireAuth() {
         return <Navigate to="/login" replace state={{ from: location.pathname }} />;
     }
 
+    if (user.must_change_password && location.pathname !== '/profile') {
+        return <Navigate to="/profile?force_password=1" replace />;
+    }
+
     return <Outlet />;
 }
 

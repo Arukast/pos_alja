@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $slug
  * @property int $sort_order
  * @property bool $is_active
+ * @property bool $allow_multiple
  * @property-read Collection<int, Attribute> $attributes
  */
 class AttributeType extends Model
@@ -29,6 +30,7 @@ class AttributeType extends Model
         'slug',
         'sort_order',
         'is_active',
+        'allow_multiple',
     ];
 
     /**
@@ -37,6 +39,7 @@ class AttributeType extends Model
     protected $casts = [
         'sort_order' => 'integer',
         'is_active' => 'boolean',
+        'allow_multiple' => 'boolean',
     ];
 
     public function getRouteKeyName(): string

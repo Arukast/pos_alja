@@ -7,6 +7,7 @@ namespace App\Modules\Catalog\Actions;
 use App\Models\Attribute;
 use App\Models\AttributeType;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Support\CatalogNameConflict;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
@@ -16,6 +17,8 @@ use Throwable;
 
 final class UpdateAttribute
 {
+    public function __construct(private readonly AuditLogger $audit) {}
+
     /**
      * @param  array{
      *     name: string,
@@ -52,7 +55,8 @@ final class UpdateAttribute
         }
 
         try {
-            $updated = DB::transaction(function () use ($attribute, $data): Attribute {
+            $updated = DB::transaction(function () use ($attribute, $data, $actor): Attribute {
+                $before = $attribute->toArray();
                 $clearingMaterial = array_key_exists('material_id', $data)
                     && $data['material_id'] === null;
 
@@ -74,6 +78,20 @@ final class UpdateAttribute
                         ? (bool) $data['is_active']
                         : (bool) $attribute->is_active,
                 ]);
+
+                $after = ($attribute->fresh() ?? $attribute)->toArray();
+
+                $this->audit->record(
+                    $actor,
+                    AuditLogger::UPDATE,
+                    "Memperbarui atribut: {$attribute->name}",
+                    $attribute,
+                    [
+                        'before' => $before,
+                        'after' => $after,
+                    ],
+                    $attribute->branch_id,
+                );
 
                 return $attribute;
             });

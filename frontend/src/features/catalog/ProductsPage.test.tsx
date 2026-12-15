@@ -17,6 +17,26 @@ type CapturedConfirmProps = {
 const description = 'Data tetap tersimpan, tetapi tidak akan tersedia untuk pesanan baru sampai diaktifkan kembali.';
 let crudProps: Record<string, unknown>;
 const confirmProps: Array<CapturedConfirmProps> = [];
+const stateWrites: unknown[] = [];
+
+vi.mock('react', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react')>();
+
+    return {
+        ...actual,
+        useState: (initial: unknown) => {
+            const [value, setValue] = actual.useState(initial);
+
+            return [
+                value,
+                (next: unknown) => {
+                    stateWrites.push(next);
+                    setValue(next);
+                },
+            ];
+        },
+    };
+});
 
 vi.mock('../../components/ui/Modal', () => ({
     Modal: ({ children, title, footer }: { children: ReactNode; title: string; footer?: ReactNode }) => (
@@ -39,10 +59,24 @@ vi.mock('../../auth/useAuth', () => ({
 
 vi.mock('../../api/queries', () => ({
     api: {
+        branches: vi.fn().mockResolvedValue({
+            data: [],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 100, total: 0 },
+        }),
         categories: vi.fn().mockResolvedValue({ data: [] }),
         materials: vi.fn().mockResolvedValue({ data: [], meta: { last_page: 1 } }),
         attributeTypes: vi.fn().mockResolvedValue({ data: [] }),
         attributes: vi.fn().mockResolvedValue({ data: [] }),
+        products: vi.fn().mockResolvedValue({
+            data: [],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 20, total: 0 },
+        }),
+        simulateProduct: vi.fn().mockResolvedValue({
+            rows: [],
+            has_negative_margin: false,
+        }),
         admin: {
             createProduct: vi.fn().mockResolvedValue({}),
             updateProduct: vi.fn().mockResolvedValue({}),
@@ -72,10 +106,18 @@ vi.mock('../../components/ui/ConfirmDialog', () => ({
 }));
 
 import { api } from '../../api/queries';
-import type { Attribute, AttributeType, Branch, Material } from '../../api/types';
+import type { Attribute, AttributeType, Branch, Material, Product } from '../../api/types';
 import { ProductAttributeOverridesField } from './ProductAttributeOverridesField';
 import { ProductMaterialYieldField } from './ProductMaterialYieldField';
+import { simulatorDraftFromValues } from './ProductMarginSimulatorModal';
 import { ProductTiersField, productPayload } from './ProductTiersField';
+import {
+    ProductsPage,
+    productListQueryKey,
+    productListQueryParams,
+    productListResetKey,
+    type ProductListFilters,
+} from './ProductsPage';
 import { ManagerProductsPage } from '../manager/AdminPages';
 import { OwnerProductsPage } from '../owner/AdminPages';
 
@@ -163,6 +205,68 @@ const paperMaterial: Material = {
     cost: '600.00',
     price: '1800.00',
 };
+const productRow: Product = {
+    id: 'p1',
+    name: 'Spanduk',
+    selling_unit: 'pcs',
+    is_active: true,
+    price: '125000.00',
+    cost: '80000.00',
+    branch_id: 'b1',
+    branch_name: 'Cabang Satu',
+    category: { id: 'c1', name: 'Banner', is_active: true },
+    materials: [],
+    material_ids: [],
+    requires_material: false,
+    requires_design: true,
+    uses_attributes: false,
+    attribute_types: [],
+    attribute_type_ids: [],
+    compatible_attributes: [],
+    attribute_ids: [],
+    tiers: [],
+};
+
+type ReactElementLike = {
+    props?: {
+        children?: ReactNode;
+        onClick?: () => void;
+    };
+};
+
+function findButton(node: ReactNode, label: string): { onClick?: () => void } | null {
+    if (node === null || node === undefined || typeof node === 'boolean') {
+        return null;
+    }
+
+    if (Array.isArray(node)) {
+        for (const child of node) {
+            const found = findButton(child, label);
+
+            if (found) {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    if (typeof node !== 'object' || !('props' in node)) {
+        return null;
+    }
+
+    const props = (node as ReactElementLike).props;
+
+    if (props?.children === label && typeof props.onClick === 'function') {
+        return { onClick: props.onClick };
+    }
+
+    if (props?.children !== undefined) {
+        return findButton(props.children, label);
+    }
+
+    return null;
+}
 
 function renderWithOptions(role: 'owner' | 'manager') {
     authState.role = role;
@@ -186,12 +290,35 @@ function renderWithOptions(role: 'owner' | 'manager') {
     return crudProps.fields as Array<Record<string, unknown>>;
 }
 
+function renderProductsPage(role: 'owner' | 'manager', branches: Branch[] = [branchOne, branchTwo]) {
+    authState.role = role;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['categories'], { data: [] });
+    client.setQueryData(['materials', 'all-options'], [laminatingMaterial, paperMaterial]);
+    client.setQueryData(['attribute-types', 'product-options'], {
+        data: [finishingType, cutType],
+    });
+    client.setQueryData(['attributes', 'product-options'], {
+        data: [glossyAttribute, cutAttribute, otherBranchAttribute],
+    });
+    client.setQueryData(['branches', 'selector'], { data: branches });
+
+    return renderToStaticMarkup(
+        <QueryClientProvider client={client}>
+            {role === 'owner' ? <OwnerProductsPage /> : <ManagerProductsPage />}
+        </QueryClientProvider>
+    );
+}
+
 describe('products page', () => {
     beforeEach(() => {
         authState.role = 'manager';
         confirmProps.length = 0;
+        stateWrites.length = 0;
         vi.mocked(api.admin.createProduct).mockClear();
         vi.mocked(api.admin.updateProduct).mockClear();
+        vi.mocked(api.products).mockClear();
+        vi.mocked(api.simulateProduct).mockClear();
     });
 
     it('test_manager_product_form_is_editable_and_has_no_branch_picker', () => {
@@ -527,6 +654,319 @@ describe('products page', () => {
         expect(yields).toContain('value="2"');
     });
 
+    it('test_owner_branch_filter_renders_only_for_owner_with_all_and_inactive_options', () => {
+        const inactiveBranch: Branch = {
+            ...branchTwo,
+            id: 'b3',
+            name: 'Cabang Tiga',
+            is_active: false,
+        };
+        const ownerHtml = renderProductsPage('owner', [branchOne, branchTwo, inactiveBranch]);
+
+        expect(ownerHtml).toContain('Semua cabang');
+        expect(ownerHtml).toContain('<option value="b1">Cabang Satu</option>');
+        expect(ownerHtml).toContain('<option value="b3">Cabang Tiga (nonaktif)</option>');
+
+        const managerHtml = renderProductsPage('manager');
+        expect(managerHtml).not.toContain('Semua cabang');
+    });
+
+    it('test_owner_branch_filter_passes_branch_id_and_resets_query_when_changed', () => {
+        const filters: ProductListFilters = {
+            search: '',
+            categoryId: '',
+            status: '',
+            branchId: 'b1',
+            isOwner: true,
+        };
+        const changedBranch: ProductListFilters = { ...filters, branchId: 'b2' };
+        const managerFilters: ProductListFilters = { ...filters, isOwner: false };
+
+        expect(productListQueryParams(filters, { page: 2, sort: 'name', direction: 'desc' })).toMatchObject({
+            page: 2,
+            search: '',
+            category_id: '',
+            is_active: '',
+            branch_id: 'b1',
+            sort: 'name',
+            direction: 'desc',
+        });
+        expect(productListQueryParams(managerFilters, { page: 1 })).not.toHaveProperty('branch_id');
+        expect(productListQueryKey('owner', filters)).toEqual([
+            'owner',
+            'products',
+            '',
+            '',
+            '',
+            'b1',
+        ]);
+        expect(productListQueryKey('owner', changedBranch)).not.toEqual(
+            productListQueryKey('owner', filters)
+        );
+        expect(productListQueryKey('manager', managerFilters)).toEqual([
+            'manager',
+            'products',
+            '',
+            '',
+            '',
+        ]);
+        expect(productListResetKey(filters)).not.toBe(productListResetKey(changedBranch));
+    });
+
+    it('test_products_forward_sorting_and_search_by_sku', async () => {
+        const html = renderProductsPage('manager');
+
+        expect(html).toContain('Nama produk, SKU, atau kategori');
+        const columns = crudProps.columns as Array<{ header: string; sortKey?: string }>;
+        expect(columns.find((column) => column.header === 'Harga')?.sortKey).toBe('price');
+        expect(columns.find((column) => column.header === 'Biaya')?.sortKey).toBe('cost');
+
+        const queryFn = crudProps.queryFn as (params: {
+            page: number;
+            sort?: string;
+            direction?: 'asc' | 'desc';
+        }) => Promise<unknown>;
+        await queryFn({ page: 2, sort: 'price', direction: 'desc' });
+
+        expect(api.products).toHaveBeenCalledWith(
+            expect.objectContaining({
+                page: 2,
+                sort: 'price',
+                direction: 'desc',
+            })
+        );
+    });
+
+    it('test_selling_unit_options_include_meter_lari', () => {
+        const fields = renderWithOptions('manager');
+        const sellingUnit = fields.find((field) => field.key === 'selling_unit') as {
+            options: Array<{ value: string; label: string }>;
+        };
+
+        expect(sellingUnit.options).toEqual(
+            expect.arrayContaining([
+                { value: 'meter_lari', label: 'meter lari' },
+                { value: 'm2', label: 'm²' },
+            ])
+        );
+    });
+
+    it('test_required_attribute_type_options_and_pruning', () => {
+        const fields = renderWithOptions('owner');
+        const typeField = fields.find((field) => field.key === 'attribute_type_ids') as {
+            onChange?: (value: unknown, values: FormValues) => FormValues;
+        };
+        const requiredField = fields.find(
+            (field) => field.key === 'required_attribute_type_ids'
+        ) as {
+            label: string;
+            options: (row: unknown, values: FormValues) => Array<{ value: string; label: string }>;
+            onChange?: (value: unknown, values: FormValues) => FormValues;
+        };
+
+        expect(requiredField.label).toBe('Tipe atribut wajib');
+        expect(
+            requiredField.options(null, {
+                attribute_type_ids: ['at2'],
+            })
+        ).toEqual([{ value: 'at2', label: 'Cut' }]);
+        expect(
+            requiredField.options(null, {
+                attribute_type_ids: ['at1', 'at2'],
+            })
+        ).toEqual([
+            { value: 'at1', label: 'Finishing' },
+            { value: 'at2', label: 'Cut' },
+        ]);
+
+        const values: FormValues = {
+            attribute_type_ids: ['at1'],
+            required_attribute_type_ids: ['at1'],
+            attribute_ids: [],
+            attribute_overrides: [],
+        };
+        expect(typeField.onChange?.(['at2'], values)).toEqual({
+            ...values,
+            attribute_type_ids: ['at2'],
+            required_attribute_type_ids: [],
+        });
+        expect(
+            requiredField.onChange?.(['at1', 'at2'], {
+                attribute_type_ids: ['at1'],
+                required_attribute_type_ids: ['at1'],
+            })
+        ).toEqual({
+            attribute_type_ids: ['at1'],
+            required_attribute_type_ids: ['at1'],
+        });
+    });
+
+    it('test_product_form_renders_v2_fields_and_submits_v2_payload', async () => {
+        const html = renderProductsPage('manager');
+        const fieldLabels = (crudProps.fields as Array<{ label: string }>).map(
+            (field) => field.label
+        );
+
+        expect(fieldLabels).toEqual(
+            expect.arrayContaining([
+                'SKU',
+                'Estimasi waktu pengerjaan (jam)',
+                'Lebar roll tetap (m)',
+                'Minimum tagihan (Rp)',
+                'Biaya setup (Rp)',
+                'Dukung 2 sisi',
+                'Dukung jumlah halaman',
+                'Bahan BOM',
+                'Varian',
+                'Tipe atribut wajib',
+            ])
+        );
+        expect(html).toContain('SKU');
+        expect(html).toContain('Estimasi waktu pengerjaan (jam)');
+        expect(html).toContain('Lebar roll tetap (m)');
+        expect(html).toContain('Minimum tagihan (Rp)');
+        expect(html).toContain('Biaya setup (Rp)');
+        expect(html).toContain('Dukung 2 sisi');
+        expect(html).toContain('Dukung jumlah halaman');
+        expect(html).toContain('Bahan BOM');
+        expect(html).toContain('Varian');
+
+        const values: FormValues = {
+            name: 'Kaos',
+            product_category_id: 'c1',
+            selling_unit: 'meter_lari',
+            price: '50000.00',
+            cost: '20000.00',
+            is_active: true,
+            requires_material: true,
+            requires_design: true,
+            uses_attributes: true,
+            sku: '  KAOS-01  ',
+            estimated_lead_hours: '48',
+            fixed_roll_width: '0.6',
+            min_charge_unit: '0.5',
+            min_charge_mode: 'per_piece',
+            min_charge_amount: '10000.00',
+            setup_fee: '5000.00',
+            setup_cost: '2000.00',
+            supports_double_sided: true,
+            double_sided_price_multiplier: '1.8',
+            supports_pages: true,
+            default_pages: '12',
+            pages_per_sheet: '2',
+            material_ids: ['m2'],
+            material_yields: [{ material_id: 'm2', yield_quantity: '1' }],
+            attribute_type_ids: ['at1', 'at2'],
+            required_attribute_type_ids: ['at1'],
+            attribute_ids: ['a1'],
+            attribute_overrides: [],
+            bom_items: [
+                {
+                    material_id: 'm1',
+                    usage_per_unit: '2.5',
+                    usage_basis: 'per_sheet',
+                    include_price: true,
+                },
+            ],
+            variants: [
+                {
+                    id: 'v1',
+                    name: 'XL',
+                    sku: ' KAOS-XL ',
+                    price_delta: '15000.00',
+                    cost_delta: '5000.00',
+                    material_id: 'm1',
+                    sort_order: '2',
+                    is_active: true,
+                },
+            ],
+            tiers: [
+                {
+                    id: 't1',
+                    min_qty: 10,
+                    discount_percent: '10.00',
+                    tier_basis: 'charge_units',
+                    pricing_mode: 'percent_discount',
+                    unit_price: '',
+                },
+            ],
+        };
+
+        await (crudProps.create as (values: FormValues) => Promise<unknown>)(values);
+        expect(api.admin.createProduct).toHaveBeenCalledWith(
+            expect.objectContaining({
+                branch_id: 'b1',
+                sku: 'KAOS-01',
+                estimated_lead_hours: 48,
+                fixed_roll_width: 0.6,
+                min_charge_unit: 0.5,
+                min_charge_mode: 'per_piece',
+                min_charge_amount: '10000.00',
+                setup_fee: '5000.00',
+                setup_cost: '2000.00',
+                supports_double_sided: true,
+                double_sided_price_multiplier: '1.8',
+                supports_pages: true,
+                default_pages: 12,
+                pages_per_sheet: 2,
+                required_attribute_type_ids: ['at1'],
+                bom_items: [
+                    {
+                        material_id: 'm1',
+                        usage_per_unit: 2.5,
+                        usage_basis: 'per_sheet',
+                        include_price: true,
+                    },
+                ],
+                variants: [
+                    {
+                        id: 'v1',
+                        name: 'XL',
+                        sku: 'KAOS-XL',
+                        price_delta: '15000',
+                        cost_delta: '5000',
+                        material_id: 'm1',
+                        sort_order: 2,
+                        is_active: true,
+                    },
+                ],
+                tiers: [
+                    {
+                        id: 't1',
+                        min_qty: 10,
+                        discount_percent: '10.00',
+                        tier_basis: 'charge_units',
+                        pricing_mode: 'percent_discount',
+                        unit_price: null,
+                    },
+                ],
+            })
+        );
+
+        vi.mocked(api.admin.updateProduct).mockClear();
+        await (crudProps.update as (id: string, values: FormValues) => Promise<unknown>)(
+            'p1',
+            values
+        );
+        expect(api.admin.updateProduct).toHaveBeenCalledWith(
+            'p1',
+            expect.objectContaining({
+                required_attribute_type_ids: ['at1'],
+                bom_items: [
+                    {
+                        material_id: 'm1',
+                        usage_per_unit: 2.5,
+                        usage_basis: 'per_sheet',
+                        include_price: true,
+                    },
+                ],
+                variants: [
+                    expect.objectContaining({ id: 'v1', name: 'XL' }),
+                ],
+            })
+        );
+    });
+
     it('test_product_create_and_update_invalidate_categories', async () => {
         authState.role = 'manager';
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -560,4 +1000,281 @@ describe('products page', () => {
         expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['owner', 'categories'] });
         expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['manager', 'categories'] });
     });
+
+    it('test_row_action_opens_simulator_for_owner_and_manager_even_when_inactive', () => {
+        for (const role of ['owner', 'manager'] as const) {
+            renderProductsPage(role);
+            const rowActions = crudProps.rowActions as (row: Product) => ReactNode;
+            expect(rowActions).toBeTypeOf('function');
+
+            const inactive = { ...productRow, is_active: false };
+            const button = findButton(rowActions(inactive), 'Simulasi Margin');
+            expect(button).not.toBeNull();
+
+            stateWrites.length = 0;
+            button!.onClick!();
+
+            expect(stateWrites).toContainEqual({
+                productId: 'p1',
+                productName: 'Spanduk',
+                draft: null,
+                sellingUnit: 'pcs',
+                fixedRollWidth: null,
+            });
+        }
+    });
+
+    it('test_row_action_passes_dimensional_context_to_simulator', () => {
+        renderProductsPage('manager');
+        const rowActions = crudProps.rowActions as (row: Product) => ReactNode;
+        const meterProduct = {
+            ...productRow,
+            selling_unit: 'meter_lari',
+            fixed_roll_width: '0.60',
+        };
+        const button = findButton(rowActions(meterProduct), 'Simulasi Margin');
+        expect(button).not.toBeNull();
+
+        stateWrites.length = 0;
+        button!.onClick!();
+
+        expect(stateWrites).toContainEqual({
+            productId: 'p1',
+            productName: 'Spanduk',
+            draft: null,
+            sellingUnit: 'meter_lari',
+            fixedRollWidth: '0.60',
+        });
+    });
+
+    it('test_edit_modal_simulates_from_live_unsaved_values', () => {
+        renderProductsPage('manager');
+        const formFooter = crudProps.formFooter as (context: {
+            values: FormValues;
+            editing: Product | null;
+            errors: Record<string, string>;
+            disabled: boolean;
+        }) => ReactNode;
+        expect(formFooter).toBeTypeOf('function');
+
+        const values: FormValues = {
+            name: 'Spanduk',
+            price: '99999.00',
+            cost: '50000.00',
+            setup_fee: '15000.00',
+            setup_cost: '5000.00',
+            min_charge_amount: '25000.00',
+            min_charge_unit: '0.5',
+            min_charge_mode: 'per_piece',
+            double_sided_price_multiplier: '1.8',
+            pages_per_sheet: '2',
+            material_ids: ['m1'],
+            tiers: [
+                {
+                    min_qty: '10',
+                    tier_basis: 'quantity',
+                    pricing_mode: 'percent_discount',
+                    discount_percent: '10.00',
+                    unit_price: '',
+                },
+            ],
+        };
+
+        const node = formFooter({ values, editing: productRow, errors: {}, disabled: false });
+        const button = findButton(node, 'Simulasi Margin');
+        expect(button).not.toBeNull();
+
+        stateWrites.length = 0;
+        button!.onClick!();
+
+        expect(simulatorDraftFromValues(values)).toEqual({
+            price: '99999.00',
+            cost: '50000.00',
+            setup_fee: '15000.00',
+            setup_cost: '5000.00',
+            min_charge_amount: '25000.00',
+            min_charge_unit: '0.5',
+            min_charge_mode: 'per_piece',
+            double_sided_price_multiplier: '1.8',
+            pages_per_sheet: '2',
+            tiers: [
+                {
+                    min_qty: '10',
+                    tier_basis: 'quantity',
+                    pricing_mode: 'percent_discount',
+                    discount_percent: '10.00',
+                    unit_price: '',
+                },
+            ],
+        });
+        expect(stateWrites).toContainEqual({
+            productId: 'p1',
+            productName: 'Spanduk',
+            draft: simulatorDraftFromValues(values),
+            sellingUnit: 'pcs',
+            fixedRollWidth: null,
+        });
+    });
+
+    it('test_edit_modal_simulator_uses_live_selling_unit_and_roll_width', () => {
+        renderProductsPage('manager');
+        const formFooter = crudProps.formFooter as (context: {
+            values: FormValues;
+            editing: Product | null;
+            errors: Record<string, string>;
+            disabled: boolean;
+        }) => ReactNode;
+        const values: FormValues = {
+            name: 'Spanduk',
+            selling_unit: 'm2',
+            fixed_roll_width: '0.75',
+            price: '12000.00',
+            tiers: [],
+        };
+        const node = formFooter({
+            values,
+            editing: { ...productRow, selling_unit: 'pcs', fixed_roll_width: null },
+            errors: {},
+            disabled: false,
+        });
+        const button = findButton(node, 'Simulasi Margin');
+        expect(button).not.toBeNull();
+
+        stateWrites.length = 0;
+        button!.onClick!();
+
+        expect(stateWrites).toContainEqual({
+            productId: 'p1',
+            productName: 'Spanduk',
+            draft: simulatorDraftFromValues(values),
+            sellingUnit: 'm2',
+            fixedRollWidth: '0.75',
+        });
+    });
+
+    it('test_create_modal_shows_simulator_hint_and_never_calls_api', () => {
+        renderProductsPage('manager');
+        const formFooter = crudProps.formFooter as (context: {
+            values: FormValues;
+            editing: Product | null;
+            errors: Record<string, string>;
+            disabled: boolean;
+        }) => ReactNode;
+
+        const node = formFooter({
+            values: { name: 'Produk Baru', price: '1000.00', tiers: [] },
+            editing: null,
+            errors: {},
+            disabled: false,
+        });
+
+        expect(node).not.toBeNull();
+        const html = renderToStaticMarkup(<>{node}</>);
+        expect(html).toContain('Simpan produk terlebih dahulu untuk simulasi margin');
+        expect(findButton(node, 'Simulasi Margin')).toBeNull();
+        expect(stateWrites).toEqual([]);
+        expect(api.simulateProduct).not.toHaveBeenCalled();
+    });
+
+    it('test_owner_product_rows_offer_copy_action_and_manager_rows_do_not', () => {
+        renderProductsPage('owner');
+        const ownerActions = crudProps.rowActions as (row: Product) => ReactNode;
+        expect(findButton(ownerActions(productRow), 'Salin')).not.toBeNull();
+
+        renderProductsPage('manager');
+        const managerActions = crudProps.rowActions as (row: Product) => ReactNode;
+        expect(findButton(managerActions(productRow), 'Salin')).toBeNull();
+    });
+
+    it('test_product_form_groups_fields_into_indonesian_tabs', () => {
+        const html = renderProductsPage('manager');
+        const fields = crudProps.fields as Array<{ key: string; group?: string }>;
+
+        expect(crudProps.fieldGroups).toEqual([
+            { id: 'general', label: 'Umum & Harga' },
+            { id: 'materials', label: 'Bahan & BOM' },
+            { id: 'attributes', label: 'Atribut & Varian' },
+            { id: 'tiers', label: 'Tier Jumlah' },
+        ]);
+        expect(fields.every((field) => typeof field.group === 'string')).toBe(true);
+        expect(fields.find((field) => field.key === 'name')?.group).toBe('general');
+        expect(fields.find((field) => field.key === 'material_ids')?.group).toBe('materials');
+        expect(fields.find((field) => field.key === 'bom_items')?.group).toBe('materials');
+        expect(fields.find((field) => field.key === 'attribute_ids')?.group).toBe('attributes');
+        expect(fields.find((field) => field.key === 'variants')?.group).toBe('attributes');
+        expect(fields.find((field) => field.key === 'tiers')?.group).toBe('tiers');
+
+        for (const label of ['Umum & Harga', 'Bahan & BOM', 'Atribut & Varian', 'Tier Jumlah']) {
+            expect(html).toContain(label.replace('&', '&amp;'));
+        }
+
+        const tablist = html.match(/<div[^>]*role="tablist"[^>]*>/)?.[0] ?? '';
+        expect(tablist).toContain('sticky');
+        expect(tablist).toContain('aria-label="Bagian formulir"');
+        expect(html).toContain('role="tabpanel"');
+        expect(html).toContain('hidden=""');
+    });
+
+    it('test_product_row_actions_render_as_compact_horizontal_group', () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        client.setQueryData(['manager', 'products', '', '', '', 'name', 'asc', 1], {
+            data: [productRow],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 10, total: 1 },
+        });
+
+        const html = renderToStaticMarkup(
+            <QueryClientProvider client={client}>
+                <ManagerProductsPage />
+            </QueryClientProvider>
+        );
+
+        expect(html).toContain(
+            'flex-col items-stretch gap-1 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end sm:gap-1.5'
+        );
+        const simulatorTag =
+            html.match(/<button[^>]*aria-label="Simulasi Margin Spanduk"[^>]*>/)?.[0] ?? '';
+        expect(simulatorTag).toContain('px-2');
+        const editTag = html.match(/<button[^>]*aria-label="Ubah Spanduk"[^>]*>/)?.[0] ?? '';
+        expect(editTag).toContain('px-2');
+
+        renderProductsPage('owner');
+        const ownerActions = crudProps.rowActions as (row: Product) => ReactNode;
+        const ownerHtml = renderToStaticMarkup(<>{ownerActions(productRow)}</>);
+        const copyTag = ownerHtml.match(/<button[^>]*aria-label="Salin Spanduk"[^>]*>/)?.[0] ?? '';
+        expect(copyTag).toContain('px-2');
+        expect(ownerHtml).toContain('>Salin</button>');
+    });
+
+    it.each(['designer', 'cashier', 'production'])(
+        'test_simulator_actions_are_hidden_for_%s_role',
+        (role) => {
+            authState.role = role;
+            const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+            renderToStaticMarkup(
+                <QueryClientProvider client={client}>
+                    <ProductsPage eyebrow="Administrasi" queryKeyPrefix="manager" />
+                </QueryClientProvider>
+            );
+
+            const rowActions = crudProps.rowActions as (row: Product) => ReactNode;
+            expect(findButton(rowActions(productRow), 'Simulasi Margin')).toBeNull();
+
+            const formFooter = crudProps.formFooter as (context: {
+                values: FormValues;
+                editing: Product | null;
+                errors: Record<string, string>;
+                disabled: boolean;
+            }) => ReactNode;
+            expect(
+                formFooter({
+                    values: { price: '1000.00', tiers: [] },
+                    editing: productRow,
+                    errors: {},
+                    disabled: false,
+                })
+            ).toBeNull();
+            expect(api.simulateProduct).not.toHaveBeenCalled();
+        }
+    );
 });

@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { api, type Quote, type QuoteOptions } from '../../api/queries';
-import type { Invoice, Order } from '../../api/types';
+import type { Attribute, Invoice, Order, Product } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { ApiError } from '../../lib/errors';
 import { editPriorityFeeEstimate } from './attributeQuantities';
@@ -20,12 +20,28 @@ type SelectProps = {
     [key: string]: unknown;
 };
 
+type InputProps = {
+    label?: string;
+    value?: unknown;
+    onChange?: (event: { target: { value: string } }) => void;
+    [key: string]: unknown;
+};
+
+type CheckboxProps = {
+    label?: string;
+    checked?: boolean;
+    onChange?: (event: { target: { checked: boolean } }) => void;
+    [key: string]: unknown;
+};
+
 type MutationConfig = {
     mutationFn: () => Promise<unknown>;
     onError?: (error: unknown) => void;
 };
 
 const selectProps: SelectProps[] = [];
+const inputProps: InputProps[] = [];
+const checkboxProps: CheckboxProps[] = [];
 const mutations: MutationConfig[] = [];
 
 vi.mock('@tanstack/react-query', async (importOriginal) => {
@@ -54,7 +70,34 @@ vi.mock('../../components/ui/Select', async (importOriginal) => {
     };
 });
 
+vi.mock('../../components/ui/Input', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../components/ui/Input')>();
+
+    return {
+        ...actual,
+        Input: (props: InputProps) => {
+            inputProps.push(props);
+
+            return (actual.Input as unknown as (props: InputProps) => ReactNode)(props);
+        },
+    };
+});
+
+vi.mock('../../components/ui/Checkbox', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../components/ui/Checkbox')>();
+
+    return {
+        ...actual,
+        Checkbox: (props: CheckboxProps) => {
+            checkboxProps.push(props);
+
+            return (actual.Checkbox as unknown as (props: CheckboxProps) => ReactNode)(props);
+        },
+    };
+});
+
 // AuthProvider owns the first two useState calls; the form owns the rest in declaration order.
+const ITEMS = 2;
 const PRIORITY = 4;
 const NOTICE = 6;
 
@@ -192,6 +235,8 @@ function renderEditPage(
     stateOverrides = overrides;
     stateCall = 0;
     selectProps.length = 0;
+    inputProps.length = 0;
+    checkboxProps.length = 0;
     mutations.length = 0;
     stateWrites.length = 0;
 
@@ -223,15 +268,27 @@ function changeSelect(label: string, value: string): void {
     select!.onChange!({ target: { value } });
 }
 
+function toggleCheckbox(label: string, checked: boolean): void {
+    const checkbox = checkboxProps.find((props) => props.label === label);
+
+    expect(checkbox?.onChange).toBeTypeOf('function');
+    checkbox!.onChange!({ target: { checked } });
+}
+
 function previewFor(subtotal: string, order: Order = (invoice.orders ?? [])[0]) {
+    const width = order.width ?? '1';
+    const length = order.length ?? (Number(order.area) > 0 ? order.area : '1');
     const requests = [invoiceItemPreviewRequest(
         {
             product_id: order.product_id ?? '',
             material_id: order.material_id,
             selected_attributes: order.selected_attributes,
             quantity: order.quantity,
-            width: order.width ?? '',
-            length: order.length ?? '',
+            width,
+            length,
+            variant_id: order.variant_id ?? null,
+            sides: Number(order.sides ?? 1),
+            page_count: Number(order.page_count ?? 1),
         },
         order.attribute_quantities ?? {},
         'Reguler'
@@ -342,6 +399,11 @@ describe('DesignerEditOrderPage', () => {
         const payload = updateInvoiceItems.mock.calls[0][1] as { items: Array<Record<string, unknown>> };
 
         expect(payload.items[0]).not.toHaveProperty('priority');
+        expect(payload.items[0]).toMatchObject({
+            variant_id: null,
+            sides: 1,
+            page_count: 1,
+        });
     });
 
     it('keeps the pinned priority fee snapshot over the preview total including the locked subtotal', () => {
@@ -419,8 +481,11 @@ describe('DesignerEditOrderPage', () => {
                 material_id: order.material_id,
                 selected_attributes: order.selected_attributes,
                 quantity: order.quantity,
-                width: order.width ?? '',
-                length: order.length ?? '',
+                width: order.width ?? '1',
+                length: order.length ?? (Number(order.area) > 0 ? order.area : '1'),
+                variant_id: order.variant_id ?? null,
+                sides: Number(order.sides ?? 1),
+                page_count: Number(order.page_count ?? 1),
             },
             order.attribute_quantities ?? {},
             invoice.customer?.type ?? 'Reguler'
@@ -537,6 +602,9 @@ describe('DesignerEditOrderPage', () => {
         expect(payload.quantity).toBe('2.00');
         expect(payload.width).toBeNull();
         expect(payload.length).toBeNull();
+        expect(payload.variant_id).toBeNull();
+        expect(payload.sides).toBe(1);
+        expect(payload.page_count).toBe(1);
         expect(payload).not.toHaveProperty('priority');
     });
 });
@@ -565,5 +633,297 @@ describe('editPriorityFeeEstimate', () => {
 
     it('returns zero when the pinned value cannot produce a fee', () => {
         expect(editPriorityFeeEstimate(100000, 2, snapshot(2, 'percent', '0.00'), true, surcharges)).toBe(0);
+    });
+});
+
+const baseOrder = (invoice.orders ?? [])[0];
+
+const variantProduct: Product = {
+    ...options.products[0],
+    id: 'p-shirt',
+    name: 'Kaos',
+    selling_unit: 'pcs',
+    requires_material: false,
+    uses_attributes: true,
+    supports_double_sided: true,
+    supports_pages: true,
+    default_pages: 10,
+    variants: [
+        { id: 'v-1', name: 'Merah', sku: null, price_delta: '0.00', is_active: true },
+        { id: 'v-2', name: 'Biru', sku: null, price_delta: '0.00', is_active: true },
+    ],
+    attribute_type_ids: ['t-fin'],
+    attribute_types: [{
+        id: 't-fin',
+        name: 'Finishing',
+        slug: 'finishing',
+        allow_multiple: true,
+        is_required: false,
+    }],
+    attribute_ids: ['a-1', 'a-2'],
+};
+
+const finishingAttributes: Attribute[] = [
+    {
+        id: 'a-1',
+        name: 'Glossy',
+        type: 'finishing',
+        type_name: 'Finishing',
+        price: '5000.00',
+        is_active: true,
+        branch_id: 'br-1',
+        branch: null,
+        material_id: null,
+        pricing_unit: 'per_pcs',
+    },
+    {
+        id: 'a-2',
+        name: 'Matte',
+        type: 'finishing',
+        type_name: 'Finishing',
+        price: '5000.00',
+        is_active: true,
+        branch_id: 'br-1',
+        branch: null,
+        material_id: null,
+        pricing_unit: 'per_pcs',
+    },
+];
+
+const optionsWithVariantProduct: QuoteOptions = {
+    ...options,
+    products: [variantProduct],
+    attributes: finishingAttributes,
+    attribute_types: [{
+        id: 't-fin',
+        name: 'Finishing',
+        slug: 'finishing',
+        sort_order: 1,
+        is_active: true,
+        allow_multiple: true,
+    }],
+};
+
+const optionsWithVariantAndBanner: QuoteOptions = {
+    ...optionsWithVariantProduct,
+    products: [...optionsWithVariantProduct.products, ...options.products],
+};
+
+function variantOrder(overrides: Partial<Order> = {}): Order {
+    return {
+        ...baseOrder,
+        id: 'order-variant',
+        product_id: 'p-shirt',
+        product: 'Kaos',
+        material_id: null,
+        material: null,
+        variant_id: 'v-1',
+        variant_name: 'Merah',
+        sides: 2,
+        page_count: 12,
+        selected_attributes: [],
+        width: null,
+        length: null,
+        area: '0.00',
+        requires_design: false,
+        design_mode: 'file_ready',
+        design_fee: '0.00',
+        ...overrides,
+    };
+}
+
+describe('DesignerEditOrderPage pricing v2', () => {
+    it('loads persisted variant, sides, and page_count from the order', () => {
+        const html = renderEditPage(
+            { ...invoice, orders: [variantOrder()] },
+            optionsWithVariantProduct
+        );
+
+        expect(html).toContain('>Varian<');
+        expect(html).toMatch(/<option value="v-1" selected="">Merah<\/option>/);
+        expect(html).toContain('>Sisi<');
+        expect(html).toMatch(/<option value="2" selected="">2 Sisi<\/option>/);
+        expect(html).toContain('Jumlah Halaman');
+        expect(inputProps.find((props) => props.label === 'Jumlah Halaman')?.value).toBe(12);
+    });
+
+    it('resets variant, sides, and pages when the product changes', () => {
+        const bannerOrder: Order = {
+            ...baseOrder,
+            id: 'order-banner',
+            product_id: 'p-banner',
+        };
+
+        renderEditPage(
+            { ...invoice, orders: [variantOrder(), bannerOrder] },
+            optionsWithVariantAndBanner
+        );
+        captureStateWrites = true;
+        changeSelect('Produk', 'p-banner');
+        captureStateWrites = false;
+
+        const itemsWrite = stateWrites.find(([index]) => index === ITEMS)?.[1] as
+            | Array<Record<string, unknown>>
+            | undefined;
+
+        expect(itemsWrite?.[0]).toMatchObject({
+            product_id: 'p-banner',
+            variant_id: null,
+            sides: 1,
+            page_count: 1,
+        });
+    });
+
+    it('submits locked lines with exact stored values including legacy defaults', async () => {
+        const locked = {
+            ...baseOrder,
+            status: 1,
+            variant_id: undefined,
+            sides: undefined,
+            page_count: undefined,
+            quantity: '2.00',
+            width: null,
+            length: null,
+        } as Order;
+        const updateInvoiceItems = vi
+            .spyOn(api, 'updateInvoiceItems')
+            .mockResolvedValue({ invoice } as never);
+
+        renderEditPage({ ...invoice, orders: [locked] });
+        await mutations.at(-1)?.mutationFn();
+
+        const payload = updateInvoiceItems.mock.calls[0][1] as { items: Array<Record<string, unknown>> };
+
+        expect(payload.items[0]).toMatchObject({
+            id: 'order-1',
+            quantity: '2.00',
+            width: null,
+            length: null,
+            variant_id: null,
+            sides: 1,
+            page_count: 1,
+        });
+    });
+
+    it('keeps an inactive stored variant visible and submitted for an unchanged line', async () => {
+        const storedInactive = variantOrder({
+            variant_id: 'v-old',
+            variant_name: 'Warna Lama',
+        });
+        const updateInvoiceItems = vi
+            .spyOn(api, 'updateInvoiceItems')
+            .mockResolvedValue({ invoice } as never);
+        const html = renderEditPage(
+            { ...invoice, orders: [storedInactive] },
+            optionsWithVariantProduct
+        );
+
+        expect(html).toMatch(/<option value="v-old" selected="">Warna Lama<\/option>/);
+
+        await mutations.at(-1)?.mutationFn();
+
+        const payload = updateInvoiceItems.mock.calls[0][1] as { items: Array<Record<string, unknown>> };
+
+        expect(payload.items[0]).toMatchObject({
+            variant_id: 'v-old',
+            sides: 2,
+            page_count: 12,
+        });
+    });
+
+    it('renders allow_multiple attributes as checkboxes and marks required types', () => {
+        renderEditPage(
+            {
+                ...invoice,
+                orders: [variantOrder({ selected_attributes: [] })],
+            },
+            optionsWithVariantProduct
+        );
+
+        expect(selectProps.find((props) => props.label === 'Finishing')).toBeUndefined();
+        expect(checkboxProps.map((props) => props.label)).toEqual(
+            expect.arrayContaining(['Glossy', 'Matte'])
+        );
+
+        captureStateWrites = true;
+        toggleCheckbox('Matte', true);
+        captureStateWrites = false;
+
+        const itemsWrite = stateWrites.find(([index]) => index === ITEMS)?.[1] as
+            | Array<Record<string, unknown>>
+            | undefined;
+
+        expect(itemsWrite?.[0]?.selected_attributes).toEqual(['a-2']);
+
+        const requiredOptions: QuoteOptions = {
+            ...optionsWithVariantProduct,
+            products: [{
+                ...variantProduct,
+                attribute_types: [{
+                    id: 't-fin',
+                    name: 'Finishing',
+                    slug: 'finishing',
+                    allow_multiple: false,
+                    is_required: true,
+                }],
+            }],
+        };
+        const requiredHtml = renderEditPage(
+            { ...invoice, orders: [variantOrder({ selected_attributes: [] })] },
+            requiredOptions
+        );
+
+        expect(requiredHtml).toContain('Finishing (Wajib)');
+    });
+
+    it('previews and submits persisted v2 fields for unlocked lines', async () => {
+        const order = variantOrder();
+        const updateInvoiceItems = vi
+            .spyOn(api, 'updateInvoiceItems')
+            .mockResolvedValue({ invoice } as never);
+        const html = renderEditPage(
+            { ...invoice, orders: [order] },
+            optionsWithVariantProduct,
+            previewFor('90000.00', order)
+        );
+
+        expect(html).toContain('Perkiraan total');
+        expect(html).toContain('Rp 90.000');
+
+        renderEditPage({ ...invoice, orders: [order] }, optionsWithVariantProduct);
+        await mutations.at(-1)?.mutationFn();
+
+        const payload = updateInvoiceItems.mock.calls[0][1] as { items: Array<Record<string, unknown>> };
+
+        expect(payload.items[0]).toMatchObject({
+            variant_id: 'v-1',
+            sides: 2,
+            page_count: 12,
+        });
+    });
+
+    it('maps item-level v2 validation errors to the matching controls', () => {
+        renderEditPage(
+            { ...invoice, orders: [variantOrder()] },
+            optionsWithVariantProduct
+        );
+
+        captureStateWrites = true;
+        mutations.at(-1)?.onError?.(new ApiError(422, {
+            errors: {
+                'items.0.variant_id': ['Varian wajib dipilih untuk produk ini.'],
+                'items.0.page_count': ['Jumlah halaman harus lebih besar dari nol.'],
+            },
+        }));
+        captureStateWrites = false;
+
+        const html = reRenderWithWrites(
+            { ...invoice, orders: [variantOrder()] },
+            {},
+            optionsWithVariantProduct
+        );
+
+        expect(html).toContain('Varian wajib dipilih untuk produk ini.');
+        expect(html).toContain('Jumlah halaman harus lebih besar dari nol.');
     });
 });

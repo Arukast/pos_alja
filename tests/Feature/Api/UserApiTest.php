@@ -168,6 +168,62 @@ class UserApiTest extends TestCase
             ->assertJsonPath('data.0.id', $alice->id);
     }
 
+    public function test_user_search_matches_email_and_phone(): void
+    {
+        $owner = $this->user('owner', null);
+        $target = $this->user('cashier', $this->branchOne, [
+            'name' => 'Email Phone Target',
+            'username' => 'email.phone.target',
+            'email' => 'email.phone@example.com',
+            'phone' => '081234509876',
+        ]);
+        $this->user('designer', $this->branchOne, ['phone' => '089999999999']);
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/users?search=EMAIL.PHONE@EXAMPLE.COM')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $target->id);
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/users?search=2345098')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $target->id);
+    }
+
+    public function test_user_list_exposes_password_change_state_and_last_login_without_sensitive_fields(): void
+    {
+        $owner = $this->user('owner', null);
+        $target = $this->user('cashier', $this->branchOne, [
+            'username' => 'resource.target',
+            'must_change_password' => true,
+            'last_login_at' => '2026-12-13 11:22:33',
+        ]);
+
+        $response = $this->actingAs($owner)
+            ->getJson('/api/v1/users?search=resource.target')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $target->id)
+            ->assertJsonPath('data.0.must_change_password', true);
+
+        $this->assertNotNull($response->json('data.0.last_login_at'));
+
+        $item = $response->json('data.0');
+        $this->assertIsArray($item);
+
+        foreach ([
+            'password',
+            'password_hash',
+            'remember_token',
+            'session_version',
+            'token',
+            'access_token',
+        ] as $key) {
+            $this->assertArrayNotHasKey($key, $item);
+        }
+    }
+
     public function test_include_deleted_users_are_returned_only_on_request(): void
     {
         $owner = $this->user('owner', null);

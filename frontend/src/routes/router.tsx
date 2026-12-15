@@ -123,6 +123,7 @@ export const router = createBrowserRouter([
                             { path: 'base-cost', element: <BaseCostPage /> },
                             { path: 'net-profit', element: <NetProfitPage /> },
                             { path: 'expenses', element: <ExpensesPage /> },
+                            { path: 'audit', element: <AuditPage /> },
                             { path: 'orders', element: <OrdersPage /> },
                             { path: 'materials', element: <ManagerMaterialsPage /> },
                             { path: 'purchases', element: <PurchasesPage /> },

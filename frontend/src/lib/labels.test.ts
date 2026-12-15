@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     attributeTypeLabel,
+    auditActionLabel,
     expenseCategoryLabel,
     modelTypeLabel,
     opnameStatusLabel,
@@ -188,6 +189,39 @@ describe('attributeTypeLabel', () => {
 
     it('falls back to the input for an unknown type', () => {
         expect(attributeTypeLabel('packaging')).toBe('packaging');
+    });
+});
+
+describe('auditActionLabel', () => {
+    it('labels every audit action in Indonesian', () => {
+        const mappings: Array<[string, string]> = [
+            ['CREATE', 'Buat'],
+            ['UPDATE', 'Ubah'],
+            ['DELETE', 'Hapus'],
+            ['PAYMENT', 'Pembayaran'],
+            ['STOCK_USAGE', 'Pemakaian Stok'],
+            ['LOGIN', 'Masuk'],
+            ['LOGIN_FAILED', 'Gagal Masuk'],
+            ['LOGOUT', 'Keluar'],
+            ['PASSWORD_CHANGE', 'Ubah Sandi'],
+            ['PASSWORD_RESET', 'Reset Sandi'],
+            ['SESSION_REVOKE', 'Keluar Paksa'],
+            ['EXPORT', 'Ekspor'],
+            ['PRUNE', 'Retensi'],
+            ['BACKUP', 'Backup'],
+            ['DOWNLOAD', 'Unduh'],
+            ['PIN', 'Sematkan'],
+            ['UNPIN', 'Lepas Sematan'],
+            ['RESTORE', 'Pulihkan'],
+        ];
+
+        for (const [action, label] of mappings) {
+            expect(auditActionLabel(action)).toBe(label);
+        }
+    });
+
+    it('falls back to the raw action code for an unknown action', () => {
+        expect(auditActionLabel('CUSTOM_ACTION')).toBe('CUSTOM_ACTION');
     });
 });
 

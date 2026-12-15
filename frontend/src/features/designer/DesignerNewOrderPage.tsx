@@ -8,6 +8,7 @@ import { PageBanner } from '../../components/PageBanner';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
+import { Checkbox } from '../../components/ui/Checkbox';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
@@ -43,7 +44,14 @@ import {
     type QuoteFlags,
     type QuoteRequest,
 } from './attributeQuantities';
-import { selectableAttributes, selectedAttributeId, setSelectedAttribute, typesForSelection } from './attributeOptions';
+import {
+    missingRequiredAttributeTypes,
+    selectableAttributes,
+    selectedAttributeId,
+    setSelectedAttribute,
+    toggleSelectedAttribute,
+    typesForSelection,
+} from './attributeOptions';
 import { materialForProduct } from './materialOptions';
 import { useDebouncedValue } from './quotePreview';
 
@@ -118,8 +126,9 @@ export function DesignerNewOrderPage() {
     );
     const selectedProduct = (options?.products ?? []).find((product) => product.id === item.product_id);
     const isAreaProduct = selectedProduct?.selling_unit === 'm2';
+    const isMeterLariProduct = selectedProduct?.selling_unit === 'meter_lari';
     const needsWidth = isAreaProduct;
-    const needsLength = isAreaProduct;
+    const needsLength = isAreaProduct || isMeterLariProduct;
     const requiresMaterial = selectedProduct?.requires_material ?? true;
     const usesAttributes = selectedProduct?.uses_attributes ?? true;
     const allowedTypeIds = selectedProduct?.attribute_type_ids ?? [];
@@ -128,9 +137,47 @@ export function DesignerNewOrderPage() {
     const availableMaterials = (options?.materials ?? []).filter(
         (material) => mappedMaterialIds.length === 0 || mappedMaterialIds.includes(material.id)
     );
+    const activeVariants = (selectedProduct?.variants ?? []).filter(
+        (variant) => variant.is_active !== false
+    );
+    const requiresVariant = activeVariants.length > 0;
+    const supportsDoubleSided = selectedProduct?.supports_double_sided === true;
+    const supportsPages = selectedProduct?.supports_pages === true;
+    const productTypeMeta = (selectedProduct?.attribute_types ?? []).map((entry) => {
+        const fallback = (options?.attribute_types ?? []).find(
+            (type) => type.id === entry.id || (entry.slug !== undefined && type.slug === entry.slug)
+        );
 
-    const quoteFlags: QuoteFlags = { requiresMaterial, needsWidth, needsLength };
-    const validationError = draftValidationError(item, quoteFlags, dimensionUnit);
+        return {
+            id: entry.id,
+            slug: entry.slug ?? fallback?.slug ?? '',
+            is_required: entry.is_required === true,
+            name: entry.name || fallback?.name,
+            allow_multiple: entry.allow_multiple ?? fallback?.allow_multiple ?? false,
+        };
+    });
+    const missingRequiredNames = usesAttributes && item.product_id
+        ? missingRequiredAttributeTypes(
+            productTypeMeta,
+            options?.attributes ?? [],
+            item.selected_attributes
+        )
+        : [];
+    const requiredAttributeError = missingRequiredNames.length > 0
+        ? `Tipe atribut ${missingRequiredNames[0]} wajib dipilih untuk produk ini.`
+        : null;
+
+    const quoteFlags: QuoteFlags = {
+        requiresMaterial,
+        needsWidth,
+        needsLength,
+        sellingUnit: selectedProduct?.selling_unit,
+        requiresVariant,
+        supportsDoubleSided,
+        supportsPages,
+    };
+    const validationError = draftValidationError(item, quoteFlags, dimensionUnit)
+        ?? requiredAttributeError;
     const quoteRequest = validationError === null
         ? quoteRequestBody(item, quoteFlags, customer?.type ?? 'Reguler')
         : null;
@@ -162,6 +209,9 @@ export function DesignerNewOrderPage() {
         : undefined;
     const lengthError = needsLength && !isValidDimension(item.length)
         ? dimensionLimitMessage('Panjang', dimensionUnit)
+        : undefined;
+    const pageCountError = supportsPages && (!Number.isInteger(item.page_count) || item.page_count < 1)
+        ? 'Jumlah halaman harus lebih besar dari nol.'
         : undefined;
     const queryError = quoteQuery.error instanceof Error && quoteQuery.error.name === 'AbortError'
         ? null
@@ -206,7 +256,7 @@ export function DesignerNewOrderPage() {
      * Tombol manual memakai validasi yang sama dengan pratinjau otomatis.
      */
     const handleManualQuote = () => {
-        const error = draftValidationError(item, quoteFlags, dimensionUnit);
+        const error = validationError;
 
         if (error) {
             setItemError(error);
@@ -270,13 +320,13 @@ export function DesignerNewOrderPage() {
      * Menambahkan hasil kalkulasi penawaran saat ini ke dalam daftar keranjang pesanan.
      */
     const addLine = () => {
-        if (!currentQuote) {
-            setNotice({ message: 'Tunggu penawaran terbaru sebelum menambah item.', tone: 'error' });
+        if (validationError) {
+            setNotice({ message: validationError, tone: 'error' });
             return;
         }
 
-        if (!item.product_id || (requiresMaterial && !item.material_id)) {
-            setNotice({ message: 'Pilih produk dan bahan terlebih dahulu.', tone: 'error' });
+        if (!currentQuote) {
+            setNotice({ message: 'Tunggu penawaran terbaru sebelum menambah item.', tone: 'error' });
             return;
         }
 
@@ -295,6 +345,9 @@ export function DesignerNewOrderPage() {
                 quote: currentQuote,
                 product_id: item.product_id,
                 material_id: item.material_id,
+                variant_id: requiresVariant ? item.variant_id ?? null : null,
+                sides: supportsDoubleSided ? item.sides : 1,
+                page_count: supportsPages ? item.page_count : 1,
                 product_name: productName,
                 material_name: materialName,
                 attribute_labels: attributeLabels,
@@ -506,6 +559,9 @@ export function DesignerNewOrderPage() {
                                                     updateDraftItem({
                                                         product_id: '',
                                                         material_id: '',
+                                                        variant_id: null,
+                                                        sides: 1,
+                                                        page_count: 1,
                                                         selected_attributes: [],
                                                         attribute_quantities: {},
                                                         design_mode: emptyItem.design_mode,
@@ -540,6 +596,9 @@ export function DesignerNewOrderPage() {
                                                 updateDraftItem({
                                                     product_id: nextProductId,
                                                     material_id: materialForProduct(nextProduct, item.material_id) ?? '',
+                                                    variant_id: null,
+                                                    sides: 1,
+                                                    page_count: nextProduct?.default_pages ?? 1,
                                                     selected_attributes: [],
                                                     attribute_quantities: {},
                                                     design_mode: nextDesignMode,
@@ -572,7 +631,105 @@ export function DesignerNewOrderPage() {
                                                 ))}
                                             </Select>
                                         ) : null}
+                                        {requiresVariant ? (
+                                            <Select
+                                                label="Varian"
+                                                disabled={!item.product_id}
+                                                value={item.variant_id ?? ''}
+                                                onChange={(event) =>
+                                                    updateDraftItem({ variant_id: event.target.value || null })
+                                                }
+                                            >
+                                                <option value="">Pilih varian</option>
+                                                {activeVariants.map((variant) => (
+                                                    <option
+                                                        key={variant.id ?? variant.name}
+                                                        value={variant.id ?? ''}
+                                                    >
+                                                        {variant.name}
+                                                    </option>
+                                                ))}
+                                            </Select>
+                                        ) : null}
                                         {usesAttributes ? attributeTypes.map((type) => {
+                                            const typeMeta = productTypeMeta.find(
+                                                (entry) => entry.id === type.id
+                                                    || (entry.slug !== '' && entry.slug === type.slug)
+                                            );
+                                            const allowMultiple = typeMeta?.allow_multiple
+                                                ?? type.allow_multiple
+                                                ?? false;
+                                            const isRequired = typeMeta?.is_required ?? false;
+                                            const label = `${type.name}${isRequired ? ' (Wajib)' : ''}`;
+                                            const optionsForType = selectableAttributes(
+                                                options?.attributes ?? [],
+                                                type.slug,
+                                                item.selected_attributes,
+                                                allowedAttributeIds
+                                            );
+
+                                            if (allowMultiple) {
+                                                return (
+                                                    <div key={type.slug} className="space-y-2 sm:col-span-2">
+                                                        <p className="text-light-muted text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                                                            {label}
+                                                        </p>
+                                                        <div className="grid gap-2 sm:grid-cols-2">
+                                                            {optionsForType.map((attribute) => {
+                                                                const checked = item.selected_attributes
+                                                                    .includes(attribute.id);
+
+                                                                return (
+                                                                    <div key={attribute.id} className="space-y-2">
+                                                                        <Checkbox
+                                                                            label={attribute.name}
+                                                                            checked={checked}
+                                                                            disabled={!item.product_id}
+                                                                            onChange={() => {
+                                                                                const nextSelected = toggleSelectedAttribute(
+                                                                                    options?.attributes ?? [],
+                                                                                    item.selected_attributes,
+                                                                                    attribute.id
+                                                                                );
+                                                                                const nextQuantities = {
+                                                                                    ...item.attribute_quantities,
+                                                                                };
+
+                                                                                if (checked) {
+                                                                                    delete nextQuantities[attribute.id];
+                                                                                } else if (attribute.material_id !== null) {
+                                                                                    nextQuantities[attribute.id] =
+                                                                                        nextQuantities[attribute.id] ?? 1;
+                                                                                }
+
+                                                                                updateDraftItem({
+                                                                                    selected_attributes: nextSelected,
+                                                                                    attribute_quantities: nextQuantities,
+                                                                                });
+                                                                            }}
+                                                                        />
+                                                                        {checked ? (
+                                                                            <AttributeQuantityInput
+                                                                                attribute={attribute}
+                                                                                count={item.attribute_quantities[attribute.id] ?? 1}
+                                                                                onChange={(count) =>
+                                                                                    updateDraftItem({
+                                                                                        attribute_quantities: {
+                                                                                            ...item.attribute_quantities,
+                                                                                            [attribute.id]: count,
+                                                                                        },
+                                                                                    })
+                                                                                }
+                                                                            />
+                                                                        ) : null}
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            }
+
                                             const selectedId = selectedAttributeId(
                                                 options?.attributes ?? [],
                                                 item.selected_attributes,
@@ -585,7 +742,7 @@ export function DesignerNewOrderPage() {
                                             return (
                                                 <Fragment key={type.slug}>
                                                     <Select
-                                                        label={type.name}
+                                                        label={label}
                                                         disabled={!item.product_id}
                                                         value={selectedId}
                                                         onChange={(event) => {
@@ -603,12 +760,7 @@ export function DesignerNewOrderPage() {
                                                         }}
                                                     >
                                                         <option value="">Tanpa {type.name}</option>
-                                                        {selectableAttributes(
-                                                            options?.attributes ?? [],
-                                                            type.slug,
-                                                            [],
-                                                            allowedAttributeIds
-                                                        ).map((attribute) => (
+                                                        {optionsForType.map((attribute) => (
                                                             <option key={attribute.id} value={attribute.id}>
                                                                 {attribute.name}
                                                             </option>
@@ -678,6 +830,44 @@ export function DesignerNewOrderPage() {
                                                 onChange={(event) =>
                                                     updateDraftItem({
                                                         length: dimensionToMeters(Number(event.target.value), dimensionUnit),
+                                                    })
+                                                }
+                                            />
+                                        ) : null}
+                                        {isMeterLariProduct && selectedProduct?.fixed_roll_width ? (
+                                            <Input
+                                                label="Lebar roll"
+                                                value={`${Number(selectedProduct.fixed_roll_width)} m`}
+                                                readOnly
+                                            />
+                                        ) : null}
+                                        {supportsDoubleSided ? (
+                                            <Select
+                                                label="Sisi"
+                                                disabled={!item.product_id}
+                                                value={item.sides}
+                                                onChange={(event) =>
+                                                    updateDraftItem({
+                                                        sides: event.target.value === '2' ? 2 : 1,
+                                                    })
+                                                }
+                                            >
+                                                <option value={1}>1 Sisi</option>
+                                                <option value={2}>2 Sisi</option>
+                                            </Select>
+                                        ) : null}
+                                        {supportsPages ? (
+                                            <Input
+                                                label="Jumlah Halaman"
+                                                type="number"
+                                                min="1"
+                                                step="1"
+                                                disabled={!item.product_id}
+                                                value={item.page_count}
+                                                error={pageCountError}
+                                                onChange={(event) =>
+                                                    updateDraftItem({
+                                                        page_count: Number(event.target.value),
                                                     })
                                                 }
                                             />
@@ -764,6 +954,16 @@ export function DesignerNewOrderPage() {
                                                         </dd>
                                                     </div>
                                                 ) : null}
+                                                {currentQuote && Number(currentQuote.setup_fee ?? 0) > 0 ? (
+                                                    <div>
+                                                        <dt className="text-light-muted text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                                                            Biaya setup
+                                                        </dt>
+                                                        <dd className="text-light-muted-strong text-sm font-semibold tabular-nums dark:text-gray-300">
+                                                            {formatMoney(Number(currentQuote.setup_fee))}
+                                                        </dd>
+                                                    </div>
+                                                ) : null}
                                                 {draftDesignFee > 0 ? (
                                                     <div className="text-light-muted-strong w-full text-xs dark:text-gray-400">
                                                         termasuk jasa desain
@@ -776,6 +976,9 @@ export function DesignerNewOrderPage() {
                                                 ) : null}
                                             </dl>
                                             <div className="flex flex-wrap items-center gap-2">
+                                                {currentQuote?.min_charge_applied === true ? (
+                                                    <Badge tone="info">Min. tagihan diterapkan</Badge>
+                                                ) : null}
                                                 {quotePending ? (
                                                     <p className="text-light-muted-strong text-xs dark:text-gray-400">
                                                         Menunggu penawaran

@@ -59,13 +59,20 @@ vi.mock('../../components/ui/ConfirmDialog', () => ({
 }));
 
 import { api } from '../../api/queries';
-import type { Material } from '../../api/types';
+import type { AttributeType, AttributeCollectionResponse, Material } from '../../api/types';
 import { attributePayload } from './attributePayload';
 import {
+    attributeCollectionPage,
     attributeColumns,
+    attributeListQueryKey,
+    attributeListQueryParams,
+    attributeListResetKey,
     attributeTypeColumns,
+    attributeTypeFields,
+    attributeTypePayload,
     AttributesPage,
     fetchAttributeTypes,
+    type AttributeListFilters,
 } from './AttributesPage';
 
 function renderAttributes(prefix: 'owner' | 'manager'): string {
@@ -501,6 +508,7 @@ describe('AttributesPage sorting', () => {
         expect(attributeTypeColumns.map((column) => column.sortKey ?? null)).toEqual([
             'name',
             'slug',
+            null,
             'sort_order',
             'is_active',
         ]);
@@ -563,9 +571,212 @@ describe('AttributesPage sorting', () => {
             await built?.queryFn?.();
 
             expect(attributesSpy).toHaveBeenCalledTimes(1);
-            expect(Object.keys(attributesSpy.mock.calls[0][0]!).sort()).toEqual(['direction', 'page', 'sort']);
+            expect(Object.keys(attributesSpy.mock.calls[0][0]!).sort()).toEqual([
+                'direction',
+                'page',
+                'per_page',
+                'sort',
+            ]);
         } finally {
             attributesSpy.mockRestore();
         }
+    });
+});
+
+describe('AttributesPage filters, pagination, and allow_multiple', () => {
+    it('renders search, type, status, and owner-only branch filters', () => {
+        const ownerHtml = renderAttributes('owner');
+
+        expect(ownerHtml).toContain('Cari atribut');
+        expect(ownerHtml).toContain('Semua tipe');
+        expect(ownerHtml).toContain('Semua status');
+        expect(ownerHtml).toContain('Semua cabang');
+
+        const managerHtml = renderAttributes('manager');
+        expect(managerHtml).toContain('Cari atribut');
+        expect(managerHtml).not.toContain('Semua cabang');
+    });
+
+    it('builds query params, keys, and reset keys for attribute filters', () => {
+        const filters: AttributeListFilters = {
+            search: 'glossy',
+            type: 'finishing',
+            status: '1',
+            branchId: 'b1',
+            isOwner: true,
+        };
+        const managerFilters: AttributeListFilters = { ...filters, isOwner: false };
+
+        expect(attributeListQueryParams(filters, { page: 2, sort: 'name', direction: 'asc' })).toMatchObject({
+            page: 2,
+            per_page: 20,
+            search: 'glossy',
+            type: 'finishing',
+            is_active: '1',
+            branch_id: 'b1',
+            sort: 'name',
+            direction: 'asc',
+        });
+        expect(attributeListQueryParams(managerFilters, { page: 1 })).not.toHaveProperty('branch_id');
+        expect(attributeListQueryKey('owner', filters)).not.toEqual(
+            attributeListQueryKey('owner', { ...filters, branchId: 'b2' })
+        );
+        expect(attributeListResetKey(filters)).not.toBe(
+            attributeListResetKey({ ...filters, status: '0' })
+        );
+    });
+
+    it('maps unpaginated and paginated attribute list responses', () => {
+        const attribute = {
+            id: 'a1',
+            name: 'Glossy',
+            type: 'finishing',
+            type_name: 'Finishing',
+            price: '3000.00',
+            cost: '1500.00',
+            is_active: true,
+            branch_id: 'b1',
+            branch: { id: 'b1', name: 'Cabang Satu' },
+            material_id: null,
+            pricing_unit: 'per_pcs',
+            material_usage_per_unit: null,
+        };
+        const paginated: AttributeCollectionResponse = {
+            data: [attribute],
+            links: { first: null, last: null, prev: null, next: 'next-url' },
+            meta: { current_page: 2, last_page: 4, per_page: 20, total: 70 },
+        };
+
+        const unpaginatedPage = attributeCollectionPage({ data: [attribute] });
+        expect(unpaginatedPage.data).toEqual([attribute]);
+        expect(unpaginatedPage.meta.last_page).toBe(1);
+        expect(unpaginatedPage.meta.total).toBe(1);
+
+        const paginatedPage = attributeCollectionPage(paginated);
+        expect(paginatedPage.data).toEqual([attribute]);
+        expect(paginatedPage.meta).toEqual(paginated.meta);
+        expect(paginatedPage.links).toEqual(paginated.links);
+    });
+
+    it('renders pagination for a paginated response and requests page with per_page', async () => {
+        const attribute = {
+            id: 'a1',
+            name: 'Glossy',
+            type: 'finishing',
+            type_name: 'Finishing',
+            price: '3000.00',
+            cost: '1500.00',
+            is_active: true,
+            branch_id: 'b1',
+            branch: { id: 'b1', name: 'Cabang Satu' },
+            material_id: null,
+            pricing_unit: 'per_pcs',
+            material_usage_per_unit: null,
+        };
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        client.setQueryData(['materials', 'all-options'], []);
+        client.setQueryData(['attribute-types'], { data: [] });
+        client.setQueryData(['owner', 'attributes', '', '', 1], {
+            data: [attribute],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 2, per_page: 20, total: 30 },
+        });
+
+        const html = renderToStaticMarkup(
+            <QueryClientProvider client={client}>
+                <AttributesPage eyebrow="Administrasi" queryKeyPrefix="owner" />
+            </QueryClientProvider>
+        );
+
+        expect(html).toContain('Glossy');
+        expect(html).toContain('Halaman berikutnya');
+        expect(html).toContain('Menampilkan 1–20 dari 30');
+
+        const attributesSpy = vi.spyOn(api, 'attributes').mockResolvedValue({
+            data: [attribute],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 2, last_page: 2, per_page: 20, total: 30 },
+        });
+
+        try {
+            const queryFn = crudProps.queryFn as (params: {
+                page: number;
+                sort?: string;
+                direction?: 'asc' | 'desc';
+            }) => Promise<{ data: unknown[]; meta: { current_page: number; last_page: number } }>;
+
+            const page = await queryFn({ page: 2, sort: 'name', direction: 'desc' });
+
+            expect(attributesSpy).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    page: 2,
+                    per_page: 20,
+                    sort: 'name',
+                    direction: 'desc',
+                })
+            );
+            expect(page.meta.current_page).toBe(2);
+            expect(page.meta.last_page).toBe(2);
+        } finally {
+            attributesSpy.mockRestore();
+        }
+    });
+
+    it('exposes allow_multiple type field, column, and create/update payloads', () => {
+        const typeFixture: AttributeType = {
+            id: 'at1',
+            name: 'Finishing',
+            slug: 'finishing',
+            sort_order: 1,
+            is_active: true,
+            allow_multiple: true,
+        };
+        const allowMultipleField = attributeTypeFields.find(
+            (field) => field.key === 'allow_multiple'
+        );
+
+        expect(allowMultipleField).toMatchObject({
+            type: 'checkbox',
+            defaultValue: false,
+        });
+        expect(allowMultipleField?.getValue?.({ ...typeFixture, allow_multiple: true })).toBe(true);
+
+        const allowMultipleColumn = attributeTypeColumns.find(
+            (column) => column.header === 'Boleh pilih banyak'
+        );
+        expect(allowMultipleColumn).toBeDefined();
+        expect(renderToStaticMarkup(<>{allowMultipleColumn!.cell(typeFixture)}</>)).toContain('Ya');
+        expect(
+            renderToStaticMarkup(
+                <>{allowMultipleColumn!.cell({ ...typeFixture, allow_multiple: false })}</>
+            )
+        ).toContain('Tidak');
+
+        expect(
+            attributeTypePayload({
+                name: 'Finishing',
+                sort_order: '2',
+                is_active: true,
+                allow_multiple: true,
+            })
+        ).toEqual({
+            name: 'Finishing',
+            sort_order: 2,
+            is_active: true,
+            allow_multiple: true,
+        });
+        expect(
+            attributeTypePayload({
+                name: 'Cut',
+                sort_order: '',
+                is_active: false,
+                allow_multiple: false,
+            })
+        ).toEqual({
+            name: 'Cut',
+            sort_order: undefined,
+            is_active: false,
+            allow_multiple: false,
+        });
     });
 });

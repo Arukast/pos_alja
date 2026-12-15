@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\BroadcastApiChange;
 use App\Modules\Audit\Http\Controllers\BackupController;
 use App\Modules\Audit\Http\Controllers\BackupSettingController;
 use App\Modules\Catalog\Http\Controllers\AttributeController;
 use App\Modules\Catalog\Http\Controllers\AttributeTypeController;
+use App\Modules\Catalog\Http\Controllers\BulkPriceUpdateController;
 use App\Modules\Catalog\Http\Controllers\CategoryController;
 use App\Modules\Catalog\Http\Controllers\MaterialController;
 use App\Modules\Catalog\Http\Controllers\ProductController;
@@ -65,6 +67,10 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::patch('/users/{user}/status', [UserController::class, 'status']);
         Route::delete('/users/{user}', [UserController::class, 'destroy']);
         Route::post('/users/{user}/restore', [UserController::class, 'restore']);
+        Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])
+            ->middleware('throttle:sensitive');
+        Route::post('/users/{user}/revoke-sessions', [UserController::class, 'revokeSessions'])
+            ->middleware('throttle:sensitive');
 
         Route::get('/categories', [CategoryController::class, 'index']);
         Route::get('/attribute-types', [AttributeTypeController::class, 'index']);
@@ -75,6 +81,11 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::delete('/products/{product}', [ProductController::class, 'destroy']);
         Route::post('/products/{product}/restore', [ProductController::class, 'restore']);
         Route::post('/products/{product}/copy', [ProductController::class, 'copy']);
+        Route::post('/products/{product}/copy-multi', [ProductController::class, 'copyMulti'])
+            ->withoutMiddleware([BroadcastApiChange::class]);
+        Route::post('/products/{product}/simulate', [ProductController::class, 'simulate']);
+        Route::post('/catalog/bulk-price', [BulkPriceUpdateController::class, 'store'])
+            ->withoutMiddleware([BroadcastApiChange::class]);
         Route::get('/materials', [MaterialController::class, 'index']);
         Route::get('/product-quantity-discounts', [ProductQuantityDiscountController::class, 'index']);
         Route::get('/stock-ledgers', [StockLedgerController::class, 'index']);
@@ -135,6 +146,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/attributes', [AttributeController::class, 'store']);
         Route::put('/attributes/{attribute}', [AttributeController::class, 'update']);
         Route::post('/attributes/{attribute}/copy', [AttributeController::class, 'copy']);
+        Route::post('/attributes/{attribute}/copy-multi', [AttributeController::class, 'copyMulti'])
+            ->withoutMiddleware([BroadcastApiChange::class]);
 
         Route::post('/attribute-types', [AttributeTypeController::class, 'store']);
         Route::put('/attribute-types/{type}', [AttributeTypeController::class, 'update']);
@@ -189,15 +202,21 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::get('/reports/sparkline', [ReportController::class, 'sparkline']);
         Route::get('/reports/designer-leaderboard', [ReportController::class, 'leaderboard']);
         Route::get('/audit-logs', [AuditController::class, 'index']);
+        Route::get('/audit-logs/export', [AuditController::class, 'export']);
         Route::get('/audit-logs/{activityLog}', [AuditController::class, 'show']);
 
         Route::get('/backups', [BackupController::class, 'index']);
         Route::post('/backups', [BackupController::class, 'store']);
+        Route::post('/backups/prune', [BackupController::class, 'prune'])
+            ->middleware('throttle:sensitive');
         Route::get('/backups/{backup}/download', [BackupController::class, 'download']);
         Route::patch('/backups/{backup}/pin', [BackupController::class, 'pin']);
+        Route::delete('/backups/{backup}', [BackupController::class, 'destroy']);
 
         Route::get('/backup-settings', [BackupSettingController::class, 'show']);
         Route::put('/backup-settings', [BackupSettingController::class, 'update']);
+        Route::post('/backup-settings/test-r2', [BackupSettingController::class, 'testR2'])
+            ->middleware('throttle:sensitive');
     });
 
     // Tombstone: category deletion is removed, but DELETE must stay detectable as 404, not 405.

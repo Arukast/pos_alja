@@ -53,11 +53,12 @@ final class StartProduction
             $material = $locked->material;
 
             // A null material is valid only for a no-material product or a legacy order
-            // with no product identity; a soft-deleted material stays rejected.
-            if ($material === null && (
-                $locked->material_id !== null
-                || ($locked->product !== null && $locked->product->requires_material === true)
-            )) {
+            // with no product identity; a stored material is resolved with-trashed by
+            // usageLines(), which owns the availability error and its key.
+            if ($material === null
+                && $locked->material_id === null
+                && $locked->product !== null
+                && $locked->product->requires_material === true) {
                 throw ValidationException::withMessages([
                     'material' => 'Bahan untuk pesanan ini tidak ditemukan.',
                 ]);

@@ -13,6 +13,7 @@ type CapturedFieldProps = {
     label?: string;
     value?: unknown;
     checked?: boolean;
+    placeholder?: string;
     onChange?: (event: { target: { value: string; checked: boolean } }) => void;
 };
 
@@ -31,6 +32,11 @@ type MutationConfig = {
     onError: (error: unknown) => void;
 };
 
+type QueryConfig = {
+    queryKey: unknown[];
+    queryFn?: () => Promise<unknown>;
+};
+
 const invalidateQueries = vi.hoisted(() => vi.fn());
 const queryKeys = vi.hoisted(() => [] as unknown[][]);
 
@@ -40,6 +46,7 @@ const activeCategory = { id: 'c1', name: 'Kategori A', description: null, is_act
 let stateOverrides: Record<number, unknown> = {};
 let stateCall = 0;
 let queryRows: Array<Record<string, unknown>> = [];
+let queryConfig: QueryConfig;
 let mutationConfig: MutationConfig;
 let mutate: ReturnType<typeof vi.fn>;
 let confirmProps: CapturedConfirmProps;
@@ -73,8 +80,9 @@ vi.mock('../../auth/useAuth', () => ({
 
 vi.mock('@tanstack/react-query', () => ({
     useQueryClient: () => ({ invalidateQueries }),
-    useQuery: ({ queryKey }: { queryKey: unknown[] }) => {
-        queryKeys.push(queryKey);
+    useQuery: (config: QueryConfig) => {
+        queryConfig = config;
+        queryKeys.push(config.queryKey);
 
         return {
             data: { data: queryRows },
@@ -112,7 +120,7 @@ vi.mock('../../components/ui/Input', () => ({
     Input: (props: CapturedFieldProps) => {
         if (props.label) fieldProps[props.label] = props;
 
-        return <input value={String(props.value ?? '')} readOnly />;
+        return <input value={String(props.value ?? '')} placeholder={props.placeholder} readOnly />;
     },
 }));
 
@@ -282,5 +290,69 @@ describe('CategoriesPage deactivation', () => {
         expect(
             queryKeys.some((key) => key[0] === 'owner' && key[1] === 'categories')
         ).toBe(true);
+    });
+});
+
+describe('CategoriesPage filters', () => {
+    beforeEach(() => {
+        queryKeys.length = 0;
+        queryRows = [];
+        stateWrites.length = 0;
+    });
+
+    it('passes search and status filters through params, query key, and reset key', async () => {
+        queryRows = [activeCategory];
+        const categoriesSpy = vi.spyOn(api, 'categories').mockResolvedValue({ data: [] });
+
+        try {
+            stateOverrides = {};
+            stateCall = 0;
+            renderToStaticMarkup(<CategoriesPage eyebrow="Administrasi" queryKeyPrefix="owner" />);
+            const defaultKey = queryConfig.queryKey;
+
+            stateOverrides = { 10: 'banner', 11: '1' };
+            stateCall = 0;
+            queryKeys.length = 0;
+            renderToStaticMarkup(<CategoriesPage eyebrow="Administrasi" queryKeyPrefix="owner" />);
+            const filteredKey = queryConfig.queryKey;
+            const filteredSignature = JSON.stringify(queryConfig.queryKey);
+
+            expect(filteredKey).not.toEqual(defaultKey);
+            expect(filteredSignature).toContain('banner');
+            expect(filteredSignature).toContain('is_active');
+            expect(filteredKey).toContain(JSON.stringify({ search: 'banner', is_active: '1' }));
+
+            await queryConfig.queryFn?.();
+            expect(categoriesSpy).toHaveBeenCalledWith(
+                expect.objectContaining({ search: 'banner', is_active: '1' })
+            );
+
+            stateOverrides = { 10: 'banner', 11: '0' };
+            stateCall = 0;
+            renderToStaticMarkup(<CategoriesPage eyebrow="Administrasi" queryKeyPrefix="owner" />);
+            expect(queryConfig.queryKey).not.toEqual(filteredKey);
+            expect(queryConfig.queryKey).toContain(
+                JSON.stringify({ search: 'banner', is_active: '0' })
+            );
+        } finally {
+            categoriesSpy.mockRestore();
+            stateOverrides = {};
+        }
+    });
+
+    it('renders search and status filter inputs', () => {
+        queryRows = [];
+        stateOverrides = {};
+        stateCall = 0;
+        Object.keys(fieldProps).forEach((key) => delete fieldProps[key]);
+        const html = renderToStaticMarkup(
+            <CategoriesPage eyebrow="Administrasi" queryKeyPrefix="owner" />
+        );
+
+        expect(fieldProps['Cari kategori']).toBeDefined();
+        expect(fieldProps['Cari kategori']?.placeholder).toBe('Nama atau deskripsi');
+        expect(html).toContain('placeholder="Nama atau deskripsi"');
+        expect(html).toContain('Semua status');
+        expect(html).toContain('>Status</label>');
     });
 });

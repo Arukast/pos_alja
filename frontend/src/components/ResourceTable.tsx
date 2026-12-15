@@ -88,9 +88,9 @@ export function ResourceTable<T extends { id: string }>({
 
             <Card>
                 {cardActions ? (
-                    <CardHeader>
+                    <CardHeader className="flex-col items-stretch gap-3 sm:flex-row sm:items-start">
                         <h2 className="font-semibold">{heading ?? listCardTitle(title)}</h2>
-                        <div className="flex w-full min-w-0 sm:ml-auto sm:w-auto sm:flex-1">
+                        <div className="flex w-full min-w-0 sm:ml-auto sm:w-auto sm:flex-1 flex-wrap items-center gap-2">
                             {cardActions}
                         </div>
                     </CardHeader>

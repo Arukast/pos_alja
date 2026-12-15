@@ -28,4 +28,14 @@ final class BackupPolicy
     {
         return $user->role === 'owner';
     }
+
+    public function prune(User $user): bool
+    {
+        return $user->role === 'owner';
+    }
+
+    public function delete(User $user, Backup $backup): bool
+    {
+        return $user->role === 'owner';
+    }
 }

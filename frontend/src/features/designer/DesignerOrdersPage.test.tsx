@@ -170,6 +170,7 @@ function designerUser(id = 'u-1'): AuthUser {
         phone: null,
         address: null,
         branch: null,
+        must_change_password: false,
     };
 }
 

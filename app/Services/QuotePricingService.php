@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Exceptions\InvalidVariantSelectionException;
 use App\Models\Attribute;
 use App\Models\Branch;
 use App\Models\Product;
 use App\Models\ProductQuantityDiscount;
+use App\Models\ProductVariant;
 use App\Support\AttributeQuantities;
 use App\Support\Decimal;
 use App\Support\MaterialPricing;
+use App\Support\PrintingUnits;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
@@ -50,6 +53,7 @@ final class QuotePricingService
         }
 
         $product = Product::query()
+            ->with(['quantityDiscounts', 'bomItems', 'variants'])
             ->when(
                 $branchId !== null && $branchId !== 'all',
                 fn (Builder $query) => $query->where('branch_id', $branchId)
@@ -70,13 +74,7 @@ final class QuotePricingService
         $quantities = AttributeQuantities::normalize($params['attribute_quantities'] ?? [], $selectedIds);
 
         // Internal allowance lets an unchanged order line keep attributes that have since been deactivated.
-        $allowance = $params['inactive_attribute_allowance'] ?? [];
-        $allowance = is_array($allowance)
-            ? array_values(array_unique(array_filter(array_map(
-                static fn (mixed $id): ?string => is_string($id) && $id !== '' ? strtolower($id) : null,
-                $allowance
-            ))))
-            : [];
+        $allowance = $this->normalizeIdList($params['inactive_attribute_allowance'] ?? []);
 
         $attributes = $selectedIds === []
             ? collect()
@@ -103,17 +101,11 @@ final class QuotePricingService
             throw new InvalidArgumentException('Persentase diskon reseller harus antara 0 dan 100.');
         }
 
-        $tier = ProductQuantityDiscount::query()
-            ->where('product_id', $productId)
-            ->where('min_qty', '<=', $quantity)
-            ->orderByDesc('min_qty')
-            ->first();
-
-        $tierPercent = $tier === null ? 0.0 : (float) $tier->discount_percent;
-
-        if ($tierPercent < 0 || $tierPercent > 100) {
-            throw new InvalidArgumentException('Persentase diskon jumlah harus antara 0 dan 100.');
-        }
+        $variantId = is_string($params['variant_id'] ?? null) && $params['variant_id'] !== ''
+            ? strtolower($params['variant_id'])
+            : null;
+        $variantAllowance = $this->normalizeIdList($params['inactive_variant_allowance'] ?? []);
+        $variant = $this->resolveVariant($product, $variantId, $variantAllowance);
 
         $line = $this->priceLine([
             'product' => $product,
@@ -124,8 +116,13 @@ final class QuotePricingService
             'quantity' => $quantity,
             'width' => $width,
             'length' => $length,
+            'sides' => $params['sides'] ?? null,
+            'page_count' => $params['page_count'] ?? null,
+            'variant' => $variant,
+            'variant_id' => $variantId,
+            'variant_name' => $variant?->name,
             'reseller_percent' => $resellerPercent,
-            'tier_percent' => $tierPercent,
+            'tiers' => $product->quantityDiscounts,
         ]);
 
         return [
@@ -141,24 +138,134 @@ final class QuotePricingService
             'area' => $line['area'],
             'quantity' => $quantity,
             'reseller_discount_percent' => Decimal::money($resellerPercent),
-            'quantity_discount_percent' => Decimal::money($tierPercent),
+            'quantity_discount_percent' => Decimal::money($line['tier_percent']),
             'gross_sell' => $line['gross_sell'],
             'subtotal' => $line['subtotal'],
             'cost' => $line['cost'],
             'profit' => $line['profit'],
             'discount_amount' => $line['discount_amount'],
+            'applied_unit_price' => $line['applied_unit_price'],
+            'setup_fee' => $line['setup_fee'],
+            'setup_cost' => $line['setup_cost'],
+            'bom_sell' => $line['bom_sell'],
+            'bom_cost' => $line['bom_cost'],
+            'tier_pricing_mode' => $line['tier_pricing_mode'],
+            'min_charge_applied' => $line['min_charge_applied'],
+            'sides' => $line['sides'],
+            'page_count' => $line['page_count'],
+            'variant_id' => $line['variant_id'],
+            'variant_name' => $line['variant_name'],
         ];
+    }
+
+    /**
+     * Resolve and validate a product variant, allowing retained inactive variants only when allowlisted.
+     *
+     * @param  array<array-key, mixed>  $inactiveVariantAllowance
+     */
+    public function resolveVariant(
+        Product $product,
+        ?string $variantId,
+        array $inactiveVariantAllowance = []
+    ): ?ProductVariant {
+        $normalizedId = is_string($variantId) && $variantId !== '' ? strtolower($variantId) : null;
+        $allowance = $this->normalizeIdList($inactiveVariantAllowance);
+        $allowanceSet = array_fill_keys($allowance, true);
+
+        $variants = $product->relationLoaded('variants')
+            ? $product->variants
+            : $product->variants()->get();
+        $byId = [];
+
+        foreach ($variants as $variant) {
+            $byId[strtolower($variant->id)] = $variant;
+        }
+
+        $hasActiveVariant = false;
+
+        foreach ($byId as $variant) {
+            if ($variant->is_active) {
+                $hasActiveVariant = true;
+                break;
+            }
+        }
+
+        if ($hasActiveVariant) {
+            if ($normalizedId === null) {
+                throw new InvalidVariantSelectionException('Varian wajib dipilih untuk produk ini.');
+            }
+
+            $variant = $byId[$normalizedId] ?? null;
+
+            if ($variant instanceof ProductVariant) {
+                if ($variant->is_active || isset($allowanceSet[$normalizedId])) {
+                    return $variant;
+                }
+
+                throw new InvalidVariantSelectionException('Varian tidak aktif atau tidak ditemukan.');
+            }
+
+            throw new InvalidVariantSelectionException('Varian tidak aktif atau tidak ditemukan.');
+        }
+
+        if ($normalizedId === null) {
+            return null;
+        }
+
+        if (! isset($allowanceSet[$normalizedId])) {
+            throw new InvalidVariantSelectionException('Produk ini tidak memiliki varian aktif.');
+        }
+
+        $variant = $byId[$normalizedId] ?? null;
+
+        if (! $variant instanceof ProductVariant) {
+            throw new InvalidVariantSelectionException('Varian tidak aktif atau tidak ditemukan.');
+        }
+
+        return $variant;
+    }
+
+    /**
+     * Resolve the winning quantity or charge-unit tier for a line.
+     *
+     * @return array{min_qty: int, tier_basis: string, pricing_mode: string, discount_percent: float, unit_price: float|null}|null
+     */
+    public function resolveTier(
+        Product $product,
+        float $quantity,
+        float $chargeMultiplier,
+        ?iterable $tiers = null
+    ): ?array {
+        $source = $tiers ?? $product->quantityDiscounts;
+        $winner = null;
+
+        foreach ($source as $item) {
+            $tier = $this->normalizeTier($item);
+            $eligible = ($tier['tier_basis'] === 'quantity' && $tier['min_qty'] <= $quantity)
+                || ($tier['tier_basis'] === 'charge_units' && $tier['min_qty'] <= $chargeMultiplier);
+
+            if (! $eligible) {
+                continue;
+            }
+
+            if ($winner === null || $tier['min_qty'] > $winner['min_qty']) {
+                $winner = $tier;
+            }
+        }
+
+        return $winner;
     }
 
     /**
      * The single line-pricing calculator shared by quotes and receipt breakdowns.
      *
-     * productMaterialUnitSell = product.price + material.price / yield
-     * chargeMultiplier        = max(area * qty, 1) for m2, otherwise qty
+     * productMaterialUnitSell = product.price * printMultiplier + material.price / yield
+     * chargeMultiplier        = raw geometric units with configured minimum floor
      * attribute sell/cost     = attribute price/cost * countFactor * attrMultiplier
      * linked material         = material.cost * effectiveUsage * countFactor * attrMultiplier (cost only)
-     * gross -> reseller % -> tier % = subtotal; cost is never discounted
+     * gross -> reseller % -> tier % -> min charge -> setup fee = subtotal; cost is never discounted
      * unit_price = baseAfterReseller / chargeMultiplier
+     * applied_unit_price = afterMinCharge / chargeMultiplier
      * unit_cost  = cost / chargeMultiplier
      *
      * @param  array<string, mixed>  $input
@@ -179,19 +286,51 @@ final class QuotePricingService
         }
 
         $branchId = is_string($input['branch_id'] ?? null) ? $input['branch_id'] : null;
-        $isAreaProduct = $product->selling_unit === 'm2';
         $width = (float) ($input['width'] ?? 0);
         $length = (float) ($input['length'] ?? 0);
-        $explicitArea = $input['area'] ?? null;
-        $area = $isAreaProduct
-            ? ($explicitArea === null ? AttributeQuantities::area($width, $length) : (float) $explicitArea)
-            : 0.0;
+        $explicitArea = is_numeric($input['area'] ?? null) ? (float) $input['area'] : null;
+        $charge = PrintingUnits::charge($product, $width, $length, $quantity, $explicitArea);
+        $area = $charge['area'];
+        $rawUnits = $charge['raw_units'];
+        $chargeMultiplier = $charge['charge_multiplier'];
+        $minUnit = PrintingUnits::minChargeUnit($product);
+        $minChargeMode = $product->min_charge_mode ?: 'total';
 
-        if ($isAreaProduct && $area <= 0 && $explicitArea === null && ($width <= 0 || $length <= 0)) {
-            throw new InvalidArgumentException('Lebar dan panjang harus lebih besar dari nol untuk perhitungan luas.');
+        $sides = PrintingUnits::effectiveSides($product, $input['sides'] ?? null);
+        $pageCount = PrintingUnits::effectivePageCount($product, $input['page_count'] ?? null);
+        $sheetsPerUnit = PrintingUnits::sheetsPerUnit($product, $sides, $pageCount);
+        $printMultiplier = $sides === 2 ? (float) $product->double_sided_price_multiplier : 1.0;
+
+        $variantInput = $input['variant'] ?? null;
+        $variantIdInput = is_string($input['variant_id'] ?? null) && $input['variant_id'] !== ''
+            ? strtolower($input['variant_id'])
+            : null;
+        $variant = $variantInput instanceof ProductVariant ? $variantInput : null;
+
+        if (! $variant instanceof ProductVariant && $variantIdInput !== null) {
+            $variant = ProductVariant::query()
+                ->where('product_id', $product->id)
+                ->whereKey($variantIdInput)
+                ->first();
         }
 
-        $chargeMultiplier = $this->units($isAreaProduct ? 'per_m2' : 'per_pcs', $area, $quantity);
+        $variantId = $variant instanceof ProductVariant
+            ? strtolower($variant->id)
+            : $variantIdInput;
+        $variantName = $variant instanceof ProductVariant
+            ? $variant->name
+            : (is_string($input['variant_name'] ?? null) && $input['variant_name'] !== ''
+                ? $input['variant_name']
+                : null);
+        $variantPriceDelta = $variant instanceof ProductVariant ? (float) $variant->price_delta : 0.0;
+        $variantCostDelta = $variant instanceof ProductVariant ? (float) $variant->cost_delta : 0.0;
+        $variantMaterialCost = 0.0;
+
+        if ($variant instanceof ProductVariant
+            && is_string($variant->material_id)
+            && $variant->material_id !== '') {
+            $variantMaterialCost = MaterialPricing::effective($variant->material_id, $branchId, true)['cost'] * $quantity;
+        }
 
         $materialId = is_string($input['material_id'] ?? null) && $input['material_id'] !== ''
             ? strtolower($input['material_id'])
@@ -212,8 +351,79 @@ final class QuotePricingService
         }
         $yield = AttributeQuantities::safeYield($yieldInput === null ? null : (string) $yieldInput);
 
-        $productSell = ((float) $product->price + $materialMoney['price'] / $yield) * $chargeMultiplier;
-        $productCost = ((float) $product->cost + $materialMoney['cost'] / $yield) * $chargeMultiplier;
+        $tier = null;
+        $tierPercent = 0.0;
+
+        if (array_key_exists('tier_override', $input)) {
+            $tierOverride = $input['tier_override'];
+            $tier = is_array($tierOverride) ? $this->normalizeTier($tierOverride) : null;
+        } elseif (array_key_exists('tiers', $input)) {
+            $tierSource = $input['tiers'];
+            $tier = is_iterable($tierSource)
+                ? $this->resolveTier($product, $quantity, $chargeMultiplier, $tierSource)
+                : null;
+        } elseif (array_key_exists('tier_percent', $input) && $input['tier_percent'] !== null) {
+            $tierPercent = (float) $input['tier_percent'];
+
+            if ($tierPercent < 0 || $tierPercent > 100) {
+                throw new InvalidArgumentException('Persentase diskon jumlah harus antara 0 dan 100.');
+            }
+
+            $tier = [
+                'min_qty' => 0,
+                'tier_basis' => 'quantity',
+                'pricing_mode' => 'percent_discount',
+                'discount_percent' => $tierPercent,
+                'unit_price' => null,
+            ];
+        } else {
+            $tier = $this->resolveTier($product, $quantity, $chargeMultiplier);
+        }
+
+        $tierMode = $tier['pricing_mode'] ?? 'percent_discount';
+
+        if ($tier !== null && $tierMode === 'fixed_unit_price') {
+            $tierPercent = 0.0;
+            $sheetBaseSell = (float) $tier['unit_price'] * $printMultiplier;
+        } else {
+            $tierPercent = $tier !== null ? (float) $tier['discount_percent'] : 0.0;
+
+            if ($tierPercent < 0 || $tierPercent > 100) {
+                throw new InvalidArgumentException('Persentase diskon jumlah harus antara 0 dan 100.');
+            }
+
+            $sheetBaseSell = ((float) $product->price * $printMultiplier) + ($materialMoney['price'] / $yield);
+        }
+
+        $effectiveUnitSell = max(0.0, ($sheetBaseSell * $sheetsPerUnit) + $variantPriceDelta);
+        $effectiveUnitCost = max(
+            0.0,
+            (((((float) $product->cost * $printMultiplier) + ($materialMoney['cost'] / $yield)) * $sheetsPerUnit)
+                + $variantCostDelta)
+        );
+        $productSell = $effectiveUnitSell * $chargeMultiplier;
+        $productCost = $effectiveUnitCost * $chargeMultiplier;
+
+        $bomSellSum = 0.0;
+        $bomCostSum = 0.0;
+        $isAreaOrMeterLari = in_array($product->selling_unit, ['m2', 'meter_lari'], true);
+
+        foreach ($product->bomItems as $bom) {
+            $usagePerUnit = (float) $bom->usage_per_unit;
+            $bomQty = match ($bom->usage_basis) {
+                'per_unit' => $usagePerUnit * ($isAreaOrMeterLari ? $rawUnits : $quantity),
+                'per_page' => $usagePerUnit * $pageCount * $quantity,
+                'per_sheet' => $usagePerUnit * $sheetsPerUnit * $quantity,
+                'flat' => $usagePerUnit,
+                default => throw new InvalidArgumentException('Basis penggunaan BOM tidak valid.'),
+            };
+            $bomMoney = MaterialPricing::effective((string) $bom->material_id, $branchId, true);
+            $bomCostSum += $bomMoney['cost'] * $bomQty;
+
+            if ((bool) $bom->include_price) {
+                $bomSellSum += $bomMoney['price'] * $bomQty;
+            }
+        }
 
         $quantities = is_array($input['attribute_quantities'] ?? null)
             ? $input['attribute_quantities']
@@ -272,7 +482,14 @@ final class QuotePricingService
 
             $count = AttributeQuantities::countFor($attributeId, $quantities);
             $countFactor = AttributeQuantities::countFactor($unit, $count);
-            $attrMultiplier = $this->units($unit, $area, $quantity);
+            $attrMultiplier = AttributeQuantities::pricingMultiplier(
+                $unit,
+                $area,
+                $quantity,
+                $sheetsPerUnit,
+                $minUnit,
+                $minChargeMode
+            );
             $sell = (float) $attribute->price * $countFactor * $attrMultiplier;
             $cost = (float) $attribute->cost * $countFactor * $attrMultiplier;
 
@@ -280,14 +497,14 @@ final class QuotePricingService
                 $overrideUsage === null ? null : (string) $overrideUsage,
                 $attribute->material_usage_per_unit
             );
-            $materialId = is_string($attribute->material_id) ? $attribute->material_id : null;
+            $linkedMaterialId = is_string($attribute->material_id) ? $attribute->material_id : null;
 
-            if ($materialId !== null && $materialId !== '') {
+            if ($linkedMaterialId !== null && $linkedMaterialId !== '') {
                 $materialCost = $materialCosts[$attributeId] ?? null;
 
                 if ($materialCost === null) {
                     try {
-                        $materialCost = MaterialPricing::effective($materialId, $branchId)['cost'];
+                        $materialCost = MaterialPricing::effective($linkedMaterialId, $branchId)['cost'];
                     } catch (ModelNotFoundException) {
                         $materialCost = 0.0;
                     }
@@ -313,11 +530,31 @@ final class QuotePricingService
             ];
         }
 
-        $grossSell = $productSell + $attributeSellSum;
-        $baseAfterReseller = $grossSell * (1.0 - ((float) ($input['reseller_percent'] ?? 0) / 100.0));
-        $subtotal = $baseAfterReseller * (1.0 - ((float) ($input['tier_percent'] ?? 0) / 100.0));
-        $cost = $productCost + $attributeCostSum;
+        $grossSell = $productSell + $bomSellSum + $attributeSellSum;
+        $resellerPercent = (float) ($input['reseller_percent'] ?? 0);
+        $baseAfterReseller = $grossSell * (1.0 - ($resellerPercent / 100.0));
+        $discountedSell = $baseAfterReseller * (1.0 - ($tierPercent / 100.0));
+        $discountAmount = max(0.0, $grossSell - $discountedSell);
+
+        $minChargeAmount = (float) ($product->min_charge_amount ?? 0);
+        $afterMinCharge = $minChargeAmount > 0.0
+            ? max($discountedSell, $minChargeAmount)
+            : $discountedSell;
+        $minChargeApplied = $minChargeAmount > 0.0 && $discountedSell < $minChargeAmount;
+
+        $setupFee = is_numeric($input['setup_fee'] ?? null)
+            ? (float) $input['setup_fee']
+            : (float) ($product->setup_fee ?? 0);
+        $setupCost = is_numeric($input['setup_cost'] ?? null)
+            ? (float) $input['setup_cost']
+            : (float) ($product->setup_cost ?? 0);
+
+        $subtotal = $afterMinCharge + $setupFee;
+        $cost = $productCost + $bomCostSum + $attributeCostSum + $setupCost + $variantMaterialCost;
         $profit = $subtotal - $cost;
+        $unitPrice = $chargeMultiplier > 0.0 ? $baseAfterReseller / $chargeMultiplier : 0.0;
+        $appliedUnitPrice = $chargeMultiplier > 0.0 ? $afterMinCharge / $chargeMultiplier : 0.0;
+        $unitCost = $chargeMultiplier > 0.0 ? $cost / $chargeMultiplier : 0.0;
 
         return [
             'product_sell' => Decimal::money($productSell),
@@ -328,27 +565,76 @@ final class QuotePricingService
             'subtotal' => Decimal::money($subtotal),
             'cost' => Decimal::money($cost),
             'profit' => Decimal::money($profit),
-            'unit_price' => Decimal::money($baseAfterReseller / $chargeMultiplier),
-            'unit_cost' => Decimal::money($cost / $chargeMultiplier),
-            'discount_amount' => Decimal::money($grossSell - $subtotal),
+            'unit_price' => Decimal::money($unitPrice),
+            'unit_cost' => Decimal::money($unitCost),
+            'discount_amount' => Decimal::money($discountAmount),
             'area' => $area,
+            'applied_unit_price' => Decimal::money($appliedUnitPrice),
+            'setup_fee' => Decimal::money($setupFee),
+            'setup_cost' => Decimal::money($setupCost),
+            'bom_sell' => Decimal::money($bomSellSum),
+            'bom_cost' => Decimal::money($bomCostSum),
+            'tier_pricing_mode' => $tierMode,
+            'tier_percent' => $tierPercent,
+            'min_charge_applied' => $minChargeApplied,
+            'sides' => $sides,
+            'page_count' => $pageCount,
+            'variant_id' => $variantId,
+            'variant_name' => $variantName,
         ];
     }
 
     /**
-     * Charge units for one pricing basis; fractional quantities keep their value.
+     * @return array{min_qty: int, tier_basis: string, pricing_mode: string, discount_percent: float, unit_price: float|null}
      */
-    private function units(string $unit, float $area, float $quantity): float
+    private function normalizeTier(mixed $item): array
     {
-        if ($quantity === floor($quantity)) {
-            return AttributeQuantities::multiplier($unit, $area, (int) $quantity);
+        if ($item instanceof ProductQuantityDiscount) {
+            $minQty = (int) $item->min_qty;
+            $basis = (string) ($item->tier_basis ?: 'quantity');
+            $mode = (string) ($item->pricing_mode ?: 'percent_discount');
+            $percent = (float) $item->discount_percent;
+            $unitPrice = $item->unit_price === null ? null : (float) $item->unit_price;
+        } elseif (is_array($item)) {
+            $minQty = (int) ($item['min_qty'] ?? 0);
+            $basis = (string) (($item['tier_basis'] ?? null) ?: 'quantity');
+            $mode = (string) (($item['pricing_mode'] ?? null) ?: 'percent_discount');
+            $percent = (float) ($item['discount_percent'] ?? 0);
+            $rawUnitPrice = $item['unit_price'] ?? null;
+            $unitPrice = $rawUnitPrice === null || $rawUnitPrice === '' ? null : (float) $rawUnitPrice;
+        } else {
+            throw new InvalidArgumentException('Tier diskon tidak valid.');
         }
 
-        return match ($unit) {
-            'per_pcs', 'per_sheet' => $quantity,
-            'per_m2' => max($area * $quantity, 1.0),
-            'flat' => 1.0,
-            default => throw new InvalidArgumentException("Unsupported pricing unit: {$unit}"),
-        };
+        if ($percent < 0 || $percent > 100) {
+            throw new InvalidArgumentException('Persentase diskon jumlah harus antara 0 dan 100.');
+        }
+
+        if ($mode === 'fixed_unit_price' && $unitPrice === null) {
+            throw new InvalidArgumentException('Harga satuan tier tetap wajib diisi.');
+        }
+
+        return [
+            'min_qty' => $minQty,
+            'tier_basis' => $basis,
+            'pricing_mode' => $mode,
+            'discount_percent' => $percent,
+            'unit_price' => $unitPrice,
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function normalizeIdList(mixed $raw): array
+    {
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(array_map(
+            static fn (mixed $id): ?string => is_string($id) && $id !== '' ? strtolower($id) : null,
+            $raw
+        ))));
     }
 }

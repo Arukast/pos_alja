@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\Branch;
+use App\Models\Invoice;
 use App\Models\User;
+use App\Support\BranchReceiptSettings;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -21,7 +24,10 @@ class BranchService
         return DB::transaction(function () use ($data, $actor): Branch {
             $incomingSettings = is_array($data['settings'] ?? null) ? $data['settings'] : [];
             $resellerDiscount = (float) ($data['reseller_discount_percent'] ?? ($incomingSettings['reseller_discount_percent'] ?? 0));
-            $settings = ['reseller_discount_percent' => $resellerDiscount];
+            $settings = BranchReceiptSettings::merge(
+                ['reseller_discount_percent' => $resellerDiscount],
+                $data,
+            );
 
             $branch = Branch::create([
                 'name' => $data['name'],
@@ -76,6 +82,7 @@ class BranchService
                     : (float) $locked->reseller_discount_percent);
             $settings = is_array($locked->settings) ? $locked->settings : [];
             $settings['reseller_discount_percent'] = $resellerDiscount;
+            $settings = BranchReceiptSettings::merge($settings, $data);
 
             $locked->update([
                 'name' => $data['name'],
@@ -139,6 +146,7 @@ class BranchService
                     : (float) $locked->reseller_discount_percent);
             $settings = is_array($locked->settings) ? $locked->settings : [];
             $settings['reseller_discount_percent'] = $resellerDiscount;
+            $settings = BranchReceiptSettings::merge($settings, $data);
 
             $locked->update([
                 'phone' => array_key_exists('phone', $data) ? $data['phone'] : $locked->phone,
@@ -211,18 +219,48 @@ class BranchService
     public function deleteBranch(Branch $branch, User $actor): void
     {
         DB::transaction(function () use ($branch, $actor): void {
-            $this->ensureNotLastActiveBranch($branch, 'branch', 'Cabang aktif terakhir tidak dapat dihapus.');
+            $locked = Branch::query()
+                ->whereKey($branch->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $this->ensureNotLastActiveBranch($locked, 'branch', 'Cabang aktif terakhir tidak dapat dihapus.');
+
+            if (User::query()
+                ->where('branch_id', $locked->id)
+                ->where('is_active', true)
+                ->exists()) {
+                throw ValidationException::withMessages([
+                    'branch' => 'Cabang masih memiliki pengguna aktif dan tidak dapat dihapus.',
+                ]);
+            }
+
+            $hasOpenInvoices = Invoice::query()
+                ->where('branch_id', $locked->id)
+                ->where(function (Builder $query): void {
+                    $query->whereIn('status', [0, 1])
+                        ->orWhere(function (Builder $query): void {
+                            $query->where('status', 2)->where('pickup_status', 0);
+                        });
+                })
+                ->exists();
+
+            if ($hasOpenInvoices) {
+                throw ValidationException::withMessages([
+                    'branch' => 'Cabang masih memiliki pesanan aktif yang belum selesai atau belum diambil.',
+                ]);
+            }
 
             $this->audit->record(
                 $actor,
                 'DELETE',
-                "Menghapus cabang: {$branch->name} ({$branch->code})",
-                $branch,
-                $branch->toArray(),
-                branchId: $branch->id,
+                "Menghapus cabang: {$locked->name} ({$locked->code})",
+                $locked,
+                $locked->toArray(),
+                branchId: $locked->id,
             );
 
-            $branch->delete();
+            $locked->delete();
         });
     }
 

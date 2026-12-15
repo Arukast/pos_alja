@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Listeners\SyncAuthSessionVersionOnLogin;
 use App\Models\ActivityLog;
 use App\Models\Attribute;
 use App\Models\AttributeType;
@@ -33,8 +34,10 @@ use App\Services\Backup\BackupDispatcher;
 use App\Services\Backup\DatabaseDumper;
 use App\Services\Backup\PgDumpDatabaseDumper;
 use App\Services\Backup\QueueBackupDispatcher;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
@@ -79,6 +82,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(ActivityLog::class, AuditPolicy::class);
         Gate::policy(Backup::class, BackupPolicy::class);
         Gate::policy(BackupSetting::class, BackupSettingPolicy::class);
+
+        Event::listen(Login::class, SyncAuthSessionVersionOnLogin::class);
 
         Gate::define('viewDashboard', [ReportPolicy::class, 'viewDashboard']);
         Gate::define('viewOwnerReports', [ReportPolicy::class, 'viewOwnerReports']);

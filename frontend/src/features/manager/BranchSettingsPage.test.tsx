@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Branch } from '../../api/types';
+import type { Branch, BranchReceiptSettings } from '../../api/types';
 import { ApiError } from '../../lib/errors';
+import { DEFAULT_RECEIPT_SETTINGS, formatTermsText } from '../../lib/receiptSettings';
 
 type MutationConfig = {
     mutationFn: (form: unknown) => Promise<unknown>;
@@ -93,6 +94,15 @@ import {
     type BranchSettingsForm,
 } from './BranchSettingsPage';
 
+const receiptSettings = (
+    overrides: Partial<BranchReceiptSettings> = {}
+): BranchReceiptSettings => ({
+    ...DEFAULT_RECEIPT_SETTINGS,
+    has_custom_terms: false,
+    has_custom_footer: false,
+    ...overrides,
+});
+
 const branch = (overrides: Partial<Branch> = {}): Branch => ({
     id: 'b1',
     name: 'Cabang Satu',
@@ -107,6 +117,7 @@ const branch = (overrides: Partial<Branch> = {}): Branch => ({
     priority_urgent_fee_type: 'flat',
     priority_urgent_fee_value: '25000.00',
     settings: null,
+    receipt_settings: receiptSettings(),
     ...overrides,
 });
 
@@ -119,6 +130,11 @@ const form: BranchSettingsForm = {
     priority_high_fee_value: '10',
     priority_urgent_fee_type: 'flat',
     priority_urgent_fee_value: '25000',
+    receipt_paper_width: '80mm',
+    receipt_header_note: '',
+    receipt_payment_info: '',
+    receipt_terms: '',
+    receipt_footer: '',
 };
 
 const whitelistedPayload = {
@@ -130,6 +146,11 @@ const whitelistedPayload = {
     priority_high_fee_value: '10',
     priority_urgent_fee_type: 'flat',
     priority_urgent_fee_value: '25000',
+    receipt_paper_width: '80mm',
+    receipt_header_note: null,
+    receipt_payment_info: null,
+    receipt_terms: null,
+    receipt_footer: null,
 };
 
 function renderPage(overrides: Record<number, unknown> = {}): string {
@@ -174,6 +195,7 @@ describe('BranchSettingsPage', () => {
         expect(html).toContain('Cabang Satu');
         expect(html).toContain('Kode Cabang');
         expect(html).toContain('CBG-1');
+        expect(html).toContain('pengaturan nota cabang Anda');
         expect(html).toContain('dikelola oleh Pemilik');
         expect(html).not.toContain('value="Cabang Satu"');
         expect(html).not.toContain('value="CBG-1"');
@@ -198,6 +220,11 @@ describe('BranchSettingsPage', () => {
             'Nilai Biaya Tinggi',
             'Tipe Biaya Urgent',
             'Nilai Biaya Urgent',
+            'Lebar Kertas Nota',
+            'Catatan Header',
+            'Informasi Pembayaran',
+            'Syarat &amp; Ketentuan',
+            'Footer Nota',
         ]) {
             expect(html).toContain(label);
         }
@@ -263,5 +290,80 @@ describe('BranchSettingsPage', () => {
 
         expect(inputTag(html, '10.00')).not.toContain('max="100"');
         expect(inputTag(html, '25000.00')).not.toContain('max="100"');
+    });
+
+    it('renders the Pengaturan Nota section below Biaya Prioritas with default placeholders', () => {
+        const html = renderPage();
+
+        expect(html).toContain('Pengaturan Nota');
+        expect(html.indexOf('Biaya Prioritas')).toBeLessThan(html.indexOf('Pengaturan Nota'));
+        expect(html).toContain('>80mm</option>');
+        expect(html).toContain('>58mm</option>');
+        expect(html).toContain(
+            `placeholder="${formatTermsText(DEFAULT_RECEIPT_SETTINGS.terms).replaceAll('&', '&amp;')}"`
+        );
+        expect(html).toContain(`placeholder="${DEFAULT_RECEIPT_SETTINGS.footer}"`);
+        expect((html.match(/<textarea/g) ?? []).length).toBe(2);
+        expect(html).toMatch(/<textarea[^>]*><\/textarea>/);
+    });
+
+    it('initializes custom receipt fields and keeps uncustomized terms and footer empty', () => {
+        state.branch = branch({
+            receipt_settings: receiptSettings({
+                paper_width: '58mm',
+                header_note: 'WA CS 0812',
+                payment_info: 'Transfer BCA 123',
+                terms: ['1. Baris satu', '2. Baris dua'],
+                footer: 'Sampai jumpa',
+                has_custom_terms: true,
+                has_custom_footer: true,
+            }),
+        });
+        const customHtml = renderPage();
+
+        expect(customHtml).toContain('value="WA CS 0812"');
+        expect(customHtml).toContain('Transfer BCA 123');
+        expect(customHtml).toContain('1. Baris satu\n2. Baris dua');
+        expect(customHtml).toContain('value="Sampai jumpa"');
+        expect(customHtml).toMatch(
+            /<select[^>]*>.*?<option[^>]*value="58mm"[^>]*selected=""[^>]*>58mm<\/option>/
+        );
+
+        state.branch = branch({ receipt_settings: receiptSettings() });
+        const uncustomizedHtml = renderPage();
+
+        expect(uncustomizedHtml).not.toContain('value="WA CS 0812"');
+        expect(uncustomizedHtml).not.toContain('value="Sampai jumpa"');
+        expect(uncustomizedHtml).toMatch(/<textarea[^>]*><\/textarea>/);
+    });
+
+    it('sends flat receipt keys with custom terms split into lines and empty values as null', () => {
+        expect(
+            branchSettingsPayload({
+                ...form,
+                receipt_paper_width: '58mm',
+                receipt_header_note: ' WA CS 0812 ',
+                receipt_payment_info: ' Transfer BCA 123 ',
+                receipt_terms: ' 1. Baris pertama \n\n 2. Baris kedua ',
+                receipt_footer: ' Sampai jumpa ',
+            })
+        ).toEqual({
+            ...whitelistedPayload,
+            receipt_paper_width: '58mm',
+            receipt_header_note: 'WA CS 0812',
+            receipt_payment_info: 'Transfer BCA 123',
+            receipt_terms: ['1. Baris pertama', '2. Baris kedua'],
+            receipt_footer: 'Sampai jumpa',
+        });
+
+        expect(
+            branchSettingsPayload({
+                ...form,
+                receipt_header_note: '   ',
+                receipt_payment_info: '',
+                receipt_terms: ' \n ',
+                receipt_footer: '  ',
+            })
+        ).toEqual(whitelistedPayload);
     });
 });

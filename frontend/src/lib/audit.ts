@@ -9,6 +9,7 @@ export interface AuditComparisonRow {
     key: string;
     before: string;
     after: string;
+    changed: boolean;
 }
 
 export type AuditPayloadView =
@@ -33,15 +34,16 @@ function valueAt(side: unknown, key: string): unknown {
 }
 
 /** Maps an audit payload to the comparison or key/value table the modal renders. */
-export function auditPayloadView(payload: Payload | null): AuditPayloadView {
+export function auditPayloadView(payload: Payload | null | undefined): AuditPayloadView {
     if (!payload || Object.keys(payload).length === 0) {
         return { kind: 'empty' };
     }
 
     const keys = Object.keys(payload);
+    const hasSide = Object.prototype.hasOwnProperty.call(payload, 'before')
+        || Object.prototype.hasOwnProperty.call(payload, 'after');
     const beforeAfterShape =
-        keys.every((key) => key === 'before' || key === 'after') &&
-        (isObject(payload.before) || isObject(payload.after));
+        hasSide && (isObject(payload.before) || isObject(payload.after));
 
     if (beforeAfterShape) {
         const union = new Set<string>();
@@ -54,11 +56,17 @@ export function auditPayloadView(payload: Payload | null): AuditPayloadView {
 
         return {
             kind: 'comparison',
-            rows: [...union].map((key) => ({
-                key,
-                before: displayValue(valueAt(payload.before, key)),
-                after: displayValue(valueAt(payload.after, key)),
-            })),
+            rows: [...union].map((key) => {
+                const before = displayValue(valueAt(payload.before, key));
+                const after = displayValue(valueAt(payload.after, key));
+
+                return {
+                    key,
+                    before,
+                    after,
+                    changed: before !== after,
+                };
+            }),
         };
     }
 

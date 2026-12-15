@@ -96,6 +96,8 @@ final class QuoteOptionsController extends Controller
                         'attributeTypes',
                         'compatibleAttributes.typeInfo',
                         'quantityDiscounts',
+                        'variants',
+                        'bomItems',
                     ])
                     ->orderBy('name')
                     ->get()

@@ -225,7 +225,7 @@ final class BackupApiTest extends TestCase
 
         $post()
             ->assertStatus(409)
-            ->assertJsonPath('message', 'Backup manual sedang berjalan.');
+            ->assertJsonPath('message', 'Backup lain sedang berjalan.');
         $this->assertDatabaseCount('backups', 1);
 
         $existing->forceFill(['status' => 'running'])->save();
@@ -243,25 +243,53 @@ final class BackupApiTest extends TestCase
         $this->assertSame('queued', Backup::query()->orderByDesc('created_at')->first()?->status);
     }
 
-    public function test_scheduled_rows_do_not_block_a_manual_run(): void
+    public function test_active_scheduled_rows_block_a_manual_run(): void
     {
         Queue::fake();
         $this->settings(['remote_enabled' => false]);
 
-        foreach (['queued', 'running'] as $status) {
-            Backup::query()->forceCreate([
-                'trigger' => 'scheduled',
-                'destination' => 'local',
-                'status' => $status,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        }
+        $backup = Backup::query()->forceCreate([
+            'trigger' => 'scheduled',
+            'destination' => 'local',
+            'status' => 'queued',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $post = fn () => $this->actingAs($this->owner)->postJson('/api/v1/backups');
+
+        $post()
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Backup lain sedang berjalan.');
+        $this->assertDatabaseCount('backups', 1);
+
+        $backup->forceFill(['status' => 'running'])->save();
+
+        $post()
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Backup lain sedang berjalan.');
+        $this->assertDatabaseCount('backups', 1);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_stale_scheduled_row_does_not_block_a_manual_run(): void
+    {
+        Queue::fake();
+        $this->settings(['remote_enabled' => false]);
+
+        Backup::query()->forceCreate([
+            'trigger' => 'scheduled',
+            'destination' => 'local',
+            'status' => 'queued',
+            'created_at' => now()->subMinutes(31),
+            'updated_at' => now()->subMinutes(31),
+        ]);
 
         $this->actingAs($this->owner)
             ->postJson('/api/v1/backups')
             ->assertStatus(202);
 
+        $this->assertDatabaseCount('backups', 2);
         Queue::assertPushed(RunBackup::class, 1);
     }
 
