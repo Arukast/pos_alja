@@ -9,8 +9,10 @@ use App\Models\Branch;
 use App\Models\Invoice;
 use App\Models\Product;
 use App\Models\User;
+use App\Modules\Audit\Support\AuditLogExporter;
 use App\Services\AuditLogger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use OpenSpout\Reader\CSV\Reader as CsvReader;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
@@ -21,6 +23,8 @@ class AuditExportApiTest extends TestCase
 {
     use CreatesBranchesAndUsers;
     use RefreshDatabase;
+
+    private const EXPORT_ROW_CAP = 50000;
 
     private Branch $branchOne;
 
@@ -466,6 +470,30 @@ class AuditExportApiTest extends TestCase
         $this->assertNotContains('=SUM(A1:A2)', $descriptions);
     }
 
+    public function test_exporter_caps_data_rows_at_max_rows_when_more_matching_logs_exist(): void
+    {
+        $this->seedBulkLogs(self::EXPORT_ROW_CAP + 1);
+
+        $response = app(AuditLogExporter::class)->stream(
+            ActivityLog::query()
+                ->with('branch')
+                ->orderByDesc('created_at')
+                ->orderByDesc('id'),
+            'csv',
+            'audit-cap.csv',
+        );
+
+        ob_start();
+        $response->sendContent();
+        $content = ob_get_clean();
+        $this->assertIsString($content);
+
+        $this->assertSame(
+            self::EXPORT_ROW_CAP,
+            $this->countCsvDataRows($content)
+        );
+    }
+
     public function test_export_does_not_include_sensitive_payload_data(): void
     {
         $this->createLog([
@@ -513,6 +541,56 @@ class AuditExportApiTest extends TestCase
             'created_at' => $createdAt,
             'updated_at' => $createdAt,
         ], $attributes));
+    }
+
+    private function seedBulkLogs(int $count): void
+    {
+        $timestamp = '2026-12-13 00:00:00';
+        $batch = [];
+
+        for ($index = 1; $index <= $count; $index++) {
+            $batch[] = [
+                'id' => sprintf('00000000-0000-4000-8000-%012d', $index),
+                'username' => 'bulk',
+                'role' => 'manager',
+                'action' => 'CREATE',
+                'description' => 'Bulk log '.$index,
+                'created_at' => $timestamp,
+                'updated_at' => $timestamp,
+            ];
+
+            if (count($batch) === 100) {
+                DB::table('activity_logs')->insert($batch);
+                $batch = [];
+            }
+        }
+
+        if ($batch !== []) {
+            DB::table('activity_logs')->insert($batch);
+        }
+    }
+
+    private function countCsvDataRows(string $content): int
+    {
+        $path = tempnam(sys_get_temp_dir(), 'audit_csv_count_');
+        $this->assertIsString($path);
+        file_put_contents($path, $content);
+
+        $handle = fopen($path, 'rb');
+        $this->assertIsResource($handle);
+
+        $rows = 0;
+
+        try {
+            while (fgetcsv($handle, null, ',', '"', '') !== false) {
+                $rows++;
+            }
+        } finally {
+            fclose($handle);
+            @unlink($path);
+        }
+
+        return $rows - 1;
     }
 
     /**

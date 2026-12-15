@@ -11,6 +11,7 @@ use App\Models\Branch;
 use App\Models\User;
 use App\Modules\Audit\Jobs\RunBackup;
 use App\Services\Backup\BackupDispatcher;
+use App\Services\BackupService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -270,6 +271,39 @@ final class BackupApiTest extends TestCase
             ->assertJsonPath('message', 'Backup lain sedang berjalan.');
         $this->assertDatabaseCount('backups', 1);
         Queue::assertNothingPushed();
+    }
+
+    public function test_active_backup_window_uses_started_at_before_created_at(): void
+    {
+        $service = app(BackupService::class);
+
+        foreach (['queued', 'running'] as $status) {
+            $backup = Backup::query()->forceCreate([
+                'trigger' => 'manual',
+                'destination' => 'local',
+                'status' => $status,
+                'created_at' => now(),
+                'updated_at' => now(),
+                'started_at' => now()->subMinutes(31),
+            ]);
+
+            $this->assertFalse(
+                $service->hasActiveBackup(),
+                "A {$status} backup with an old started_at should be stale even when created_at is recent."
+            );
+
+            $backup->forceFill([
+                'created_at' => now()->subMinutes(60),
+                'started_at' => now()->subMinutes(1),
+            ])->save();
+
+            $this->assertTrue(
+                $service->hasActiveBackup(),
+                "A {$status} backup with a recent started_at should be active even when created_at is old."
+            );
+
+            $backup->delete();
+        }
     }
 
     public function test_stale_scheduled_row_does_not_block_a_manual_run(): void
