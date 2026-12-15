@@ -222,10 +222,11 @@ final class BackupService
     public function hasActiveBackup(): bool
     {
         $staleMinutes = (int) config('backup.stale_minutes', 30);
+        $cutoff = now()->subMinutes($staleMinutes);
 
         return Backup::query()
             ->whereIn('status', ['queued', 'running'])
-            ->where('created_at', '>=', now()->subMinutes($staleMinutes))
+            ->whereRaw('COALESCE(started_at, created_at) >= ?', [$cutoff])
             ->exists();
     }
 
