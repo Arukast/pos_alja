@@ -821,7 +821,7 @@ The flag changes no money, order status, or production state. `GET /api/v1/invoi
 
 ## 5. Inventory
 
-### 5.1 Record Raw-Material Purchase
+### 5.1 Record Raw-Material Purchase With Conversion And WAC
 
 ```mermaid
 sequenceDiagram
@@ -830,28 +830,36 @@ sequenceDiagram
     participant SPA
     participant API
     participant Policy
+    participant Inv as InventoryService
     participant DB
     participant R as Reverb
 
-    A->>SPA: Submit purchase header and items
-    SPA->>API: POST /api/v1/purchases
+    A->>SPA: Submit purchase header (supplier, method, dates) and base or purchase-unit lines
+    SPA->>API: POST /api/v1/purchases {idempotency_key, branch_id?, supplier_id/supplier, payment_method, due_date?, items[]}
     API->>Policy: Authorize owner/manager, branch scope
-    API->>DB: Look up purchase by resolved branch + idempotency_key
+    API->>DB: Validate payload; look up purchase by resolved branch + idempotency_key
     alt Key already exists
-        API-->>SPA: 200 stored purchase, no write (no cost write)
+        API-->>SPA: 200 stored purchase, no stock, ledger, cost, or audit write
     else New key
-        API->>DB: BEGIN
-        API->>DB: Create purchase and purchase items
-        loop Each item
-            API->>DB: Lock branch stock, increment current_stock
-            API->>DB: Insert stock ledger type purchase
-            API->>DB: Update branch material_branch_stock.cost from positive unit_cost (last positive wins; global materials.cost unchanged)
+        API->>API: Resolve supplier name snapshot and Tempo due date from supplier terms
+        API->>API: Convert each line: quantity = purchase_quantity * conversion_factor (2dp), subtotal = purchase_quantity * purchase_unit_cost, base unit_cost = subtotal / quantity (2dp)
+        API->>DB: BEGIN; create purchase (paid/unpaid state) and purchase_items with conversion + previous cost snapshots
+        API->>Inv: lockStockRows(branch, unique material ids) in ascending material_id order
+        loop Each line in order
+            API->>API: WeightedAverageCost::blend(running stock, running cost, base qty, base unit cost)
+            API->>Inv: applyMovement(type purchase, base qty, reference purchase)
+            Inv->>DB: Lock stock, increment current_stock, insert stock_ledgers type purchase
+            opt Blended cost is non-null
+                API->>DB: Update material_branch_stock.cost to blended cost; update running cost
+            end
         end
-        API->>DB: Insert audit log, COMMIT
-        API-->>SPA: Purchase 201
+        API->>DB: Insert CREATE audit with items, supplier/payment fields, and cost_changes; COMMIT
+        API-->>SPA: 201 PurchaseResource (200 on replay)
     end
-    API->>R: OrderUpdated on branch/owners
+    API->>R: OrderUpdated after commit
 ```
+
+Conversion factor resolution: an explicit request factor wins; otherwise the material's stored `conversion_factor` is used when the line's `purchase_unit` equals the material's `purchase_unit`; otherwise `1.0000`. Base-mode payloads (`quantity` + `unit_cost`) remain supported and store `conversion_factor = 1.0000`. Zero incoming cost or quantity leaves the branch cost unchanged; global `materials.cost` is never written.
 
 ### 5.2 Stock View And Low-Stock Warning
 
@@ -943,6 +951,249 @@ sequenceDiagram
 ```
 
 A fail with `waste_mode = none` returns the full net usage; `full` returns zero net stock and writes one waste row per net-used material; `partial` returns `net - ruined`. An unknown material or a quantity above the net usage returns 422 with no stock, ledger, or status change. The standalone `Bahan Terbuang` action remains on status `0`, `1`, and `3`; the post-fail waste modal handoff and the `Belum ada bahan terbuang` badge are removed.
+
+### 5.5 Pay Tempo Purchase Payable
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Owner or Branch Manager
+    participant SPA
+    participant API
+    participant Policy
+    participant DB
+    participant R as Reverb
+
+    A->>SPA: Bayar Hutang with amount, method, paid date, reference/notes
+    SPA->>API: POST /api/v1/purchases/{purchase}/payments
+    API->>Policy: pay: owner any branch, manager own branch
+    API->>DB: BEGIN, lock purchase
+    alt Purchase voided, non-Tempo, already paid, or amount above remaining
+        API-->>SPA: 422 keyed purchase/payment_method/payment_status/amount
+    else Valid
+        API->>API: remaining = max(0, total_amount - returned_amount - paid_amount)
+        API->>DB: Insert purchase_payments (branch, actor, two-decimal amount, method, paid_at, reference, notes)
+        API->>DB: Update paid_amount and payment_status (paid when remaining after is 0, else partial)
+        API->>DB: Insert PURCHASE_PAYMENT audit (before/after paid/status), COMMIT
+        API-->>SPA: 201 {payment, purchase}
+    end
+    API->>R: OrderUpdated after commit
+```
+
+### 5.6 Void Purchase
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Owner or Branch Manager
+    participant SPA
+    participant API
+    participant Policy
+    participant Inv as InventoryService
+    participant DB
+    participant R as Reverb
+
+    A->>SPA: Batalkan Pembelian with a 3-255 reason
+    SPA->>API: POST /api/v1/purchases/{purchase}/void {reason}
+    API->>Policy: void: owner any branch, manager own branch
+    API->>DB: BEGIN, lock purchase
+    alt Already voided, has returns, or has payments
+        API-->>SPA: 422 keyed purchase
+    else Valid
+        API->>Inv: lockStockRows(purchase branch, item material ids) ascending
+        loop Each purchase item
+            API->>Inv: applyMovement(type purchase_void, base quantity, reason, reference purchase)
+            Inv->>DB: Lock stock; require oldStock >= quantity (422 otherwise); decrement; ledger used_stock
+        end
+        API->>DB: Set voided_at, voided_by, void_reason; insert VOID_PURCHASE audit with before/after and movements; COMMIT
+        API-->>SPA: 200 {purchase}
+    end
+    API->>R: OrderUpdated after commit
+```
+
+Voiding does not recalculate WAC retroactively; subsequent cost corrections use the branch-price endpoint.
+
+### 5.7 Purchase Return
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Owner or Branch Manager
+    participant SPA
+    participant API
+    participant Policy
+    participant Inv as InventoryService
+    participant DB
+    participant R as Reverb
+
+    A->>SPA: Retur Pembelian with reason, date, optional notes, and item quantities
+    SPA->>API: POST /api/v1/purchases/{purchase}/returns {returned_at?, reason, notes?, items[]}
+    API->>Policy: returnItems: owner any branch, manager own branch
+    API->>DB: BEGIN, lock purchase and its items
+    alt Purchase voided
+        API-->>SPA: 422 keyed purchase
+    else Item not on purchase or quantity above remaining
+        API-->>SPA: 422 keyed items.{index}.purchase_item_id or quantity
+    else Valid
+        API->>Inv: lockStockRows(purchase branch, returned material ids) ascending
+        loop Each returned item
+            API->>API: Compute remaining line value; full remaining return uses exact remaining value, partial uses min(quantity * unit_cost, remaining)
+            API->>Inv: applyMovement(type purchase_return, quantity, reason, reference purchase)
+            Inv->>DB: Lock stock; require sufficient stock (422 otherwise); decrement; ledger used_stock
+            API->>DB: Increment purchase_items.returned_quantity
+        end
+        API->>DB: Create purchase_returns + purchase_return_items; increment purchases.returned_amount
+        alt Tempo and paid_amount >= netTotal
+            API->>DB: Set payment_status = paid; record overpaid_credit in audit when overpaid
+        end
+        API->>DB: Insert PURCHASE_RETURN audit, COMMIT
+        API-->>SPA: 201 {purchase, purchase_return}
+    end
+    API->>R: OrderUpdated after commit
+```
+
+### 5.8 Inter-Branch Stock Transfer Create, Receive, And Cancel
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor M as Owner or Branch Manager
+    participant SPA
+    participant API
+    participant Policy
+    participant Inv as InventoryService
+    participant DB
+    participant R as Reverb
+
+    M->>SPA: Buat Mutasi with source, destination, notes, and 1-50 material lines
+    SPA->>API: POST /api/v1/stock-transfers
+    API->>Policy: create: owner any active pair, manager source own branch (foreign source 403)
+    API->>DB: BEGIN; validate active branches and distinct active materials (422)
+    API->>DB: Generate TRF-YYYYMMDD-NNNN; create stock_transfer status=in_transit, sent_at; snapshot source effective unit_cost per item
+    API->>Inv: lockStockRows(source branch, material ids) ascending
+    loop Each line
+        API->>Inv: applyMovement(type transfer_out, quantity, reference stock_transfer)
+        Inv->>DB: Require sufficient source stock (422 else); decrement; ledger used_stock
+        API->>DB: Insert stock_transfer_items with snapshotted unit_cost
+    end
+    API->>DB: Insert STOCK_TRANSFER_CREATE audit, COMMIT
+    API-->>SPA: 201 {transfer} (status in_transit)
+    API->>R: OrderUpdated on source and destination branch channels
+
+    M->>SPA: Terima on an in-transit destination row
+    SPA->>API: POST /api/v1/stock-transfers/{transfer}/receive
+    API->>Policy: receive: owner any branch, manager destination branch only (source manager 403)
+    API->>DB: BEGIN, lock transfer
+    alt status != in_transit
+        API-->>SPA: 422 keyed status
+    else Valid
+        API->>Inv: lockStockRows(destination branch, material ids) ascending
+        loop Each item
+            API->>API: WeightedAverageCost::blend(dest old stock, dest old cost, quantity, item.unit_cost)
+            API->>Inv: applyMovement(type transfer_in, quantity, reference stock_transfer)
+            API->>DB: Update destination material_branch_stock.cost when blended non-null
+        end
+        API->>DB: Set status=received, received_by, received_at; insert STOCK_TRANSFER_RECEIVE audit; COMMIT
+        API-->>SPA: 200 {transfer}
+    end
+    API->>R: OrderUpdated on both branch channels
+
+    M->>SPA: Batalkan on an in-transit source row with a 3-255 reason
+    SPA->>API: POST /api/v1/stock-transfers/{transfer}/cancel {reason}
+    API->>Policy: cancel: owner any branch, manager source branch only (destination manager 403)
+    API->>DB: BEGIN, lock transfer
+    alt status != in_transit
+        API-->>SPA: 422 keyed status
+    else Valid
+        API->>Inv: lockStockRows(source branch, material ids) ascending
+        loop Each item
+            API->>Inv: applyMovement(type transfer_reversal, quantity, reason, reference stock_transfer)
+            Inv->>DB: Add back source stock; ledger added_stock
+        end
+        API->>DB: Set status=cancelled, cancelled_by, cancelled_at, cancel_reason; insert STOCK_TRANSFER_CANCEL audit; COMMIT
+        API-->>SPA: 200 {transfer}
+    end
+    API->>R: OrderUpdated on both branch channels
+```
+
+### 5.9 Stock Opname Create, Count, Finalize, And Cancel
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor M as Owner or Branch Manager
+    participant SPA
+    participant API
+    participant Policy
+    participant Inv as InventoryService
+    participant DB
+    participant R as Reverb
+
+    M->>SPA: Mulai Stok Opname for a branch (optional category/notes)
+    SPA->>API: POST /api/v1/stock-opnames
+    API->>Policy: create: owner any branch, manager own branch
+    API->>DB: BEGIN, lock branch row; reject an existing draft with 409
+    API->>DB: Snapshot matching branch-stock rows (active or non-zero stock, or explicit material_ids) with system_quantity + unit_cost
+    alt No matching rows
+        API-->>SPA: 422 keyed material_ids or branch_id
+    else Valid
+        API->>DB: Create OPN-YYYYMMDD-NNNN draft + items (physical null, zero variance), STOCK_OPNAME_CREATE audit, COMMIT
+        API-->>SPA: 201 {opname}
+    end
+
+    M->>SPA: Save counts and item notes
+    SPA->>API: PUT /api/v1/stock-opnames/{opname} {notes, items[]}
+    API->>DB: BEGIN, lock opname; require draft (422 else); update item physical/notes and preview variance/value
+    API->>DB: COMMIT; return 200 {opname} (no audit row)
+
+    M->>SPA: Finalisasi and confirm
+    SPA->>API: POST /api/v1/stock-opnames/{opname}/finalize
+    API->>Policy: finalize: owner any branch, manager own branch
+    API->>DB: BEGIN, lock opname and items ordered by material_id
+    alt status != draft or any physical_quantity is null
+        API-->>SPA: 422 keyed status or items
+    else Valid
+        API->>Inv: lockStockRows(opname branch, item material ids) ascending
+        loop Each item
+            API->>API: Re-read live current_stock and effective cost; recompute variance_quantity/value
+            opt variance_quantity != 0
+                API->>Inv: applyMovement(type opname, physical quantity, absolute=true, reason "Stok Opname {number}", reference stock_opname)
+                Inv->>DB: Set stock to physical quantity; ledger added_stock or used_stock
+            end
+        end
+        API->>DB: Set status=finalized, finalized_by/at, total_variance_value; insert STOCK_OPNAME_FINALIZE audit; COMMIT
+        API-->>SPA: 200 {opname}
+    end
+    API->>R: OrderUpdated after commit
+
+    M->>SPA: Batalkan a draft opname and confirm
+    SPA->>API: POST /api/v1/stock-opnames/{opname}/cancel
+    API->>DB: BEGIN, lock opname; require draft (422 else); set status=cancelled; insert STOCK_OPNAME_CANCEL audit; COMMIT
+    API-->>SPA: 200 {opname} (stock and ledger unchanged)
+```
+
+### 5.10 Inventory Export Audit Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Owner or Branch Manager
+    participant SPA
+    participant API
+    participant Policy
+    participant DB
+    participant Exp as SpreadsheetExporter
+
+    A->>SPA: Choose Excel or CSV export with active filters
+    SPA->>API: GET /api/v1/{stock-ledgers|purchases|inventory/valuation}/export?format=xlsx|csv&filters
+    API->>Policy: Authorize role policy and BranchFilter (non-owner all/foreign 403; malformed/unknown 422)
+    API->>DB: Resolve branch scope slug and query matching rows limited to 50,000
+    API->>DB: AuditLogger::record(EXPORT, report_type, format, branch_id, filters) before streaming (branch_id null for owner all)
+    API->>Exp: Build temp XLSX/CSV via OpenSpout; neutralize formula-leading strings except numeric strings
+    API-->>SPA: Streamed binary download with Content-Disposition filename (pembelian-/buku-stok-/valuasi-stok-{scope}.{format})
+```
+
+All three export endpoints follow the same audit ordering: validation and authorization fail with 403/422 without an audit row; the `EXPORT` row is written before the stream starts and records the attempt even if the client later aborts. The row limit is 50,000 and formula neutralization inspects the first character of non-numeric strings.
 
 ## 6. Production
 
@@ -1431,3 +1682,5 @@ Every request shown above:
 6. Uses private Reverb channels for branch events; the owner channel is separate.
 7. Runs multi-table mutations inside one database transaction with `lockForUpdate()` on invoices, orders, and stock rows.
 8. Follows `docs/requirements/access-matrix.md` for design status, design claim/release, design queue, priority, cancellation, follow-up, expenses, and own-branch settings: only a designer claims (own branch, status `0` or `1`), only owner/manager release (any status), every designer status move requires the claimant, owner/manager overrides never transfer the claim, and `GET/PUT /branch-settings` is manager-only on the actor's own branch (owner uses Branch CRUD). Designer and production are denied expense writes, a cashier creates in their own branch with `payment_method = Cash`, a manager creates and voids in their own branch, and the owner creates and voids in any branch.
+9. Follows the Batch 3 access rules: suppliers, purchases/payments/void/returns, stock transfers, stock opnames, stock ledgers, and inventory valuation are Owner any/all-branch and Manager own-branch only; Cashier, Designer, Production, and branchless Managers get 403. Stock transfer receipt requires the destination branch and cancellation requires the source branch for a Manager; stock opnames allow a Manager to finalize/cancel own-branch drafts. Export requests apply `BranchFilter` so non-owner `all` or foreign branches are 403 and malformed/unknown branches are 422.
+10. Batch 3 locks `material_branch_stock` rows in ascending `material_id` order through `InventoryService::lockStockRows()` for purchases, voids, returns, transfer creation/receipt/cancellation, and opname finalization; purchase payments lock the purchase row. `DocumentNumber::next()` remains a read-then-insert sequence and can race on the unique transfer/opname number under concurrency.

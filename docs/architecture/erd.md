@@ -3,8 +3,9 @@
 - **Database:** PostgreSQL in production, SQLite in the automated test suite.
 - **Keys:** All primary keys are UUID strings. Foreign keys are UUID strings.
 - **Table naming:** Eloquent default pluralization, except `material_branch_stock`, which uses a singular table name.
-- **Soft deletes:** Present on `branches`, `users`, `customers`, `products`, `materials`, and `attributes`.
-- **Target schema:** This diagram shows the as-built schema after B4. PB-05/PB-07 inventory purchasing, stock-ledger traceability, material units, production failure, the Unit A catalog cleanup, the B1a material retirement flags, the B1b attribute types, the B2 product flags/pivots, B3 selling units, and the B4 pricing redesign are implemented; remaining target changes are tracked in `docs/requirements/implementation-gaps.md`.
+- **Soft deletes:** Present on `branches`, `users`, `customers`, `products`, `materials`, `attributes`, and `suppliers`.
+- **Target schema:** This diagram shows the as-built schema after Batch 3. PB-05/PB-07 inventory purchasing, stock-ledger traceability, material units, production failure, the Unit A catalog cleanup, the B1a material retirement flags, the B1b attribute types, the B2 product flags/pivots, B3 selling units, the B4 pricing redesign, and the Batch 3 inventory/purchases upgrade (suppliers, purchase conversion/WAC, Tempo payments/returns/void, stock transfers, stock opnames) are implemented; remaining target changes are tracked in `docs/requirements/implementation-gaps.md`.
+- **Inventory and purchases (2026-12-15):** Six portable migrations implement Batch 3: `2026_12_15_000001_create_suppliers_table.php`; `2026_12_15_000002_add_purchase_conversion_to_materials_table.php` (`materials.purchase_unit` nullable and `materials.conversion_factor` `decimal(12,4)` default `1.0000`); `2026_12_15_000003_upgrade_purchases_and_purchase_items_tables.php` (additive purchase/line columns plus a portable backfill setting existing purchases to `paid_amount = total_amount`, `payment_method = Cash`, `payment_status = paid`); `2026_12_15_000004_create_purchase_payments_and_returns_tables.php`; `2026_12_15_000005_create_stock_transfers_tables.php`; and `2026_12_15_000006_create_stock_opnames_tables.php` (notes 46-51).
 - **Operations completion (2026-11-30):** `products.requires_design`, `orders.requires_design`/`design_status`/`design_approved_at`/`priority`, and `invoices.cancelled_at`/`cancelled_by`/`cancel_reason`/`follow_up`/`follow_up_note` are implemented by `2026_11_30_000001_add_requires_design_to_products_table.php`, `2026_11_30_000002_add_design_and_priority_to_orders_table.php`, and `2026_11_30_000003_add_cancellation_and_follow_up_to_invoices_table.php`. Invoice status `3` and order status `4` are live values (notes 16, 17, and 36). **Priority scale (2026-12-01):** `2026_12_01_000001_normalize_order_priority_scale.php` supersedes the original default and range: legacy zero rows are remapped to `1`, the schema default becomes `1`, and the composite index `(invoice_id, priority)` is added; `down()` restores only that default. `2026_12_01_000002_compress_order_priority_scale.php` then compresses the data to a non-null `1`-`3` value (`1 Normal`, `2 Tinggi`, `3 Urgent`, default `1`) with no schema change; its `down()` is a lossy `3`/`4`/`5` spread (note 16). **Cash received (2026-12-01):** `2026_12_01_000003_add_cash_received_to_payments.php` adds nullable `payments.cash_received` (`decimal(15,2)`); `change_amount` is derived on read, not a column (note 8). **Invoice priority pricing (2026-12-14):** `2026_12_14_000002_add_priority_pricing_and_branch_priority_surcharges.php` adds the branch priority surcharge columns and the invoice `priority`/`priority_fee_type`/`priority_fee_value`/`priority_fee` snapshot, backfilling `invoices.priority` from the maximum order priority (note 45).
 - **Expense accounting fixes (2026-12-01):** `expenses.type` is dropped and replaced by `payment_method`; `voided_at`/`voided_by`/`void_reason` are added and legacy `category` values are normalized by three new migrations. There is no `expenses.user_id` column (note 9).
 - **Printing catalog and pricing (2026-12-04):** six migrations add `attributes.pricing_unit`/`material_usage_per_unit`, `attribute_product.pricing_unit`/`material_usage_per_unit`, `material_product.yield_quantity`, and `orders.design_mode`/`design_fee`; repair legacy global and duplicate attributes; make `attributes.branch_id` NOT NULL with partial `(branch_id, name)` unique indexes; and normalize the `Nota` category (notes 4, 11, 28, 32, 33, 35, 38-41).
@@ -26,6 +27,11 @@ erDiagram
     BRANCHES |o--o{ STOCK_LEDGERS : "records"
     BRANCHES |o--o{ ACTIVITY_LOGS : "audits"
     BRANCHES ||--o{ PURCHASES : "records"
+    BRANCHES ||--o{ PURCHASE_PAYMENTS : "receives"
+    BRANCHES ||--o{ PURCHASE_RETURNS : "records"
+    BRANCHES ||--o{ STOCK_TRANSFERS : "sources"
+    BRANCHES ||--o{ STOCK_TRANSFERS : "destinations"
+    BRANCHES ||--o{ STOCK_OPNAMES : "counts"
 
     CUSTOMERS ||--o{ INVOICES : "places"
 
@@ -43,6 +49,9 @@ erDiagram
     MATERIALS ||--o{ STOCK_LEDGERS : "moves"
     MATERIALS ||--o{ WASTED_MATERIALS : "wasted"
     MATERIALS ||--o{ PURCHASE_ITEMS : "purchased as"
+    MATERIALS ||--o{ PURCHASE_RETURN_ITEMS : "returned"
+    MATERIALS ||--o{ STOCK_TRANSFER_ITEMS : "moved"
+    MATERIALS ||--o{ STOCK_OPNAME_ITEMS : "counted"
     MATERIALS ||--o{ ATTRIBUTES : "consumed by"
 
     ATTRIBUTE_TYPES ||--o{ ATTRIBUTES : "classifies"
@@ -57,6 +66,13 @@ erDiagram
     ORDERS ||--o{ ORDER_STATUS_LOGS : "status history"
     ORDERS |o--o{ WASTED_MATERIALS : "optional link"
     PURCHASES ||--o{ PURCHASE_ITEMS : "contains"
+    PURCHASES ||--o{ PURCHASE_PAYMENTS : "paid by"
+    PURCHASES ||--o{ PURCHASE_RETURNS : "returned by"
+    PURCHASE_RETURNS ||--o{ PURCHASE_RETURN_ITEMS : "contains"
+    PURCHASE_ITEMS ||--o{ PURCHASE_RETURN_ITEMS : "returned as"
+    SUPPLIERS |o--o{ PURCHASES : "supplier reference"
+    STOCK_TRANSFERS ||--o{ STOCK_TRANSFER_ITEMS : "contains"
+    STOCK_OPNAMES ||--o{ STOCK_OPNAME_ITEMS : "contains"
 
     USERS |o--o{ INVOICES : "designer"
     USERS |o--o{ INVOICES : "cancels"
@@ -67,6 +83,11 @@ erDiagram
     USERS |o--o{ ORDER_STATUS_LOGS : "actor"
     USERS |o--o{ STOCK_LEDGERS : "records"
     USERS ||--o{ PURCHASES : "actor"
+    USERS |o--o{ PURCHASES : "voids"
+    USERS |o--o{ PURCHASE_PAYMENTS : "records"
+    USERS |o--o{ PURCHASE_RETURNS : "records"
+    USERS |o--o{ STOCK_TRANSFERS : "handles"
+    USERS |o--o{ STOCK_OPNAMES : "handles"
     USERS |o--o{ WASTED_MATERIALS : "designer"
     USERS |o--o{ WASTED_MATERIALS : "operator"
     USERS |o--o{ EXPENSES : "voids"
@@ -180,6 +201,8 @@ erDiagram
         string name
         string type
         string unit
+        string purchase_unit "nullable"
+        decimal conversion_factor "default 1.0000"
         string dimensions
         decimal cost
         decimal price
@@ -363,8 +386,18 @@ erDiagram
         uuid id PK
         uuid branch_id FK
         uuid user_id FK
+        uuid supplier_id FK "nullable, nullOnDelete"
         timestamp purchased_at
         string supplier
+        string invoice_number "nullable"
+        string payment_method "Cash|Transfer|QRIS|Tempo"
+        string payment_status "paid|partial|unpaid"
+        decimal paid_amount
+        decimal returned_amount
+        date due_date "nullable"
+        timestamp voided_at "nullable"
+        uuid voided_by FK "nullable, nullOnDelete"
+        string void_reason "nullable"
         decimal total_amount
         text notes
         string idempotency_key
@@ -377,6 +410,106 @@ erDiagram
         decimal quantity
         decimal unit_cost
         decimal subtotal
+        string purchase_unit "nullable"
+        decimal purchase_quantity "nullable"
+        decimal purchase_unit_cost "nullable"
+        decimal conversion_factor "default 1.0000"
+        decimal previous_branch_cost "nullable"
+        decimal returned_quantity "default 0.00"
+    }
+
+    SUPPLIERS {
+        uuid id PK
+        string name
+        string code UK "nullable, unique where not null and deleted_at is null"
+        string phone "nullable"
+        string email "nullable"
+        text address "nullable"
+        int payment_terms_days "default 0"
+        text notes "nullable"
+        boolean is_active "default true"
+        timestamp deleted_at "nullable"
+    }
+
+    PURCHASE_PAYMENTS {
+        uuid id PK
+        uuid purchase_id FK
+        uuid branch_id FK
+        uuid user_id FK "nullable, nullOnDelete"
+        decimal amount
+        string payment_method "Cash|Transfer|QRIS"
+        date paid_at
+        string reference_number "nullable"
+        text notes "nullable"
+    }
+
+    PURCHASE_RETURNS {
+        uuid id PK
+        uuid purchase_id FK
+        uuid branch_id FK
+        uuid user_id FK "nullable, nullOnDelete"
+        date returned_at
+        decimal total_amount
+        string reason
+        text notes "nullable"
+    }
+
+    PURCHASE_RETURN_ITEMS {
+        uuid id PK
+        uuid purchase_return_id FK
+        uuid purchase_item_id FK
+        uuid material_id FK
+        decimal quantity
+        decimal unit_cost
+        decimal subtotal
+    }
+
+    STOCK_TRANSFERS {
+        uuid id PK
+        string transfer_number UK
+        uuid source_branch_id FK
+        uuid destination_branch_id FK
+        string status "in_transit|received|cancelled"
+        uuid created_by FK "nullable, nullOnDelete"
+        uuid received_by FK "nullable, nullOnDelete"
+        uuid cancelled_by FK "nullable, nullOnDelete"
+        timestamp sent_at
+        timestamp received_at "nullable"
+        timestamp cancelled_at "nullable"
+        text notes "nullable"
+        string cancel_reason "nullable"
+    }
+
+    STOCK_TRANSFER_ITEMS {
+        uuid id PK
+        uuid stock_transfer_id FK
+        uuid material_id FK
+        decimal quantity
+        decimal unit_cost
+    }
+
+    STOCK_OPNAMES {
+        uuid id PK
+        string opname_number UK
+        uuid branch_id FK
+        string status "draft|finalized|cancelled"
+        uuid created_by FK "nullable, nullOnDelete"
+        uuid finalized_by FK "nullable, nullOnDelete"
+        timestamp finalized_at "nullable"
+        text notes "nullable"
+        decimal total_variance_value "default 0.00"
+    }
+
+    STOCK_OPNAME_ITEMS {
+        uuid id PK
+        uuid stock_opname_id FK
+        uuid material_id FK
+        decimal system_quantity
+        decimal physical_quantity "nullable"
+        decimal variance_quantity "default 0.00"
+        decimal unit_cost "default 0.00"
+        decimal variance_value "default 0.00"
+        string notes "nullable"
     }
 
     ORDER_STATUS_LOGS {
@@ -481,7 +614,7 @@ erDiagram
     - `order_attributes` for attribute snapshots.
     - `expenses.payment_method` (`string(20)`, NOT NULL, default `Cash`), `voided_at` (nullable timestampTz), `voided_by` (nullable UUID FK to `users` with `nullOnDelete`), and `void_reason` (nullable text) are added by `2026_12_01_000001_add_payment_method_and_drop_type_from_expenses_table.php` and `2026_12_01_000002_add_void_columns_to_expenses_table.php`. `2026_12_01_000003_normalize_expense_categories.php` maps legacy Indonesian values to the nine canonical ones in portable `DB::table` updates; see note 37. `expenses.type` is dropped and its `down()` restores the column with default `laba` only, not the original values. There is no `recorded_by_name` column and no `expenses.user_id` column; `expenses.cashier_name` holds the actor-name snapshot.
     - `stock_ledgers.user_id`, `type`, `reason`, `reference_type`, and `reference_id`; implemented by `2026_11_24_000001_add_traceability_to_stock_ledgers_table.php`.
-    - `purchases` and `purchase_items` for raw-material purchases; implemented by `2026_11_24_000002_create_purchases_table.php` and `2026_11_24_000003_create_purchase_items_table.php`. `purchases.user_id` is the actor (Owner or Branch Manager), and `purchases.idempotency_key` is unique per branch. On a fresh purchase, positive line costs also update the purchasing branch's `material_branch_stock.cost` override (note 34); global `materials.cost` is unchanged and no purchase column or table changed.
+    - `purchases` and `purchase_items` for raw-material purchases; implemented by `2026_11_24_000002_create_purchases_table.php` and `2026_11_24_000003_create_purchase_items_table.php`. `purchases.user_id` is the actor (Owner or Branch Manager), and `purchases.idempotency_key` is unique per branch. Batch 3 (2026-12-15) adds supplier reference, invoice/payment fields, conversion snapshots, WAC previous cost, returned amounts/quantities, and the void fields; fresh purchases update the purchasing branch's `material_branch_stock.cost` with moving weighted-average cost (note 34) and global `materials.cost` stays unchanged (notes 46-48).
     - `users.is_active` (boolean, default `true`, non-null) by `2026_11_26_140000_add_is_active_to_users_and_convert_trashed_branches.php`. The same migration converts soft-deleted branches to visible inactive rows (`deleted_at = null`, `is_active = false`); `down()` drops only `users.is_active`, so the branch conversion is one-way.
     - `backups` and `backup_settings` for PB-10; implemented by the 2026-11-26 migrations, with `backups.filename` made nullable by a follow-up migration. `activity_logs` gains a `nullOnDelete` branch FK and a `created_at` index.
     - `branches.min_dp_percent` and `invoices.min_dp_override_percent`/`min_dp_override_reason`/`min_dp_override_by`, added by the portable `2026_12_14_000001_add_min_dp_percent_and_invoice_dp_override.php`; no backfill beyond the branch default (note 43).
@@ -489,7 +622,7 @@ erDiagram
 15. **The machine master is gone.** `wasted_materials.machine_id` was dropped by `2026_11_24_000004_drop_machine_id_from_wasted_materials_table.php`; the `machines` and `machine_pricing` tables and their endpoints were dropped by `2026_11_25_000002_drop_machines_tables.php`. The rows are unrecoverable, and `down()` recreates empty tables only. The pricing matrix tables were removed separately by B4 (note 4). `wasted_materials.order_id` stays nullable for legacy rows, but the API requires it for all new waste.
 16. **Order priority is implemented.** `orders.priority` is a non-null unsigned tinyint with exactly three levels, `1 Normal`, `2 Tinggi`, `3 Urgent`, default `1` (higher is more urgent). The earlier six-value scale and default are superseded by `2026_12_01_000001_normalize_order_priority_scale.php`, which remaps legacy zero rows to `1`, raises the schema default to `1`, and adds the composite `(invoice_id, priority)` index for the invoice-list sort; `down()` restores only the schema default and does not rewrite data. `2026_12_01_000002_compress_order_priority_scale.php` then maps stored `0..5` to `1,1,1,2,3,3` in portable `DB::table` updates: no `->change()`, no raw `CASE`, and no schema or index change, so `order_status_logs` and `wasted_materials.order_id` are untouched on SQLite. **Its `down()` is a best-effort spread (`1 -> 3`, `2 -> 4`, `3 -> 5`), not a restoration:** the original `2` and `4` are unrecoverable. Write paths validate `integer|min:1|max:3` on the invoice-level `priority` (create and item edit) and on `PATCH /orders/{order}/priority`, which is Owner any branch, Manager own branch, and Designer own branch only while the order is unclaimed or claimed by that designer; `items.{index}.priority` is no longer accepted, and `PATCH /orders/{order}/priority` changes the order only. The invoice fee mechanics are in note 45. The production queue and the design queue keep their `priority DESC`, `deadline ASC` (nulls last), then `created_at ASC` or `ordered_at ASC` order with an `id` tiebreaker. The deadline order is portable (a subquery plus a `CASE`), never PostgreSQL-only `NULLS LAST`; `/invoices?sort=priority` uses a portable correlated `MAX` over the invoice's orders with `invoices.priority` as the fallback for an order-less invoice (note 45) and `created_date`, `created_at`, `id` tiebreakers.
 17. **Design status semantics.** `orders.requires_design` snapshots `products.requires_design` at create/edit; a no-design order is stored at `design_status = 2` and never enters the queue, and a design-status write on it returns 422. `design_status`: `0` pending, `1` in design, `2` approved by the customer. Approval sets `design_approved_at`, and leaving `2` clears it; the actor is recorded in the `DESIGN_STATUS` audit row only. There is no `design_approved_by` column and no `order_status_logs` row for design changes. Designer moves one step forward (`0 -> 1`, `1 -> 2`) or returns `2 -> 1` with a note; Owner and Manager may move any direction, and any backward move needs the note. A designer must now be the claimant for every move: another claimant or an unclaimed order outside `0 -> 1` returns 409, while `0 -> 1` on an unclaimed order claims implicitly. Owner/manager overrides never transfer the claim, and a legacy approved unclaimed order must be moved `2 -> 1` by them before a designer can claim it. Release clears the claim and approval and resets the status to `0`; owner and manager may release from any status, while the claimant designer may release only at order status `0` and design status `1`. An invoice item edit clears the claim on a changed line. Production start requires `2` when `requires_design = true`.
-18. **Stock ledger type semantics.** Types: `initial`, `purchase`, `usage`, `usage_reversal`, `waste`, `adjustment`, `restock`. `reason` is mandatory for `adjustment`; `reference_type` and `reference_id` point to the purchase (`purchase`) or order (`usage`, `usage_reversal`, `waste`) that caused the movement; `user_id` is the actor. `usage_reversal` is written when a processing order fails and adds back the net usage per `(material_id, branch_id)`. Legacy rows may have a null type, actor, and reference after the best-effort backfill.
+18. **Stock ledger type semantics.** Types: `initial`, `purchase`, `usage`, `usage_reversal`, `waste`, `adjustment`, `restock`, `purchase_void`, `purchase_return`, `transfer_out`, `transfer_in`, `transfer_reversal`, `opname`. `reason` is mandatory for `adjustment` and the new reason-bearing flows; `reference_type` and `reference_id` point to the purchase (`purchase`, `purchase_void`, `purchase_return`), order (`usage`, `usage_reversal`, `waste`), stock transfer (`stock_transfer`), or stock opname (`stock_opname`) that caused the movement; `user_id` is the actor. `usage_reversal` is written when a processing order fails and adds back the net usage per `(material_id, branch_id)`. `purchase_void`, `purchase_return`, and `transfer_out` are outbound movements that require sufficient stock and write `used_stock`; `transfer_in` and `transfer_reversal` write `added_stock`; `opname` uses absolute mode and splits a positive delta into `added_stock` and a negative delta into `used_stock` with `wasted_stock = 0`. Legacy rows may have a null type, actor, and reference after the best-effort backfill.
 19. **There is no ticket table and no invoice-print table.** The money-free production ticket reads `invoices` and `orders`; there is no `order_attributes` table, and per-line attribute selections live on `orders.selected_attributes`. No A4 customer invoice layout is produced; A4 output is the FR24 report export.
 20. **`materials.unit` is implemented** with exactly seven values (`m2`, `pcs`, `lembar`, `roll`, `kg`, `liter`, `batang`), default `pcs`, and `m2` displayed as `m²`. The unit drives production deduction: `m2` uses `area * quantity`; every other unit uses `quantity`. `materials.type` remains an optional descriptive label.
 21. **`backups` is run history, never the backup payload.** `trigger` is `manual` or `scheduled`; `destination` is `local`, `remote`, or `both`; `status` is `queued`, `running`, `success`, `partial`, or `failed`. `filename` is nullable while a row is still `queued`; the job fills it when it starts. `local_path` and `remote_path` are relative to the `backups-local` and `backups-s3` disks. `user_id` is the manual owner and `nullOnDelete`; scheduled rows have no user. `meta` holds pruned counts, `duration_ms`, `remote_skipped`, `retention_error`, and transient `pending_local`/`pending_temp` cleanup targets that `BackupResource` strips. Indexes: `created_at`, `status`, `is_pinned`. No branch column: backups are owner-only and global.
@@ -505,7 +638,7 @@ erDiagram
 31. **Product base price and cost are additive global money columns.** `products.price` and `products.cost` are `decimal(12,2)` NOT NULL DEFAULT `0.00`, validated `sometimes|numeric|min:0` on product POST/PUT, and included in the product audit payload through `toArray()`. They add to, never replace, the material/attribute price and cost, are independent of each other, and are added to the `QuotePricingService` base/cost before the unchanged reseller, quantity, area, and tier chain; cost stays undiscounted. Each branch now has its own product row (`products.branch_id`), so the two values are per-branch by row; there are no separate override columns on one product row (the old idea of global service pricing is superseded). `ProductResource` also emits `branch_id` and `branch_name`. Money visibility is unchanged: `price` goes to Owner, Manager, Cashier, and Designer and `cost` only to Owner and Manager; Production gets neither, and `/quotes/options` carries `price` without `cost`. No Eloquent money cast is added; `Decimal::money()` formats the two-decimal strings. The product form shows both fields always with a non-blocking hint when base cost exceeds base price and cost is greater than zero.
 32. **`attributes.material_id` is a nullable indexed link that also charges its material.** Added by `2026_11_28_000001_add_material_id_to_attributes_table.php` as a plain `uuid` column with an index and no foreign key (portable on SQLite and PostgreSQL). Owner and Branch Manager set or clear it through attribute create/update; other roles sending the key get 403. It is read by `AttributeResource` for every attribute reader, including designers. Whenever `material_id` is non-null, `material_usage_per_unit` is required and must be `> 0`; an update that omits `material_id` preserves the stored link, while an explicit `material_id: null` clears both the link and its usage. In pricing the link contributes only the linked material's cost as `material.cost * effectiveUsage * countFactor * attrMultiplier`, where `effectiveUsage` is `material_usage_per_unit` or `1.0` for a legacy row with a non-null link and null usage; its price is never added to sell. The link drives stock consumption at production start: `ProductionMaterialUsage::usageLines()` loads linked materials with `withTrashed()` and adds one line per selected attribute at its `attribute_quantities` count (default `1`), scaled by the effective pricing unit and the same `effectiveUsage` (`per_pcs`/`per_sheet`: `effectiveUsage * count * quantity`; `per_m2`: `effectiveUsage * count * raw area * quantity`; `flat`: `effectiveUsage` once), aggregates those lines with the order's own material per `(branch_id, material_id)`, and sorts by material id. An explicit zero usage or override skips that linked-material line before the availability check and deduction; otherwise a linked material that is soft-deleted, inactive, branch-inactive, or has no branch-stock row fails the start with 422 on `attributes` before any status change or deduction. Attribute-sourced consumption is written as ordinary `usage` ledgers with the order reference, so the existing `usage_reversal` on fail covers it. A branch-scoped attribute may link to a global material; the material's availability is checked in the operator's branch.
 33. **`orders.attribute_quantities` is a JSON count map.** Added by the portable `2026_11_28_000002_add_attribute_quantities_to_orders_table.php` as a nullable JSON column cast to `array`, with no backfill (existing orders read as an empty map, so counts default to `1`). Keys are selected attribute UUIDs lowercased by `prepareForValidation()` in the quote and invoice FormRequests and re-canonicalized by `AttributeQuantities::normalize()`; values are strict integers `1..1000`, with 422 on a non-UUID key, a key outside `selected_attributes`, a numeric string, or an out-of-range value. A count scales the attribute's `price`/`cost` by `countFactor` (1 for `flat`) and, when the attribute links a material, the linked material's cost through `effectiveUsage`; production stock consumption follows the usage-based rules in note 32, with a legacy null usage treated as `1.0`. The map is persisted on invoice create and item update, participates in the whole-unchanged-line grandfather signature, and is exposed by `OrderResource`.
-34. **`material_branch_stock.cost` is fed by the purchase write path.** On a fresh `POST /purchases`, each line's positive `unit_cost` is written to the purchasing branch's `material_branch_stock.cost` override inside the same `DB::transaction()` as the purchase, items, branch stock increment, stock ledger, and audit log. The cost map is built in original line order, so the last positive line wins for a repeated material and `unit_cost = 0` never erases an existing positive cost; an idempotent replay does not write cost. The global `materials.cost` master is untouched by purchases: pricing, net-profit, base-cost reporting, and report export resolve the branch override first and fall back per field to the global master when the override is null or no stock row exists, as described in note 4. No new column or migration was added for this change; the override columns come from note 35. The seeded day-0 purchase scenario now exercises this branch `cost` override path.
+34. **`material_branch_stock.cost` is fed by purchase creation and transfer receipt with moving weighted-average cost (WAC).** On a fresh `POST /purchases`, each line's base quantity and base unit cost are blended through `WeightedAverageCost::blend(oldStock, oldCost, addedQty, incomingUnitCost)` before the stock increment, writing the result to the purchasing branch's `material_branch_stock.cost` override inside the same `DB::transaction()`. Positive old stock and cost blend by quantity; zero/non-positive old stock or cost falls back to the incoming unit cost; a non-positive incoming cost or quantity returns null and leaves the branch cost unchanged. Lines are processed in order with a running stock/cost per material, stock rows are locked in ascending `material_id` order, and each `purchase_items.previous_branch_cost` snapshots the branch override before the purchase (null when absent). An idempotent replay performs no cost write, and a failed purchase rolls the write back. `ReceiveStockTransfer` blends the destination branch cost the same way using the transfer item's snapshotted source `unit_cost`. The global `materials.cost` master is untouched by purchases: pricing, reporting, and exports resolve the branch override first and fall back per field to the global master when the override is null or no stock row exists (note 4). Purchase void does not recalculate WAC retroactively; subsequent corrections use `PATCH /materials/{material}/branch-price`, and that endpoint clears overrides to the global fallback when both price and cost are sent as null.
 35. **Branch-scoped catalog and branch money overrides.** `products.branch_id` is a non-null foreign key added by the portable `2026_11_28_000001_add_branch_id_to_products.php` migration: active branch ids are collected, each existing product is copied once per active branch with its pivots, tiers, and `deleted_at` preserved, originals are deleted, and orders are repointed to the copy in their invoice's branch (falling back to `$branchIds[0]` when absent). The original global products cannot be reconstructed by `down()`; soft-deleted branches are not excluded and orders are not chunked. `material_branch_stock.price` and `cost` are nullable `decimal(12,2)` columns added by the portable `2026_11_28_000002_add_branch_price_to_material_branch_stock.php` migration with no backfill: null means "use the global `materials.price`/`cost`", and the override is honored even when `is_active = false`. A purchase writes this branch `cost` override rather than the global master (note 34). `PATCH /materials/{material}/branch-price` uses `updateOrCreate`, so a branch with no stock row gains one with zero stock and `is_active = true`. Owner and Manager writes force or validate `branch_id` through `BranchScope`; copies are Owner-only (`POST /products/{product}/copy`, `/attributes/{attribute}/copy`, and `/materials/{material}/copy` with `{branch_id, source_branch_id}`). `products.branch_id` may be changed by an Owner only while the product has no orders (`422 Produk yang sudah memiliki pesanan tidak dapat dipindah cabang.` otherwise; a Manager branch change is 403). Since 2026-12-04 the partial unique indexes `products_branch_id_name_unique` and `attributes_branch_id_name_unique` (`WHERE deleted_at IS NULL`) reject a same-branch duplicate name, and create/update/copy map the violation to 422 (note 39). All new writes are audited. Both 2026-11-28 migrations reuse timestamp prefixes `000001`/`000002` already used by the attribute-material migrations; SQLite exercises them and PostgreSQL DDL/rollback remains unverified.
 36. **Cancellation and follow-up are invoice-level flags, not new tables.** Phase 1 cancellation is allowed only on an invoice with `status = 0`, no `payments` row, and every order at `status = 0`. Owner and Manager may cancel any such invoice; a Designer may cancel only their own submission (`invoices.designer_id`), and only when no line has an approved design or another designer's claim. In one transaction it writes invoice `status = 3`, `cancelled_at`, `cancelled_by` (the actor, `nullOnDelete`), and `cancel_reason`, and sets every order to `status = 4`; it is audited as `CANCEL_INVOICE` and broadcasts. A cancelled invoice rejects payments, settlement, pickup, and item edits with 422 and is excluded from reporting aggregations. Refunds for a down-paid or paid cancellation are Phase 2 and not implemented. `invoices.follow_up`/`follow_up_note` are a manual owner/manager flag audited as `FOLLOW_UP`; they do not change money, order status, or production.
 37. **Expense void and category normalization.** The only expense state change is create -> void: `expenses.voided_at` marks the row void, `voided_by` records the actor (null on user deletion), and `void_reason` is required by the request but not by a database constraint. The void action locks the row with `lockForUpdate()`, rejects a second void with 422 `Pengeluaran sudah dibatalkan.`, writes `VOID_EXPENSE` before/after, and broadcasts `OrderUpdated` after commit. `POST /expenses/{expense}/void` is Owner any branch or Manager own branch. `Expense::notVoided()` filters every aggregate but not the history list. The category migration normalizes `Bahan Baku -> Supplies`, `Gaji -> Salary`, `Sewa -> Rent`, `Listrik & Air -> Utilities`, `Maintenance`, `Transport`, and `Marketing` to themselves, `Operasional -> Office`, and `Lain-lain`, `Petty Cash`, unknown, empty, or null -> `Other`; it is idempotent, its `down()` is a no-op, and only the `Petty Cash`/`Lain-lain`/unknown mappings are lossy. Dropping `type` is irreversible: `down()` restores the column with default `laba` but not the original values. Expenses use cash-basis recognition at `incurred_at` with no accrual, payable, prepaid, or period close.
@@ -517,6 +650,12 @@ erDiagram
 43. **Minimum DP is branch-configured with an audited invoice override.** `2026_12_14_000001_add_min_dp_percent_and_invoice_dp_override.php` adds `branches.min_dp_percent` (`decimal(5,2)`, default `70.00`) and, on `invoices`, nullable `min_dp_override_percent` (`decimal(5,2)`), `min_dp_override_reason` (`string(255)`), and `min_dp_override_by` (UUID FK to `users`, `nullOnDelete`). The effective first-DP rate is `min_dp_override_percent ?? branch.min_dp_percent ?? 70`. An override applies only before the first payment; it may not raise a positive floor after production starts, and clearing it nulls all three columns. Production writes use the payment-cleared rule (`status IN (1,2)` or `status = 0` with an effective rate of `0`); pickup is still strictly `status = 2`. The override is audited as `DP_OVERRIDE`; the manual discount is a separate invoice-level amount replaced through `PATCH /invoices/{invoice}/discount` and audited as `INVOICE_DISCOUNT`.
 44. **Fail and waste share one transaction.** `POST /orders/{order}/fail` locks the order and its stock ledgers, reverses positive net usage per `(branch_id, material_id)`, and then applies the requested `waste_mode`: `none` writes no waste, `full` writes one waste row per net-used material at its net quantity, and `partial` writes the submitted quantities after checking each against the net usage. Each waste row deducts stock, writes a `waste` ledger row, and stores a `WastedMaterial` with the order reference and the frozen unit cost. The net stock return is `+net` for `none`, `0` for `full`, and `+(net - ruined)` for `partial`. A rejected material or over-quantity leaves status, stock, and ledgers unchanged. The standalone `POST /waste` remains for status `0`, `1`, or `3`.
 45. **Invoice priority carries a branch-configured fee.** `2026_12_14_000002_add_priority_pricing_and_branch_priority_surcharges.php` adds `branches.priority_high_fee_type`/`priority_high_fee_value` (`string(16)` default `percent`; `decimal(12,2)` default `0.00`) and `priority_urgent_fee_type`/`priority_urgent_fee_value`, plus `invoices.priority` (unsigned tinyint, default `1`, indexed as `invoices_priority_index`), `priority_fee_type` (nullable `string(16)`), `priority_fee_value` and `priority_fee` (both `decimal(12,2)` default `0.00`). It backfills `invoices.priority = COALESCE(MAX(orders.priority), 1)` and leaves fees at null/`0.00`, so no historical invoice gains a charge. Values are `1 Normal`, `2 Tinggi`, `3 Urgent`; `App\Support\PriorityPricing::forInvoice()` charges nothing for priority `1` or a zero rate, a `percent` fee on the full line subtotal (design fee and manual-price lines included), and a `flat` fee once per invoice, with no cost so the fee is 100% profit. `CreateInvoice` and `UpdateInvoiceItems` snapshot the type/value/fee on the invoice, cap the manual discount at `itemsSubtotal + priority_fee`, and keep the fee inside `grand_total`/`total_profit`; changing priority while a line is locked returns 409, an unchanged priority reuses the stored pair through `PriorityPricing::pinned()`, and a null-type legacy invoice never starts charging. `orders.priority` stays per line and is inherited from the invoice; `PATCH /orders/{order}/priority` changes only the order. On SQLite the migration snapshots and restores `orders`, `order_status_logs`, `payments`, and `wasted_materials.order_id` around the invoice table rebuild; `down()` drops the eight columns and cannot restore per-invoice fees.
+46. **Suppliers are a global soft-deleted master.** `2026_12_15_000001_create_suppliers_table.php` creates `suppliers` with a UUID primary key, nullable unique `code` enforced by the partial index `suppliers_code_unique` (`WHERE code IS NOT NULL AND deleted_at IS NULL`), `payment_terms_days` default `0`, `is_active` default `true`, timestamps, and `deleted_at`. Supplier CRUD is Owner any branch or Manager with a branch; delete/restore are Owner-only. Supplier rows have no branch column; the Owner's `branch_id` filter and a Manager's own branch only scope the computed `outstanding_payable` and `purchase_count` on `SupplierResource`. `purchases.supplier_id` is nullable with `nullOnDelete` and an index, while `purchases.supplier` remains the free-text name snapshot.
+47. **Purchases and purchase items carry conversion and payment snapshots.** `2026_12_15_000003_upgrade_purchases_and_purchase_items_tables.php` adds to `purchases`: nullable `supplier_id` (indexed, `nullOnDelete`), `invoice_number` (100), `payment_method` (20, default `Cash`), `payment_status` (20, default `paid`), `paid_amount` and `returned_amount` (`decimal(15,2)`, default `0.00`), nullable `due_date`, nullable `voided_at`, nullable `voided_by` (`nullOnDelete`), and nullable `void_reason` (255). It backfills every existing purchase with `paid_amount = total_amount`, `payment_method = Cash`, and `payment_status = paid`. On `purchase_items` it adds nullable `purchase_unit`, `purchase_quantity`, `purchase_unit_cost`, `conversion_factor` (`decimal(12,4)`, default `1.0000`), `previous_branch_cost` (`decimal(12,2)`, nullable), and `returned_quantity` (`decimal(12,2)`, default `0.00`). `materials.purchase_unit`/`conversion_factor` come from `2026_12_15_000002`; existing materials stay nullable/`1.0000` with no backfill. `PurchaseUnit::VALUES` adds `rim`, `box`, and `pack` to the seven material units; conversion is computed server-side and base-mode payloads remain supported.
+48. **Purchase payments, returns, and void are child tables plus row state.** `2026_12_15_000004_create_purchase_payments_and_returns_tables.php` creates `purchase_payments` (purchase cascade, branch restrict, nullable user `nullOnDelete`, `amount decimal(15,2)`, `payment_method`, `paid_at`, `reference_number`, notes, index `(purchase_id, paid_at)`), `purchase_returns` (purchase cascade, branch restrict, nullable user `nullOnDelete`, `returned_at`, `total_amount`, `reason`, notes), and `purchase_return_items` (`purchase_return_id` cascade, `purchase_item_id` restrict, `material_id` restrict, base-unit `quantity`, `unit_cost`, `subtotal`). `POST /purchases/{purchase}/payments` inserts a payment and updates `purchases.paid_amount`/`payment_status` inside a locked transaction; payments are allowed only for non-voided Tempo purchases with a remaining balance. Void stamps `voided_at`/`voided_by`/`void_reason` and reverses stock via `purchase_void` ledger rows; returns increment `purchase_items.returned_quantity` and `purchases.returned_amount` and deduct stock via `purchase_return` ledger rows. `total_amount` remains the immutable gross purchase total. A return of the full remaining quantity reconciles to the exact remaining line subtotal.
+49. **Stock transfers are a two-step branch movement.** `2026_12_15_000005_create_stock_transfers_tables.php` creates `stock_transfers` with unique `transfer_number` (`TRF-YYYYMMDD-NNNN`), `source_branch_id` and `destination_branch_id` (`branches` restrict), `status` (`in_transit` default, `received`, `cancelled`), nullable actor FKs `created_by`/`received_by`/`cancelled_by` (`nullOnDelete`), `sent_at`, nullable `received_at`/`cancelled_at`, `notes`, `cancel_reason`, and indexes on source, destination, and status; `stock_transfer_items` stores `stock_transfer_id` cascade, `material_id` restrict, `quantity`, and the source effective `unit_cost` snapshot (`decimal(12,2)`). Creation deducts source stock with `transfer_out`; destination receipt adds stock with `transfer_in` and WAC-blends destination cost from the snapshotted `unit_cost`; cancellation restores source stock with `transfer_reversal`. `DocumentNumber::next()` generates the number with a read-then-existence-check sequence without a row lock; concurrent creation can race on the unique index.
+50. **Stock opnames are batch count sessions.** `2026_12_15_000006_create_stock_opnames_tables.php` creates `stock_opnames` with unique `opname_number` (`OPN-YYYYMMDD-NNNN`), `branch_id` restrict, `status` (`draft` default, `finalized`, `cancelled`), nullable actor FKs `created_by`/`finalized_by` (`nullOnDelete`), nullable `finalized_at`, `notes`, `total_variance_value` (`decimal(15,2)` default `0.00`), and branch/status indexes; `stock_opname_items` has `stock_opname_id` cascade, `material_id` restrict, `system_quantity`, nullable `physical_quantity`, `variance_quantity`, `unit_cost`, `variance_value`, nullable `notes`, and unique `(stock_opname_id, material_id)`. Creation snapshots effectively active or non-zero-stock branch rows (or explicit `material_ids`) and guards one draft per branch with a 409 under a locked branch row; updates recalculate preview variances only while draft; finalization re-reads live locked stock/cost, writes one absolute `opname` ledger row per non-zero variance, and records the total variance value. `StockOpnameResource` has no `created_at`; list `Tanggal` displays `finalized_at` or `-`.
+51. **Exports and valuation.** Stock ledgers, purchases, and inventory valuation stream XLSX/CSV through `App\Support\SpreadsheetExporter` (OpenSpout) with a 50,000-row cap, a temporary file before streaming, and per-cell formula neutralization: numeric strings are left unchanged and non-numeric strings whose first character is `=`, `+`, `-`, `@`, tab, or CR are prefixed with `'`. Each export writes one `EXPORT` audit row before streaming with `report_type` (`stock-ledgers`, `purchases`, or `inventory-valuation`), `format`, `branch_id`, and `filters`, attributed to `null` for owner `all` or the selected branch. Inventory valuation reads `(material, branch)` stock rows, excludes soft-deleted materials/branches, resolves `effective_cost` from the branch override with global fallback, clamps negative stock to `0` for `total_value`, returns `summary`, `by_category`, `by_branch` (Owner only), and paginated `items`, and sorts the full in-memory row set in PHP.
 
 ---
 
@@ -567,6 +706,16 @@ erDiagram
 | `stock_ledgers.type` | `waste` | Failed print / waste |
 | `stock_ledgers.type` | `adjustment` | Owner/Manager stock correction with reason |
 | `stock_ledgers.type` | `restock` | Manual stock addition |
+| `stock_ledgers.type` | `purchase_void` | Purchase void reversal (`used_stock`) |
+| `stock_ledgers.type` | `purchase_return` | Purchase return deduction (`used_stock`) |
+| `stock_ledgers.type` | `transfer_out` | Stock transfer sent from source (`used_stock`) |
+| `stock_ledgers.type` | `transfer_in` | Stock transfer received at destination (`added_stock`) |
+| `stock_ledgers.type` | `transfer_reversal` | Cancelled in-transit transfer restoring source (`added_stock`) |
+| `stock_ledgers.type` | `opname` | Absolute stock-opname count adjustment |
+| `purchases.payment_method` | `Cash` / `Transfer` / `QRIS` / `Tempo` | Payment method on purchase creation (default `Cash`) |
+| `purchases.payment_status` | `paid` / `partial` / `unpaid` | Payment state; non-Tempo purchases start `paid`, Tempo starts `unpaid` |
+| `stock_transfers.status` | `in_transit` / `received` / `cancelled` | Two-step transfer state (`Dikirim` / `Diterima` / `Dibatalkan`) |
+| `stock_opnames.status` | `draft` / `finalized` / `cancelled` | Batch opname lifecycle (`Draf` / `Finalisasi` / `Dibatalkan`) |
 | `backups.trigger` | `manual` | Owner-triggered run |
 | `backups.trigger` | `scheduled` | `backup:tick` run |
 | `backups.destination` | `local` | Local `backupdata` volume only |
@@ -598,7 +747,11 @@ Every non-voided expense row is summed into `expenses_total` and subtracted from
 | `invoices` | `invoice_number` unique |
 | `attribute_types` | `name` unique; `slug` unique; no delete; activation is retirement |
 | `order_attributes` (target-only, no table) | `(order_id, type)` unique; one attribute per type per order |
-| `purchases` / `purchase_items` | `purchases` has a unique `(branch_id, idempotency_key)`; `purchase_items.purchase_id` cascades and `material_id` restricts |
+| `purchases` / `purchase_items` | `purchases` has a unique `(branch_id, idempotency_key)`; `purchase_items.purchase_id` cascades and `material_id` restricts; `purchases.supplier_id` is indexed and `nullOnDelete`; `purchases.voided_by` is `nullOnDelete` |
+| `suppliers` | Partial unique `suppliers_code_unique` on `code` where `code IS NOT NULL AND deleted_at IS NULL`; soft deletes |
+| `purchase_payments` / `purchase_returns` / `purchase_return_items` | Payments/returns cascade from `purchases`; `branch_id` restricts; actor `user_id` is nullable `nullOnDelete`; return items `purchase_item_id`/`material_id` restrict; index `(purchase_id, paid_at)` |
+| `stock_transfers` / `stock_transfer_items` | `transfer_number` unique; source/destination branches restrict; item `stock_transfer_id` cascades and `material_id` restricts; indexes on source, destination, status |
+| `stock_opnames` / `stock_opname_items` | `opname_number` unique; branch restricts; `stock_opname_id` cascades; item unique `(stock_opname_id, material_id)`; `material_id` restricts; indexes on branch and status |
 | `backups` | `user_id` is `nullOnDelete`; indexes on `created_at`, `status`, and `is_pinned` |
 | `backup_settings` | One row with the fixed singleton UUID `00000000-0000-4000-8000-000000000001` |
 | Foreign keys | `cascadeOnDelete` on most owned children; `nullOnDelete` on actor references, `orders.operator_id`, `orders.designer_id`, `invoices.cancelled_by`, `wasted_materials.order_id`, `backups.user_id`, and `activity_logs.branch_id`; NO ACTION/RESTRICT on `invoices.customer_id`, `wasted_materials.material_id`, `stock_ledgers.material_id`, `orders.product_id`/`material_id`, `purchases.branch_id`/`user_id`, and `purchase_items.material_id` |
