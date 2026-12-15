@@ -14,6 +14,7 @@ import { DesignerNewOrderPage } from '../features/designer/DesignerNewOrderPage'
 import { DesignerOrdersPage } from '../features/designer/DesignerOrdersPage';
 import { NotFoundPage } from '../features/errors/NotFoundPage';
 import { OrdersPage } from '../features/orders/OrdersPage';
+import { OutsourceQueuePage } from '../features/outsource/OutsourceQueuePage';
 import { InventoryValuationPage } from '../features/inventory/InventoryValuationPage';
 import { StockOpnameDetailPage } from '../features/opnames/StockOpnameDetailPage';
 import { StockOpnamesPage } from '../features/opnames/StockOpnamesPage';
@@ -91,6 +92,7 @@ export const router = createBrowserRouter([
                             { path: 'expenses', element: <ExpensesPage /> },
                             { path: 'audit', element: <AuditPage /> },
                             { path: 'orders', element: <OrdersPage /> },
+                            { path: 'outsource', element: <OutsourceQueuePage /> },
                             { path: 'backups', element: <BackupPage /> },
                             { path: 'users', element: <OwnerUsersPage /> },
                             { path: 'branches', element: <BranchesPage /> },
@@ -125,6 +127,7 @@ export const router = createBrowserRouter([
                             { path: 'expenses', element: <ExpensesPage /> },
                             { path: 'audit', element: <AuditPage /> },
                             { path: 'orders', element: <OrdersPage /> },
+                            { path: 'outsource', element: <OutsourceQueuePage /> },
                             { path: 'materials', element: <ManagerMaterialsPage /> },
                             { path: 'purchases', element: <PurchasesPage /> },
                             { path: 'suppliers', element: <SuppliersPage /> },

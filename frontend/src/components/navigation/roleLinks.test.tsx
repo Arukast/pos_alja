@@ -30,6 +30,15 @@ describe('roleLinks', () => {
         }
     });
 
+    it('advertises the Makloon queue to owners and managers', () => {
+        for (const role of ['owner', 'manager']) {
+            const html = linksFor(role);
+
+            expect(html).toContain(`href="/${role}/outsource"`);
+            expect(html).toContain('Makloon / Vendor Luar');
+        }
+    });
+
     it('gives owners and managers the same seven Inventaris links in order', () => {
         for (const role of ['owner', 'manager']) {
             const group = roleLinks[role]?.find((item) => item.label === 'Inventaris');

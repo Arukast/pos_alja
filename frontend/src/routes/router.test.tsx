@@ -66,4 +66,14 @@ describe('router audit routes', () => {
         expect(owner.element?.props?.roles).toEqual(['owner']);
         expect(audit).toBeDefined();
     });
+
+    it('registers /owner/outsource and /manager/outsource under their role routes', () => {
+        const owner = findRoute('owner');
+        const manager = findRoute('manager');
+
+        expect(owner.element?.props?.roles).toEqual(['owner']);
+        expect(manager.element?.props?.roles).toEqual(['manager']);
+        expect(owner.children?.find((child) => child.path === 'outsource')).toBeDefined();
+        expect(manager.children?.find((child) => child.path === 'outsource')).toBeDefined();
+    });
 });
