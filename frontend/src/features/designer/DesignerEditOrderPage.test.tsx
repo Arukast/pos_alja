@@ -268,6 +268,13 @@ function changeSelect(label: string, value: string): void {
     select!.onChange!({ target: { value } });
 }
 
+function changeInput(label: string, value: string): void {
+    const input = inputProps.find((props) => props.label === label);
+
+    expect(input?.onChange).toBeTypeOf('function');
+    input!.onChange!({ target: { value } });
+}
+
 function toggleCheckbox(label: string, checked: boolean): void {
     const checkbox = checkboxProps.find((props) => props.label === label);
 
@@ -925,5 +932,62 @@ describe('DesignerEditOrderPage pricing v2', () => {
 
         expect(html).toContain('Varian wajib dipilih untuk produk ini.');
         expect(html).toContain('Jumlah halaman harus lebih besar dari nol.');
+    });
+});
+
+describe('DesignerEditOrderPage per-item deadline', () => {
+    it('loads the stored per-item deadline into the date input', () => {
+        renderEditPage(
+            { ...invoice, orders: [variantOrder({ deadline: '2026-12-20' })] },
+            optionsWithVariantProduct
+        );
+
+        const input = inputProps.find((props) => props.label === 'Tenggat item (opsional)');
+
+        expect(input).toBeDefined();
+        expect(input?.type).toBe('date');
+        expect(input?.value).toBe('2026-12-20');
+    });
+
+    it('submits a changed per-item deadline and sends null when cleared', async () => {
+        const stored = variantOrder({ deadline: '2026-12-20' });
+        const updateInvoiceItems = vi
+            .spyOn(api, 'updateInvoiceItems')
+            .mockResolvedValue({ invoice } as never);
+
+        renderEditPage({ ...invoice, orders: [stored] }, optionsWithVariantProduct);
+        captureStateWrites = true;
+        changeInput('Tenggat item (opsional)', '2026-12-25');
+        captureStateWrites = false;
+
+        reRenderWithWrites({ ...invoice, orders: [stored] }, {}, optionsWithVariantProduct);
+        await mutations.at(-1)?.mutationFn();
+
+        const payload = updateInvoiceItems.mock.calls[0][1] as { items: Array<Record<string, unknown>> };
+        expect(payload.items[0]).toMatchObject({ deadline: '2026-12-25' });
+
+        renderEditPage({ ...invoice, orders: [stored] }, optionsWithVariantProduct);
+        captureStateWrites = true;
+        changeInput('Tenggat item (opsional)', '');
+        captureStateWrites = false;
+
+        reRenderWithWrites({ ...invoice, orders: [stored] }, {}, optionsWithVariantProduct);
+        await mutations.at(-1)?.mutationFn();
+
+        const cleared = updateInvoiceItems.mock.calls[1][1] as { items: Array<Record<string, unknown>> };
+        expect(cleared.items[0]).toMatchObject({ deadline: null });
+    });
+
+    it('preserves the stored deadline when submitting a locked line', async () => {
+        const locked = variantOrder({ status: 1, deadline: '2026-12-22' });
+        const updateInvoiceItems = vi
+            .spyOn(api, 'updateInvoiceItems')
+            .mockResolvedValue({ invoice } as never);
+
+        renderEditPage({ ...invoice, orders: [locked] }, optionsWithVariantProduct);
+        await mutations.at(-1)?.mutationFn();
+
+        const payload = updateInvoiceItems.mock.calls[0][1] as { items: Array<Record<string, unknown>> };
+        expect(payload.items[0]).toMatchObject({ deadline: '2026-12-22' });
     });
 });

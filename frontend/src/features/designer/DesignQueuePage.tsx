@@ -6,6 +6,7 @@ import type { DesignQueueItem } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { DesignStatusBadge, InvoiceStatusBadge, PriorityBadge } from '../../components/StatusBadge';
+import { WhatsAppButton } from '../../components/WhatsAppButton';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Input } from '../../components/ui/Input';
@@ -16,6 +17,7 @@ import { Toast, type ToastTone } from '../../components/ui/Toast';
 import { formatDate } from '../../lib/dates';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { formatQuantity } from '../../lib/money';
+import { waDesignAccMessage } from '../../lib/whatsapp';
 import { releaseDescription } from './designQueueCopy';
 
 interface NoticeState {
@@ -257,6 +259,17 @@ export function DesignQueuePage() {
                         Lepas
                     </Button>
                 ) : null}
+                {item.design_status === 1 && item.customer_phone ? (
+                    <WhatsAppButton
+                        phone={item.customer_phone}
+                        message={waDesignAccMessage({
+                            invoiceNumber: item.invoice_number ?? '',
+                            customerName: item.customer_name ?? '',
+                            productName: item.product_name ?? item.file_name,
+                        })}
+                        label="ACC Desain"
+                    />
+                ) : null}
             </>
         );
     };
@@ -302,7 +315,7 @@ export function DesignQueuePage() {
                         <InvoiceStatusBadge status={item.invoice_status ?? 0} />
                     </span>
                     <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs whitespace-nowrap lg:hidden">
-                        Tenggat: {item.deadline ? formatDate(item.deadline) : '-'}
+                        Tenggat: {formatDate(item.effective_deadline ?? item.deadline ?? '-')}
                     </span>
                     <span className="mt-1 block lg:hidden">
                         <DesignStatusBadge status={item.design_status} />
@@ -346,7 +359,7 @@ export function DesignQueuePage() {
             header: 'Tenggat',
             sortKey: 'deadline',
             className: 'hidden whitespace-nowrap lg:table-cell',
-            cell: (item) => (item.deadline ? formatDate(item.deadline) : '-'),
+            cell: (item) => formatDate(item.effective_deadline ?? item.deadline ?? '-'),
         },
         {
             header: 'Prioritas',

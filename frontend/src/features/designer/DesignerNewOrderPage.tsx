@@ -360,6 +360,7 @@ export function DesignerNewOrderPage() {
                 quantity: item.quantity,
                 design_mode: item.design_mode,
                 design_fee: draftDesignFee,
+                deadline: item.deadline,
             },
         ]);
         setManualRequest(null);
@@ -912,6 +913,14 @@ export function DesignerNewOrderPage() {
                                             value={item.notes}
                                             onChange={(event) =>
                                                 setItem({ ...item, notes: event.target.value })
+                                            }
+                                        />
+                                        <Input
+                                            label="Tenggat item (opsional)"
+                                            type="date"
+                                            value={item.deadline}
+                                            onChange={(event) =>
+                                                updateDraftItem({ deadline: event.target.value })
                                             }
                                         />
                                     </div>

@@ -121,6 +121,7 @@ describe('pricing v2 invoiceItemRequestBody', () => {
             quantity: 1,
             design_mode: 'file_ready',
             design_fee: 0,
+            deadline: '',
         });
 
         expect(body.variant_id).toBe('v-1');

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ProductionQueueItem } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
+import { formatDate } from '../../lib/dates';
 import { ProductionQueuePage, productionQueueFilters, type ProductionQueueTab } from './ProductionQueuePage';
 
 const invoice: NonNullable<ProductionQueueItem['invoice']> = {
@@ -140,5 +141,26 @@ describe('ProductionQueuePage tabs', () => {
         expect(html).toContain('aria-label="Bahan Terbuang INV-001 banner_toko.pdf"');
         expect(html).toContain('aria-label="Proses Ulang INV-001 banner_toko.pdf"');
         expect(html).not.toContain('Catat Bahan Terbuang');
+    });
+
+    it('displays the effective item deadline override before the invoice deadline', () => {
+        const html = renderQueue({
+            items: [
+                {
+                    ...actionable,
+                    deadline: '2026-11-28',
+                    effective_deadline: '2026-11-28',
+                },
+            ],
+        });
+
+        expect(html).toContain(formatDate('2026-11-28'));
+        expect(html).not.toContain(formatDate('2026-12-02'));
+    });
+
+    it('falls back to the invoice deadline when the item has no effective deadline', () => {
+        const html = renderQueue();
+
+        expect(html).toContain(formatDate('2026-12-02'));
     });
 });

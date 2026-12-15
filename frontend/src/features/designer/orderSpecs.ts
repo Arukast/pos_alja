@@ -21,6 +21,7 @@ export function lockedItemSubmission(order: Order) {
         page_count: Number(order.page_count ?? 1),
         file_name: order.file_name,
         notes: order.notes,
+        deadline: order.deadline ?? null,
         quantity: order.quantity,
         width: order.width,
         length: order.length,
