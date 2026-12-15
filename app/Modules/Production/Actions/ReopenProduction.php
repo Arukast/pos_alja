@@ -29,6 +29,8 @@ final class ReopenProduction
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            $this->eligibility->assertNotOutsourced($locked);
+
             if ($locked->status !== 3) {
                 throw ValidationException::withMessages([
                     'status' => 'Hanya pesanan yang gagal yang dapat diproses ulang.',

@@ -33,6 +33,8 @@ final class StartProduction
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            $this->eligibility->assertNotOutsourced($locked);
+
             if ($locked->status !== 0) {
                 throw ValidationException::withMessages([
                     'status' => 'Hanya pesanan dalam antrean yang dapat memulai produksi.',

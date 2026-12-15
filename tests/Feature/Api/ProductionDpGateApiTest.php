@@ -195,6 +195,7 @@ class ProductionDpGateApiTest extends TestCase
                 'processing' => 2,
                 'completed' => 2,
                 'failed' => 2,
+                'outsourced_active' => 0,
             ]);
     }
 
@@ -347,6 +348,7 @@ class ProductionDpGateApiTest extends TestCase
             'processing' => 1,
             'completed' => 1,
             'failed' => 1,
+            'outsourced_active' => 0,
         ];
 
         foreach ([$manager, $this->owner] as $actor) {

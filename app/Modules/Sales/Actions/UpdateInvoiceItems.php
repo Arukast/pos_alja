@@ -552,7 +552,8 @@ final class UpdateInvoiceItems
     {
         return (int) $order->status !== 0
             || $order->design_approved_at !== null
-            || ((bool) $order->requires_design && (int) $order->design_status === 2);
+            || ((bool) $order->requires_design && (int) $order->design_status === 2)
+            || (bool) $order->is_outsourced;
     }
 
     /** Compares nullable dimensions so an omitted value only matches a stored null. */

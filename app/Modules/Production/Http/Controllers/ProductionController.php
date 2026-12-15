@@ -141,6 +141,7 @@ final class ProductionController extends Controller
         $branchId = $actor->branch_id;
 
         $orders = Order::query()
+            ->where('orders.is_outsourced', false)
             ->whereHas('invoice', fn (Builder $query) => $query->where('status', '!=', 3));
 
         if ($branchId === null) {
