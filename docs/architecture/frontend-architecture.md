@@ -85,7 +85,7 @@ src/
 - `RequireAuth` redirects guests to `/login`; when `user.must_change_password` is true and the path is not `/profile`, it redirects to `/profile?force_password=1`.
 - `RequireRole` redirects a role to its home route.
 - A 401 clears auth state and sends the user to login.
-- `ProfilePage` shows the forced-password banner `Kata sandi Anda telah direset. Ganti kata sandi Anda sekarang untuk melanjutkan.` while `must_change_password` is true, keeps the password form available (current password plus new password), refreshes `['auth','me']`, and returns the user to their role home after a successful change.
+- `ProfilePage` shows the forced-password banner `Kata sandi Anda telah direset. Ganti kata sandi Anda sekarang untuk melanjutkan.` while `must_change_password` is true and keeps the password form available (current password plus new password); on success it refreshes `['auth','me']`, then a forced password change returns the user to their role home, while a voluntary password change stays on `/profile` and shows the success toast instead of navigating.
 - The SPA uses relative `/api` and `/sanctum` requests; Vite proxies them in development and Nginx proxies them in production.
 
 ## 4. Data And Mutations
