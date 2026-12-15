@@ -91,10 +91,25 @@ export function AuditPage() {
                   },
               ]
             : []),
-        { header: 'Pengguna', sortKey: 'username', cell: (log) => usernameLabel(log.username) },
-        { header: 'Peran', sortKey: 'role', cell: (log) => roleLabel(log.role) },
-        { header: 'Aksi', sortKey: 'action', cell: (log) => auditActionLabel(log.action) },
-        { header: 'Deskripsi', cell: (log) => log.description },
+        {
+            header: 'Pengguna',
+            sortKey: 'username',
+            className: 'whitespace-nowrap',
+            cell: (log) => usernameLabel(log.username),
+        },
+        {
+            header: 'Peran',
+            sortKey: 'role',
+            className: 'whitespace-nowrap',
+            cell: (log) => roleLabel(log.role),
+        },
+        {
+            header: 'Aksi',
+            sortKey: 'action',
+            className: 'whitespace-nowrap',
+            cell: (log) => auditActionLabel(log.action),
+        },
+        { header: 'Deskripsi', className: 'min-w-[16rem]', cell: (log) => log.description },
         {
             header: 'Detail',
             cell: (log) => (

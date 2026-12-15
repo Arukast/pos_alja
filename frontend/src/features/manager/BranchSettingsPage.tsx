@@ -131,7 +131,7 @@ export function BranchSettingsPage() {
             <PageBanner
                 eyebrow="Konfigurasi"
                 title="Pengaturan Cabang"
-                description="Kontak, diskon reseller, minimal DP, dan biaya prioritas cabang Anda."
+                description="Kontak, diskon reseller, minimal DP, biaya prioritas, dan pengaturan nota cabang Anda."
             />
 
             {notice ? (

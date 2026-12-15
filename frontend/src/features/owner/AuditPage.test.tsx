@@ -245,6 +245,21 @@ describe('AuditPage filters and formatting', () => {
         );
     });
 
+    it('keeps compact columns nowrap and gives Deskripsi room before horizontal scrolling', () => {
+        renderPage();
+        const columns = state.resourceTable?.columns ?? [];
+
+        for (const header of ['Waktu', 'Cabang', 'Pengguna', 'Peran', 'Aksi']) {
+            expect(columns.find((column) => column.header === header)?.className).toContain(
+                'whitespace-nowrap'
+            );
+        }
+
+        expect(columns.find((column) => column.header === 'Deskripsi')?.className).toContain(
+            'min-w-[16rem]'
+        );
+    });
+
     it('renders all filter controls with Indonesian labels and options', () => {
         const html = renderPage();
 

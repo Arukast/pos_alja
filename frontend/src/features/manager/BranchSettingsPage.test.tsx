@@ -195,6 +195,7 @@ describe('BranchSettingsPage', () => {
         expect(html).toContain('Cabang Satu');
         expect(html).toContain('Kode Cabang');
         expect(html).toContain('CBG-1');
+        expect(html).toContain('pengaturan nota cabang Anda');
         expect(html).toContain('dikelola oleh Pemilik');
         expect(html).not.toContain('value="Cabang Satu"');
         expect(html).not.toContain('value="CBG-1"');
