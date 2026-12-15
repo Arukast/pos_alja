@@ -8,6 +8,7 @@ use App\Models\Attribute;
 use App\Models\Branch;
 use App\Models\Material;
 use App\Models\Product;
+use App\Models\ProductBomItem;
 use App\Models\ProductCategory;
 use App\Models\ProductQuantityDiscount;
 use App\Models\ProductVariant;
@@ -697,6 +698,54 @@ class ProductSimulatorApiTest extends TestCase
             'unit_price' => '0.00',
             'negative_margin' => false,
         ], $response->json('rows.0.reguler'));
+        $this->assertFalse($response->json('has_negative_margin'));
+    }
+
+    public function test_simulation_tolerates_soft_deleted_bom_and_variant_materials(): void
+    {
+        $product = $this->makeProduct(['price' => 5000, 'cost' => 1000]);
+        $variantMaterial = Material::create([
+            'name' => 'Retired Variant Material',
+            'product_category_id' => $this->category->id,
+            'type' => 'roll',
+            'cost' => 2000,
+            'price' => 9000,
+        ]);
+        $bomMaterial = Material::create([
+            'name' => 'Retired BOM Material',
+            'product_category_id' => $this->category->id,
+            'type' => 'roll',
+            'cost' => 100,
+            'price' => 300,
+        ]);
+        $variant = ProductVariant::create([
+            'product_id' => $product->id,
+            'name' => 'XL',
+            'price_delta' => 0,
+            'cost_delta' => 0,
+            'material_id' => $variantMaterial->id,
+            'is_active' => true,
+        ]);
+        ProductBomItem::create([
+            'product_id' => $product->id,
+            'material_id' => $bomMaterial->id,
+            'usage_per_unit' => '1',
+            'usage_basis' => 'per_unit',
+            'include_price' => true,
+        ]);
+        $variantMaterial->delete();
+        $bomMaterial->delete();
+
+        $response = $this->actingAs($this->owner)
+            ->postJson("/api/v1/products/{$product->id}/simulate", [
+                'variant_id' => $variant->id,
+                'sample_quantities' => [2],
+            ])
+            ->assertOk();
+
+        $this->assertSame('10600.00', $response->json('rows.0.reguler.subtotal'));
+        $this->assertSame('6200.00', $response->json('rows.0.reguler.cost'));
+        $this->assertSame('4400.00', $response->json('rows.0.reguler.profit'));
         $this->assertFalse($response->json('has_negative_margin'));
     }
 

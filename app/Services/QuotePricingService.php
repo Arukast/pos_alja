@@ -329,7 +329,7 @@ final class QuotePricingService
         if ($variant instanceof ProductVariant
             && is_string($variant->material_id)
             && $variant->material_id !== '') {
-            $variantMaterialCost = MaterialPricing::effective($variant->material_id, $branchId)['cost'] * $quantity;
+            $variantMaterialCost = MaterialPricing::effective($variant->material_id, $branchId, true)['cost'] * $quantity;
         }
 
         $materialId = is_string($input['material_id'] ?? null) && $input['material_id'] !== ''
@@ -417,7 +417,7 @@ final class QuotePricingService
                 'flat' => $usagePerUnit,
                 default => throw new InvalidArgumentException('Basis penggunaan BOM tidak valid.'),
             };
-            $bomMoney = MaterialPricing::effective((string) $bom->material_id, $branchId);
+            $bomMoney = MaterialPricing::effective((string) $bom->material_id, $branchId, true);
             $bomCostSum += $bomMoney['cost'] * $bomQty;
 
             if ((bool) $bom->include_price) {

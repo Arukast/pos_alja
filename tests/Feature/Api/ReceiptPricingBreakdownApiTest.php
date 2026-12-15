@@ -419,6 +419,81 @@ final class ReceiptPricingBreakdownApiTest extends TestCase
         }
     }
 
+    public function test_receipt_renders_after_bom_and_variant_materials_are_soft_deleted(): void
+    {
+        $product = Product::forceCreate([
+            'branch_id' => $this->branch->id,
+            'name' => 'Receipt Retired Materials Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->product->product_category_id,
+            'price' => '1000.00',
+            'cost' => '500.00',
+            'requires_material' => false,
+            'requires_design' => false,
+            'uses_attributes' => false,
+        ]);
+        $variantMaterial = Material::create([
+            'name' => 'Receipt Variant Material',
+            'product_category_id' => $this->product->product_category_id,
+            'type' => 'roll',
+            'price' => 900,
+            'cost' => 200,
+        ]);
+        $bomMaterial = Material::create([
+            'name' => 'Receipt Retired BOM',
+            'product_category_id' => $this->product->product_category_id,
+            'type' => 'roll',
+            'price' => 300,
+            'cost' => 100,
+        ]);
+        $variant = ProductVariant::create([
+            'product_id' => $product->id,
+            'name' => 'XL',
+            'price_delta' => '0.00',
+            'cost_delta' => '0.00',
+            'material_id' => $variantMaterial->id,
+            'is_active' => true,
+        ]);
+        ProductBomItem::create([
+            'product_id' => $product->id,
+            'material_id' => $bomMaterial->id,
+            'usage_per_unit' => '1.0000',
+            'usage_basis' => 'per_unit',
+            'include_price' => true,
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item([
+                    'product_id' => $product->id,
+                    'material_id' => null,
+                    'variant_id' => $variant->id,
+                    'quantity' => 2,
+                    'selected_attributes' => [],
+                    'attribute_quantities' => [],
+                ])],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.orders.0.subtotal', '2600.00');
+
+        $invoiceId = (string) $created->json('invoice.id');
+        $bomMaterial->delete();
+        $variantMaterial->delete();
+
+        $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$invoiceId}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.bom_sell', '600.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.base_amount', '2600.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.line_total', '2600.00')
+            ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown.bom_cost');
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/invoices/{$invoiceId}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.bom_cost', '200.00');
+    }
+
     public function test_receipt_breakdown_emits_fixed_tier_and_min_charge_v2_keys(): void
     {
         $fixedProduct = Product::forceCreate([

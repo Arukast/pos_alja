@@ -1261,6 +1261,80 @@ class QuotePricingServiceTest extends TestCase
         $this->assertSame('20137.50', $result['unit_cost']);
     }
 
+    public function test_soft_deleted_bom_material_keeps_historical_bom_cost_and_sell(): void
+    {
+        $product = Product::forceCreate([
+            'branch_id' => $this->branch->id,
+            'name' => 'Retired BOM Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->material->product_category_id,
+            'price' => '0.00',
+            'cost' => '0.00',
+            'is_active' => true,
+        ]);
+        $bomMaterial = $this->lineMaterial('Retired BOM Material', '300.00', '100.00');
+        ProductBomItem::create([
+            'product_id' => $product->id,
+            'material_id' => $bomMaterial->id,
+            'usage_per_unit' => '1',
+            'usage_basis' => 'per_unit',
+            'include_price' => true,
+        ]);
+        $bomMaterial->delete();
+
+        $result = $this->service->calculate([
+            'product_id' => $product->id,
+            'material_id' => null,
+            'quantity' => 2,
+            'customer_type' => 'Reguler',
+            'branch_id' => $this->branch->id,
+        ]);
+
+        $this->assertTrue(is_finite((float) $result['cost']));
+        $this->assertSame('600.00', $result['bom_sell']);
+        $this->assertSame('200.00', $result['bom_cost']);
+        $this->assertSame('600.00', $result['subtotal']);
+        $this->assertSame('200.00', $result['cost']);
+    }
+
+    public function test_soft_deleted_variant_linked_material_keeps_historical_cost(): void
+    {
+        $product = Product::forceCreate([
+            'branch_id' => $this->branch->id,
+            'name' => 'Retired Variant Material Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->material->product_category_id,
+            'price' => '10000.00',
+            'cost' => '3000.00',
+            'is_active' => true,
+        ]);
+        $linked = $this->lineMaterial('Retired Variant Material', '9000.00', '2000.00');
+        $variant = ProductVariant::create([
+            'product_id' => $product->id,
+            'name' => 'XL Hitam',
+            'price_delta' => '0.00',
+            'cost_delta' => '1000.00',
+            'material_id' => $linked->id,
+            'is_active' => true,
+        ]);
+        $linked->delete();
+
+        $result = $this->service->calculate([
+            'product_id' => $product->id,
+            'material_id' => null,
+            'variant_id' => $variant->id,
+            'quantity' => 2,
+            'customer_type' => 'Reguler',
+            'branch_id' => $this->branch->id,
+        ]);
+
+        $this->assertTrue(is_finite((float) $result['cost']));
+        $this->assertSame($variant->id, $result['variant_id']);
+        $this->assertSame('20000.00', $result['subtotal']);
+        $this->assertSame('8000.00', $result['product_cost']);
+        $this->assertSame('12000.00', $result['cost']);
+    }
+
     public function test_meter_lari_bom_per_unit_uses_length_raw_units(): void
     {
         $product = Product::forceCreate([

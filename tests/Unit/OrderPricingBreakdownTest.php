@@ -569,6 +569,43 @@ final class OrderPricingBreakdownTest extends TestCase
         $this->assertSame('200.00', $rowWithoutSell['bom_cost']);
     }
 
+    public function test_soft_deleted_bom_and_variant_materials_keep_breakdown_finite(): void
+    {
+        $product = $this->product('pcs', 1000, ['cost' => 500]);
+        $bomMaterial = $this->material(300, null, 100);
+        $variantMaterial = $this->material(900, null, 200);
+        $variant = ProductVariant::create([
+            'product_id' => $product->id,
+            'name' => 'XL',
+            'price_delta' => '0.00',
+            'cost_delta' => '0.00',
+            'material_id' => $variantMaterial->id,
+            'is_active' => true,
+        ]);
+        ProductBomItem::create([
+            'product_id' => $product->id,
+            'material_id' => $bomMaterial->id,
+            'usage_per_unit' => '1.0000',
+            'usage_basis' => 'per_unit',
+            'include_price' => true,
+        ]);
+        $order = $this->order($product, 2600, [], [], [
+            'quantity' => 2,
+            'variant_id' => $variant->id,
+            'variant_name' => 'XL',
+        ]);
+        $bomMaterial->delete();
+        $variantMaterial->delete();
+
+        $row = $this->resolve([$order])[$order->id];
+
+        $this->assertTrue(is_finite((float) $row['bom_cost']));
+        $this->assertSame('600.00', $row['bom_sell']);
+        $this->assertSame('200.00', $row['bom_cost']);
+        $this->assertSame('2600.00', $row['base_amount']);
+        $this->assertSame('2600.00', $row['line_total']);
+    }
+
     public function test_fixed_unit_price_tier_emits_tier_pricing_mode(): void
     {
         $product = $this->product('pcs', 1000);
