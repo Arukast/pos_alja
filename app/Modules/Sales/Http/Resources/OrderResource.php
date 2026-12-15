@@ -33,6 +33,8 @@ final class OrderResource extends JsonResource
             'material_id' => $this->material_id,
             'material' => $this->when($this->relationLoaded('material'),
                 fn (): ?string => $this->material?->name),
+            'variant_id' => $this->variant_id,
+            'variant_name' => $this->variant_name,
             'customer_type' => $this->customer_type,
             'quantity_discount_percent' => $this->when(
                 $roleSell,
@@ -45,6 +47,8 @@ final class OrderResource extends JsonResource
             'width' => $this->width,
             'length' => $this->length,
             'quantity' => $this->quantity,
+            'sides' => (int) ($this->sides ?? 1),
+            'page_count' => (int) ($this->page_count ?? 1),
             'selected_attributes' => $this->selected_attributes ?? [],
             'attribute_names' => $this->when(
                 array_key_exists('attribute_names', $this->getAttributes()),
@@ -52,7 +56,15 @@ final class OrderResource extends JsonResource
             ),
             'pricing_breakdown' => $this->when(
                 array_key_exists('pricing_breakdown', $this->getAttributes()) && $showSell,
-                fn () => $this->getAttributes()['pricing_breakdown'] ?? null
+                function () use ($showCost) {
+                    $breakdown = $this->getAttributes()['pricing_breakdown'] ?? null;
+
+                    if (is_array($breakdown) && ! $showCost) {
+                        unset($breakdown['bom_cost']);
+                    }
+
+                    return $breakdown;
+                }
             ),
             'attribute_quantities' => $this->attribute_quantities ?? [],
             'unit_price' => $this->when($showSell, fn (): string => Decimal::money($this->unit_price)),
@@ -69,6 +81,7 @@ final class OrderResource extends JsonResource
             'pickup_status' => $this->pickup_status,
             'design_mode' => $this->design_mode ?: 'design_service',
             'design_fee' => $this->when($showSell, fn (): string => Decimal::money($this->design_fee)),
+            'setup_fee' => $this->when($showSell, fn (): string => Decimal::money($this->setup_fee ?? 0)),
             'requires_design' => (bool) $this->requires_design,
             'design_status' => (int) $this->design_status,
             'design_approved_at' => $this->design_approved_at,

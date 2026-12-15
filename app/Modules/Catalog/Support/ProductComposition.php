@@ -6,7 +6,13 @@ namespace App\Modules\Catalog\Support;
 
 use App\Models\Attribute;
 use App\Models\AttributeType;
+use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductBomItem;
+use App\Models\ProductVariant;
+use App\Support\Decimal;
+use Illuminate\Database\Eloquent\Relations\Pivot;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 final class ProductComposition
@@ -80,6 +86,49 @@ final class ProductComposition
                 ]);
             }
         }
+
+        if (array_key_exists('required_attribute_type_ids', $data)) {
+            $finalTypeIdStrings = array_map('strval', $finalTypeIds);
+
+            foreach ((array) $data['required_attribute_type_ids'] as $requiredTypeId) {
+                if (! is_string($requiredTypeId) || ! in_array($requiredTypeId, $finalTypeIdStrings, true)) {
+                    throw ValidationException::withMessages([
+                        'required_attribute_type_ids' => 'Tipe atribut wajib harus termasuk tipe atribut produk.',
+                    ]);
+                }
+            }
+        }
+
+        if ($product !== null && array_key_exists('variants', $data) && is_array($data['variants'])) {
+            foreach (array_values($data['variants']) as $index => $variant) {
+                if (! is_array($variant)) {
+                    continue;
+                }
+
+                $variantId = $variant['id'] ?? null;
+
+                if (! is_string($variantId) || $variantId === '') {
+                    continue;
+                }
+
+                if (! Str::isUuid($variantId)) {
+                    throw ValidationException::withMessages([
+                        "variants.{$index}.id" => 'Varian tidak ditemukan pada produk ini.',
+                    ]);
+                }
+
+                $owned = ProductVariant::query()
+                    ->whereKey($variantId)
+                    ->where('product_id', $product->id)
+                    ->exists();
+
+                if (! $owned) {
+                    throw ValidationException::withMessages([
+                        "variants.{$index}.id" => 'Varian tidak ditemukan pada produk ini.',
+                    ]);
+                }
+            }
+        }
     }
 
     /**
@@ -133,8 +182,156 @@ final class ProductComposition
             }
         }
 
-        if (array_key_exists('attribute_type_ids', $data)) {
-            $product->attributeTypes()->sync(array_values($data['attribute_type_ids']));
+        if (array_key_exists('attribute_type_ids', $data) || array_key_exists('required_attribute_type_ids', $data)) {
+            $existingTypes = $product->attributeTypes()->get();
+            $existingTypeIds = $existingTypes->pluck('id')->map(static fn ($id): string => (string) $id)->all();
+            $existingRequired = $existingTypes
+                ->mapWithKeys(static function (AttributeType $type): array {
+                    $pivot = $type->getRelation('pivot');
+
+                    return [
+                        (string) $type->id => $pivot instanceof Pivot
+                            && (bool) $pivot->getAttribute('is_required'),
+                    ];
+                })
+                ->all();
+
+            $typeIds = array_key_exists('attribute_type_ids', $data)
+                ? array_values($data['attribute_type_ids'])
+                : $existingTypeIds;
+
+            $requiredLookup = array_key_exists('required_attribute_type_ids', $data)
+                ? array_fill_keys(
+                    array_map('strval', (array) $data['required_attribute_type_ids']),
+                    true
+                )
+                : $existingRequired;
+
+            $sync = [];
+            foreach ($typeIds as $typeId) {
+                $key = (string) $typeId;
+                $sync[$key] = ['is_required' => (bool) ($requiredLookup[$key] ?? false)];
+            }
+
+            $product->attributeTypes()->sync($sync);
+        }
+
+        if (array_key_exists('bom_items', $data)) {
+            $items = is_array($data['bom_items']) ? $data['bom_items'] : [];
+            $existingBom = $product->bomItems()->get()->keyBy('material_id');
+            $submittedMaterialIds = [];
+
+            foreach ($items as $item) {
+                if (! is_array($item) || ! is_string($item['material_id'] ?? null)) {
+                    continue;
+                }
+
+                $materialId = $item['material_id'];
+                $submittedMaterialIds[] = $materialId;
+                $payload = [
+                    'usage_per_unit' => number_format((float) ($item['usage_per_unit'] ?? 0), 4, '.', ''),
+                    'usage_basis' => is_string($item['usage_basis'] ?? null) && $item['usage_basis'] !== ''
+                        ? $item['usage_basis']
+                        : 'per_unit',
+                    'include_price' => (bool) ($item['include_price'] ?? false),
+                ];
+
+                $existingRow = $existingBom->get($materialId);
+
+                if ($existingRow instanceof ProductBomItem) {
+                    $existingRow->update($payload);
+                } else {
+                    ProductBomItem::query()->create([
+                        'product_id' => $product->id,
+                        'material_id' => $materialId,
+                        'usage_per_unit' => $payload['usage_per_unit'],
+                        'usage_basis' => $payload['usage_basis'],
+                        'include_price' => $payload['include_price'],
+                    ]);
+                }
+            }
+
+            if ($submittedMaterialIds === []) {
+                ProductBomItem::query()->where('product_id', $product->id)->delete();
+            } else {
+                ProductBomItem::query()
+                    ->where('product_id', $product->id)
+                    ->whereNotIn('material_id', $submittedMaterialIds)
+                    ->delete();
+            }
+        }
+
+        if (array_key_exists('variants', $data)) {
+            $items = is_array($data['variants']) ? $data['variants'] : [];
+            $existingVariants = $product->variants()->get()->keyBy('id');
+            $submittedIds = [];
+
+            foreach ($items as $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+
+                $variantId = $item['id'] ?? null;
+
+                if (is_string($variantId) && $variantId !== '' && $existingVariants->has($variantId)) {
+                    $submittedIds[] = $variantId;
+                }
+            }
+
+            $removedIds = $existingVariants->keys()
+                ->reject(static fn (string $id): bool => in_array($id, $submittedIds, true))
+                ->values()
+                ->all();
+
+            if ($removedIds !== []) {
+                if (Order::query()->whereIn('variant_id', $removedIds)->exists()) {
+                    throw ValidationException::withMessages([
+                        'variants' => 'Varian yang sudah digunakan pada pesanan tidak dapat dihapus. Nonaktifkan saja.',
+                    ]);
+                }
+
+                ProductVariant::query()
+                    ->where('product_id', $product->id)
+                    ->whereIn('id', $removedIds)
+                    ->delete();
+            }
+
+            foreach ($items as $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+
+                $variantId = $item['id'] ?? null;
+                $existingRow = is_string($variantId) && $variantId !== ''
+                    ? $existingVariants->get($variantId)
+                    : null;
+                $payload = [
+                    'name' => (string) ($item['name'] ?? ''),
+                    'sku' => is_string($item['sku'] ?? null) && $item['sku'] !== '' ? $item['sku'] : null,
+                    'price_delta' => Decimal::money($item['price_delta'] ?? '0'),
+                    'cost_delta' => Decimal::money($item['cost_delta'] ?? '0'),
+                    'material_id' => is_string($item['material_id'] ?? null) && $item['material_id'] !== ''
+                        ? $item['material_id']
+                        : null,
+                    'sort_order' => (int) ($item['sort_order'] ?? 0),
+                    'is_active' => array_key_exists('is_active', $item) ? (bool) $item['is_active'] : true,
+                ];
+
+                if ($existingRow instanceof ProductVariant) {
+                    $existingRow->update($payload);
+                } else {
+                    ProductVariant::query()->create([
+                        'product_id' => $product->id,
+                        'name' => $payload['name'],
+                        'sku' => $payload['sku'],
+                        'price_delta' => $payload['price_delta'],
+                        'cost_delta' => $payload['cost_delta'],
+                        'material_id' => $payload['material_id'],
+                        'sort_order' => $payload['sort_order'],
+                        'is_active' => $payload['is_active'],
+                    ]);
+                }
+            }
         }
 
         if (array_key_exists('attribute_ids', $data)) {

@@ -21,7 +21,9 @@ import {
     receiptStatusLabel,
     receiptTotals,
     sameFormattedTime,
+    setupFeeRow,
     showInputter,
+    specV2Line,
     tenderedAndChange,
 } from '../../lib/receipt';
 
@@ -124,15 +126,18 @@ export function ReceiptPage() {
                                 const primary = order.product ?? order.material ?? 'Item';
                                 const material = materialLine(order, Boolean(order.product));
                                 const attributes = attributeLine(order);
+                                const v2Spec = specV2Line(order);
                                 const baseRow = basePriceRow(order);
                                 const attributeRows = attributePriceRows(order);
                                 const designFee = designFeeRow(order);
+                                const setupFee = setupFeeRow(order);
                                 const billing = billingLine(order);
 
                                 return (
                                     <li key={order.id} className="break-words">
                                         <p className="font-semibold">{primary}</p>
                                         {material ? <p>{material}</p> : null}
+                                        {v2Spec ? <p>{v2Spec}</p> : null}
                                         {baseRow ? (
                                             <p className="flex justify-between gap-2 tabular-nums">
                                                 <span>{baseRow.label}</span>
@@ -154,6 +159,14 @@ export function ReceiptPage() {
                                                 <span>{designFee.label}</span>
                                                 <span className="text-right whitespace-nowrap">
                                                     {designFee.amount}
+                                                </span>
+                                            </p>
+                                        ) : null}
+                                        {setupFee ? (
+                                            <p className="flex justify-between gap-2 tabular-nums">
+                                                <span>{setupFee.label}</span>
+                                                <span className="text-right whitespace-nowrap">
+                                                    {setupFee.amount}
                                                 </span>
                                             </p>
                                         ) : null}

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { ledgerQuantity, quantityWithUnit, unitLabel, unitOptions, wasteByUnitLabel } from './units';
+import {
+    ledgerQuantity,
+    productSellingUnitOptions,
+    quantityWithUnit,
+    unitLabel,
+    unitOptions,
+    wasteByUnitLabel,
+} from './units';
 
 describe('unitOptions', () => {
     it('lists the seven stored units in a fixed order', () => {
@@ -13,6 +20,28 @@ describe('unitOptions', () => {
             'liter',
             'batang',
         ]);
+    });
+});
+
+describe('productSellingUnitOptions', () => {
+    it('includes meter_lari with the meter lari label and keeps material unit options unchanged', () => {
+        expect(productSellingUnitOptions.map((option) => option.value)).toEqual([
+            'm2',
+            'meter_lari',
+            'pcs',
+            'lembar',
+            'roll',
+            'kg',
+            'liter',
+            'batang',
+        ]);
+        expect(productSellingUnitOptions.find((option) => option.value === 'meter_lari')).toEqual({
+            value: 'meter_lari',
+            label: 'meter lari',
+        });
+        expect(unitOptions.map((option) => option.value)).not.toContain('meter_lari');
+        expect(unitOptions).toHaveLength(7);
+        expect(unitLabel('meter_lari')).toBe('meter lari');
     });
 });
 

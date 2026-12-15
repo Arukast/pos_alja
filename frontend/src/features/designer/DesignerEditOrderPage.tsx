@@ -8,6 +8,7 @@ import { PageBanner } from '../../components/PageBanner';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
+import { Checkbox } from '../../components/ui/Checkbox';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
@@ -15,7 +16,13 @@ import { Spinner } from '../../components/ui/Spinner';
 import { toInputDate } from '../../lib/dates';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { formatMoney, formatQuantity } from '../../lib/money';
-import { selectableAttributes, selectedAttributeId, setSelectedAttribute, typesForSelection } from './attributeOptions';
+import {
+    selectableAttributes,
+    selectedAttributeId,
+    setSelectedAttribute,
+    toggleSelectedAttribute,
+    typesForSelection,
+} from './attributeOptions';
 import { PRIORITY_OPTIONS, editPriorityFeeEstimate, prioritySurchargeHint, QUOTE_DEBOUNCE_MS } from './attributeQuantities';
 import { editEligibility } from './editEligibility';
 import { materialForProduct, materialOptionsForEdit } from './materialOptions';
@@ -26,6 +33,9 @@ interface EditableOrderItem {
     id?: string;
     product_id: string;
     material_id: string | null;
+    variant_id: string | null;
+    sides: 1 | 2;
+    page_count: number;
     file_name: string;
     notes: string;
     quantity: string;
@@ -40,11 +50,18 @@ interface EditableOrderItem {
 function editableItem(order: Order): EditableOrderItem {
     const width = order.width ?? '1';
     const length = order.length ?? (Number(order.area) > 0 ? order.area : '1');
+    const storedPageCount = Number(order.page_count ?? 1);
+    const pageCount = Number.isInteger(storedPageCount) && storedPageCount >= 1
+        ? storedPageCount
+        : 1;
 
     return {
         id: order.id,
         product_id: order.product_id ?? '',
         material_id: order.material_id ?? null,
+        variant_id: order.variant_id ?? null,
+        sides: Number(order.sides ?? 1) === 2 ? 2 : 1,
+        page_count: pageCount,
         file_name: order.file_name ?? '',
         notes: order.notes ?? '',
         quantity: String(order.quantity),
@@ -148,6 +165,9 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
 
                 return {
                     ...item,
+                    variant_id: item.variant_id || null,
+                    sides: item.sides === 2 ? 2 : 1,
+                    page_count: Math.max(1, Math.trunc(Number(item.page_count) || 1)),
                     quantity: Number(item.quantity),
                     width: Number(item.width) > 0 ? Number(item.width) : undefined,
                     length: Number(item.length) > 0 ? Number(item.length) : undefined,
@@ -247,6 +267,13 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                     attribute_type_ids: product?.attribute_type_ids ?? [],
                     attribute_ids: product?.attribute_ids ?? [],
                     material_ids: product?.material_ids ?? [],
+                    supports_double_sided: product?.supports_double_sided ?? false,
+                    supports_pages: product?.supports_pages ?? false,
+                    default_pages: product?.default_pages ?? 1,
+                    variants: (product?.variants ?? []).filter(
+                        (variant) => variant.is_active !== false
+                    ),
+                    attribute_types: product?.attribute_types ?? [],
                 },
             }];
         })).values());
@@ -300,6 +327,22 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
 
                         const meta = productOptions.find((configuration) => configuration.id === item.product_id)?.meta;
                         const allowedMaterialIds = meta?.material_ids ?? [];
+                        const variantOptions = (meta?.variants ?? [])
+                            .filter((variant) => typeof variant.id === 'string')
+                            .map((variant) => ({ id: variant.id as string, label: variant.name }));
+                        const currentVariantId = item.variant_id;
+
+                        if (currentVariantId !== null
+                            && !variantOptions.some((variant) => variant.id === currentVariantId)) {
+                            const storedName = storedOrder?.variant_id === currentVariantId
+                                ? storedOrder.variant_name
+                                : null;
+
+                            variantOptions.push({
+                                id: currentVariantId,
+                                label: storedName ?? 'Varian tersimpan',
+                            });
+                        }
 
                         return (
                             <section key={item.id ?? `new-${index}`} className="space-y-3 border-b border-light-border pb-5 last:border-0 dark:border-surface-300">
@@ -307,10 +350,14 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                                 <div className="grid gap-3 sm:grid-cols-2">
                                     <Select label="Produk" value={item.product_id} error={errors[`items.${index}.product_id`]} onChange={(event) => {
                                         const nextProductId = event.target.value;
+                                        const nextProduct = products.find((product) => product.id === nextProductId);
 
                                         handleItemChange(index, {
                                             product_id: nextProductId,
-                                            material_id: materialForProduct(products.find((product) => product.id === nextProductId), item.material_id),
+                                            material_id: materialForProduct(nextProduct, item.material_id),
+                                            variant_id: null,
+                                            sides: 1,
+                                            page_count: nextProduct?.default_pages ?? 1,
                                             selected_attributes: [],
                                         });
                                     }}>
@@ -338,6 +385,23 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                                             ))}
                                         </Select>
                                     )}
+                                    {variantOptions.length > 0 ? (
+                                        <Select
+                                            label="Varian"
+                                            value={item.variant_id ?? ''}
+                                            error={errors[`items.${index}.variant_id`]}
+                                            onChange={(event) => handleItemChange(index, {
+                                                variant_id: event.target.value || null,
+                                            })}
+                                        >
+                                            <option value="">Pilih varian</option>
+                                            {variantOptions.map((variant) => (
+                                                <option key={variant.id} value={variant.id}>
+                                                    {variant.label}
+                                                </option>
+                                            ))}
+                                        </Select>
+                                    ) : null}
                                     <Input label="Nama file / item" value={item.file_name} error={errors[`items.${index}.file_name`]} onChange={(event) => handleItemChange(index, { file_name: event.target.value })} />
                                     <Input label="Jumlah" type="number" min="0.01" step="0.01" value={item.quantity} error={errors[`items.${index}.quantity`]} onChange={(event) => handleItemChange(index, { quantity: event.target.value })} />
                                     <Select label="Mode desain" value={item.design_mode} error={errors[`items.${index}.design_mode`]} onChange={(event) => {
@@ -356,6 +420,37 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                                     ) : null}
                                     <Input label="Lebar (m)" type="number" min="0.01" step="0.01" value={item.width} error={errors[`items.${index}.width`]} onChange={(event) => handleItemChange(index, { width: event.target.value })} />
                                     <Input label="Panjang (m)" type="number" min="0.01" step="0.01" value={item.length} error={errors[`items.${index}.length`]} onChange={(event) => handleItemChange(index, { length: event.target.value })} />
+                                    {meta?.supports_double_sided === true ? (
+                                        <Select
+                                            label="Sisi"
+                                            value={item.sides}
+                                            error={errors[`items.${index}.sides`]}
+                                            onChange={(event) => handleItemChange(index, {
+                                                sides: event.target.value === '2' ? 2 : 1,
+                                            })}
+                                        >
+                                            <option value={1}>1 Sisi</option>
+                                            <option value={2}>2 Sisi</option>
+                                        </Select>
+                                    ) : null}
+                                    {meta?.supports_pages === true ? (
+                                        <Input
+                                            label="Jumlah Halaman"
+                                            type="number"
+                                            min="1"
+                                            step="1"
+                                            value={item.page_count}
+                                            error={errors[`items.${index}.page_count`]}
+                                            onChange={(event) => handleItemChange(index, {
+                                                page_count: Number(event.target.value),
+                                            })}
+                                        />
+                                    ) : null}
+                                    {errors[`items.${index}.selected_attributes`] ? (
+                                        <p role="alert" className="text-xs text-red-600 dark:text-red-400 sm:col-span-2">
+                                            {errors[`items.${index}.selected_attributes`]}
+                                        </p>
+                                    ) : null}
                                     {meta?.uses_attributes === false ? null : typesForSelection(
                                         attributeTypes,
                                         attributes,
@@ -363,13 +458,52 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                                         true,
                                         meta?.attribute_type_ids ?? []
                                     ).map((type) => {
-                                        const label = type.is_active ? type.name : `${type.name} (nonaktif)`;
+                                        const typeMeta = (meta?.attribute_types ?? []).find(
+                                            (entry) => entry.id === type.id
+                                                || (entry.slug !== undefined && entry.slug === type.slug)
+                                        );
+                                        const allowMultiple = typeMeta?.allow_multiple
+                                            ?? type.allow_multiple
+                                            ?? false;
+                                        const isRequired = typeMeta?.is_required ?? false;
+                                        const baseLabel = type.is_active
+                                            ? type.name
+                                            : `${type.name} (nonaktif)`;
+                                        const label = isRequired
+                                            ? `${baseLabel} (Wajib)`
+                                            : baseLabel;
                                         const optionsForType = selectableAttributes(
                                             attributes,
                                             type.slug,
                                             item.selected_attributes,
                                             meta?.attribute_ids ?? []
                                         );
+
+                                        if (allowMultiple) {
+                                            return (
+                                                <div key={type.slug} className="space-y-2 sm:col-span-2">
+                                                    <p className="text-light-muted text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                                                        {label}
+                                                    </p>
+                                                    <div className="grid gap-2 sm:grid-cols-2">
+                                                        {optionsForType.map((attribute) => (
+                                                            <Checkbox
+                                                                key={attribute.id}
+                                                                label={`${attribute.name}${attribute.is_active ? '' : ' (nonaktif)'}`}
+                                                                checked={item.selected_attributes.includes(attribute.id)}
+                                                                onChange={() => handleItemChange(index, {
+                                                                    selected_attributes: toggleSelectedAttribute(
+                                                                        attributes,
+                                                                        item.selected_attributes,
+                                                                        attribute.id
+                                                                    ),
+                                                                })}
+                                                            />
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            );
+                                        }
 
                                         return (
                                             <Select

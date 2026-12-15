@@ -6,6 +6,7 @@ namespace Tests\Feature\Api;
 
 use App\Events\OrderUpdated;
 use App\Models\ActivityLog;
+use App\Models\Attribute;
 use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Invoice;
@@ -13,7 +14,9 @@ use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductBomItem;
 use App\Models\ProductCategory;
+use App\Models\ProductVariant;
 use App\Models\StockLedger;
 use App\Models\User;
 use App\Models\WastedMaterial;
@@ -932,6 +935,165 @@ class ProductionFailApiTest extends TestCase
             'reference_id' => $order->id,
             'wasted_stock' => 1,
         ]);
+    }
+
+    public function test_fail_reverses_main_bom_variant_and_attribute_usage_atomically(): void
+    {
+        $main = $this->stockedMaterial('Main V2 Fail');
+        $bomMaterial = $this->stockedMaterial('BOM V2 Fail');
+        $variantMaterial = $this->stockedMaterial('Variant V2 Fail');
+        $attributeMaterial = $this->stockedMaterial('Attribute V2 Fail');
+        $product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'V2 Fail Composite',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->material->product_category_id,
+            'requires_material' => true,
+        ]);
+        $product->materials()->sync([$main->id => ['yield_quantity' => '1.0000']]);
+        ProductBomItem::create([
+            'product_id' => $product->id,
+            'material_id' => $bomMaterial->id,
+            'usage_per_unit' => '0.5',
+            'usage_basis' => 'per_unit',
+            'include_price' => false,
+        ]);
+        $variant = ProductVariant::create([
+            'product_id' => $product->id,
+            'name' => 'XL',
+            'material_id' => $variantMaterial->id,
+            'is_active' => true,
+        ]);
+        $attribute = Attribute::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Finishing Fail V2',
+            'type' => 'finishing',
+            'price' => 0,
+            'cost' => 0,
+            'material_id' => $attributeMaterial->id,
+            'pricing_unit' => 'per_pcs',
+            'material_usage_per_unit' => '1.0000',
+            'is_active' => true,
+        ]);
+        $order = Order::create([
+            'invoice_id' => $this->invoice->id,
+            'product_id' => $product->id,
+            'material_id' => $main->id,
+            'variant_id' => $variant->id,
+            'variant_name' => $variant->name,
+            'file_name' => 'job.pdf',
+            'notes' => 'Production job',
+            'area' => 0,
+            'quantity' => 2,
+            'selected_attributes' => [$attribute->id],
+            'attribute_quantities' => [$attribute->id => 1],
+            'unit_price' => 50000,
+            'subtotal' => 100000,
+            'cost' => 60000,
+            'profit' => 40000,
+            'ordered_at' => now()->toDateString(),
+            'status' => 0,
+            'pickup_status' => 0,
+            'is_manual_price' => false,
+            'requires_design' => false,
+            'design_status' => 2,
+        ]);
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/start")
+            ->assertOk()
+            ->assertJsonPath('order.status', 1);
+
+        $this->assertSame(8.0, $this->stockFor($main));
+        $this->assertSame(9.0, $this->stockFor($bomMaterial));
+        $this->assertSame(8.0, $this->stockFor($variantMaterial));
+        $this->assertSame(8.0, $this->stockFor($attributeMaterial));
+
+        $response = $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/fail", ['note' => 'Bahan rusak'])
+            ->assertOk()
+            ->assertJsonPath('order.status', 3);
+
+        $this->assertMoneyFree($response->json('order'));
+
+        $expected = [
+            $main->id => 2.0,
+            $bomMaterial->id => 1.0,
+            $variantMaterial->id => 2.0,
+            $attributeMaterial->id => 2.0,
+        ];
+
+        foreach ($expected as $materialId => $used) {
+            $this->assertDatabaseHas('stock_ledgers', [
+                'material_id' => $materialId,
+                'type' => 'usage',
+                'reference_type' => 'order',
+                'reference_id' => $order->id,
+                'used_stock' => $used,
+            ]);
+            $this->assertDatabaseHas('stock_ledgers', [
+                'material_id' => $materialId,
+                'type' => 'usage_reversal',
+                'reference_type' => 'order',
+                'reference_id' => $order->id,
+                'added_stock' => $used,
+            ]);
+            $this->assertEquals($used, (float) StockLedger::query()
+                ->where('material_id', $materialId)
+                ->where('reference_id', $order->id)
+                ->where('type', 'usage')
+                ->value('used_stock'));
+            $this->assertEquals($used, (float) StockLedger::query()
+                ->where('material_id', $materialId)
+                ->where('reference_id', $order->id)
+                ->where('type', 'usage_reversal')
+                ->value('added_stock'));
+        }
+
+        foreach ([$main, $bomMaterial, $variantMaterial, $attributeMaterial] as $material) {
+            $this->assertSame(10.0, $this->stockFor($material));
+        }
+
+        $this->assertSame(4, DB::table('stock_ledgers')
+            ->where('reference_type', 'order')
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage')
+            ->count());
+        $this->assertSame(4, DB::table('stock_ledgers')
+            ->where('reference_type', 'order')
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage_reversal')
+            ->count());
+    }
+
+    private function stockedMaterial(string $name): Material
+    {
+        $material = Material::create([
+            'name' => $name,
+            'product_category_id' => $this->material->product_category_id,
+            'type' => 'roll',
+            'unit' => 'pcs',
+            'cost' => 1000,
+            'price' => 2000,
+            'is_active' => true,
+        ]);
+        MaterialBranchStock::create([
+            'material_id' => $material->id,
+            'branch_id' => $this->branchOne->id,
+            'current_stock' => 10,
+            'min_stock' => 1,
+            'is_active' => true,
+        ]);
+
+        return $material;
+    }
+
+    private function stockFor(Material $material): float
+    {
+        return (float) MaterialBranchStock::query()
+            ->where('material_id', $material->id)
+            ->where('branch_id', $this->branchOne->id)
+            ->value('current_stock');
     }
 
     private function currentStock(): float

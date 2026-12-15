@@ -16,8 +16,10 @@ import {
     pelunasanAmount,
     receiptTotals,
     sameFormattedTime,
+    setupFeeRow,
     showInputter,
     specLine,
+    specV2Line,
 } from './receipt';
 
 function payment(overrides: Partial<Payment> = {}): Payment {
@@ -469,6 +471,128 @@ describe('attribute price rows by pricing unit', () => {
             .toEqual(['Laminating Glossy x 2']);
         expect(rows([{ id: 'a5', name: 'Laminating Glossy', quantity: 1, amount: '930000.00' }]))
             .toEqual(['Laminating Glossy']);
+    });
+});
+
+describe('pricing v2 receipt details', () => {
+    it('keeps legacy spec, material, billing, and base outputs byte-identical', () => {
+        const order = orderFixture({
+            material: 'Vinyl 440g',
+            width: '3',
+            length: '2',
+            attribute_names: ['Laminating Glossy'],
+            selected_attributes: ['a1'],
+            attribute_quantities: { a1: 2 },
+            area: '1.5',
+            quantity: '2',
+            unit_price: '20000.00',
+            subtotal: '60000.00',
+            selling_unit: 'm2',
+            pricing_breakdown: {
+                base_amount: '200000.00',
+                attributes: [{ id: 'attr-laminating', name: 'Laminating Glossy', quantity: 2, amount: '930000.00' }],
+                line_total: '1130000.00',
+            },
+        });
+
+        expect(specLine(order)).toBe('Vinyl 440g | 3 x 2 m | Laminating Glossy x 2');
+        expect(materialLine(order)).toBe('Vinyl 440g | 3 x 2 m');
+        expect(billingLine(order)).toBe('2 pcs (3 m²) x Rp 20.000');
+        expect(basePriceRow(order)).toEqual({ label: BASE_PRICE_LABEL, amount: 'Rp 200.000' });
+        expect(specV2Line(order)).toBe('');
+    });
+
+    it('builds v2 spec details in variant, sides, pages order', () => {
+        expect(specV2Line(orderFixture({
+            variant_name: 'Hitam XL',
+            sides: 2,
+            page_count: 40,
+        }))).toBe('Hitam XL | 2 Sisi | 40 hal');
+        expect(specV2Line(orderFixture({ variant_name: 'Hitam XL' }))).toBe('Hitam XL');
+        expect(specV2Line(orderFixture({ sides: 2 }))).toBe('2 Sisi');
+        expect(specV2Line(orderFixture({ page_count: 3 }))).toBe('3 hal');
+    });
+
+    it('omits default v2 details', () => {
+        expect(specV2Line(orderFixture({
+            variant_name: '',
+            sides: 1,
+            page_count: 1,
+        }))).toBe('');
+        expect(specV2Line(orderFixture({ sides: 2, page_count: 1 }))).toBe('2 Sisi');
+        expect(specV2Line(orderFixture({ variant_name: '   ' }))).toBe('');
+    });
+
+    it('appends v2 details to specLine without changing legacy output', () => {
+        const order = orderFixture({
+            material: 'Vinyl 440g',
+            width: '3',
+            length: '2',
+            attribute_names: ['Laminating Glossy'],
+            selected_attributes: ['a1'],
+            variant_name: 'Doff',
+            sides: 2,
+            page_count: 4,
+        });
+
+        expect(specLine(order)).toBe('Vinyl 440g | 3 x 2 m | Laminating Glossy | Doff | 2 Sisi | 4 hal');
+        expect(specLine({ ...order, variant_name: null, sides: 1, page_count: 1 }))
+            .toBe('Vinyl 440g | 3 x 2 m | Laminating Glossy');
+    });
+
+    it('shows Biaya setup from breakdown setup fee, falling back to order setup fee', () => {
+        const withBreakdown = orderFixture({
+            setup_fee: '5000.00',
+            pricing_breakdown: {
+                base_amount: '100000.00',
+                setup_fee: '15000.00',
+                attributes: [],
+                line_total: '115000.00',
+            },
+        });
+        const fallback = orderFixture({ setup_fee: '20000.00', pricing_breakdown: null });
+
+        expect(setupFeeRow(withBreakdown)).toEqual({ label: 'Biaya setup', amount: 'Rp 15.000' });
+        expect(setupFeeRow(fallback)).toEqual({ label: 'Biaya setup', amount: 'Rp 20.000' });
+        expect(setupFeeRow(orderFixture({
+            setup_fee: '5000.00',
+            pricing_breakdown: {
+                base_amount: '100000.00',
+                setup_fee: '0.00',
+                attributes: [],
+                line_total: '100000.00',
+            },
+        }))).toBeNull();
+    });
+
+    it('returns null for zero or absent setup fees', () => {
+        expect(setupFeeRow(orderFixture({ setup_fee: '0.00' }))).toBeNull();
+        expect(setupFeeRow(orderFixture())).toBeNull();
+        expect(setupFeeRow(orderFixture({
+            pricing_breakdown: { base_amount: '100000.00', attributes: [], line_total: '100000.00' },
+        }))).toBeNull();
+    });
+
+    it('renders base price for new orders with setup fee or BOM sell and no attributes', () => {
+        expect(basePriceRow(orderFixture({
+            pricing_breakdown: {
+                base_amount: '100000.00',
+                setup_fee: '15000.00',
+                attributes: [],
+                line_total: '115000.00',
+            },
+        }))).toEqual({ label: BASE_PRICE_LABEL, amount: 'Rp 100.000' });
+        expect(basePriceRow(orderFixture({
+            pricing_breakdown: {
+                base_amount: '100000.00',
+                bom_sell: '25000.00',
+                attributes: [],
+                line_total: '125000.00',
+            },
+        }))).toEqual({ label: BASE_PRICE_LABEL, amount: 'Rp 100.000' });
+        expect(basePriceRow(orderFixture({
+            pricing_breakdown: { base_amount: '100000.00', attributes: [], line_total: '100000.00' },
+        }))).toBeNull();
     });
 });
 

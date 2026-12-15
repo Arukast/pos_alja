@@ -11,6 +11,9 @@ export interface CartLine {
     quote: Quote;
     product_id: string;
     material_id: string;
+    variant_id: string | null;
+    sides: 1 | 2;
+    page_count: number;
     product_name: string;
     material_name: string;
     attribute_labels: string[];
@@ -29,6 +32,9 @@ export interface CartLine {
 export interface DraftItemState {
     product_id: string;
     material_id: string;
+    variant_id: string | null;
+    sides: 1 | 2;
+    page_count: number;
     selected_attributes: string[];
     attribute_quantities: Record<string, number>;
     quantity: number;
@@ -48,6 +54,9 @@ export const DIMENSION_MAX_METERS = 999;
 export const emptyItem: DraftItemState = {
     product_id: '',
     material_id: '',
+    variant_id: null,
+    sides: 1,
+    page_count: 1,
     selected_attributes: [],
     attribute_quantities: {},
     quantity: 1,
@@ -187,17 +196,24 @@ export interface QuoteFlags {
     requiresMaterial: boolean;
     needsWidth: boolean;
     needsLength: boolean;
+    sellingUnit?: string;
+    requiresVariant?: boolean;
+    supportsDoubleSided?: boolean;
+    supportsPages?: boolean;
 }
 
 export function quoteRequestBody(item: DraftItemState, flags: QuoteFlags, customerType: string) {
     return {
         product_id: item.product_id,
         material_id: flags.requiresMaterial ? item.material_id : null,
+        variant_id: item.variant_id ?? null,
+        sides: flags.supportsDoubleSided ? item.sides : 1,
+        page_count: flags.supportsPages ? item.page_count : 1,
         selected_attributes: item.selected_attributes,
         attribute_quantities: normalizeAttributeCounts(item.attribute_quantities),
         quantity: item.quantity,
-        width: flags.needsWidth ? item.width : undefined,
-        length: flags.needsLength ? item.length : undefined,
+        ...(flags.needsWidth ? { width: item.width } : {}),
+        ...(flags.needsLength ? { length: item.length } : {}),
         customer_type: customerType,
     };
 }
@@ -257,7 +273,15 @@ export function draftValidationError(
         return 'Jumlah pesanan harus lebih besar dari nol.';
     }
 
-    if (flags.needsWidth && !isValidDimension(item.width)) {
+    if (flags.requiresVariant && !item.variant_id) {
+        return 'Pilih varian terlebih dahulu.';
+    }
+
+    if (flags.supportsPages && (!Number.isInteger(item.page_count) || item.page_count < 1)) {
+        return 'Jumlah halaman harus lebih besar dari nol.';
+    }
+
+    if (flags.needsWidth && flags.sellingUnit !== 'meter_lari' && !isValidDimension(item.width)) {
         return dimensionLimitMessage('Lebar', dimensionUnit);
     }
 
@@ -272,6 +296,9 @@ export function invoiceItemRequestBody(line: CartLine) {
     return {
         product_id: line.product_id,
         material_id: line.material_id || null,
+        variant_id: line.variant_id ?? null,
+        sides: line.sides,
+        page_count: line.page_count,
         file_name: line.file_name.trim() || null,
         notes: line.notes.trim() || null,
         quantity: line.quantity,

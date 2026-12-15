@@ -26,6 +26,7 @@ class Product extends Model
     protected $fillable = [
         'branch_id',
         'name',
+        'sku',
         'selling_unit',
         'product_category_id',
         'price',
@@ -34,6 +35,18 @@ class Product extends Model
         'requires_material',
         'requires_design',
         'uses_attributes',
+        'estimated_lead_hours',
+        'fixed_roll_width',
+        'min_charge_unit',
+        'min_charge_mode',
+        'min_charge_amount',
+        'setup_fee',
+        'setup_cost',
+        'supports_double_sided',
+        'double_sided_price_multiplier',
+        'supports_pages',
+        'default_pages',
+        'pages_per_sheet',
     ];
 
     /**
@@ -44,6 +57,17 @@ class Product extends Model
         'requires_material' => 'boolean',
         'requires_design' => 'boolean',
         'uses_attributes' => 'boolean',
+        'estimated_lead_hours' => 'integer',
+        'fixed_roll_width' => 'decimal:4',
+        'min_charge_unit' => 'decimal:4',
+        'min_charge_amount' => 'decimal:2',
+        'setup_fee' => 'decimal:2',
+        'setup_cost' => 'decimal:2',
+        'supports_double_sided' => 'boolean',
+        'double_sided_price_multiplier' => 'decimal:4',
+        'supports_pages' => 'boolean',
+        'default_pages' => 'integer',
+        'pages_per_sheet' => 'integer',
     ];
 
     /**
@@ -83,7 +107,25 @@ class Product extends Model
             'attribute_type_product',
             'product_id',
             'attribute_type_id',
-        )->withTimestamps()->orderBy('attribute_types.name');
+        )->withPivot('is_required')->withTimestamps()->orderBy('attribute_types.name');
+    }
+
+    /**
+     * @return HasMany<ProductBomItem, $this>
+     */
+    public function bomItems(): HasMany
+    {
+        return $this->hasMany(ProductBomItem::class)->orderBy('material_id');
+    }
+
+    /**
+     * @return HasMany<ProductVariant, $this>
+     */
+    public function variants(): HasMany
+    {
+        return $this->hasMany(ProductVariant::class)
+            ->orderBy('sort_order')
+            ->orderBy('name');
     }
 
     /**
@@ -199,14 +241,43 @@ class Product extends Model
             'uses_attributes' => (bool) $this->uses_attributes,
             'material_ids' => $this->materials()->pluck('materials.id')->values()->all(),
             'attribute_type_ids' => $this->attributeTypes()->pluck('attribute_type_product.attribute_type_id')->values()->all(),
+            'required_attribute_type_ids' => $this->attributeTypes()
+                ->wherePivot('is_required', true)
+                ->pluck('attribute_type_product.attribute_type_id')
+                ->values()
+                ->all(),
             'attribute_ids' => $this->compatibleAttributes()->pluck('attribute_product.attribute_id')->values()->all(),
             'material_yields' => $materialYields,
             'attribute_overrides' => $attributeOverrides,
+            'bom_items' => $this->bomItems()->get()->map(
+                static fn (ProductBomItem $item): array => [
+                    'id' => $item->id,
+                    'material_id' => $item->material_id,
+                    'usage_per_unit' => number_format((float) $item->usage_per_unit, 4, '.', ''),
+                    'usage_basis' => $item->usage_basis,
+                    'include_price' => (bool) $item->include_price,
+                ]
+            )->values()->all(),
+            'variants' => $this->variants()->get()->map(
+                static fn (ProductVariant $variant): array => [
+                    'id' => $variant->id,
+                    'name' => $variant->name,
+                    'sku' => $variant->sku,
+                    'price_delta' => Decimal::money($variant->price_delta),
+                    'cost_delta' => Decimal::money($variant->cost_delta),
+                    'material_id' => $variant->material_id,
+                    'sort_order' => (int) $variant->sort_order,
+                    'is_active' => (bool) $variant->is_active,
+                ]
+            )->values()->all(),
             'tiers' => $this->quantityDiscounts()->orderBy('min_qty')->get()->map(
                 static fn (ProductQuantityDiscount $tier): array => [
                     'id' => $tier->id,
                     'min_qty' => (int) $tier->min_qty,
                     'discount_percent' => Decimal::money($tier->discount_percent),
+                    'tier_basis' => $tier->tier_basis,
+                    'pricing_mode' => $tier->pricing_mode,
+                    'unit_price' => $tier->unit_price === null ? null : Decimal::money($tier->unit_price),
                 ]
             )->values()->all(),
         ];

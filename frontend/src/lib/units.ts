@@ -11,9 +11,22 @@ const units = [
     ['batang', 'batang'],
 ] as const;
 
-const unitLabels: Record<string, string> = Object.fromEntries(units);
+const productUnits = [
+    ['m2', 'm²'],
+    ['meter_lari', 'meter lari'],
+    ['pcs', 'pcs'],
+    ['lembar', 'lembar'],
+    ['roll', 'roll'],
+    ['kg', 'kg'],
+    ['liter', 'liter'],
+    ['batang', 'batang'],
+] as const;
+
+const unitLabels: Record<string, string> = Object.fromEntries(productUnits);
 
 export const unitOptions = units.map(([value, label]) => ({ value, label }));
+
+export const productSellingUnitOptions = productUnits.map(([value, label]) => ({ value, label }));
 
 export function unitLabel(unit: string | null | undefined): string {
     return unit && Object.hasOwn(unitLabels, unit) ? unitLabels[unit] : 'pcs';

@@ -19,7 +19,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 final class CatalogQueries
 {
     /**
-     * @param  array{sort?: mixed, direction?: mixed}  $filters
+     * @param  array{search?: string|null, is_active?: bool|null, sort?: mixed, direction?: mixed}  $filters
      * @return Collection<int, ProductCategory>
      */
     public function categories(User $actor, array $filters = []): Collection
@@ -34,6 +34,23 @@ final class CatalogQueries
             $query->withCount([
                 'products' => static fn (Builder $productQuery) => $productQuery->where('branch_id', $actor->branch_id),
             ]);
+        }
+
+        $search = $filters['search'] ?? null;
+
+        if (is_string($search) && $search !== '') {
+            $query->where(
+                static function (Builder $nested) use ($search): void {
+                    $nested->whereLike('name', "%{$search}%", false)
+                        ->orWhereLike('description', "%{$search}%", false);
+                }
+            );
+        }
+
+        $isActive = $filters['is_active'] ?? null;
+
+        if (is_bool($isActive)) {
+            $query->where('is_active', $isActive);
         }
 
         if ($sort === null) {
@@ -65,10 +82,10 @@ final class CatalogQueries
     }
 
     /**
-     * @param  array{sort?: mixed, direction?: mixed}  $filters
-     * @return Collection<int, Attribute>
+     * @param  array{search?: string|null, type?: string|null, is_active?: bool|null, sort?: mixed, direction?: mixed, page?: int|null, per_page?: int|null}  $filters
+     * @return Collection<int, Attribute>|LengthAwarePaginator
      */
-    public function attributes(User $actor, ?string $branchId, array $filters = []): Collection
+    public function attributes(User $actor, ?string $branchId, array $filters = []): Collection|LengthAwarePaginator
     {
         $sort = Sorting::resolve($filters, $actor->role, ['name', 'price', 'cost', 'is_active'], []);
 
@@ -82,13 +99,41 @@ final class CatalogQueries
             $query->where('branch_id', $actor->branch_id);
         }
 
+        $search = $filters['search'] ?? null;
+
+        if (is_string($search) && $search !== '') {
+            $query->whereLike('name', "%{$search}%", false);
+        }
+
+        $type = $filters['type'] ?? null;
+
+        if (is_string($type) && $type !== '') {
+            $query->where('type', $type);
+        }
+
+        $isActive = $filters['is_active'] ?? null;
+
+        if (is_bool($isActive)) {
+            $query->where('is_active', $isActive);
+        }
+
         if ($sort === null) {
             $query->orderBy('name');
         } else {
             Sorting::apply($query, $sort);
         }
 
-        return $query->get();
+        if (! array_key_exists('page', $filters) && ! array_key_exists('per_page', $filters)) {
+            return $query->get();
+        }
+
+        $perPage = (int) ($filters['per_page'] ?? 20);
+
+        if ($perPage < 1) {
+            $perPage = 20;
+        }
+
+        return $query->paginate($perPage)->withQueryString();
     }
 
     /**
@@ -110,6 +155,8 @@ final class CatalogQueries
             'attributeTypes',
             'compatibleAttributes.typeInfo',
             'quantityDiscounts',
+            'bomItems',
+            'variants',
         ]);
 
         if ($actor->role === 'owner') {
@@ -143,6 +190,7 @@ final class CatalogQueries
             fn (Builder $query, string $search) => $query->where(
                 function (Builder $nested) use ($search): void {
                     $nested->whereLike('name', "%{$search}%", false)
+                        ->orWhereLike('sku', "%{$search}%", false)
                         ->orWhereHas(
                             'category',
                             fn (Builder $categoryQuery) => $categoryQuery->whereLike('name', "%{$search}%", false)

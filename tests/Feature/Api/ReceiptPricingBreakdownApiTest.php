@@ -10,7 +10,10 @@ use App\Models\Customer;
 use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\Product;
+use App\Models\ProductBomItem;
 use App\Models\ProductCategory;
+use App\Models\ProductQuantityDiscount;
+use App\Models\ProductVariant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -218,6 +221,12 @@ final class ReceiptPricingBreakdownApiTest extends TestCase
                 ->assertJsonMissingPath('invoice.orders.0.cost')
                 ->assertJsonMissingPath('invoice.orders.0.profit')
                 ->assertJsonMissingPath('invoice.orders.0.design_fee')
+                ->assertJsonMissingPath('invoice.orders.0.setup_fee')
+                ->assertJsonMissingPath('invoice.orders.0.bom_sell')
+                ->assertJsonMissingPath('invoice.orders.0.bom_cost')
+                ->assertJsonMissingPath('invoice.orders.0.applied_unit_price')
+                ->assertJsonMissingPath('invoice.orders.0.tier_pricing_mode')
+                ->assertJsonMissingPath('invoice.orders.0.min_charge_applied')
                 ->assertJsonMissingPath('invoice.grand_total')
                 ->assertJsonMissingPath('invoice.accounts_receivable');
         }
@@ -306,6 +315,257 @@ final class ReceiptPricingBreakdownApiTest extends TestCase
             // 9500 line total - 4500 attributes - 2000 fee.
             ->assertJsonPath('invoice.orders.0.pricing_breakdown.base_amount', '3000.00')
             ->assertJsonPath('invoice.orders.0.pricing_breakdown.line_total', '9500.00');
+    }
+
+    public function test_default_receipt_breakdown_keeps_exact_legacy_keys(): void
+    {
+        $breakdown = $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$this->invoiceId}/receipt")
+            ->assertOk()
+            ->json('invoice.orders.0.pricing_breakdown');
+
+        $this->assertSame(
+            ['base_amount', 'design_fee', 'attributes', 'line_total'],
+            array_keys($breakdown)
+        );
+    }
+
+    public function test_receipt_v2_breakdown_emits_snapshot_keys_and_redacts_bom_cost_for_cashier(): void
+    {
+        $product = Product::forceCreate([
+            'branch_id' => $this->branch->id,
+            'name' => 'Receipt V2 Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->product->product_category_id,
+            'price' => '1000.00',
+            'cost' => '500.00',
+            'requires_material' => false,
+            'requires_design' => false,
+            'uses_attributes' => false,
+            'supports_double_sided' => true,
+            'double_sided_price_multiplier' => '1.5000',
+            'supports_pages' => true,
+            'default_pages' => 1,
+            'pages_per_sheet' => 1,
+            'setup_fee' => '300.00',
+        ]);
+        $variant = ProductVariant::create([
+            'product_id' => $product->id,
+            'name' => 'XL',
+            'price_delta' => '200.00',
+            'cost_delta' => '0.00',
+            'is_active' => true,
+        ]);
+        $bomMaterial = Material::create([
+            'name' => 'Receipt BOM',
+            'product_category_id' => $this->product->product_category_id,
+            'type' => 'roll',
+            'price' => 300,
+            'cost' => 100,
+        ]);
+        ProductBomItem::create([
+            'product_id' => $product->id,
+            'material_id' => $bomMaterial->id,
+            'usage_per_unit' => '1.0000',
+            'usage_basis' => 'per_unit',
+            'include_price' => true,
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item([
+                    'product_id' => $product->id,
+                    'material_id' => null,
+                    'variant_id' => $variant->id,
+                    'sides' => 2,
+                    'page_count' => 2,
+                    'quantity' => 2,
+                    'selected_attributes' => [],
+                    'attribute_quantities' => [],
+                ])],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.orders.0.subtotal', '4300.00');
+
+        $invoiceId = (string) $created->json('invoice.id');
+
+        $cashierBreakdown = $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$invoiceId}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.variant_id', $variant->id)
+            ->assertJsonPath('invoice.orders.0.variant_name', 'XL')
+            ->assertJsonPath('invoice.orders.0.sides', 2)
+            ->assertJsonPath('invoice.orders.0.page_count', 2)
+            ->assertJsonPath('invoice.orders.0.setup_fee', '300.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.variant_id', $variant->id)
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.variant_name', 'XL')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.sides', 2)
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.page_count', 2)
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.setup_fee', '300.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.bom_sell', '600.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.base_amount', '4000.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.line_total', '4300.00')
+            ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown.bom_cost')
+            ->json('invoice.orders.0.pricing_breakdown');
+
+        $this->assertArrayNotHasKey('bom_cost', $cashierBreakdown);
+
+        foreach ([$this->owner, $this->manager] as $actor) {
+            $this->actingAs($actor)
+                ->getJson("/api/v1/invoices/{$invoiceId}/receipt")
+                ->assertOk()
+                ->assertJsonPath('invoice.orders.0.pricing_breakdown.bom_sell', '600.00')
+                ->assertJsonPath('invoice.orders.0.pricing_breakdown.bom_cost', '200.00');
+        }
+    }
+
+    public function test_receipt_renders_after_bom_and_variant_materials_are_soft_deleted(): void
+    {
+        $product = Product::forceCreate([
+            'branch_id' => $this->branch->id,
+            'name' => 'Receipt Retired Materials Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->product->product_category_id,
+            'price' => '1000.00',
+            'cost' => '500.00',
+            'requires_material' => false,
+            'requires_design' => false,
+            'uses_attributes' => false,
+        ]);
+        $variantMaterial = Material::create([
+            'name' => 'Receipt Variant Material',
+            'product_category_id' => $this->product->product_category_id,
+            'type' => 'roll',
+            'price' => 900,
+            'cost' => 200,
+        ]);
+        $bomMaterial = Material::create([
+            'name' => 'Receipt Retired BOM',
+            'product_category_id' => $this->product->product_category_id,
+            'type' => 'roll',
+            'price' => 300,
+            'cost' => 100,
+        ]);
+        $variant = ProductVariant::create([
+            'product_id' => $product->id,
+            'name' => 'XL',
+            'price_delta' => '0.00',
+            'cost_delta' => '0.00',
+            'material_id' => $variantMaterial->id,
+            'is_active' => true,
+        ]);
+        ProductBomItem::create([
+            'product_id' => $product->id,
+            'material_id' => $bomMaterial->id,
+            'usage_per_unit' => '1.0000',
+            'usage_basis' => 'per_unit',
+            'include_price' => true,
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item([
+                    'product_id' => $product->id,
+                    'material_id' => null,
+                    'variant_id' => $variant->id,
+                    'quantity' => 2,
+                    'selected_attributes' => [],
+                    'attribute_quantities' => [],
+                ])],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.orders.0.subtotal', '2600.00');
+
+        $invoiceId = (string) $created->json('invoice.id');
+        $bomMaterial->delete();
+        $variantMaterial->delete();
+
+        $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$invoiceId}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.bom_sell', '600.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.base_amount', '2600.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.line_total', '2600.00')
+            ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown.bom_cost');
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/invoices/{$invoiceId}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.bom_cost', '200.00');
+    }
+
+    public function test_receipt_breakdown_emits_fixed_tier_and_min_charge_v2_keys(): void
+    {
+        $fixedProduct = Product::forceCreate([
+            'branch_id' => $this->branch->id,
+            'name' => 'Receipt Fixed Tier',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->product->product_category_id,
+            'price' => '1000.00',
+            'cost' => '500.00',
+            'requires_material' => false,
+            'requires_design' => false,
+            'uses_attributes' => false,
+        ]);
+        ProductQuantityDiscount::create([
+            'product_id' => $fixedProduct->id,
+            'min_qty' => 5,
+            'discount_percent' => '0.00',
+            'tier_basis' => 'quantity',
+            'pricing_mode' => 'fixed_unit_price',
+            'unit_price' => '700.00',
+        ]);
+        $fixedInvoice = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item([
+                    'product_id' => $fixedProduct->id,
+                    'material_id' => null,
+                    'quantity' => 5,
+                    'selected_attributes' => [],
+                    'attribute_quantities' => [],
+                ])],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.orders.0.subtotal', '3500.00');
+
+        $this->actingAs($this->cashier)
+            ->getJson('/api/v1/invoices/'.$fixedInvoice->json('invoice.id').'/receipt')
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.tier_pricing_mode', 'fixed_unit_price')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.base_amount', '3500.00')
+            ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown.applied_unit_price');
+
+        $minChargeProduct = Product::forceCreate([
+            'branch_id' => $this->branch->id,
+            'name' => 'Receipt Min Charge',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->product->product_category_id,
+            'price' => '1000.00',
+            'cost' => '500.00',
+            'requires_material' => false,
+            'requires_design' => false,
+            'uses_attributes' => false,
+            'min_charge_amount' => '5000.00',
+        ]);
+        $minChargeInvoice = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item([
+                    'product_id' => $minChargeProduct->id,
+                    'material_id' => null,
+                    'quantity' => 2,
+                    'selected_attributes' => [],
+                    'attribute_quantities' => [],
+                ])],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.orders.0.subtotal', '5000.00');
+
+        $this->actingAs($this->cashier)
+            ->getJson('/api/v1/invoices/'.$minChargeInvoice->json('invoice.id').'/receipt')
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.min_charge_applied', true)
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.applied_unit_price', '2500.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.base_amount', '5000.00');
     }
 
     /** @param array<string, mixed> $overrides */

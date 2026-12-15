@@ -7,6 +7,7 @@ namespace App\Modules\Sales\Actions;
 use App\Exceptions\InvalidAttributeSelectionException;
 use App\Exceptions\InvalidMaterialSelectionException;
 use App\Exceptions\InvalidProductAttributeSelectionException;
+use App\Exceptions\InvalidVariantSelectionException;
 use App\Models\Branch;
 use App\Models\Invoice;
 use App\Models\Material;
@@ -63,7 +64,10 @@ final class UpdateInvoiceItems
                 ->whereKey($invoice->id)
                 ->lockForUpdate()
                 ->firstOrFail();
-            $existingOrders = $lockedInvoice->orders()->with(['product', 'material'])->lockForUpdate()->get();
+            $existingOrders = $lockedInvoice->orders()
+                ->with(['product', 'material', 'variant'])
+                ->lockForUpdate()
+                ->get();
 
             if ($designer->role === 'designer') {
                 $existingOrders->load('designer');
@@ -176,6 +180,9 @@ final class UpdateInvoiceItems
                 $unchanged = $existingOrder instanceof Order
                     && strtolower($existingOrder->product_id ?? '') === strtolower((string) $item['product_id'])
                     && strtolower($existingOrder->material_id ?? '') === strtolower((string) ($item['material_id'] ?? ''))
+                    && $this->sameNullableUuid($existingOrder->variant_id, $item['variant_id'] ?? null)
+                    && (int) ($existingOrder->sides ?? 1) === (int) ($item['sides'] ?? 1)
+                    && (int) ($existingOrder->page_count ?? 1) === (int) ($item['page_count'] ?? 1)
                     && $this->normalizeAttributeSet($existingOrder->selected_attributes)
                         === $this->normalizeAttributeSet($selectedAttributes)
                     && $existingQuantities === $quantities
@@ -241,6 +248,9 @@ final class UpdateInvoiceItems
                     $quote = $this->quote->execute([
                         'product_id' => $item['product_id'],
                         'material_id' => $materialId,
+                        'variant_id' => $item['variant_id'] ?? null,
+                        'sides' => $item['sides'] ?? null,
+                        'page_count' => $item['page_count'] ?? null,
                         'selected_attributes' => $selectedAttributes,
                         'attribute_quantities' => $quantities,
                         'quantity' => $item['quantity'],
@@ -249,7 +259,15 @@ final class UpdateInvoiceItems
                         'customer_type' => $customerType,
                         'branch_id' => $branchId,
                         'inactive_attribute_allowance' => $unchanged ? $invoiceAttributeIds : [],
+                        'inactive_variant_allowance' => $unchanged
+                            && $existingOrder->variant_id !== null
+                            ? [$existingOrder->variant_id]
+                            : [],
                         'skip_product_capability_checks' => $unchanged,
+                    ]);
+                } catch (InvalidVariantSelectionException $exception) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.variant_id" => $exception->getMessage(),
                     ]);
                 } catch (InvalidMaterialSelectionException $exception) {
                     throw ValidationException::withMessages([
@@ -300,6 +318,11 @@ final class UpdateInvoiceItems
                     'existing' => $existingOrder,
                     'product_id' => $quote['product_id'],
                     'material_id' => $quote['material_id'],
+                    'variant_id' => is_string($quote['variant_id']) ? $quote['variant_id'] : null,
+                    'variant_name' => is_string($quote['variant_name']) ? $quote['variant_name'] : null,
+                    'sides' => (int) $quote['sides'],
+                    'page_count' => (int) $quote['page_count'],
+                    'setup_fee' => Decimal::money($quote['setup_fee']),
                     'customer_type' => $quote['customer_type'],
                     'reseller_discount_percent' => $quote['reseller_discount_percent'],
                     'quantity_discount_percent' => $quote['quantity_discount_percent'],
@@ -387,6 +410,10 @@ final class UpdateInvoiceItems
                     'id' => $order->id,
                     'product_id' => $order->product_id,
                     'material_id' => $order->material_id,
+                    'variant_id' => $order->variant_id,
+                    'variant_name' => $order->variant_name,
+                    'sides' => (int) ($order->sides ?? 1),
+                    'page_count' => (int) ($order->page_count ?? 1),
                     'file_name' => $order->file_name,
                     'notes' => $order->notes,
                     'quantity' => (string) $order->quantity,
@@ -486,6 +513,10 @@ final class UpdateInvoiceItems
                             'id' => $order->id,
                             'product_id' => $order->product_id,
                             'material_id' => $order->material_id,
+                            'variant_id' => $order->variant_id,
+                            'variant_name' => $order->variant_name,
+                            'sides' => (int) ($order->sides ?? 1),
+                            'page_count' => (int) ($order->page_count ?? 1),
                             'file_name' => $order->file_name,
                             'notes' => $order->notes,
                             'quantity' => (string) $order->quantity,
@@ -550,6 +581,22 @@ final class UpdateInvoiceItems
         sort($ids);
 
         return $ids;
+    }
+
+    /** Compares nullable UUIDs case-insensitively so null/omitted/empty are equal. */
+    private function sameNullableUuid(mixed $stored, mixed $submitted): bool
+    {
+        $normalize = static function (mixed $value): ?string {
+            if (! is_string($value)) {
+                return null;
+            }
+
+            $trimmed = strtolower(trim($value));
+
+            return $trimmed === '' ? null : $trimmed;
+        };
+
+        return $normalize($stored) === $normalize($submitted);
     }
 
     /** Trims optional text, storing empty values as null. */

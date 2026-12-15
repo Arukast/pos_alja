@@ -1134,6 +1134,85 @@ class CatalogWriteApiTest extends TestCase
         $this->assertSame('Packaging', $row['type_name']);
     }
 
+    public function test_attribute_type_allow_multiple_persists_true_false_and_defaults_false(): void
+    {
+        $default = $this->actingAs($this->owner)
+            ->postJson('/api/v1/attribute-types', ['name' => 'Catalog Default Type'])
+            ->assertCreated()
+            ->assertJsonPath('attribute_type.allow_multiple', false)
+            ->json('attribute_type');
+
+        $this->assertDatabaseHas('attribute_types', [
+            'id' => $default['id'],
+            'allow_multiple' => false,
+        ]);
+
+        $multiple = $this->actingAs($this->owner)
+            ->postJson('/api/v1/attribute-types', [
+                'name' => 'Catalog Multi Type',
+                'allow_multiple' => true,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('attribute_type.allow_multiple', true)
+            ->json('attribute_type');
+
+        $this->assertDatabaseHas('attribute_types', [
+            'id' => $multiple['id'],
+            'allow_multiple' => true,
+        ]);
+
+        $single = $this->actingAs($this->owner)
+            ->postJson('/api/v1/attribute-types', [
+                'name' => 'Catalog Single Type',
+                'allow_multiple' => false,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('attribute_type.allow_multiple', false)
+            ->json('attribute_type');
+
+        $this->assertDatabaseHas('attribute_types', [
+            'id' => $single['id'],
+            'allow_multiple' => false,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->putJson('/api/v1/attribute-types/catalog-multi-type', [
+                'name' => 'Catalog Multi Type',
+                'allow_multiple' => false,
+            ])
+            ->assertOk()
+            ->assertJsonPath('attribute_type.allow_multiple', false);
+
+        $this->assertDatabaseHas('attribute_types', [
+            'slug' => 'catalog-multi-type',
+            'allow_multiple' => false,
+        ]);
+
+        $this->actingAs($this->owner)
+            ->putJson('/api/v1/attribute-types/catalog-single-type', [
+                'name' => 'Catalog Single Type',
+                'allow_multiple' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('attribute_type.allow_multiple', true);
+
+        $this->assertDatabaseHas('attribute_types', [
+            'slug' => 'catalog-single-type',
+            'allow_multiple' => true,
+        ]);
+
+        $rows = collect(
+            $this->actingAs($this->owner)
+                ->getJson('/api/v1/attribute-types')
+                ->assertOk()
+                ->json('data')
+        )->keyBy('slug');
+
+        $this->assertFalse($rows['catalog-default-type']['allow_multiple']);
+        $this->assertFalse($rows['catalog-multi-type']['allow_multiple']);
+        $this->assertTrue($rows['catalog-single-type']['allow_multiple']);
+    }
+
     public function test_attribute_type_name_falls_back_to_the_raw_slug(): void
     {
         $attribute = Attribute::create([
@@ -2584,8 +2663,11 @@ class CatalogWriteApiTest extends TestCase
         $this->assertFileExists($catalogPath);
         $catalogMigration = require $catalogPath;
 
-        // The newer product unique index blocks dropping products.branch_id; respect migration order.
+        // The newer product unique indexes block dropping products.branch_id; respect migration order.
         $catalogMigration->down();
+
+        // The pricing v2 partial SKU index also references products.branch_id.
+        DB::statement('DROP INDEX IF EXISTS products_branch_id_sku_unique');
 
         // Recreate the pre-migration state: global products with no branch column.
         $migration->down();
@@ -2654,6 +2736,13 @@ class CatalogWriteApiTest extends TestCase
 
         $migration->up();
         $catalogMigration->up();
+
+        if (! Schema::hasIndex('products', 'products_branch_id_sku_unique')) {
+            DB::statement(
+                'CREATE UNIQUE INDEX products_branch_id_sku_unique ON products (branch_id, sku)'
+                .' WHERE sku IS NOT NULL AND deleted_at IS NULL'
+            );
+        }
 
         $copies = Product::query()->where('name', 'Backfill Product')->get();
 

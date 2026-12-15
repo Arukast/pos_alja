@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\BroadcastApiChange;
 use App\Modules\Audit\Http\Controllers\BackupController;
 use App\Modules\Audit\Http\Controllers\BackupSettingController;
 use App\Modules\Catalog\Http\Controllers\AttributeController;
 use App\Modules\Catalog\Http\Controllers\AttributeTypeController;
+use App\Modules\Catalog\Http\Controllers\BulkPriceUpdateController;
 use App\Modules\Catalog\Http\Controllers\CategoryController;
 use App\Modules\Catalog\Http\Controllers\MaterialController;
 use App\Modules\Catalog\Http\Controllers\ProductController;
@@ -75,6 +77,11 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::delete('/products/{product}', [ProductController::class, 'destroy']);
         Route::post('/products/{product}/restore', [ProductController::class, 'restore']);
         Route::post('/products/{product}/copy', [ProductController::class, 'copy']);
+        Route::post('/products/{product}/copy-multi', [ProductController::class, 'copyMulti'])
+            ->withoutMiddleware([BroadcastApiChange::class]);
+        Route::post('/products/{product}/simulate', [ProductController::class, 'simulate']);
+        Route::post('/catalog/bulk-price', [BulkPriceUpdateController::class, 'store'])
+            ->withoutMiddleware([BroadcastApiChange::class]);
         Route::get('/materials', [MaterialController::class, 'index']);
         Route::get('/product-quantity-discounts', [ProductQuantityDiscountController::class, 'index']);
         Route::get('/stock-ledgers', [StockLedgerController::class, 'index']);
@@ -102,6 +109,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/attributes', [AttributeController::class, 'store']);
         Route::put('/attributes/{attribute}', [AttributeController::class, 'update']);
         Route::post('/attributes/{attribute}/copy', [AttributeController::class, 'copy']);
+        Route::post('/attributes/{attribute}/copy-multi', [AttributeController::class, 'copyMulti'])
+            ->withoutMiddleware([BroadcastApiChange::class]);
 
         Route::post('/attribute-types', [AttributeTypeController::class, 'store']);
         Route::put('/attribute-types/{type}', [AttributeTypeController::class, 'update']);

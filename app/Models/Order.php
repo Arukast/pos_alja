@@ -16,6 +16,8 @@ class Order extends Model
         'invoice_id',
         'product_id',
         'material_id',
+        'variant_id',
+        'variant_name',
         'customer_type',
         'reseller_discount_percent',
         'quantity_discount_percent',
@@ -30,6 +32,8 @@ class Order extends Model
         'width',
         'length',
         'quantity',
+        'sides',
+        'page_count',
         'selected_attributes',
         'attribute_quantities',
         'unit_price',
@@ -44,6 +48,7 @@ class Order extends Model
         'requires_design',
         'design_mode',
         'design_fee',
+        'setup_fee',
         'design_status',
         'design_approved_at',
         'priority',
@@ -58,6 +63,9 @@ class Order extends Model
         'requires_design' => 'boolean',
         'design_mode' => 'string',
         'design_fee' => 'decimal:2',
+        'sides' => 'integer',
+        'page_count' => 'integer',
+        'setup_fee' => 'decimal:2',
         'design_status' => 'integer',
         'design_approved_at' => 'datetime',
         'priority' => 'integer',
@@ -85,6 +93,14 @@ class Order extends Model
     public function material(): BelongsTo
     {
         return $this->belongsTo(Material::class);
+    }
+
+    /**
+     * @return BelongsTo<ProductVariant, $this>
+     */
+    public function variant(): BelongsTo
+    {
+        return $this->belongsTo(ProductVariant::class, 'variant_id');
     }
 
     /**

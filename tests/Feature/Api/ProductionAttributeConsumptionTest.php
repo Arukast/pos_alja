@@ -715,6 +715,42 @@ class ProductionAttributeConsumptionTest extends TestCase
             ->value('used_stock'), 0.0001);
     }
 
+    public function test_per_sheet_attribute_usage_scales_by_quantity_and_sheets_per_unit(): void
+    {
+        $product = Product::query()->firstOrFail();
+        $product->update([
+            'supports_pages' => true,
+            'pages_per_sheet' => 1,
+            'default_pages' => 1,
+        ]);
+        $this->mainMaterial->stocks()
+            ->where('branch_id', $this->branch->id)
+            ->update(['current_stock' => 100]);
+        $this->attribute->update([
+            'pricing_unit' => 'per_sheet',
+            'material_usage_per_unit' => '1.0000',
+        ]);
+        $order = $this->order([
+            'quantity' => 3,
+            'sides' => 1,
+            'page_count' => 2,
+            'attribute_quantities' => [$this->attribute->id => 2],
+        ]);
+
+        $this->start($order)
+            ->assertOk()
+            ->assertJsonPath('order.status', 1);
+
+        // Main m2: area 3 x quantity 3 x sheets 2 = 18; attribute: usage 1 x count 2 x (quantity 3 x sheets 2) = 12.
+        $this->assertSame(82.0, $this->stock($this->mainMaterial));
+        $this->assertSame(8.0, $this->stock($this->attributeMaterial));
+        $this->assertEquals(12, (float) StockLedger::query()
+            ->where('material_id', $this->attributeMaterial->id)
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage')
+            ->value('used_stock'));
+    }
+
     private function assertNoStockMovement(): void
     {
         $this->assertSame(10.0, $this->stock($this->mainMaterial));

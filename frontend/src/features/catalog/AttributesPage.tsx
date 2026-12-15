@@ -1,13 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { api } from '../../api/queries';
-import type { Attribute, AttributeType, Material } from '../../api/types';
-import { CrudPage, type CrudField } from '../../components/admin/CrudPage';
+import { useAuth } from '../../auth/useAuth';
+import type {
+    Attribute,
+    AttributeCollectionResponse,
+    AttributeType,
+    Material,
+    Paginated,
+} from '../../api/types';
+import { CrudPage, type CrudField, type FormValues } from '../../components/admin/CrudPage';
 import { PageBanner } from '../../components/PageBanner';
 import type { ResourceColumn } from '../../components/ResourceTable';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { Card, CardBody } from '../../components/ui/Card';
+import { Checkbox } from '../../components/ui/Checkbox';
+import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { useBranches } from '../../hooks/useBranches';
@@ -19,10 +29,76 @@ import type { TableQueryParams } from '../../lib/sorting';
 import { unitLabel } from '../../lib/units';
 import { attributePayload } from './attributePayload';
 import {
+    BulkPriceUpdateModal,
+    invalidateBulkPriceQueries,
+} from './BulkPriceUpdateModal';
+import {
     PRICING_UNIT_OPTIONS,
     pricingUnitLabel,
 } from './ProductAttributeOverridesField';
 import { useDeactivationConfirm } from './useDeactivationConfirm';
+
+export interface AttributeListFilters {
+    search: string;
+    type: string;
+    status: string;
+    branchId: string;
+    isOwner: boolean;
+}
+
+export function attributeListQueryKey(
+    queryKeyPrefix: 'owner' | 'manager',
+    filters: AttributeListFilters
+): string[] {
+    const values = [
+        filters.search,
+        filters.type,
+        filters.status,
+        filters.isOwner ? filters.branchId : '',
+    ];
+
+    return values.some((value) => value !== '')
+        ? [queryKeyPrefix, 'attributes', ...values]
+        : [queryKeyPrefix, 'attributes'];
+}
+
+export function attributeListResetKey(filters: AttributeListFilters): string {
+    return [
+        filters.search,
+        filters.type,
+        filters.status,
+        filters.isOwner ? filters.branchId : '',
+    ].join(':');
+}
+
+export function attributeListQueryParams(filters: AttributeListFilters, query: TableQueryParams) {
+    return {
+        page: query.page,
+        per_page: 20,
+        ...(filters.search !== '' ? { search: filters.search } : {}),
+        ...(filters.type !== '' ? { type: filters.type } : {}),
+        ...(filters.status !== '' ? { is_active: filters.status } : {}),
+        ...(filters.isOwner && filters.branchId !== '' ? { branch_id: filters.branchId } : {}),
+        sort: query.sort,
+        direction: query.direction,
+    };
+}
+
+export function attributeCollectionPage(response: AttributeCollectionResponse): Paginated<Attribute> {
+    return response.meta ? (response as Paginated<Attribute>) : collectionAsPage(response.data);
+}
+
+export function attributeTypePayload(values: FormValues) {
+    return {
+        name: values.name,
+        sort_order:
+            values.sort_order === '' || values.sort_order === undefined
+                ? undefined
+                : Number(values.sort_order),
+        is_active: Boolean(values.is_active),
+        allow_multiple: Boolean(values.allow_multiple),
+    };
+}
 
 async function fetchAllMaterials(): Promise<Material[]> {
     const first = await api.materials({ page: 1 });
@@ -144,6 +220,15 @@ export const attributeTypeColumns: Array<ResourceColumn<AttributeType>> = [
     },
     { header: 'Slug', sortKey: 'slug', className: 'hidden sm:table-cell', cell: (type) => type.slug },
     {
+        header: 'Boleh pilih banyak',
+        className: 'hidden sm:table-cell',
+        cell: (type) => (
+            <Badge tone={type.allow_multiple ? 'info' : 'neutral'}>
+                {type.allow_multiple ? 'Ya' : 'Tidak'}
+            </Badge>
+        ),
+    },
+    {
         header: 'Urutan',
         sortKey: 'sort_order',
         className: 'text-right tabular-nums whitespace-nowrap',
@@ -158,6 +243,24 @@ export const attributeTypeColumns: Array<ResourceColumn<AttributeType>> = [
             </Badge>
         ),
     },
+];
+
+export const attributeTypeFields: Array<CrudField<AttributeType>> = [
+    {
+        key: 'name',
+        label: 'Nama',
+        required: true,
+        hint: 'Slug tetap dan tidak berubah saat nama diubah.',
+    },
+    { key: 'sort_order', label: 'Urutan', type: 'number', defaultValue: '' },
+    {
+        key: 'allow_multiple',
+        label: 'Boleh pilih banyak',
+        type: 'checkbox',
+        defaultValue: false,
+        getValue: (type) => Boolean(type.allow_multiple),
+    },
+    { key: 'is_active', label: 'Aktif', type: 'checkbox', defaultValue: true },
 ];
 
 export function fetchAttributeTypes({ page, sort, direction }: TableQueryParams) {
@@ -179,23 +282,47 @@ export function CopyAttributeModal({
 }) {
     const branches = useBranches();
     const queryClient = useQueryClient();
-    const [branchId, setBranchId] = useState('');
+    const [selectedBranchIds, setSelectedBranchIds] = useState<string[]>([]);
     const copy = useMutation({
-        mutationFn: (targetBranchId: string) =>
-            api.copyAttribute(attribute.id, { branch_id: targetBranchId }),
+        mutationFn: (payload: { branch_ids: string[] }) =>
+            api.copyAttributeMulti(attribute.id, payload),
         onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: ['attributes'] });
-            void queryClient.invalidateQueries({ queryKey: ['attribute-types', 'product-options'] });
-            void queryClient.invalidateQueries({ queryKey: ['quote-options'] });
-            void queryClient.invalidateQueries({ queryKey: [queryKeyPrefix, 'attributes'] });
+            const otherQueryKeyPrefix = queryKeyPrefix === 'owner' ? 'manager' : 'owner';
+            const invalidationKeys: Array<readonly unknown[]> = [
+                ['attributes'],
+                [queryKeyPrefix, 'attributes'],
+                [otherQueryKeyPrefix, 'attributes'],
+                ['attributes', 'product-options'],
+                ['attribute-types'],
+                ['attribute-types', 'product-options'],
+                ['products'],
+                ['quote-options'],
+            ];
+
+            for (const queryKey of invalidationKeys) {
+                void queryClient.invalidateQueries({ queryKey });
+            }
+
             onNotice({ message: 'Atribut disalin.', tone: 'success' });
             onClose();
         },
         onError: (error) => onNotice({ message: errorMessage(error), tone: 'error' }),
     });
     const branchOptions = (branches.data?.data ?? [])
-        .filter((branch) => branch.id !== attribute.branch_id)
-        .map((branch) => ({ value: branch.id, label: branch.name }));
+        .filter((branch) => branch.is_active !== false && branch.id !== attribute.branch_id)
+        .map((branch) => ({ id: branch.id, name: branch.name }));
+    const selectedPayloadBranchIds = branchOptions
+        .map((branch) => branch.id)
+        .filter((branchId) => selectedBranchIds.includes(branchId));
+    const toggleBranch = (branchId: string, checked: boolean) => {
+        setSelectedBranchIds((current) =>
+            checked
+                ? current.includes(branchId)
+                    ? current
+                    : [...current, branchId]
+                : current.filter((id) => id !== branchId)
+        );
+    };
 
     return (
         <Modal
@@ -206,7 +333,7 @@ export function CopyAttributeModal({
                 }
             }}
             title={`Salin ${attribute.name}`}
-            description="Pilih cabang tujuan atribut."
+            description="Pilih satu atau beberapa cabang tujuan atribut."
             footer={
                 <>
                     <Button variant="secondary" disabled={copy.isPending} onClick={onClose}>
@@ -214,8 +341,10 @@ export function CopyAttributeModal({
                     </Button>
                     <Button
                         loading={copy.isPending}
-                        disabled={!branchId}
-                        onClick={() => copy.mutate(branchId)}
+                        disabled={selectedPayloadBranchIds.length === 0}
+                        onClick={() =>
+                            copy.mutate({ branch_ids: selectedPayloadBranchIds })
+                        }
                     >
                         Salin atribut
                     </Button>
@@ -223,18 +352,29 @@ export function CopyAttributeModal({
             }
         >
             <div className="space-y-4">
-                <Select
-                    label="Cabang"
-                    value={branchId}
-                    onChange={(event) => setBranchId(event.target.value)}
-                >
-                    <option value="">Pilih cabang</option>
-                    {branchOptions.map((option) => (
-                        <option key={option.value} value={option.value}>
-                            {option.label}
-                        </option>
-                    ))}
-                </Select>
+                <fieldset className="space-y-2">
+                    <legend className="text-light-muted block text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                        Cabang tujuan
+                    </legend>
+                    {branchOptions.length === 0 ? (
+                        <p className="text-light-muted text-sm dark:text-gray-400">
+                            Tidak ada cabang aktif lain.
+                        </p>
+                    ) : (
+                        <div className="grid gap-1 sm:grid-cols-2">
+                            {branchOptions.map((branch) => (
+                                <Checkbox
+                                    key={branch.id}
+                                    label={branch.name}
+                                    checked={selectedPayloadBranchIds.includes(branch.id)}
+                                    onChange={(event) =>
+                                        toggleBranch(branch.id, event.target.checked)
+                                    }
+                                />
+                            ))}
+                        </div>
+                    )}
+                </fieldset>
             </div>
         </Modal>
     );
@@ -247,14 +387,29 @@ export function AttributesPage({
     eyebrow: string;
     queryKeyPrefix: 'owner' | 'manager';
 }) {
+    const { user } = useAuth();
     const isManager = queryKeyPrefix === 'manager';
+    const isOwner = !isManager;
     const queryClient = useQueryClient();
     const [tab, setTab] = useState<'attributes' | 'types'>('attributes');
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(null);
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [bulkOpen, setBulkOpen] = useState(false);
     const [copyTarget, setCopyTarget] = useState<Attribute | null>(null);
+    const [searchInput, setSearchInput] = useState('');
+    const [search, setSearch] = useState('');
+    const [typeFilter, setTypeFilter] = useState('');
+    const [status, setStatus] = useState('');
+    const [branchId, setBranchId] = useState('');
     const { guard, dialog } = useDeactivationConfirm(tab === 'types' ? 'jenis atribut' : 'atribut');
 
-    const branches = useBranches(!isManager);
+    useEffect(() => {
+        const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
+
+        return () => window.clearTimeout(timer);
+    }, [searchInput]);
+
+    const branches = useBranches(isOwner);
 
     const attributeTypes = useQuery({
         queryKey: ['attribute-types'],
@@ -274,10 +429,21 @@ export function AttributesPage({
                 label: type.is_active ? type.name : `${type.name} (nonaktif)`,
             }));
 
+    const typeFilterOptions = (attributeTypes.data?.data ?? []).map((type) => ({
+        value: type.slug,
+        label: type.is_active ? type.name : `${type.name} (nonaktif)`,
+    }));
     const branchOptions = (branches.data?.data ?? []).map((branch) => ({
         value: branch.id,
-        label: branch.name,
+        label: branch.is_active ? branch.name : `${branch.name} (nonaktif)`,
     }));
+    const filters: AttributeListFilters = {
+        search,
+        type: typeFilter,
+        status,
+        branchId,
+        isOwner,
+    };
 
     const branchField: CrudField<Attribute> = {
         key: 'branch_id',
@@ -390,17 +556,6 @@ export function AttributesPage({
         },
     ];
 
-    const typeFields: Array<CrudField<AttributeType>> = [
-        {
-            key: 'name',
-            label: 'Nama',
-            required: true,
-            hint: 'Slug tetap dan tidak berubah saat nama diubah.',
-        },
-        { key: 'sort_order', label: 'Urutan', type: 'number', defaultValue: '' },
-        { key: 'is_active', label: 'Aktif', type: 'checkbox', defaultValue: true },
-    ];
-
     const invalidateAttributeData = async () => {
         await Promise.all([
             queryClient.invalidateQueries({ queryKey: ['attributes'] }),
@@ -443,6 +598,28 @@ export function AttributesPage({
         </div>
     );
 
+    const attributeToolbar = (
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            {tabs}
+            <div className="flex flex-wrap items-center gap-2">
+                <span className="text-light-muted text-xs dark:text-gray-400">
+                    {selectedIds.length} dipilih
+                </span>
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={selectedIds.length === 0}
+                    onClick={() => {
+                        setNotice(null);
+                        setBulkOpen(true);
+                    }}
+                >
+                    Ubah Harga Massal
+                </Button>
+            </div>
+        </div>
+    );
+
     return (
         <div className="space-y-6">
             <PageBanner
@@ -455,11 +632,73 @@ export function AttributesPage({
                 <CrudPage<Attribute>
                     eyebrow={eyebrow}
                     hideBanner
-                    toolbar={tabs}
+                    toolbar={attributeToolbar}
                     title="Daftar atribut"
-                    queryKey={[queryKeyPrefix, 'attributes']}
-                    queryFn={({ page, sort, direction }: TableQueryParams) =>
-                        api.attributes({ page, sort, direction }).then((response) => collectionAsPage(response.data))
+                    pageResetKey={attributeListResetKey(filters)}
+                    selectable
+                    selectedIds={selectedIds}
+                    onSelectionChange={setSelectedIds}
+                    queryKey={attributeListQueryKey(queryKeyPrefix, filters)}
+                    queryFn={(query: TableQueryParams) =>
+                        api.attributes(attributeListQueryParams(filters, query)).then(attributeCollectionPage)
+                    }
+                    summary={
+                        <Card>
+                            <CardBody>
+                                <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                                    <div className="w-full sm:max-w-xs">
+                                        <Input
+                                            label="Cari atribut"
+                                            type="search"
+                                            placeholder="Nama atribut"
+                                            value={searchInput}
+                                            onChange={(event) => setSearchInput(event.target.value)}
+                                        />
+                                    </div>
+                                    <div className="w-full sm:w-48">
+                                        <Select
+                                            label="Tipe"
+                                            value={typeFilter}
+                                            onChange={(event) => setTypeFilter(event.target.value)}
+                                        >
+                                            <option value="">Semua tipe</option>
+                                            {typeFilterOptions.map((option) => (
+                                                <option key={option.value} value={option.value}>
+                                                    {option.label}
+                                                </option>
+                                            ))}
+                                        </Select>
+                                    </div>
+                                    <div className="w-full sm:w-44">
+                                        <Select
+                                            label="Status"
+                                            value={status}
+                                            onChange={(event) => setStatus(event.target.value)}
+                                        >
+                                            <option value="">Semua status</option>
+                                            <option value="1">Aktif</option>
+                                            <option value="0">Nonaktif</option>
+                                        </Select>
+                                    </div>
+                                    {isOwner ? (
+                                        <div className="w-full sm:w-52">
+                                            <Select
+                                                label="Cabang"
+                                                value={branchId}
+                                                onChange={(event) => setBranchId(event.target.value)}
+                                            >
+                                                <option value="">Semua cabang</option>
+                                                {branchOptions.map((option) => (
+                                                    <option key={option.value} value={option.value}>
+                                                        {option.label}
+                                                    </option>
+                                                ))}
+                                            </Select>
+                                        </div>
+                                    ) : null}
+                                </div>
+                            </CardBody>
+                        </Card>
                     }
                     columns={attributeColumns(materials.data ?? [], true, !isManager)}
                     fields={attributeFields}
@@ -482,14 +721,40 @@ export function AttributesPage({
                         )
                     }
                     footer={
-                        !isManager && copyTarget ? (
-                            <CopyAttributeModal
-                                attribute={copyTarget}
-                                queryKeyPrefix={queryKeyPrefix}
-                                onClose={() => setCopyTarget(null)}
-                                onNotice={setNotice}
-                            />
-                        ) : null
+                        <>
+                            {!isManager && copyTarget ? (
+                                <CopyAttributeModal
+                                    attribute={copyTarget}
+                                    queryKeyPrefix={queryKeyPrefix}
+                                    onClose={() => setCopyTarget(null)}
+                                    onNotice={setNotice}
+                                />
+                            ) : null}
+                            {bulkOpen ? (
+                                <BulkPriceUpdateModal
+                                    targetType="attributes"
+                                    ids={selectedIds}
+                                    isOwner={isOwner}
+                                    defaultBranchId={
+                                        isOwner ? (branchId || undefined) : user?.branch?.id
+                                    }
+                                    onClose={() => setBulkOpen(false)}
+                                    onDone={() => {
+                                        void invalidateBulkPriceQueries(
+                                            queryClient,
+                                            'attributes',
+                                            queryKeyPrefix
+                                        );
+                                        setSelectedIds([]);
+                                        setBulkOpen(false);
+                                        setNotice({
+                                            message: 'Harga massal berhasil diperbarui.',
+                                            tone: 'success',
+                                        });
+                                    }}
+                                />
+                            ) : null}
+                        </>
                     }
                     create={async (values) => {
                         const result = await api.admin.createAttribute({
@@ -506,7 +771,6 @@ export function AttributesPage({
                     }}
                     guardSave={(values, row, save) => guard(row?.is_active === true, values, save)}
                     createLabel="Tambah atribut"
-                    paginated={false}
                 />
             ) : (
                 <CrudPage<AttributeType>
@@ -517,18 +781,15 @@ export function AttributesPage({
                     queryKey={['attribute-types']}
                     queryFn={fetchAttributeTypes}
                     columns={attributeTypeColumns}
-                    fields={isManager ? [] : typeFields}
+                    fields={isManager ? [] : attributeTypeFields}
                     rowLabel={(type) => type.name}
                     create={
                         isManager
                             ? undefined
                             : async (values) => {
-                                  const result = await api.admin.createAttributeType({
-                                      name: values.name,
-                                      sort_order:
-                                          values.sort_order === '' ? undefined : Number(values.sort_order),
-                                      is_active: Boolean(values.is_active),
-                                  });
+                                  const result = await api.admin.createAttributeType(
+                                      attributeTypePayload(values)
+                                  );
                                   await invalidateAttributeData();
                                   return result;
                               }
@@ -537,12 +798,10 @@ export function AttributesPage({
                         isManager
                             ? undefined
                             : async (id, values) => {
-                                  const result = await api.admin.updateAttributeType(await resolveTypeSlug(id), {
-                                      name: values.name,
-                                      sort_order:
-                                          values.sort_order === '' ? undefined : Number(values.sort_order),
-                                      is_active: Boolean(values.is_active),
-                                  });
+                                  const result = await api.admin.updateAttributeType(
+                                      await resolveTypeSlug(id),
+                                      attributeTypePayload(values)
+                                  );
                                   await invalidateAttributeData();
                                   return result;
                               }

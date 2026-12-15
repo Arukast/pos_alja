@@ -28,7 +28,46 @@ final class CatalogNameConflict
         ]);
     }
 
+    /**
+     * Turn a duplicate (branch_id, sku) partial unique index violation into a validation error.
+     * Unrelated database failures are rethrown untouched.
+     */
+    public static function rethrowSku(Throwable $exception): never
+    {
+        if (! self::isSkuConflict($exception)) {
+            throw $exception;
+        }
+
+        throw ValidationException::withMessages([
+            'sku' => ['SKU sudah digunakan di cabang ini.'],
+        ]);
+    }
+
     private static function isNameConflict(Throwable $exception): bool
+    {
+        return self::matchesConflict($exception, [
+            'UNIQUE constraint failed: attributes.branch_id, attributes.name',
+            'UNIQUE constraint failed: products.branch_id, products.name',
+            'UNIQUE constraint failed: product_categories.name',
+            'attributes_branch_id_name_unique',
+            'products_branch_id_name_unique',
+            'product_categories_name_unique',
+        ]);
+    }
+
+    private static function isSkuConflict(Throwable $exception): bool
+    {
+        return self::matchesConflict($exception, [
+            'UNIQUE constraint failed: products.branch_id, products.sku',
+            'UNIQUE constraint failed: products.sku',
+            'products_branch_id_sku_unique',
+        ]);
+    }
+
+    /**
+     * @param  list<string>  $needles
+     */
+    private static function matchesConflict(Throwable $exception, array $needles): bool
     {
         for ($current = $exception; $current instanceof Throwable; $current = $current->getPrevious()) {
             if (! $current instanceof PDOException) {
@@ -43,14 +82,7 @@ final class CatalogNameConflict
 
             $message = $current->getMessage().' '.$exception->getMessage();
 
-            foreach ([
-                'UNIQUE constraint failed: attributes.branch_id, attributes.name',
-                'UNIQUE constraint failed: products.branch_id, products.name',
-                'UNIQUE constraint failed: product_categories.name',
-                'attributes_branch_id_name_unique',
-                'products_branch_id_name_unique',
-                'product_categories_name_unique',
-            ] as $needle) {
+            foreach ($needles as $needle) {
                 if (str_contains($message, $needle)) {
                     return true;
                 }

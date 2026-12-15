@@ -34,6 +34,18 @@ type SelectProps = {
     onChange?: (event: { target: { value: string } }) => void;
     [key: string]: unknown;
 };
+type InputProps = {
+    label?: string;
+    value?: unknown;
+    onChange?: (event: { target: { value: string } }) => void;
+    [key: string]: unknown;
+};
+type CheckboxProps = {
+    label?: string;
+    checked?: boolean;
+    onChange?: (event: { target: { checked: boolean } }) => void;
+    [key: string]: unknown;
+};
 type CustomerModalProps = {
     open: boolean;
     onClose: () => void;
@@ -44,6 +56,8 @@ type MutationConfig = { mutationFn: () => Promise<unknown> };
 
 const buttonProps: ButtonProps[] = [];
 const selectProps: SelectProps[] = [];
+const inputProps: InputProps[] = [];
+const checkboxProps: CheckboxProps[] = [];
 const customerModalProps: CustomerModalProps[] = [];
 const mutations: MutationConfig[] = [];
 
@@ -82,6 +96,32 @@ vi.mock('../../components/ui/Select', async (importOriginal) => {
             selectProps.push(props);
 
             return (actual.Select as unknown as (props: SelectProps) => ReactNode)(props);
+        },
+    };
+});
+
+vi.mock('../../components/ui/Input', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../components/ui/Input')>();
+
+    return {
+        ...actual,
+        Input: (props: InputProps) => {
+            inputProps.push(props);
+
+            return (actual.Input as unknown as (props: InputProps) => ReactNode)(props);
+        },
+    };
+});
+
+vi.mock('../../components/ui/Checkbox', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../components/ui/Checkbox')>();
+
+    return {
+        ...actual,
+        Checkbox: (props: CheckboxProps) => {
+            checkboxProps.push(props);
+
+            return (actual.Checkbox as unknown as (props: CheckboxProps) => ReactNode)(props);
         },
     };
 });
@@ -248,6 +288,9 @@ const cartLine: CartLine = {
     quote,
     product_id: 'p-1',
     material_id: '',
+    variant_id: null,
+    sides: 1,
+    page_count: 1,
     product_name: 'Kartu Nama',
     material_name: 'Kertas',
     attribute_labels: ['Laminasi'],
@@ -287,12 +330,22 @@ function quoteRequestFor(item: DraftItemState, quoteOptions: QuoteOptions) {
     }
 
     const isArea = selected.selling_unit === 'm2';
+    const isMeterLari = selected.selling_unit === 'meter_lari';
+    const flags = {
+        requiresMaterial,
+        needsWidth: isArea,
+        needsLength: isArea || isMeterLari,
+        sellingUnit: selected.selling_unit,
+        requiresVariant: (selected.variants ?? []).some((variant) => variant.is_active !== false),
+        supportsDoubleSided: selected.supports_double_sided === true,
+        supportsPages: selected.supports_pages === true,
+    };
 
-    return quoteRequestBody(
-        item,
-        { requiresMaterial, needsWidth: isArea, needsLength: isArea },
-        'Reguler'
-    );
+    if (draftValidationError(item, flags) !== null) {
+        return null;
+    }
+
+    return quoteRequestBody(item, flags, 'Reguler');
 }
 
 function renderNewOrderPage(
@@ -304,6 +357,8 @@ function renderNewOrderPage(
     stateCall = 0;
     buttonProps.length = 0;
     selectProps.length = 0;
+    inputProps.length = 0;
+    checkboxProps.length = 0;
     customerModalProps.length = 0;
     mutations.length = 0;
     stateWrites.length = 0;
@@ -357,6 +412,24 @@ function changeSelect(label: string, value: string): void {
     onChange!({ target: { value } });
 }
 
+function changeInput(label: string, value: string): void {
+    const input = inputProps.find((props) => props.label === label);
+
+    const onChange = input?.onChange as ((event: { target: { value: string } }) => void) | undefined;
+
+    expect(onChange).toBeTypeOf('function');
+    onChange!({ target: { value } });
+}
+
+function toggleCheckbox(label: string, checked: boolean): void {
+    const checkbox = checkboxProps.find((props) => props.label === label);
+
+    const onChange = checkbox?.onChange as ((event: { target: { checked: boolean } }) => void) | undefined;
+
+    expect(onChange).toBeTypeOf('function');
+    onChange!({ target: { checked } });
+}
+
 function reRenderWithWrites(
     base: Record<number, unknown> = {},
     quoteOptions: QuoteOptions = optionsWithCategories
@@ -405,6 +478,9 @@ describe('DesignerNewOrderPage attribute counts', () => {
             {
                 product_id: 'p-1',
                 material_id: 'm-1',
+                variant_id: null,
+                sides: 1,
+                page_count: 1,
                 selected_attributes: ['attr-1'],
                 attribute_quantities: { 'attr-1': normalizeAttributeCount('4') },
                 quantity: 2,
@@ -435,6 +511,9 @@ describe('DesignerNewOrderPage attribute counts', () => {
             },
             product_id: 'p-1',
             material_id: 'm-1',
+            variant_id: null,
+            sides: 1,
+            page_count: 1,
             product_name: 'Produk',
             material_name: 'Bahan',
             attribute_labels: ['Laminasi'],
@@ -1078,5 +1157,377 @@ describe('DesignerNewOrderPage design mode and fee', () => {
 
         expect(html).toContain('Jasa desain · Rp 5.000');
         expect(html).toContain('Rp 25.000');
+    });
+});
+
+const meterLariProduct: Product = {
+    ...product('p-meter', 'DTF 60cm', 'cat-1'),
+    selling_unit: 'meter_lari',
+    fixed_roll_width: '0.6000',
+    requires_material: false,
+};
+
+const optionsWithMeterLari: QuoteOptions = {
+    ...options,
+    products: [meterLariProduct],
+};
+
+const configurableProduct: Product = {
+    ...product('p-config', 'Buku', 'cat-1'),
+    requires_material: false,
+    uses_attributes: false,
+    supports_double_sided: true,
+    supports_pages: true,
+    default_pages: 40,
+    variants: [
+        { id: 'v-1', name: 'Merah', sku: null, price_delta: '0.00', is_active: true },
+        { id: 'v-2', name: 'Biru', sku: null, price_delta: '0.00', is_active: true },
+    ],
+};
+
+const optionsWithConfigurableProduct: QuoteOptions = {
+    ...options,
+    products: [configurableProduct],
+};
+
+const glossyAttribute: Attribute = {
+    ...countedAttribute,
+    id: 'attr-1',
+    name: 'Glossy',
+    type: 'finishing',
+    type_name: 'Finishing',
+    branch_id: 'branch-1',
+    material_id: 'm-laminate',
+    pricing_unit: 'per_pcs',
+};
+
+const matteAttribute: Attribute = {
+    ...glossyAttribute,
+    id: 'attr-3',
+    name: 'Matte',
+    material_id: null,
+};
+
+const multiAttributeProduct: Product = {
+    ...product('p-multi', 'Spanduk', 'cat-1'),
+    requires_material: false,
+    uses_attributes: true,
+    attribute_type_ids: ['type-finishing'],
+    attribute_types: [{
+        id: 'type-finishing',
+        name: 'Finishing',
+        slug: 'finishing',
+        allow_multiple: true,
+        is_required: false,
+    }],
+    attribute_ids: ['attr-1', 'attr-3'],
+};
+
+const optionsWithMultiAttribute: QuoteOptions = {
+    ...options,
+    products: [multiAttributeProduct],
+    attributes: [glossyAttribute, matteAttribute],
+    attribute_types: [{ ...attributeTypes[0], allow_multiple: true }],
+};
+
+const requiredAttributeProduct: Product = {
+    ...multiAttributeProduct,
+    id: 'p-required',
+    name: 'Kartu Wajib',
+    attribute_types: [{
+        id: 'type-finishing',
+        name: 'Finishing',
+        slug: 'finishing',
+        allow_multiple: false,
+        is_required: true,
+    }],
+};
+
+const optionsWithRequiredAttribute: QuoteOptions = {
+    ...options,
+    products: [requiredAttributeProduct],
+    attributes: [glossyAttribute, matteAttribute],
+    attribute_types: [attributeTypes[0]],
+};
+
+describe('DesignerNewOrderPage pricing v2 adaptation', () => {
+    it('shows only Panjang and a read-only roll width hint for meter_lari products', () => {
+        const html = renderNewOrderPage(
+            { [ITEM]: { ...emptyItem, product_id: 'p-meter', width: 5, length: 2 } },
+            optionsWithMeterLari
+        );
+
+        expect(html).toContain('Panjang (m)');
+        expect(html).not.toContain('Lebar (m)');
+        expect(html).toContain('Lebar roll');
+        expect(html).toContain('0.6 m');
+        expect(inputProps.find((props) => props.label === 'Lebar roll')?.readOnly).toBe(true);
+    });
+
+    it('resets variant, sides, and pages on product change and renders the controls', () => {
+        renderNewOrderPage({}, optionsWithConfigurableProduct);
+        captureStateWrites = true;
+        changeSelect('Produk', 'p-config');
+        captureStateWrites = false;
+
+        expect(stateWrites.find(([index]) => index === ITEM)?.[1]).toMatchObject({
+            product_id: 'p-config',
+            variant_id: null,
+            sides: 1,
+            page_count: 40,
+        });
+
+        renderNewOrderPage(
+            {
+                [ITEM]: {
+                    ...emptyItem,
+                    product_id: 'p-config',
+                    variant_id: 'v-1',
+                    sides: 1,
+                    page_count: 40,
+                },
+            },
+            optionsWithConfigurableProduct
+        );
+
+        expect(selectProps.find((props) => props.label === 'Varian')).toBeDefined();
+        expect(selectProps.find((props) => props.label === 'Sisi')).toBeDefined();
+        expect(selectProps.find((props) => props.label === 'Sisi')?.value).toBe(1);
+        expect(inputProps.find((props) => props.label === 'Jumlah Halaman')?.value).toBe(40);
+        expect(renderNewOrderPage(
+            {
+                [ITEM]: {
+                    ...emptyItem,
+                    product_id: 'p-config',
+                    variant_id: 'v-1',
+                    sides: 1,
+                    page_count: 40,
+                },
+            },
+            optionsWithConfigurableProduct
+        )).toContain('1 Sisi');
+
+        captureStateWrites = true;
+        changeSelect('Sisi', '2');
+        changeSelect('Varian', 'v-2');
+        changeInput('Jumlah Halaman', '20');
+        captureStateWrites = false;
+
+        expect(stateWrites.some(
+            ([index, value]) => index === ITEM && (value as Record<string, unknown>).sides === 2
+        )).toBe(true);
+        expect(stateWrites.some(
+            ([index, value]) => index === ITEM && (value as Record<string, unknown>).variant_id === 'v-2'
+        )).toBe(true);
+        expect(stateWrites.some(
+            ([index, value]) => index === ITEM && (value as Record<string, unknown>).page_count === 20
+        )).toBe(true);
+    });
+
+    it('renders a required Varian placeholder and blocks quoting until a variant is chosen', () => {
+        const html = renderNewOrderPage(
+            { [ITEM]: { ...emptyItem, product_id: 'p-config', variant_id: null } },
+            optionsWithConfigurableProduct
+        );
+
+        expect(html).toContain('<option value="" selected="">Pilih varian</option>');
+        expect(html).toMatch(/<option value="v-1">Merah<\/option>/);
+        expect(buttonProps.find((props) => props.children === 'Tambah ke keranjang')?.disabled).toBe(true);
+
+        captureStateWrites = true;
+        clickButton('Hitung penawaran');
+        captureStateWrites = false;
+
+        expect(stateWrites).toContainEqual([ITEM_ERROR, 'Pilih varian terlebih dahulu.']);
+
+        const withVariant = renderNewOrderPage(
+            {
+                [ITEM]: {
+                    ...emptyItem,
+                    product_id: 'p-config',
+                    variant_id: 'v-1',
+                    sides: 2,
+                    page_count: 12,
+                },
+            },
+            optionsWithConfigurableProduct,
+            quote
+        );
+
+        expect(withVariant).toMatch(/<option value="v-1" selected="">Merah<\/option>/);
+        expect(withVariant).toMatch(/<option value="2" selected="">2 Sisi<\/option>/);
+        expect(withVariant).toMatch(/value="12"/);
+        expect(withVariant).toContain('Rp 20.000');
+        expect(buttonProps.find((props) => props.children === 'Tambah ke keranjang')?.disabled).toBe(false);
+    });
+
+    it('renders allow_multiple attribute types as checkboxes with quantity inputs', () => {
+        renderNewOrderPage(
+            {
+                [ITEM]: {
+                    ...emptyItem,
+                    product_id: 'p-multi',
+                    selected_attributes: ['attr-1'],
+                },
+            },
+            optionsWithMultiAttribute
+        );
+
+        expect(selectProps.find((props) => props.label === 'Finishing')).toBeUndefined();
+        expect(checkboxProps.map((props) => props.label)).toEqual(
+            expect.arrayContaining(['Glossy', 'Matte'])
+        );
+        expect(inputProps.find((props) => props.label === 'Jumlah Glossy')?.value).toBe(1);
+        expect(inputProps.find((props) => props.label === 'Jumlah Matte')).toBeUndefined();
+
+        renderNewOrderPage(
+            {
+                [ITEM]: {
+                    ...emptyItem,
+                    product_id: 'p-multi',
+                    selected_attributes: [],
+                },
+            },
+            optionsWithMultiAttribute
+        );
+        captureStateWrites = true;
+        toggleCheckbox('Glossy', true);
+        captureStateWrites = false;
+
+        expect(stateWrites.find(([index]) => index === ITEM)?.[1]).toMatchObject({
+            selected_attributes: ['attr-1'],
+            attribute_quantities: { 'attr-1': 1 },
+        });
+
+        renderNewOrderPage(
+            {
+                [ITEM]: {
+                    ...emptyItem,
+                    product_id: 'p-multi',
+                    selected_attributes: ['attr-1'],
+                    attribute_quantities: { 'attr-1': 4 },
+                },
+            },
+            optionsWithMultiAttribute
+        );
+        captureStateWrites = true;
+        toggleCheckbox('Glossy', false);
+        captureStateWrites = false;
+
+        expect(stateWrites.find(([index]) => index === ITEM)?.[1]).toMatchObject({
+            selected_attributes: [],
+            attribute_quantities: {},
+        });
+    });
+
+    it('marks required attribute types with (Wajib) and blocks quoting until selected', () => {
+        const html = renderNewOrderPage(
+            { [ITEM]: { ...emptyItem, product_id: 'p-required' } },
+            optionsWithRequiredAttribute
+        );
+
+        expect(html).toContain('Finishing (Wajib)');
+
+        captureStateWrites = true;
+        clickButton('Hitung penawaran');
+        captureStateWrites = false;
+
+        expect(stateWrites).toContainEqual([
+            ITEM_ERROR,
+            'Tipe atribut Finishing wajib dipilih untuk produk ini.',
+        ]);
+
+        renderNewOrderPage(
+            {
+                [ITEM]: {
+                    ...emptyItem,
+                    product_id: 'p-required',
+                    selected_attributes: ['attr-1'],
+                },
+            },
+            optionsWithRequiredAttribute
+        );
+        captureStateWrites = true;
+        clickButton('Hitung penawaran');
+        captureStateWrites = false;
+
+        expect(stateWrites.some(
+            ([index, value]) => index === ITEM_ERROR
+                && value === 'Tipe atribut Finishing wajib dipilih untuk produk ini.'
+        )).toBe(false);
+    });
+
+    it('shows Biaya setup and the minimum charge badge in the live preview only when applied', () => {
+        const setupQuote: Quote = {
+            ...quote,
+            subtotal: '35000.00',
+            setup_fee: '15000.00',
+            min_charge_applied: true,
+        };
+        const html = renderNewOrderPage(
+            { [ITEM]: { ...emptyItem, product_id: 'p-1', quantity: 2 } },
+            optionsWithCategories,
+            setupQuote
+        );
+
+        expect(html).toContain('Biaya setup');
+        expect(html).toContain('Rp 15.000');
+        expect(html).toContain('Min. tagihan diterapkan');
+
+        const plain = renderNewOrderPage(
+            { [ITEM]: { ...emptyItem, product_id: 'p-1', quantity: 2 } },
+            optionsWithCategories,
+            quote
+        );
+
+        expect(plain).not.toContain('Biaya setup');
+        expect(plain).not.toContain('Min. tagihan diterapkan');
+    });
+
+    it('adds new fields to cart lines and invoice submission', async () => {
+        const draft: DraftItemState = {
+            ...emptyItem,
+            product_id: 'p-config',
+            variant_id: 'v-1',
+            sides: 2,
+            page_count: 12,
+        };
+
+        renderNewOrderPage({ [ITEM]: draft }, optionsWithConfigurableProduct, quote);
+        captureStateWrites = true;
+        clickButton('Tambah ke keranjang');
+        captureStateWrites = false;
+
+        const cartWrite = stateWrites.find(([index]) => index === CART)?.[1] as CartLine[] | undefined;
+
+        expect(cartWrite?.[0]).toMatchObject({
+            variant_id: 'v-1',
+            sides: 2,
+            page_count: 12,
+        });
+
+        const createInvoice = vi
+            .spyOn(api, 'createInvoice')
+            .mockResolvedValue({ invoice: { invoice_number: 'INV-1' } } as never);
+        const line: CartLine = {
+            ...cartLine,
+            variant_id: 'v-1',
+            sides: 2,
+            page_count: 12,
+        };
+
+        renderNewOrderPage(
+            { [CUSTOMER]: createdCustomer, [CART]: [line] },
+            optionsWithConfigurableProduct
+        );
+        await mutations.at(-1)?.mutationFn();
+
+        const payload = createInvoice.mock.calls[0][0] as { items: Array<Record<string, unknown>> };
+
+        expect(payload.items[0]).toMatchObject({
+            variant_id: 'v-1',
+            sides: 2,
+            page_count: 12,
+        });
     });
 });

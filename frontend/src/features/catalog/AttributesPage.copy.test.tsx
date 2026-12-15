@@ -6,8 +6,8 @@ import { api } from '../../api/queries';
 import type { Attribute, AttributeType, Material } from '../../api/types';
 
 type CopyMutation = {
-    mutationFn: (branchId: string) => Promise<unknown>;
-    onSuccess: () => void;
+    mutationFn: (payload: { branch_ids: string[] }) => Promise<unknown>;
+    onSuccess: (result: unknown) => void;
     onError: (error: unknown) => void;
 };
 
@@ -22,6 +22,7 @@ const branchOne = {
     settings: null,
 };
 const branchTwo = { ...branchOne, id: 'b2', name: 'Cabang Dua' };
+const inactiveBranch = { ...branchOne, id: 'b3', name: 'Cabang Tiga', is_active: false };
 
 const { responses, captured, invalidateQueries } = vi.hoisted(() => ({
     responses: new Map<string, unknown>(),
@@ -108,7 +109,9 @@ beforeEach(() => {
     invalidateQueries.mockClear();
     responses.set(JSON.stringify(['materials', 'all-options']), [material]);
     responses.set(JSON.stringify(['attribute-types']), { data: [attributeType] });
-    responses.set(JSON.stringify(['branches', 'selector']), { data: [branchOne, branchTwo] });
+    responses.set(JSON.stringify(['branches', 'selector']), {
+        data: [branchOne, branchTwo, inactiveBranch],
+    });
 });
 
 afterEach(() => {
@@ -125,7 +128,7 @@ describe('owner attribute copy', () => {
         expect(renderToStaticMarkup(captured.rowActions!(attribute))).toBe('');
     });
 
-    it('copy modal excludes the source branch and posts the chosen branch', async () => {
+    it('copy modal excludes source and inactive branches and posts selected branch ids', async () => {
         const onClose = vi.fn();
         const onNotice = vi.fn();
         const html = renderToStaticMarkup(
@@ -137,26 +140,37 @@ describe('owner attribute copy', () => {
             />
         );
 
-        expect(html).not.toContain('<option value="b1">');
-        expect(html).toContain('<option value="b2">Cabang Dua</option>');
+        expect(html).not.toContain('Cabang Satu');
+        expect(html).not.toContain('Cabang Tiga');
+        expect(html).toContain('Cabang Dua');
+        expect(html).not.toContain('<select');
         expect(html).toContain('Salin');
 
         const config = captured.mutation;
         expect(config).not.toBeNull();
 
-        const copySpy = vi.spyOn(api, 'copyAttribute').mockResolvedValue({ attribute });
-        await config!.mutationFn('b2');
-        expect(copySpy).toHaveBeenCalledWith('a1', { branch_id: 'b2' });
+        const copySpy = vi.spyOn(api, 'copyAttributeMulti').mockResolvedValue({
+            attributes: [attribute],
+        });
+        await config!.mutationFn({ branch_ids: ['b2'] });
+        expect(copySpy).toHaveBeenCalledWith('a1', { branch_ids: ['b2'] });
 
-        config!.onSuccess();
+        config!.onSuccess({ attributes: [attribute] });
         expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['attributes'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['owner', 'attributes'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['manager', 'attributes'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({
+            queryKey: ['attributes', 'product-options'],
+        });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['attribute-types'] });
         expect(invalidateQueries).toHaveBeenCalledWith({
             queryKey: ['attribute-types', 'product-options'],
         });
         expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['quote-options'] });
+        expect(onNotice).toHaveBeenCalledWith({ message: 'Atribut disalin.', tone: 'success' });
         expect(onClose).toHaveBeenCalled();
 
         config!.onError(new Error('Gagal menyalin'));
-        expect(onNotice).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error' }));
+        expect(onNotice).toHaveBeenCalledWith({ message: 'Gagal menyalin', tone: 'error' });
     });
 });

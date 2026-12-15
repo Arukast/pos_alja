@@ -24,6 +24,8 @@ final class AuditLogger
 
     public const STOCK_USAGE = 'STOCK_USAGE';
 
+    public const BULK_PRICE_UPDATE = 'BULK_PRICE_UPDATE';
+
     public const LOGIN = 'LOGIN';
 
     public const LOGIN_FAILED = 'LOGIN_FAILED';

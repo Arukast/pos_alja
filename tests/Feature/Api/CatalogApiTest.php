@@ -10,8 +10,10 @@ use App\Models\Branch;
 use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\Product;
+use App\Models\ProductBomItem;
 use App\Models\ProductCategory;
 use App\Models\ProductQuantityDiscount;
+use App\Models\ProductVariant;
 use App\Models\StockLedger;
 use App\Models\User;
 use App\Modules\Catalog\Http\Resources\ProductResource;
@@ -1006,5 +1008,68 @@ class CatalogApiTest extends TestCase
             ->getJson('/api/v1/stock-ledgers?branch_id=not-a-uuid')
             ->assertStatus(422)
             ->assertJsonValidationErrors('branch_id');
+    }
+
+    public function test_product_search_matches_sku_and_list_loads_bom_and_variants(): void
+    {
+        $product = Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Searchable Product',
+            'sku' => 'UNIQUE-SKU-77',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->category->id,
+        ]);
+
+        ProductBomItem::create([
+            'product_id' => $product->id,
+            'material_id' => $this->material->id,
+            'usage_per_unit' => 2,
+            'usage_basis' => 'per_unit',
+            'include_price' => true,
+        ]);
+
+        ProductVariant::create([
+            'product_id' => $product->id,
+            'name' => 'Active Variant',
+            'sku' => 'VAR-A',
+            'price_delta' => 1500,
+            'cost_delta' => 500,
+            'sort_order' => 1,
+            'is_active' => true,
+        ]);
+
+        ProductVariant::create([
+            'product_id' => $product->id,
+            'name' => 'Inactive Variant',
+            'sku' => 'VAR-B',
+            'price_delta' => 0,
+            'cost_delta' => 0,
+            'sort_order' => 2,
+            'is_active' => false,
+        ]);
+
+        $ownerRow = collect(
+            $this->actingAs($this->owner)
+                ->getJson('/api/v1/products?search=unique-sku-77')
+                ->assertOk()
+                ->json('data')
+        )->firstWhere('id', $product->id);
+
+        $this->assertNotNull($ownerRow);
+        $this->assertSame($this->material->id, $ownerRow['bom_items'][0]['material_id']);
+        $this->assertCount(2, $ownerRow['variants']);
+
+        $designerRow = collect(
+            $this->actingAs($this->designer)
+                ->getJson('/api/v1/products?search=unique-sku-77')
+                ->assertOk()
+                ->json('data')
+        )->firstWhere('id', $product->id);
+
+        $this->assertNotNull($designerRow);
+        $this->assertArrayNotHasKey('bom_items', $designerRow);
+        $this->assertCount(1, $designerRow['variants']);
+        $this->assertSame('Active Variant', $designerRow['variants'][0]['name']);
+        $this->assertArrayNotHasKey('cost_delta', $designerRow['variants'][0]);
     }
 }

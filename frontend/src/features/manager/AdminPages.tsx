@@ -13,6 +13,10 @@ import { RoleBadge } from '../../components/RoleBadge';
 import { AttributesPage } from '../catalog/AttributesPage';
 import { CategoriesPage } from '../catalog/CategoriesPage';
 import { ProductsPage } from '../catalog/ProductsPage';
+import {
+    BulkPriceUpdateModal,
+    invalidateBulkPriceQueries,
+} from '../catalog/BulkPriceUpdateModal';
 import { AdjustMaterialModal } from '../catalog/AdjustMaterialModal';
 import { MaterialActiveToggle } from '../catalog/MaterialActiveToggle';
 import { MinimumStockInline } from '../catalog/MinimumStockInline';
@@ -295,11 +299,14 @@ export function ManagerUsersPage() {
 
 export function ManagerMaterialsPage() {
     const { user: authUser } = useAuth();
+    const queryClient = useQueryClient();
     const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
     const [lowStock, setLowStock] = useState(false);
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
         null
     );
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [bulkOpen, setBulkOpen] = useState(false);
     const [priceTarget, setPriceTarget] = useState<Material | null>(null);
     const materialCount = useQuery({
         queryKey: ['manager', 'materials', 'count'],
@@ -355,6 +362,9 @@ export function ManagerMaterialsPage() {
             title="Bahan & Stok"
             description="Tingkat stok cabang, penambahan stok, dan aktivasi."
             pageResetKey={lowStock}
+            selectable
+            selectedIds={selectedIds}
+            onSelectionChange={setSelectedIds}
             queryKey={['manager', 'materials', lowStock]}
             queryFn={({ page, sort, direction }) =>
                 api.materials({ page, low_stock: lowStock ? 1 : undefined, sort, direction })
@@ -378,11 +388,29 @@ export function ManagerMaterialsPage() {
             toolbar={
                 <Card>
                     <CardBody>
-                        <Checkbox
-                            label="Hanya stok minimum"
-                            checked={lowStock}
-                            onChange={(event) => setLowStock(event.target.checked)}
-                        />
+                        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                            <Checkbox
+                                label="Hanya stok minimum"
+                                checked={lowStock}
+                                onChange={(event) => setLowStock(event.target.checked)}
+                            />
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-light-muted text-xs dark:text-gray-400">
+                                    {selectedIds.length} dipilih
+                                </span>
+                                <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={selectedIds.length === 0}
+                                    onClick={() => {
+                                        setNotice(null);
+                                        setBulkOpen(true);
+                                    }}
+                                >
+                                    Ubah Harga Massal
+                                </Button>
+                            </div>
+                        </div>
                     </CardBody>
                 </Card>
             }
@@ -601,6 +629,28 @@ export function ManagerMaterialsPage() {
                             queryKeyPrefix="manager"
                             onClose={() => setPriceTarget(null)}
                             onNotice={setNotice}
+                        />
+                    ) : null}
+                    {bulkOpen ? (
+                        <BulkPriceUpdateModal
+                            targetType="materials"
+                            ids={selectedIds}
+                            isOwner={false}
+                            defaultBranchId={authUser?.branch?.id ?? ''}
+                            onClose={() => setBulkOpen(false)}
+                            onDone={() => {
+                                void invalidateBulkPriceQueries(
+                                    queryClient,
+                                    'materials',
+                                    'manager'
+                                );
+                                setSelectedIds([]);
+                                setBulkOpen(false);
+                                setNotice({
+                                    message: 'Harga massal berhasil diperbarui.',
+                                    tone: 'success',
+                                });
+                            }}
                         />
                     ) : null}
                 </>

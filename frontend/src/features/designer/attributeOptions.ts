@@ -75,3 +75,70 @@ export function setSelectedAttribute(
 
     return value ? [...retained, value] : retained;
 }
+
+/** Selected attribute IDs belonging to one type, preserving selection order. */
+export function selectedAttributeIdsForType(
+    attributes: Attribute[],
+    selectedIds: string[],
+    type: string
+): string[] {
+    return selectedIds.filter(
+        (id) => attributes.find((attribute) => attribute.id === id)?.type === type
+    );
+}
+
+/** Adds or removes one attribute ID while preserving the rest of the selection. */
+export function toggleSelectedAttribute(
+    attributes: Attribute[],
+    selectedIds: string[],
+    attributeId: string
+): string[] {
+    if (selectedIds.includes(attributeId)) {
+        return selectedIds.filter((id) => id !== attributeId);
+    }
+
+    if (!attributes.some((attribute) => attribute.id === attributeId)) {
+        return selectedIds;
+    }
+
+    return [...selectedIds, attributeId];
+}
+
+/** Replaces all selections of one type while keeping other types intact. */
+export function setSelectedAttributesForType(
+    attributes: Attribute[],
+    selectedIds: string[],
+    type: string,
+    ids: string[]
+): string[] {
+    const retained = selectedIds.filter(
+        (id) => attributes.find((attribute) => attribute.id === id)?.type !== type
+    );
+    const allowedTypeIds = new Set(
+        attributes.filter((attribute) => attribute.type === type).map((attribute) => attribute.id)
+    );
+    const additions = ids.filter(
+        (id, index) => allowedTypeIds.has(id)
+            && ids.indexOf(id) === index
+            && !retained.includes(id)
+    );
+
+    return [...retained, ...additions];
+}
+
+/** Required attribute type names that have no selected attribute. */
+export function missingRequiredAttributeTypes(
+    selectedTypes: Array<{ id: string; slug: string; is_required: boolean; name?: string }>,
+    attributes: Attribute[],
+    selectedIds: string[]
+): string[] {
+    const selectedTypesWithAttributes = new Set(
+        selectedIds
+            .map((id) => attributes.find((attribute) => attribute.id === id)?.type)
+            .filter((type): type is string => type !== undefined)
+    );
+
+    return selectedTypes
+        .filter((type) => type.is_required && !selectedTypesWithAttributes.has(type.slug))
+        .map((type) => type.name ?? type.slug);
+}

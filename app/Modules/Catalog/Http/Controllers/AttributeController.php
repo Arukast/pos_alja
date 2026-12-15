@@ -8,21 +8,22 @@ use App\Http\Controllers\Controller;
 use App\Models\Attribute;
 use App\Models\User;
 use App\Modules\Catalog\Actions\CopyAttribute;
+use App\Modules\Catalog\Actions\CopyAttributeMulti;
 use App\Modules\Catalog\Actions\CreateAttribute;
 use App\Modules\Catalog\Actions\UpdateAttribute;
+use App\Modules\Catalog\Http\Requests\CopyAttributeMultiRequest;
 use App\Modules\Catalog\Http\Requests\CopyAttributeRequest;
+use App\Modules\Catalog\Http\Requests\ListAttributesRequest;
 use App\Modules\Catalog\Http\Requests\StoreAttributeRequest;
 use App\Modules\Catalog\Http\Requests\UpdateAttributeRequest;
 use App\Modules\Catalog\Http\Resources\AttributeResource;
 use App\Modules\Catalog\Queries\CatalogQueries;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Support\Facades\Gate;
 
 final class AttributeController extends Controller
 {
-    public function index(Request $request, CatalogQueries $queries): AnonymousResourceCollection
+    public function index(ListAttributesRequest $request, CatalogQueries $queries): AnonymousResourceCollection
     {
         $actor = $request->user();
 
@@ -30,15 +31,41 @@ final class AttributeController extends Controller
             abort(401);
         }
 
-        Gate::authorize('viewAttributes', Attribute::class);
+        $validated = $request->validated();
+        $branchId = isset($validated['branch_id']) && is_string($validated['branch_id'])
+            ? $validated['branch_id']
+            : null;
+        $filters = [
+            'sort' => $validated['sort'] ?? null,
+            'direction' => $validated['direction'] ?? null,
+        ];
 
-        $branchId = $request->query('branch_id');
+        $search = isset($validated['search']) && is_string($validated['search'])
+            ? trim($validated['search'])
+            : null;
+
+        if ($search !== null && $search !== '') {
+            $filters['search'] = $search;
+        }
+
+        if (isset($validated['type']) && is_string($validated['type']) && $validated['type'] !== '') {
+            $filters['type'] = $validated['type'];
+        }
+
+        if (array_key_exists('is_active', $validated) && $validated['is_active'] !== null) {
+            $filters['is_active'] = filter_var($validated['is_active'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        if (array_key_exists('page', $validated)) {
+            $filters['page'] = $validated['page'] === null ? null : (int) $validated['page'];
+        }
+
+        if (array_key_exists('per_page', $validated)) {
+            $filters['per_page'] = $validated['per_page'] === null ? null : (int) $validated['per_page'];
+        }
 
         return AttributeResource::collection(
-            $queries->attributes($actor, is_string($branchId) ? $branchId : null, [
-                'sort' => $request->query('sort'),
-                'direction' => $request->query('direction'),
-            ])
+            $queries->attributes($actor, $branchId, $filters)
         );
     }
 
@@ -90,6 +117,24 @@ final class AttributeController extends Controller
 
         return response()->json([
             'attribute' => new AttributeResource($copy),
+        ], 201);
+    }
+
+    public function copyMulti(
+        CopyAttributeMultiRequest $request,
+        Attribute $attribute,
+        CopyAttributeMulti $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $attributes = $action->execute($attribute, $request->validated(), $actor);
+
+        return response()->json([
+            'attributes' => AttributeResource::collection($attributes)->resolve($request),
         ], 201);
     }
 }

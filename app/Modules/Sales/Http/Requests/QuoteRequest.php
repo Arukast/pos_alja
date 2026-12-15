@@ -50,6 +50,9 @@ final class QuoteRequest extends FormRequest
         return [
             'product_id' => ['required', 'uuid', 'exists:products,id'],
             'material_id' => ['nullable', 'uuid', 'exists:materials,id'],
+            'variant_id' => ['nullable', 'uuid', 'exists:product_variants,id'],
+            'sides' => ['sometimes', 'nullable', 'integer', 'in:1,2'],
+            'page_count' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'selected_attributes' => ['nullable', 'array'],
             'selected_attributes.*' => ['uuid', 'exists:attributes,id'],
             'attribute_quantities' => ['nullable', 'array'],
@@ -132,9 +135,16 @@ final class QuoteRequest extends FormRequest
                 return;
             }
 
-            $area = $product->selling_unit === 'm2'
-                ? (float) $this->input('width') * (float) $this->input('length')
-                : 0.0;
+            if ($product->selling_unit === 'm2') {
+                $area = (float) $this->input('width') * (float) $this->input('length');
+            } elseif ($product->selling_unit === 'meter_lari') {
+                $rollWidth = $product->fixed_roll_width;
+                $area = $rollWidth === null
+                    ? 0.0
+                    : round((float) $this->input('length') * (float) $rollWidth, 4);
+            } else {
+                $area = 0.0;
+            }
 
             if ($area > 0) {
                 return;

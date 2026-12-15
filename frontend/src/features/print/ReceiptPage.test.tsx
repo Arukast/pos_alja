@@ -634,6 +634,52 @@ describe('ReceiptPage', () => {
         expect(zero).not.toContain('Jasa desain');
     });
 
+    it('prints Biaya setup and v2 spec details for new orders', () => {
+        const html = renderReceipt({
+            orders: [{
+                ...pricedOrder,
+                variant_name: 'Hitam XL',
+                sides: 2,
+                page_count: 40,
+                setup_fee: '5000.00',
+                pricing_breakdown: {
+                    ...pricedOrder.pricing_breakdown!,
+                    setup_fee: '25000.00',
+                    line_total: '1155000.00',
+                },
+            }],
+        });
+
+        expect(html).toContain('<p>Hitam XL | 2 Sisi | 40 hal</p>');
+        expect(html).toContain('<span>Biaya setup</span>');
+        expect(html).toContain('Rp 25.000');
+        expect(html).toMatch(/class="flex justify-between gap-2 tabular-nums"><span>Biaya setup<\/span><span class="text-right whitespace-nowrap">Rp 25\.000<\/span>/);
+        expect(html.indexOf('Laminating Glossy x 2')).toBeLessThan(html.indexOf('Biaya setup'));
+        expect(html.indexOf('Biaya setup')).toBeLessThan(html.indexOf('Catatan: Cetak dua sisi'));
+    });
+
+    it('falls back to order setup_fee and renders no v2 details for default orders', () => {
+        const html = renderReceipt({
+            orders: [{
+                ...pricedOrder,
+                setup_fee: '10000.00',
+                pricing_breakdown: {
+                    ...pricedOrder.pricing_breakdown!,
+                    line_total: '1140000.00',
+                },
+            }],
+        });
+
+        expect(html).toContain('<span>Biaya setup</span>');
+        expect(html).toContain('Rp 10.000');
+        expect(html).not.toContain('2 Sisi');
+        expect(html).not.toContain(' hal</p>');
+
+        const legacy = renderReceipt({ orders: [pricedOrder] });
+        expect(legacy).not.toContain('Biaya setup');
+        expect(legacy).not.toContain('2 Sisi');
+    });
+
     it('labels priced attribute rows with their pricing unit and m2 multiplier', () => {
         const html = renderReceipt({
             orders: [{
