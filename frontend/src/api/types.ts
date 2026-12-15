@@ -85,6 +85,7 @@ export interface AttributeType {
     slug: string;
     sort_order: number;
     is_active: boolean;
+    allow_multiple?: boolean;
 }
 
 export interface Attribute {
@@ -102,9 +103,59 @@ export interface Attribute {
     material_usage_per_unit?: string | null;
 }
 
+export interface AttributeCollectionResponse {
+    data: Attribute[];
+    links?: Paginated<Attribute>['links'];
+    meta?: Paginated<Attribute>['meta'];
+}
+
+export type ProductSellingUnit =
+    | 'm2'
+    | 'meter_lari'
+    | 'pcs'
+    | 'lembar'
+    | 'roll'
+    | 'kg'
+    | 'liter'
+    | 'batang';
+
+export type BomUsageBasis = 'per_unit' | 'per_page' | 'per_sheet' | 'flat';
+
+export type ProductBomItem = {
+    id?: string;
+    material_id: string;
+    usage_per_unit: string;
+    usage_basis: BomUsageBasis;
+    include_price: boolean;
+};
+
+export type ProductVariant = {
+    id?: string;
+    name: string;
+    sku?: string | null;
+    price_delta?: string;
+    cost_delta?: string;
+    material_id?: string | null;
+    sort_order?: number;
+    is_active?: boolean;
+};
+
+export type TierBasis = 'quantity' | 'charge_units';
+export type TierPricingMode = 'percent_discount' | 'fixed_unit_price';
+
+export type ProductTier = {
+    id: string;
+    min_qty: number;
+    discount_percent: string;
+    tier_basis?: TierBasis;
+    pricing_mode?: TierPricingMode;
+    unit_price?: string | null;
+};
+
 export interface Product {
     id: string;
     name: string;
+    sku?: string | null;
     selling_unit: string;
     price: string;
     cost?: string;
@@ -119,8 +170,27 @@ export interface Product {
     requires_material: boolean;
     requires_design: boolean;
     uses_attributes: boolean;
-    attribute_types: Array<{ id: string; name: string }>;
+    estimated_lead_hours?: number | null;
+    fixed_roll_width?: string | null;
+    min_charge_unit?: string | null;
+    min_charge_mode?: 'total' | 'per_piece';
+    min_charge_amount?: string;
+    setup_fee?: string;
+    setup_cost?: string;
+    supports_double_sided?: boolean;
+    double_sided_price_multiplier?: string;
+    supports_pages?: boolean;
+    default_pages?: number;
+    pages_per_sheet?: number;
+    attribute_types: Array<{
+        id: string;
+        name: string;
+        slug?: string;
+        allow_multiple?: boolean;
+        is_required?: boolean;
+    }>;
     attribute_type_ids: string[];
+    required_attribute_type_ids?: string[];
     compatible_attributes: Array<{
         id: string;
         name: string;
@@ -136,7 +206,9 @@ export interface Product {
         pricing_unit: string | null;
         material_usage_per_unit: string | null;
     }>;
-    tiers?: Array<{ id: string; min_qty: number; discount_percent: string }>;
+    bom_items?: ProductBomItem[];
+    variants?: ProductVariant[];
+    tiers?: ProductTier[];
 }
 
 export interface MaterialStock {
@@ -178,12 +250,79 @@ export interface ProductionMaterial {
     is_low_stock: boolean | null;
 }
 
-export interface ProductQuantityDiscount {
-    id: string;
+export interface ProductQuantityDiscount extends ProductTier {
     product_id: string;
     product: { id: string; name: string } | null;
-    min_qty: number;
-    discount_percent: string;
+}
+
+export interface ProductSimulationCell {
+    subtotal: string;
+    cost: string;
+    profit: string;
+    margin_percent: string;
+    unit_price: string;
+    negative_margin: boolean;
+}
+
+export interface ProductSimulationRow {
+    quantity: number;
+    reguler: ProductSimulationCell;
+    reseller: ProductSimulationCell;
+}
+
+export interface ProductSimulationResponse {
+    rows: ProductSimulationRow[];
+    has_negative_margin: boolean;
+}
+
+export type BulkPriceTargetType = 'products' | 'attributes' | 'materials';
+export type BulkPriceField = 'price' | 'cost' | 'both';
+export type BulkPriceMode = 'percent' | 'flat';
+export type BulkPriceRounding = 1 | 100 | 500 | 1000;
+
+export interface BulkPriceUpdatePayload {
+    target_type: BulkPriceTargetType;
+    branch_id?: string | null;
+    ids: string[];
+    field: BulkPriceField;
+    mode: BulkPriceMode;
+    value: number;
+    round_to?: BulkPriceRounding | null;
+    dry_run?: boolean;
+}
+
+export interface BulkPriceUpdateItem {
+    id: string;
+    name: string;
+    price_before: string;
+    price_after: string;
+    cost_before: string;
+    cost_after: string;
+    cost_exceeds_price: boolean;
+}
+
+export interface BulkPriceUpdateResponse {
+    items: BulkPriceUpdateItem[];
+    affected_count: number;
+}
+
+export interface CopyProductMultiPayload {
+    branch_ids: string[];
+    auto_copy_attributes?: boolean;
+    on_duplicate?: 'fail' | 'skip';
+}
+
+export interface CopyProductMultiResponse {
+    products: Product[];
+    skipped: Array<{ branch_id: string; branch_name: string }>;
+}
+
+export interface CopyAttributeMultiPayload {
+    branch_ids: string[];
+}
+
+export interface CopyAttributeMultiResponse {
+    attributes: Attribute[];
 }
 
 export interface StockLedger {
@@ -239,6 +378,16 @@ export interface OrderPricingBreakdown {
         multiplier?: number;
     }>;
     line_total: string;
+    variant_id?: string | null;
+    variant_name?: string | null;
+    sides?: number;
+    page_count?: number;
+    setup_fee?: string;
+    bom_sell?: string;
+    bom_cost?: string;
+    tier_pricing_mode?: TierPricingMode;
+    min_charge_applied?: boolean;
+    applied_unit_price?: string;
 }
 
 export interface Order {
@@ -248,6 +397,11 @@ export interface Order {
     material_id: string | null;
     material: string | null;
     selling_unit?: string | null;
+    variant_id?: string | null;
+    variant_name?: string | null;
+    sides?: number;
+    page_count?: number;
+    setup_fee?: string;
     customer_type: string;
     quantity_discount_percent?: string;
     discount_amount?: string;

@@ -2,12 +2,16 @@ import { API_BASE, apiDownload, apiFetch } from '../lib/api';
 import type {
     ActivityLog,
     Attribute,
+    AttributeCollectionResponse,
     AttributeType,
     Backup,
     BackupSettings,
     BaseCostReport,
     Branch,
+    BulkPriceUpdateResponse,
     Category,
+    CopyAttributeMultiResponse,
+    CopyProductMultiResponse,
     Customer,
     DashboardPayload,
     DesignQueueItem,
@@ -24,6 +28,7 @@ import type {
     Payment,
     Product,
     ProductQuantityDiscount,
+    ProductSimulationResponse,
     ProductionQueueItem,
     Purchase,
     StockLedger,
@@ -98,6 +103,14 @@ export interface Quote {
     quantity_discount_percent: string;
     discount_amount: string;
     subtotal: string;
+    applied_unit_price?: string;
+    setup_fee?: string;
+    bom_sell?: string;
+    tier_pricing_mode?: 'percent_discount' | 'fixed_unit_price';
+    min_charge_applied?: boolean;
+    sides?: number;
+    page_count?: number;
+    variant_id?: string | null;
 }
 
 type MutationBody = object | undefined;
@@ -127,7 +140,7 @@ export const api = {
         apiFetch<{ data: Category[] }>(`/categories${queryString(params)}`),
 
     attributes: (params: QueryParams = {}) =>
-        apiFetch<{ data: Attribute[] }>(`/attributes${queryString(params)}`),
+        apiFetch<AttributeCollectionResponse>(`/attributes${queryString(params)}`),
 
     attributeTypes: (params: QueryParams = {}) =>
         apiFetch<{ data: AttributeType[] }>(`/attribute-types${queryString(params)}`),
@@ -290,8 +303,20 @@ export const api = {
     copyProduct: (id: string, data: MutationBody) =>
         mutate<{ product: Product }>(`/products/${id}/copy`, 'POST', data),
 
+    copyProductMulti: (id: string, data: MutationBody) =>
+        mutate<CopyProductMultiResponse>(`/products/${id}/copy-multi`, 'POST', data),
+
+    simulateProduct: (id: string, data: MutationBody, init?: RequestInit) =>
+        mutate<ProductSimulationResponse>(`/products/${id}/simulate`, 'POST', data, init),
+
+    bulkUpdatePrice: (data: MutationBody) =>
+        mutate<BulkPriceUpdateResponse>('/catalog/bulk-price', 'POST', data),
+
     copyAttribute: (id: string, data: MutationBody) =>
         mutate<{ attribute: Attribute }>(`/attributes/${id}/copy`, 'POST', data),
+
+    copyAttributeMulti: (id: string, data: MutationBody) =>
+        mutate<CopyAttributeMultiResponse>(`/attributes/${id}/copy-multi`, 'POST', data),
 
     copyMaterial: (id: string, data: MutationBody) =>
         mutate<{ material: Material }>(`/materials/${id}/copy`, 'POST', data),

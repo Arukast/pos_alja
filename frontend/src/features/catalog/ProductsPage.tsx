@@ -14,7 +14,8 @@ import { Select } from '../../components/ui/Select';
 import { useBranches } from '../../hooks/useBranches';
 import { errorMessage } from '../../lib/errors';
 import { formatMoney } from '../../lib/money';
-import { unitLabel, unitOptions } from '../../lib/units';
+import type { TableQueryParams } from '../../lib/sorting';
+import { productSellingUnitOptions, unitLabel } from '../../lib/units';
 import { productCompositionLabels } from './productOptions';
 import {
     ProductAttributeOverridesField,
@@ -23,6 +24,50 @@ import {
 import { ProductMaterialYieldField } from './ProductMaterialYieldField';
 import { ProductTiersField, productPayload, type ProductTierValue } from './ProductTiersField';
 import { useDeactivationConfirm } from './useDeactivationConfirm';
+
+export interface ProductListFilters {
+    search: string;
+    categoryId: string;
+    status: string;
+    branchId: string;
+    isOwner: boolean;
+}
+
+export function productListQueryKey(
+    queryKeyPrefix: 'owner' | 'manager',
+    filters: ProductListFilters
+): string[] {
+    const base = [
+        queryKeyPrefix,
+        'products',
+        filters.search,
+        filters.categoryId,
+        filters.status,
+    ];
+
+    return filters.isOwner ? [...base, filters.branchId] : base;
+}
+
+export function productListResetKey(filters: ProductListFilters): string {
+    return [
+        filters.search,
+        filters.categoryId,
+        filters.status,
+        filters.isOwner ? filters.branchId : '',
+    ].join(':');
+}
+
+export function productListQueryParams(filters: ProductListFilters, query: TableQueryParams) {
+    return {
+        page: query.page,
+        search: filters.search,
+        category_id: filters.categoryId,
+        is_active: filters.status,
+        ...(filters.isOwner ? { branch_id: filters.branchId } : {}),
+        sort: query.sort,
+        direction: query.direction,
+    };
+}
 
 async function fetchAllMaterials(): Promise<Material[]> {
     const first = await api.materials({ page: 1 });
@@ -147,6 +192,7 @@ export function ProductsPage({
     const [search, setSearch] = useState('');
     const [categoryId, setCategoryId] = useState('');
     const [status, setStatus] = useState('');
+    const [branchId, setBranchId] = useState('');
 
     useEffect(() => {
         const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
@@ -302,8 +348,15 @@ export function ProductsPage({
 
     const branchOptions = (branches.data?.data ?? []).map((branch) => ({
         value: branch.id,
-        label: branch.name,
+        label: branch.is_active ? branch.name : `${branch.name} (nonaktif)`,
     }));
+    const filters: ProductListFilters = {
+        search,
+        categoryId,
+        status,
+        branchId,
+        isOwner,
+    };
     const branchField: CrudField<Product> = {
         key: 'branch_id',
         label: 'Cabang',
@@ -340,7 +393,7 @@ export function ProductsPage({
             type: 'select',
             required: true,
             defaultValue: 'pcs',
-            options: unitOptions,
+            options: productSellingUnitOptions,
             getValue: (product) => product.selling_unit,
         },
         {
@@ -514,31 +567,22 @@ export function ProductsPage({
 
     return (
         <CrudPage<Product>
-            pageResetKey={`${search}:${categoryId}:${status}`}
+            pageResetKey={productListResetKey(filters)}
             eyebrow={eyebrow}
             title="Manajemen Produk"
             description="Daftar produk, kategori, satuan jual, dan status aktif."
-            queryKey={[queryKeyPrefix, 'products', search, categoryId, status]}
-            queryFn={({ page, sort, direction }) =>
-                api.products({
-                    page,
-                    search,
-                    category_id: categoryId,
-                    is_active: status,
-                    sort,
-                    direction,
-                })
-            }
+            queryKey={productListQueryKey(queryKeyPrefix, filters)}
+            queryFn={(query) => api.products(productListQueryParams(filters, query))}
             initialSort={{ sort: 'name', direction: 'asc' }}
             summary={
                 <Card>
                     <CardBody>
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
                             <div className="w-full sm:max-w-xs">
                                 <Input
                                     label="Cari produk"
                                     type="search"
-                                    placeholder="Nama produk atau kategori"
+                                    placeholder="Nama produk, SKU, atau kategori"
                                     value={searchInput}
                                     onChange={(event) => setSearchInput(event.target.value)}
                                 />
@@ -568,6 +612,22 @@ export function ProductsPage({
                                     <option value="0">Nonaktif</option>
                                 </Select>
                             </div>
+                            {isOwner ? (
+                                <div className="w-full sm:w-52">
+                                    <Select
+                                        label="Cabang"
+                                        value={branchId}
+                                        onChange={(event) => setBranchId(event.target.value)}
+                                    >
+                                        <option value="">Semua cabang</option>
+                                        {branchOptions.map((option) => (
+                                            <option key={option.value} value={option.value}>
+                                                {option.label}
+                                            </option>
+                                        ))}
+                                    </Select>
+                                </div>
+                            ) : null}
                         </div>
                     </CardBody>
                 </Card>
@@ -617,11 +677,13 @@ export function ProductsPage({
                 },
                 {
                     header: 'Harga',
+                    sortKey: 'price',
                     className: 'hidden text-right tabular-nums whitespace-nowrap md:table-cell',
                     cell: (product) => formatMoney(product.price),
                 },
                 {
                     header: 'Biaya',
+                    sortKey: 'cost',
                     className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell',
                     cell: (product) => formatMoney(product.cost ?? 0),
                 },

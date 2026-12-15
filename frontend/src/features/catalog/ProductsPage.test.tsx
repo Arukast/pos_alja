@@ -39,10 +39,20 @@ vi.mock('../../auth/useAuth', () => ({
 
 vi.mock('../../api/queries', () => ({
     api: {
+        branches: vi.fn().mockResolvedValue({
+            data: [],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 100, total: 0 },
+        }),
         categories: vi.fn().mockResolvedValue({ data: [] }),
         materials: vi.fn().mockResolvedValue({ data: [], meta: { last_page: 1 } }),
         attributeTypes: vi.fn().mockResolvedValue({ data: [] }),
         attributes: vi.fn().mockResolvedValue({ data: [] }),
+        products: vi.fn().mockResolvedValue({
+            data: [],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 20, total: 0 },
+        }),
         admin: {
             createProduct: vi.fn().mockResolvedValue({}),
             updateProduct: vi.fn().mockResolvedValue({}),
@@ -76,6 +86,12 @@ import type { Attribute, AttributeType, Branch, Material } from '../../api/types
 import { ProductAttributeOverridesField } from './ProductAttributeOverridesField';
 import { ProductMaterialYieldField } from './ProductMaterialYieldField';
 import { ProductTiersField, productPayload } from './ProductTiersField';
+import {
+    productListQueryKey,
+    productListQueryParams,
+    productListResetKey,
+    type ProductListFilters,
+} from './ProductsPage';
 import { ManagerProductsPage } from '../manager/AdminPages';
 import { OwnerProductsPage } from '../owner/AdminPages';
 
@@ -186,12 +202,33 @@ function renderWithOptions(role: 'owner' | 'manager') {
     return crudProps.fields as Array<Record<string, unknown>>;
 }
 
+function renderProductsPage(role: 'owner' | 'manager', branches: Branch[] = [branchOne, branchTwo]) {
+    authState.role = role;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['categories'], { data: [] });
+    client.setQueryData(['materials', 'all-options'], [laminatingMaterial, paperMaterial]);
+    client.setQueryData(['attribute-types', 'product-options'], {
+        data: [finishingType, cutType],
+    });
+    client.setQueryData(['attributes', 'product-options'], {
+        data: [glossyAttribute, cutAttribute, otherBranchAttribute],
+    });
+    client.setQueryData(['branches', 'selector'], { data: branches });
+
+    return renderToStaticMarkup(
+        <QueryClientProvider client={client}>
+            {role === 'owner' ? <OwnerProductsPage /> : <ManagerProductsPage />}
+        </QueryClientProvider>
+    );
+}
+
 describe('products page', () => {
     beforeEach(() => {
         authState.role = 'manager';
         confirmProps.length = 0;
         vi.mocked(api.admin.createProduct).mockClear();
         vi.mocked(api.admin.updateProduct).mockClear();
+        vi.mocked(api.products).mockClear();
     });
 
     it('test_manager_product_form_is_editable_and_has_no_branch_picker', () => {
@@ -525,6 +562,89 @@ describe('products page', () => {
         );
         expect(yields).toContain('Hasil per bahan (lembar)');
         expect(yields).toContain('value="2"');
+    });
+
+    it('test_owner_branch_filter_renders_only_for_owner_with_all_and_inactive_options', () => {
+        const inactiveBranch: Branch = {
+            ...branchTwo,
+            id: 'b3',
+            name: 'Cabang Tiga',
+            is_active: false,
+        };
+        const ownerHtml = renderProductsPage('owner', [branchOne, branchTwo, inactiveBranch]);
+
+        expect(ownerHtml).toContain('Semua cabang');
+        expect(ownerHtml).toContain('<option value="b1">Cabang Satu</option>');
+        expect(ownerHtml).toContain('<option value="b3">Cabang Tiga (nonaktif)</option>');
+
+        const managerHtml = renderProductsPage('manager');
+        expect(managerHtml).not.toContain('Semua cabang');
+    });
+
+    it('test_owner_branch_filter_passes_branch_id_and_resets_query_when_changed', () => {
+        const filters: ProductListFilters = {
+            search: '',
+            categoryId: '',
+            status: '',
+            branchId: 'b1',
+            isOwner: true,
+        };
+        const changedBranch: ProductListFilters = { ...filters, branchId: 'b2' };
+        const managerFilters: ProductListFilters = { ...filters, isOwner: false };
+
+        expect(productListQueryParams(filters, { page: 2, sort: 'name', direction: 'desc' })).toMatchObject({
+            page: 2,
+            search: '',
+            category_id: '',
+            is_active: '',
+            branch_id: 'b1',
+            sort: 'name',
+            direction: 'desc',
+        });
+        expect(productListQueryParams(managerFilters, { page: 1 })).not.toHaveProperty('branch_id');
+        expect(productListQueryKey('owner', filters)).toEqual([
+            'owner',
+            'products',
+            '',
+            '',
+            '',
+            'b1',
+        ]);
+        expect(productListQueryKey('owner', changedBranch)).not.toEqual(
+            productListQueryKey('owner', filters)
+        );
+        expect(productListQueryKey('manager', managerFilters)).toEqual([
+            'manager',
+            'products',
+            '',
+            '',
+            '',
+        ]);
+        expect(productListResetKey(filters)).not.toBe(productListResetKey(changedBranch));
+    });
+
+    it('test_products_forward_sorting_and_search_by_sku', async () => {
+        const html = renderProductsPage('manager');
+
+        expect(html).toContain('Nama produk, SKU, atau kategori');
+        const columns = crudProps.columns as Array<{ header: string; sortKey?: string }>;
+        expect(columns.find((column) => column.header === 'Harga')?.sortKey).toBe('price');
+        expect(columns.find((column) => column.header === 'Biaya')?.sortKey).toBe('cost');
+
+        const queryFn = crudProps.queryFn as (params: {
+            page: number;
+            sort?: string;
+            direction?: 'asc' | 'desc';
+        }) => Promise<unknown>;
+        await queryFn({ page: 2, sort: 'price', direction: 'desc' });
+
+        expect(api.products).toHaveBeenCalledWith(
+            expect.objectContaining({
+                page: 2,
+                sort: 'price',
+                direction: 'desc',
+            })
+        );
     });
 
     it('test_product_create_and_update_invalidate_categories', async () => {

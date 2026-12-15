@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { api } from '../../api/queries';
 import type { Category } from '../../api/types';
@@ -11,6 +11,7 @@ import { Checkbox } from '../../components/ui/Checkbox';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
+import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import {
     SortableHeader,
@@ -73,11 +74,36 @@ export function CategoriesPage({
     } | null>(null);
     const { guard, dialog } = useDeactivationConfirm('kategori');
     const [sort, setSort] = useState<TableSort | null>(null);
+    const [searchInput, setSearchInput] = useState('');
+    const [search, setSearch] = useState('');
+    const [status, setStatus] = useState('');
+
+    useEffect(() => {
+        const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
+
+        return () => window.clearTimeout(timer);
+    }, [searchInput]);
 
     const queryKey = [queryKeyPrefix, 'categories'] as const;
+    const filterSignature =
+        search !== '' || status !== ''
+            ? JSON.stringify({ search, is_active: status })
+            : null;
     const query = useQuery({
-        queryKey: [...queryKey, sort?.sort ?? '', sort?.direction ?? '', 1],
-        queryFn: () => api.categories({ sort: sort?.sort, direction: sort?.direction }),
+        queryKey: [
+            ...queryKey,
+            ...(filterSignature ? [filterSignature] : []),
+            sort?.sort ?? '',
+            sort?.direction ?? '',
+            1,
+        ],
+        queryFn: () =>
+            api.categories({
+                ...(search !== '' ? { search } : {}),
+                ...(status !== '' ? { is_active: status } : {}),
+                sort: sort?.sort,
+                direction: sort?.direction,
+            }),
     });
 
     const invalidate = () => {
@@ -143,6 +169,33 @@ export function CategoriesPage({
                 title="Kategori Produk"
                 description="Kelola kategori produk, deskripsi, dan status aktif."
             />
+
+            <Card>
+                <CardBody>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                        <div className="w-full sm:max-w-xs">
+                            <Input
+                                label="Cari kategori"
+                                type="search"
+                                placeholder="Nama atau deskripsi"
+                                value={searchInput}
+                                onChange={(event) => setSearchInput(event.target.value)}
+                            />
+                        </div>
+                        <div className="w-full sm:w-44">
+                            <Select
+                                label="Status"
+                                value={status}
+                                onChange={(event) => setStatus(event.target.value)}
+                            >
+                                <option value="">Semua status</option>
+                                <option value="1">Aktif</option>
+                                <option value="0">Nonaktif</option>
+                            </Select>
+                        </div>
+                    </div>
+                </CardBody>
+            </Card>
 
             <Card>
                 {readOnly ? null : (
