@@ -32,6 +32,7 @@ use App\Modules\Sales\Http\Controllers\DesignController;
 use App\Modules\Sales\Http\Controllers\ExpenseController;
 use App\Modules\Sales\Http\Controllers\InvoiceController;
 use App\Modules\Sales\Http\Controllers\OrderController;
+use App\Modules\Sales\Http\Controllers\OutsourceController;
 use App\Modules\Sales\Http\Controllers\PaymentController;
 use App\Modules\Sales\Http\Controllers\QuoteController;
 use App\Modules\Sales\Http\Controllers\QuoteOptionsController;
@@ -178,6 +179,13 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::post('/orders/{order}/design-claim', [DesignController::class, 'claim']);
         Route::delete('/orders/{order}/design-claim', [DesignController::class, 'release']);
         Route::patch('/orders/{order}/priority', [OrderController::class, 'updatePriority']);
+        Route::get('/outsource/queue', [OutsourceController::class, 'queue']);
+        Route::post('/orders/{order}/outsource', [OutsourceController::class, 'assign'])
+            ->whereUuid('order');
+        Route::post('/orders/{order}/outsource-receive', [OutsourceController::class, 'receive'])
+            ->whereUuid('order');
+        Route::delete('/orders/{order}/outsource', [OutsourceController::class, 'cancel'])
+            ->whereUuid('order');
         Route::get('/design/queue', [DesignController::class, 'queue']);
         Route::get('/expenses', [ExpenseController::class, 'index']);
         Route::post('/expenses', [ExpenseController::class, 'store']);

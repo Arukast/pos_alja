@@ -22,6 +22,7 @@ final class OrderResource extends JsonResource
         $role = $request->user()?->role;
         $roleSell = in_array($role, ['owner', 'manager', 'designer'], true);
         $showCost = in_array($role, ['owner', 'manager'], true);
+        $showOutsource = in_array($role, ['owner', 'manager', 'cashier', 'designer'], true);
         $receiptSell = ($this->getAttributes()['receipt_sell_visibility'] ?? false) === true;
         $showSell = $roleSell || $receiptSell;
 
@@ -91,6 +92,34 @@ final class OrderResource extends JsonResource
             'design_approved_at' => $this->design_approved_at,
             'priority' => (int) $this->priority,
             'is_manual_price' => (bool) $this->is_manual_price,
+            'is_outsourced' => $this->when($showOutsource, fn (): bool => (bool) $this->is_outsourced),
+            'outsource_status' => $this->when(
+                $showOutsource,
+                fn (): ?string => $this->outsource_status
+            ),
+            'outsource_vendor_name' => $this->when(
+                $showOutsource,
+                fn (): ?string => $this->outsource_vendor_name
+            ),
+            'outsource_sent_at' => $this->when(
+                $showOutsource,
+                fn (): ?string => $this->outsource_sent_at?->toIso8601String()
+            ),
+            'outsource_received_at' => $this->when(
+                $showOutsource,
+                fn (): ?string => $this->outsource_received_at?->toIso8601String()
+            ),
+            'outsource_notes' => $this->when($showOutsource, fn (): ?string => $this->outsource_notes),
+            'outsource_cost' => $this->when(
+                $showCost,
+                fn (): ?string => $this->outsource_cost === null
+                    ? null
+                    : Decimal::money($this->outsource_cost)
+            ),
+            'outsource_supplier_id' => $this->when(
+                $showCost,
+                fn (): ?string => $this->outsource_supplier_id
+            ),
         ];
     }
 

@@ -31,6 +31,7 @@ final class ProductionOrderResource extends JsonResource
             'status' => $this->status,
             'priority' => (int) $this->priority,
             'pickup_status' => $this->pickup_status,
+            'is_outsourced' => (bool) $this->is_outsourced,
         ];
     }
 

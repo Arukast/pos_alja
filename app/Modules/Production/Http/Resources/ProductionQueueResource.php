@@ -36,6 +36,7 @@ final class ProductionQueueResource extends JsonResource
             'status' => $this->status,
             'pickup_status' => $this->pickup_status,
             'priority' => (int) $this->priority,
+            'is_outsourced' => (bool) $this->is_outsourced,
             'requires_design' => (bool) $this->requires_design,
             'design_status' => (int) $this->design_status,
             'is_actionable' => $paymentCleared && ! $waitingDesign,
