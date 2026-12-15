@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Backup, BackupSettings } from '../../api/types';
+import { POLL_INTERVAL_MS } from '../../lib/backups';
 
 type FieldProps = {
     label?: string;
@@ -99,6 +100,7 @@ const state = vi.hoisted(() => ({
     queryCalls: [] as QueryConfig[],
     currentSettings: null as BackupSettings | null,
     backups: [] as Backup[],
+    monitorBackups: null as Backup[] | null,
     invalidateQueries: vi.fn(),
     queryClient: null as unknown,
     pending: [] as Promise<unknown>[],
@@ -217,13 +219,18 @@ vi.mock('@tanstack/react-query', () => ({
                   };
         }
 
+        const rows =
+            config.queryKey[1] === 'monitor'
+                ? (state.monitorBackups ?? state.backups)
+                : state.backups;
+
         return {
             data: {
-                data: state.backups,
+                data: rows,
                 meta: {
                     current_page: 1,
                     last_page: 1,
-                    total: state.backups.length,
+                    total: rows.length,
                     per_page: 15,
                 },
             },
@@ -430,6 +437,18 @@ function column(header: string): ResourceColumn | undefined {
     return state.resourceTable?.columns.find((item) => item.header === header);
 }
 
+function refetchIntervalOf(config: QueryConfig | undefined, rows: Backup[]): unknown {
+    if (typeof config?.refetchInterval === 'function') {
+        return (
+            config.refetchInterval as (query: {
+                state: { data: { data: Backup[] } };
+            }) => unknown
+        )({ state: { data: { data: rows } } });
+    }
+
+    return config?.refetchInterval;
+}
+
 async function settle(): Promise<void> {
     for (let index = 0; index < 5; index += 1) {
         await Promise.resolve();
@@ -474,6 +493,7 @@ beforeEach(() => {
     state.react.refs = [];
     state.currentSettings = { ...settings };
     state.backups = [];
+    state.monitorBackups = null;
     state.invalidateQueries.mockReset();
     state.queryClient = { invalidateQueries: state.invalidateQueries };
     state.pending = [];
@@ -738,7 +758,17 @@ describe('BackupPage operations', () => {
             is_pinned: true,
         });
 
-        const polling = state.queryCalls.find((call) => call.queryKey[0] === 'backups');
+        const monitorQuery = state.queryCalls.find(
+            (call) => call.queryKey[0] === 'backups' && call.queryKey[1] === 'monitor'
+        );
+        expect(monitorQuery?.queryKey).toEqual(['backups', 'monitor']);
+        mockedBackups.mockClear();
+        await monitorQuery?.queryFn?.();
+        expect(mockedBackups).toHaveBeenCalledWith({ page: 1 });
+
+        const polling = state.queryCalls.find(
+            (call) => call.queryKey[0] === 'backups' && call.queryKey[1] !== 'monitor'
+        );
         expect(polling?.queryKey).toEqual([
             'backups',
             'success',
@@ -757,6 +787,60 @@ describe('BackupPage operations', () => {
             trigger: 'manual',
             is_pinned: true,
         });
+    });
+
+    it('keeps guard, monitoring, overdue, polling, and idle invalidation on the unfiltered snapshot under an active filter', () => {
+        const successRow = backupRow({ id: 'success-1', status: 'success' });
+        state.monitorBackups = [
+            backupRow({
+                id: 'active-fresh',
+                status: 'running',
+                created_at: new Date().toISOString(),
+                local_available: false,
+                remote_available: false,
+            }),
+        ];
+        state.backups = [successRow];
+        renderPage();
+        findSelect('Status')?.onChange?.({ target: { value: 'success' } });
+        let html = renderPage();
+
+        expect(findButton('Jalankan Backup')?.disabled).toBe(true);
+        expect(html).toContain('Memantau 1 backup aktif.');
+
+        const monitorQuery = state.queryCalls.find(
+            (call) => call.queryKey[0] === 'backups' && call.queryKey[1] === 'monitor'
+        );
+        const filteredQuery = state.queryCalls.find(
+            (call) => call.queryKey[0] === 'backups' && call.queryKey[1] !== 'monitor'
+        );
+        expect(monitorQuery?.queryKey).toEqual(['backups', 'monitor']);
+        expect(filteredQuery?.queryKey).toEqual(['backups', 'success', '', '', '', '', 1]);
+        expect(refetchIntervalOf(monitorQuery, state.monitorBackups ?? [])).toBe(
+            POLL_INTERVAL_MS
+        );
+        expect(filteredQuery?.refetchInterval).toBe(POLL_INTERVAL_MS);
+
+        state.monitorBackups = [
+            backupRow({
+                id: 'active-old',
+                status: 'running',
+                created_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+                local_available: false,
+                remote_available: false,
+            }),
+        ];
+        html = renderPage();
+        expect(html).toContain('Belum ada hasil. Periksa worker.');
+        expect(findButton('Jalankan Backup')?.disabled).toBe(true);
+
+        state.invalidateQueries.mockClear();
+        state.monitorBackups = [successRow];
+        renderPage();
+
+        expect(findButton('Jalankan Backup')?.disabled).toBe(false);
+        expect(state.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['backups'] });
+        expect(state.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['backup-settings'] });
     });
 
     it('makes Ukuran sortable by size_bytes', () => {

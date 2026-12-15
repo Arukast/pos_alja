@@ -534,12 +534,23 @@ export function BackupPage() {
         is_pinned: pinnedFilter === '' ? undefined : pinnedFilter === 'true',
     };
 
-    // Shares ResourceTable's default sort/page cache entry so polling also refreshes the list.
-    const backups = useQuery({
-        queryKey: ['backups', statusFilter, triggerFilter, pinnedFilter, '', '', 1],
-        queryFn: () => api.backups({ page: 1, ...filterParams }),
+    // Guard, monitoring, and active -> idle state use an unfiltered snapshot so list filters
+    // cannot hide running backups. Its key stays under ['backups'] for shared invalidation.
+    const monitor = useQuery({
+        queryKey: ['backups', 'monitor'],
+        queryFn: () => api.backups({ page: 1 }),
         refetchInterval: (query) =>
             shouldPoll(query.state.data?.data ?? []) ? POLL_INTERVAL_MS : false,
+    });
+
+    const rows = monitor.data?.data ?? [];
+    const monitorPolling = shouldPoll(rows);
+
+    // Shares ResourceTable's filtered default sort/page cache entry for filtered list updates.
+    useQuery({
+        queryKey: ['backups', statusFilter, triggerFilter, pinnedFilter, '', '', 1],
+        queryFn: () => api.backups({ page: 1, ...filterParams }),
+        refetchInterval: monitorPolling ? POLL_INTERVAL_MS : false,
     });
 
     const settings = useQuery({
@@ -547,7 +558,6 @@ export function BackupPage() {
         queryFn: () => api.backupSettings(),
     });
 
-    const rows = backups.data?.data ?? [];
     const activeRows = rows.filter((row) => isBackupActive(row.status));
     const hasActiveRows = activeRows.length > 0;
     const previousHasActiveRows = useRef(false);
