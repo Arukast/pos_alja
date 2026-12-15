@@ -1018,8 +1018,33 @@ describe('products page', () => {
                 productId: 'p1',
                 productName: 'Spanduk',
                 draft: null,
+                sellingUnit: 'pcs',
+                fixedRollWidth: null,
             });
         }
+    });
+
+    it('test_row_action_passes_dimensional_context_to_simulator', () => {
+        renderProductsPage('manager');
+        const rowActions = crudProps.rowActions as (row: Product) => ReactNode;
+        const meterProduct = {
+            ...productRow,
+            selling_unit: 'meter_lari',
+            fixed_roll_width: '0.60',
+        };
+        const button = findButton(rowActions(meterProduct), 'Simulasi Margin');
+        expect(button).not.toBeNull();
+
+        stateWrites.length = 0;
+        button!.onClick!();
+
+        expect(stateWrites).toContainEqual({
+            productId: 'p1',
+            productName: 'Spanduk',
+            draft: null,
+            sellingUnit: 'meter_lari',
+            fixedRollWidth: '0.60',
+        });
     });
 
     it('test_edit_modal_simulates_from_live_unsaved_values', () => {
@@ -1086,6 +1111,44 @@ describe('products page', () => {
             productId: 'p1',
             productName: 'Spanduk',
             draft: simulatorDraftFromValues(values),
+            sellingUnit: 'pcs',
+            fixedRollWidth: null,
+        });
+    });
+
+    it('test_edit_modal_simulator_uses_live_selling_unit_and_roll_width', () => {
+        renderProductsPage('manager');
+        const formFooter = crudProps.formFooter as (context: {
+            values: FormValues;
+            editing: Product | null;
+            errors: Record<string, string>;
+            disabled: boolean;
+        }) => ReactNode;
+        const values: FormValues = {
+            name: 'Spanduk',
+            selling_unit: 'm2',
+            fixed_roll_width: '0.75',
+            price: '12000.00',
+            tiers: [],
+        };
+        const node = formFooter({
+            values,
+            editing: { ...productRow, selling_unit: 'pcs', fixed_roll_width: null },
+            errors: {},
+            disabled: false,
+        });
+        const button = findButton(node, 'Simulasi Margin');
+        expect(button).not.toBeNull();
+
+        stateWrites.length = 0;
+        button!.onClick!();
+
+        expect(stateWrites).toContainEqual({
+            productId: 'p1',
+            productName: 'Spanduk',
+            draft: simulatorDraftFromValues(values),
+            sellingUnit: 'm2',
+            fixedRollWidth: '0.75',
         });
     });
 

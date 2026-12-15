@@ -263,6 +263,8 @@ export function ProductsPage({
         productId: string;
         productName: string;
         draft: Record<string, unknown> | null;
+        sellingUnit: string;
+        fixedRollWidth: string | number | null;
     } | null>(null);
     const { guard, dialog } = useDeactivationConfirm('produk');
     const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
@@ -1112,6 +1114,8 @@ export function ProductsPage({
                                         productId: product.id,
                                         productName: product.name,
                                         draft: null,
+                                        sellingUnit: product.selling_unit,
+                                        fixedRollWidth: product.fixed_roll_width ?? null,
                                     });
                                 }}
                             >
@@ -1140,11 +1144,22 @@ export function ProductsPage({
                         variant="secondary"
                         disabled={disabled}
                         onClick={() => {
+                            const rawRollWidth =
+                                values.fixed_roll_width ?? editing.fixed_roll_width ?? null;
+                            const fixedRollWidth =
+                                typeof rawRollWidth === 'string' || typeof rawRollWidth === 'number'
+                                    ? rawRollWidth
+                                    : null;
+
                             setNotice(null);
                             setSimulatorTarget({
                                 productId: editing.id,
                                 productName: editing.name,
                                 draft: simulatorDraftFromValues(values),
+                                sellingUnit: String(
+                                    values.selling_unit ?? editing.selling_unit ?? 'pcs'
+                                ),
+                                fixedRollWidth,
                             });
                         }}
                     >
@@ -1197,6 +1212,8 @@ export function ProductsPage({
                             productId={simulatorTarget.productId}
                             productName={simulatorTarget.productName}
                             draft={simulatorTarget.draft}
+                            sellingUnit={simulatorTarget.sellingUnit}
+                            fixedRollWidth={simulatorTarget.fixedRollWidth}
                             onClose={() => setSimulatorTarget(null)}
                         />
                     ) : null}
