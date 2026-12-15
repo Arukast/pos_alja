@@ -1,4 +1,4 @@
-import { API_BASE, apiDownload, apiFetch } from '../lib/api';
+import { apiDownload, apiFetch } from '../lib/api';
 import type {
     ActivityLog,
     Attribute,
@@ -204,13 +204,24 @@ export const api = {
     pinBackup: (id: string, pinned: boolean) =>
         mutate<{ backup: Backup }>(`/backups/${id}/pin`, 'PATCH', { pinned }),
 
+    pruneBackups: () =>
+        mutate<{
+            message: string;
+            pruned: { local: number; remote: number };
+            errors: Record<string, string>;
+            settings: BackupSettings;
+        }>('/backups/prune', 'POST'),
+
+    deleteBackup: (id: string) => mutate<void>(`/backups/${id}`, 'DELETE'),
+
     backupSettings: () =>
         apiFetch<{ settings: BackupSettings }>('/backup-settings'),
 
     updateBackupSettings: (data: MutationBody) =>
         mutate<{ settings: BackupSettings }>('/backup-settings', 'PUT', data),
 
-    backupDownloadUrl: (id: string) => `${API_BASE}/backups/${id}/download`,
+    testR2: () =>
+        mutate<{ ok: boolean; message: string }>('/backup-settings/test-r2', 'POST'),
 
     report: {
         grossRevenue: (params: ReportParams) =>

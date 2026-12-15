@@ -462,6 +462,8 @@ export interface Backup {
     status: BackupStatus;
     filename: string | null;
     size_bytes: number | null;
+    sha256: string | null;
+    verified_at: string | null;
     local_available: boolean;
     remote_available: boolean;
     is_pinned: boolean;
@@ -492,6 +494,15 @@ export interface BackupSettings {
     remote_usage_percent: number;
     remote_configured: boolean;
     pinned_count: number;
+}
+
+export interface BackupAlert {
+    backup_id: string;
+    status: string;
+    trigger: string;
+    created_at: string;
+    stale: boolean;
+    error: string | null;
 }
 
 export interface Sparkline {
@@ -531,6 +542,7 @@ export interface OwnerDashboard {
     order_count: number;
     production: ProductionStatusCounts;
     sparkline: Sparkline;
+    backup_alert: BackupAlert | null;
 }
 
 export interface ManagerDashboard {
