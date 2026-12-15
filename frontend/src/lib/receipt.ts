@@ -142,7 +142,13 @@ export const BASE_PRICE_LABEL = 'Harga dasar (produk + bahan)';
 export function basePriceRow(order: Order): { label: string; amount: string } | null {
     const breakdown = order.pricing_breakdown;
 
-    if (! breakdown || breakdown.attributes.length === 0) {
+    if (! breakdown) {
+        return null;
+    }
+
+    const hasV2Base = Number(breakdown.setup_fee ?? 0) > 0 || Number(breakdown.bom_sell ?? 0) > 0;
+
+    if (breakdown.attributes.length === 0 && !hasV2Base) {
         return null;
     }
 
@@ -190,6 +196,14 @@ export function designFeeRow(order: Order): { label: string; amount: string } | 
         : null;
 }
 
+export function setupFeeRow(order: Order): { label: string; amount: string } | null {
+    const fee = Number(order.pricing_breakdown?.setup_fee ?? order.setup_fee ?? 0);
+
+    return Number.isFinite(fee) && fee > 0
+        ? { label: 'Biaya setup', amount: formatMoney(fee) }
+        : null;
+}
+
 export function attributeLabelsWithCounts(
     names: string[],
     selectedIds: string[],
@@ -222,6 +236,27 @@ export function attributeLine(order: Order): string {
     ).join(' | ');
 }
 
+export function specV2Line(order: Order): string {
+    const parts: string[] = [];
+    const variantName = order.variant_name?.trim();
+
+    if (variantName) {
+        parts.push(variantName);
+    }
+
+    if (Number(order.sides) === 2) {
+        parts.push('2 Sisi');
+    }
+
+    const pages = Number(order.page_count);
+
+    if (Number.isFinite(pages) && pages > 1) {
+        parts.push(`${pages} hal`);
+    }
+
+    return parts.join(' | ');
+}
+
 export function specLine(order: Order, includeDimension = true, includeMaterial = true): string {
     const parts = includeMaterial ? [order.material] : [];
 
@@ -234,6 +269,12 @@ export function specLine(order: Order, includeDimension = true, includeMaterial 
         order.selected_attributes ?? [],
         order.attribute_quantities ?? {}
     ));
+
+    const v2Line = specV2Line(order);
+
+    if (v2Line) {
+        parts.push(v2Line);
+    }
 
     return parts.filter((part): part is string => typeof part === 'string' && part.trim() !== '').join(' | ');
 }
