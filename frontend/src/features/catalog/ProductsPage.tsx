@@ -36,6 +36,13 @@ import { ProductTiersField, productPayload, type ProductTierValue } from './Prod
 import { ProductVariantsField } from './ProductVariantsField';
 import { useDeactivationConfirm } from './useDeactivationConfirm';
 
+const PRODUCT_FORM_GROUPS = [
+    { id: 'general', label: 'Umum & Harga' },
+    { id: 'materials', label: 'Bahan & BOM' },
+    { id: 'attributes', label: 'Atribut & Varian' },
+    { id: 'tiers', label: 'Tier Jumlah' },
+];
+
 export interface ProductListFilters {
     search: string;
     categoryId: string;
@@ -481,6 +488,7 @@ export function ProductsPage({
         options: branchOptions,
         getValue: (product) => product.branch_id,
         onChange: changeBranch,
+        group: 'general',
     };
     const productInput = (values: FormValues) => ({
         ...productPayload(values),
@@ -503,7 +511,7 @@ export function ProductsPage({
     const requiredAttributeTypeLabel = 'Tipe atribut wajib';
 
     const fields: Array<CrudField<Product>> = [
-        { key: 'name', label: 'Nama', required: true },
+        { key: 'name', label: 'Nama', required: true, group: 'general' },
         ...(isOwner ? [branchField] : []),
         {
             key: 'product_category_id',
@@ -512,6 +520,7 @@ export function ProductsPage({
             required: true,
             options: categoryOptions,
             getValue: (product) => product.category?.id ?? '',
+            group: 'general',
         },
         {
             key: 'selling_unit',
@@ -521,6 +530,7 @@ export function ProductsPage({
             defaultValue: 'pcs',
             options: productSellingUnitOptions,
             getValue: (product) => product.selling_unit,
+            group: 'general',
         },
         {
             key: 'price',
@@ -528,6 +538,7 @@ export function ProductsPage({
             type: 'number',
             defaultValue: '0.00',
             getValue: (product) => product.price ?? '0.00',
+            group: 'general',
         },
         {
             key: 'cost',
@@ -535,11 +546,13 @@ export function ProductsPage({
             type: 'number',
             defaultValue: '0.00',
             getValue: (product) => product.cost ?? '0.00',
+            group: 'general',
         },
         {
             key: 'base_cost_hint',
             label: '',
             type: 'custom',
+            group: 'general',
             render: (values) => {
                 const price = Number(values.price);
                 const cost = Number(values.cost);
@@ -557,6 +570,7 @@ export function ProductsPage({
             defaultValue: '',
             getValue: (product) => product.sku ?? '',
             hint: 'Opsional, unik per cabang.',
+            group: 'general',
         },
         {
             key: 'estimated_lead_hours',
@@ -566,6 +580,7 @@ export function ProductsPage({
             max: 65535,
             defaultValue: '',
             getValue: (product) => product.estimated_lead_hours ?? '',
+            group: 'general',
         },
         {
             key: 'fixed_roll_width',
@@ -577,6 +592,7 @@ export function ProductsPage({
             defaultValue: '',
             getValue: (product) => product.fixed_roll_width ?? '',
             hint: 'Wajib untuk satuan meter lari dengan bahan m².',
+            group: 'general',
         },
         {
             key: 'min_charge_unit',
@@ -588,6 +604,7 @@ export function ProductsPage({
             defaultValue: '',
             getValue: (product) => product.min_charge_unit ?? '',
             hint: 'Kosongkan untuk bawaan: 1 m² untuk satuan m², 0 untuk satuan lain.',
+            group: 'general',
         },
         {
             key: 'min_charge_mode',
@@ -599,6 +616,7 @@ export function ProductsPage({
                 { value: 'per_piece', label: 'Per potong' },
             ],
             getValue: (product) => product.min_charge_mode ?? 'total',
+            group: 'general',
         },
         {
             key: 'min_charge_amount',
@@ -608,6 +626,7 @@ export function ProductsPage({
             step: '0.01',
             defaultValue: '0.00',
             getValue: (product) => product.min_charge_amount ?? '0.00',
+            group: 'general',
         },
         {
             key: 'setup_fee',
@@ -618,6 +637,7 @@ export function ProductsPage({
             defaultValue: '0.00',
             getValue: (product) => product.setup_fee ?? '0.00',
             hint: 'Biaya tetap sekali per baris pesanan, tidak terkena diskon tier.',
+            group: 'general',
         },
         {
             key: 'setup_cost',
@@ -627,6 +647,7 @@ export function ProductsPage({
             step: '0.01',
             defaultValue: '0.00',
             getValue: (product) => product.setup_cost ?? '0.00',
+            group: 'general',
         },
         {
             key: 'supports_double_sided',
@@ -634,6 +655,7 @@ export function ProductsPage({
             type: 'checkbox',
             defaultValue: false,
             getValue: (product) => Boolean(product.supports_double_sided),
+            group: 'general',
         },
         {
             key: 'double_sided_price_multiplier',
@@ -645,6 +667,7 @@ export function ProductsPage({
             defaultValue: '1.0000',
             getValue: (product) => product.double_sided_price_multiplier ?? '1.0000',
             hint: 'Faktor harga cetak saat 2 sisi, mis. 1.8.',
+            group: 'general',
         },
         {
             key: 'supports_pages',
@@ -652,6 +675,7 @@ export function ProductsPage({
             type: 'checkbox',
             defaultValue: false,
             getValue: (product) => Boolean(product.supports_pages),
+            group: 'general',
         },
         {
             key: 'default_pages',
@@ -661,6 +685,7 @@ export function ProductsPage({
             step: '1',
             defaultValue: 1,
             getValue: (product) => product.default_pages ?? 1,
+            group: 'general',
         },
         {
             key: 'pages_per_sheet',
@@ -671,6 +696,7 @@ export function ProductsPage({
             defaultValue: 1,
             getValue: (product) => product.pages_per_sheet ?? 1,
             hint: 'Banyak halaman per satu sisi lembar fisik.',
+            group: 'general',
         },
         {
             key: 'requires_material',
@@ -678,6 +704,7 @@ export function ProductsPage({
             type: 'checkbox',
             defaultValue: true,
             getValue: (product) => product.requires_material,
+            group: 'materials',
         },
         {
             key: 'requires_design',
@@ -686,6 +713,7 @@ export function ProductsPage({
             defaultValue: true,
             getValue: (product) => product.requires_design,
             labelFor: (values) => (values.requires_design ? 'Perlu desain' : 'Produk jadi (tanpa desain)'),
+            group: 'general',
         },
         {
             key: 'uses_attributes',
@@ -693,6 +721,7 @@ export function ProductsPage({
             type: 'checkbox',
             defaultValue: true,
             getValue: (product) => product.uses_attributes,
+            group: 'attributes',
         },
         {
             key: 'material_ids',
@@ -706,6 +735,7 @@ export function ProductsPage({
             labelFor: (values) =>
                 values.requires_material ? materialLabel : `${materialLabel} (diabaikan)`,
             onChange: changeMaterialIds,
+            group: 'materials',
         },
         {
             key: 'material_yields',
@@ -713,6 +743,7 @@ export function ProductsPage({
             type: 'custom',
             hideWhen: (values) => !values.requires_material,
             getValue: (product) => product.material_yields ?? [],
+            group: 'materials',
             render: (values, setValues, errors, disabled) => (
                 <ProductMaterialYieldField
                     materialIds={
@@ -746,6 +777,7 @@ export function ProductsPage({
             labelFor: (values) =>
                 values.uses_attributes ? attributeTypeLabel : `${attributeTypeLabel} (diabaikan)`,
             onChange: changeAttributeTypes,
+            group: 'attributes',
         },
         {
             key: 'required_attribute_type_ids',
@@ -761,6 +793,7 @@ export function ProductsPage({
                     ? requiredAttributeTypeLabel
                     : `${requiredAttributeTypeLabel} (diabaikan)`,
             onChange: changeRequiredAttributeTypes,
+            group: 'attributes',
         },
         {
             key: 'attribute_ids',
@@ -774,6 +807,7 @@ export function ProductsPage({
             labelFor: (values) =>
                 values.uses_attributes ? attributeLabel : `${attributeLabel} (diabaikan)`,
             onChange: changeAttributeIds,
+            group: 'attributes',
         },
         {
             key: 'attribute_overrides',
@@ -781,6 +815,7 @@ export function ProductsPage({
             type: 'custom',
             hideWhen: (values) => !values.uses_attributes,
             getValue: (product) => product.attribute_overrides ?? [],
+            group: 'attributes',
             render: (values, setValues, errors, disabled) => (
                 <ProductAttributeOverridesField
                     attributeIds={
@@ -810,6 +845,7 @@ export function ProductsPage({
             label: 'Bahan BOM',
             type: 'custom',
             getValue: (product) => product.bom_items ?? [],
+            group: 'materials',
             render: (values, setValues, errors, disabled) => (
                 <ProductBomField
                     items={
@@ -829,6 +865,7 @@ export function ProductsPage({
             label: 'Varian',
             type: 'custom',
             getValue: (product) => product.variants ?? [],
+            group: 'attributes',
             render: (values, setValues, errors, disabled) => (
                 <ProductVariantsField
                     variants={
@@ -849,12 +886,14 @@ export function ProductsPage({
             type: 'checkbox',
             defaultValue: true,
             getValue: (product) => product.is_active,
+            group: 'general',
         },
         {
             key: 'tiers',
             label: 'Tier Jumlah',
             type: 'custom',
             getValue: (product) => product.tiers ?? [],
+            group: 'tiers',
             render: (values, setValues, errors, disabled) => (
                 <ProductTiersField
                     value={Array.isArray(values.tiers) ? (values.tiers as ProductTierValue[]) : []}
@@ -1036,6 +1075,7 @@ export function ProductsPage({
                 },
             ]}
             fields={fields}
+            fieldGroups={PRODUCT_FORM_GROUPS}
             rowLabel={(product) => product.name}
             notice={notice}
             onNoticeChange={setNotice}
@@ -1050,7 +1090,7 @@ export function ProductsPage({
                     <>
                         {isOwner ? (
                             <Button
-                                size="sm"
+                                size="xs"
                                 variant="secondary"
                                 aria-label={`Salin ${product.name}`}
                                 onClick={() => {
@@ -1063,7 +1103,7 @@ export function ProductsPage({
                         ) : null}
                         {showSimulator ? (
                             <Button
-                                size="sm"
+                                size="xs"
                                 variant="secondary"
                                 aria-label={`Simulasi Margin ${product.name}`}
                                 onClick={() => {

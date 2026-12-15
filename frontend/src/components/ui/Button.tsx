@@ -4,7 +4,7 @@ import { cn } from '../../lib/cn';
 import { Spinner } from './Spinner';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'danger-outline' | 'ghost';
-export type ButtonSize = 'sm' | 'md';
+export type ButtonSize = 'xs' | 'sm' | 'md';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
     variant?: ButtonVariant;
@@ -25,6 +25,7 @@ const variants: Record<ButtonVariant, string> = {
 };
 
 const sizes: Record<ButtonSize, string> = {
+    xs: 'h-8 px-2 text-xs',
     sm: 'h-8 px-3 text-xs',
     md: 'h-10 px-4 text-sm',
 };

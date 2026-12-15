@@ -1123,6 +1123,66 @@ describe('products page', () => {
         expect(findButton(managerActions(productRow), 'Salin')).toBeNull();
     });
 
+    it('test_product_form_groups_fields_into_indonesian_tabs', () => {
+        const html = renderProductsPage('manager');
+        const fields = crudProps.fields as Array<{ key: string; group?: string }>;
+
+        expect(crudProps.fieldGroups).toEqual([
+            { id: 'general', label: 'Umum & Harga' },
+            { id: 'materials', label: 'Bahan & BOM' },
+            { id: 'attributes', label: 'Atribut & Varian' },
+            { id: 'tiers', label: 'Tier Jumlah' },
+        ]);
+        expect(fields.every((field) => typeof field.group === 'string')).toBe(true);
+        expect(fields.find((field) => field.key === 'name')?.group).toBe('general');
+        expect(fields.find((field) => field.key === 'material_ids')?.group).toBe('materials');
+        expect(fields.find((field) => field.key === 'bom_items')?.group).toBe('materials');
+        expect(fields.find((field) => field.key === 'attribute_ids')?.group).toBe('attributes');
+        expect(fields.find((field) => field.key === 'variants')?.group).toBe('attributes');
+        expect(fields.find((field) => field.key === 'tiers')?.group).toBe('tiers');
+
+        for (const label of ['Umum & Harga', 'Bahan & BOM', 'Atribut & Varian', 'Tier Jumlah']) {
+            expect(html).toContain(label.replace('&', '&amp;'));
+        }
+
+        const tablist = html.match(/<div[^>]*role="tablist"[^>]*>/)?.[0] ?? '';
+        expect(tablist).toContain('sticky');
+        expect(tablist).toContain('aria-label="Bagian formulir"');
+        expect(html).toContain('role="tabpanel"');
+        expect(html).toContain('hidden=""');
+    });
+
+    it('test_product_row_actions_render_as_compact_horizontal_group', () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        client.setQueryData(['manager', 'products', '', '', '', 'name', 'asc', 1], {
+            data: [productRow],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 10, total: 1 },
+        });
+
+        const html = renderToStaticMarkup(
+            <QueryClientProvider client={client}>
+                <ManagerProductsPage />
+            </QueryClientProvider>
+        );
+
+        expect(html).toContain(
+            'flex-col items-stretch gap-1 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end sm:gap-1.5'
+        );
+        const simulatorTag =
+            html.match(/<button[^>]*aria-label="Simulasi Margin Spanduk"[^>]*>/)?.[0] ?? '';
+        expect(simulatorTag).toContain('px-2');
+        const editTag = html.match(/<button[^>]*aria-label="Ubah Spanduk"[^>]*>/)?.[0] ?? '';
+        expect(editTag).toContain('px-2');
+
+        renderProductsPage('owner');
+        const ownerActions = crudProps.rowActions as (row: Product) => ReactNode;
+        const ownerHtml = renderToStaticMarkup(<>{ownerActions(productRow)}</>);
+        const copyTag = ownerHtml.match(/<button[^>]*aria-label="Salin Spanduk"[^>]*>/)?.[0] ?? '';
+        expect(copyTag).toContain('px-2');
+        expect(ownerHtml).toContain('>Salin</button>');
+    });
+
     it.each(['designer', 'cashier', 'production'])(
         'test_simulator_actions_are_hidden_for_%s_role',
         (role) => {

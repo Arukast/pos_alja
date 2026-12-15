@@ -1,5 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+    useEffect,
+    useId,
+    useRef,
+    useState,
+    type KeyboardEvent,
+    type ReactNode,
+} from 'react';
 
 import type { Paginated } from '../../api/types';
 import { PageBanner } from '../PageBanner';
@@ -42,6 +49,12 @@ export interface CrudField<T> {
     min?: string | number;
     max?: string | number;
     step?: string | number;
+    group?: string;
+}
+
+export interface CrudFieldGroup {
+    id: string;
+    label: string;
 }
 
 export function valuesForFields<T extends { id: string }>(row: T | null, fields: Array<CrudField<T>>): FormValues {
@@ -98,6 +111,7 @@ export function CrudPage<T extends { id: string }>({
     selectable = false,
     selectedIds = [],
     onSelectionChange,
+    fieldGroups,
 }: {
     eyebrow: string;
     title: string;
@@ -138,6 +152,7 @@ export function CrudPage<T extends { id: string }>({
     selectable?: boolean;
     selectedIds?: string[];
     onSelectionChange?: (ids: string[]) => void;
+    fieldGroups?: CrudFieldGroup[];
 }) {
     const queryClient = useQueryClient();
     const [page, setPage] = useState(1);
@@ -164,6 +179,10 @@ export function CrudPage<T extends { id: string }>({
     const [editing, setEditing] = useState<T | null>(null);
     const [values, setValues] = useState<FormValues>({});
     const [errors, setErrors] = useState<Record<string, string>>({});
+    const groups = fieldGroups !== undefined && fieldGroups.length > 0 ? fieldGroups : null;
+    const firstGroupId = groups?.[0]?.id ?? '';
+    const [activeGroup, setActiveGroup] = useState<string>(firstGroupId);
+    const fieldGroupPrefix = useId();
     const [internalNotice, setInternalNotice] = useState<{
         message: string;
         tone: 'success' | 'error';
@@ -179,6 +198,73 @@ export function CrudPage<T extends { id: string }>({
     const valuesFor = (row: T | null): FormValues => valuesForFields(row, fields);
 
     const invalidate = () => invalidateListQueries(queryClient, queryKey);
+
+    const currentGroupId =
+        groups !== null && groups.some((group) => group.id === activeGroup)
+            ? activeGroup
+            : firstGroupId;
+    const tabId = (groupId: string) => `${fieldGroupPrefix}-tab-${groupId}`;
+    const panelId = (groupId: string) => `${fieldGroupPrefix}-panel-${groupId}`;
+    const groupForError = (key: string): string | null => {
+        if (groups === null) {
+            return null;
+        }
+
+        const exact = fields.find((field) => field.key === key);
+
+        if (exact?.group !== undefined) {
+            return exact.group;
+        }
+
+        const prefixed = [...fields]
+            .filter((field) => key.startsWith(`${field.key}.`))
+            .sort((a, b) => b.key.length - a.key.length)[0];
+
+        return prefixed?.group ?? firstGroupId;
+    };
+    const errorCountsByGroup = new Map<string, number>();
+
+    if (groups !== null) {
+        for (const key of Object.keys(errors)) {
+            const groupId = groupForError(key);
+
+            if (groupId !== null) {
+                errorCountsByGroup.set(groupId, (errorCountsByGroup.get(groupId) ?? 0) + 1);
+            }
+        }
+    }
+    const changeGroup = (groupId: string) => {
+        setActiveGroup(groupId);
+    };
+    const handleTabKeyDown = (
+        event: KeyboardEvent<HTMLButtonElement>,
+        index: number
+    ) => {
+        if (groups === null) {
+            return;
+        }
+
+        let nextIndex: number | null = null;
+
+        if (event.key === 'ArrowRight') {
+            nextIndex = (index + 1) % groups.length;
+        } else if (event.key === 'ArrowLeft') {
+            nextIndex = (index - 1 + groups.length) % groups.length;
+        } else if (event.key === 'Home') {
+            nextIndex = 0;
+        } else if (event.key === 'End') {
+            nextIndex = groups.length - 1;
+        }
+
+        if (nextIndex === null) {
+            return;
+        }
+
+        event.preventDefault();
+        const nextGroup = groups[nextIndex];
+        changeGroup(nextGroup.id);
+        document.getElementById(tabId(nextGroup.id))?.focus();
+    };
 
     const save = useMutation({
         mutationFn: async () => {
@@ -202,7 +288,18 @@ export function CrudPage<T extends { id: string }>({
             });
         },
         onError: (error) => {
-            setErrors(mapApiErrors(error));
+            const nextErrors = mapApiErrors(error);
+            setErrors(nextErrors);
+            const firstErrorKey = Object.keys(nextErrors)[0];
+
+            if (groups !== null && firstErrorKey !== undefined) {
+                const errorGroupId = groupForError(firstErrorKey);
+
+                if (errorGroupId !== null) {
+                    changeGroup(errorGroupId);
+                }
+            }
+
             updateNotice({ message: errorMessage(error), tone: 'error' });
         },
     });
@@ -227,6 +324,10 @@ export function CrudPage<T extends { id: string }>({
         setValues(valuesFor(null));
         setErrors({});
         setOpen(true);
+
+        if (groups !== null) {
+            changeGroup(firstGroupId);
+        }
     };
 
     const openEdit = (row: T) => {
@@ -234,6 +335,10 @@ export function CrudPage<T extends { id: string }>({
         setValues(valuesFor(row));
         setErrors({});
         setOpen(true);
+
+        if (groups !== null) {
+            changeGroup(firstGroupId);
+        }
     };
 
     const hasActions = Boolean(update || remove || rowActions || readOnly);
@@ -278,6 +383,129 @@ export function CrudPage<T extends { id: string }>({
 
         setOpen(false);
         setEditing(null);
+    };
+
+    const renderField = (field: CrudField<T>): ReactNode => {
+        if (editing && field.hideOnEdit) {
+            return null;
+        }
+
+        if (field.hideWhen?.(values)) {
+            return null;
+        }
+
+        const value = values[field.key] ?? '';
+        const error = errors[field.key];
+        const label = field.labelFor?.(values) ?? field.label;
+        const fieldOptions = typeof field.options === 'function'
+            ? field.options(editing, values)
+            : field.options;
+        const applyChange = (next: FormValue) => {
+            setValues(field.onChange?.(next, values) ?? { ...values, [field.key]: next });
+        };
+
+        if (field.type === 'multiselect') {
+            const selectedIds = (Array.isArray(value) ? value : []) as string[];
+            const disabled = field.disabledWhen?.(values) ?? false;
+
+            return (
+                <fieldset key={field.key} className="space-y-2">
+                    <legend className="text-light-muted block text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                        {label}
+                    </legend>
+                    <div className="border-light-border dark:border-surface-300 max-h-48 space-y-2 overflow-y-auto rounded-xl border p-3">
+                        {(fieldOptions ?? []).length === 0 ? (
+                            <p className="text-light-muted text-xs dark:text-gray-400">
+                                Belum ada pilihan.
+                            </p>
+                        ) : (
+                            (fieldOptions ?? []).map((option) => {
+                                const checked = selectedIds.includes(option.value);
+
+                                return (
+                                    <Checkbox
+                                        key={option.value}
+                                        label={option.label}
+                                        checked={checked}
+                                        disabled={readOnly || disabled}
+                                        onChange={(event) => {
+                                            const next = event.target.checked
+                                                ? [...selectedIds, option.value]
+                                                : selectedIds.filter(
+                                                      (id) => id !== option.value
+                                                  );
+
+                                            applyChange(next);
+                                        }}
+                                    />
+                                );
+                            })
+                        )}
+                    </div>
+                    {error ? (
+                        <p className="text-xs text-red-600 dark:text-red-400">
+                            {error}
+                        </p>
+                    ) : null}
+                </fieldset>
+            );
+        }
+
+        if (field.type === 'checkbox') {
+            return (
+                <Checkbox
+                    key={field.key}
+                    label={label}
+                    checked={Boolean(value)}
+                    error={error}
+                    disabled={readOnly}
+                    onChange={(event) => applyChange(event.target.checked)}
+                />
+            );
+        }
+
+        if (field.type === 'select') {
+            return (
+                <Select
+                    key={field.key}
+                    label={label}
+                    value={String(value)}
+                    error={error}
+                    hint={field.hint}
+                    required={field.required}
+                    disabled={readOnly}
+                    onChange={(event) => applyChange(event.target.value)}
+                >
+                    <option value="">{field.emptyOptionLabel ?? 'Pilih'}</option>
+                    {(fieldOptions ?? []).map((option) => (
+                        <option key={option.value} value={option.value}>
+                            {option.label}
+                        </option>
+                    ))}
+                </Select>
+            );
+        }
+
+        if (field.type === 'custom') {
+            return <div key={field.key}>{field.render?.(values, setValues, errors, readOnly) ?? null}</div>;
+        }
+
+        return (
+            <Input
+                key={field.key}
+                label={label}
+                hint={field.hint}
+                type={field.type ?? 'text'}
+                value={String(value)}
+                error={error}
+                required={field.required}
+                min={field.min}
+                max={field.max}
+                step={field.step}
+                disabled={readOnly}
+                onChange={(event) => applyChange(event.target.value)}
+            />
+        );
     };
 
     return (
@@ -407,11 +635,11 @@ export function CrudPage<T extends { id: string }>({
                                                     ))}
                                                     {hasActions ? (
                                                         <TableCell className="border-light-border sticky right-0 border-l bg-light-surface shadow-[-8px_0_12px_-10px_rgb(0_0_0/0.35)] dark:border-surface-300 dark:bg-surface-700">
-                                                            <div className="flex flex-col items-stretch gap-1 sm:flex-row sm:flex-wrap sm:gap-2">
+                                                            <div className="flex flex-col items-stretch gap-1 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end sm:gap-1.5">
                                                                 {rowActions?.(row)}
                                                                 {readOnly ? (
                                                                     <Button
-                                                                        size="sm"
+                                                                        size="xs"
                                                                         variant="secondary"
                                                                         aria-label={label ? `Lihat ${label}` : undefined}
                                                                         onClick={() => openEdit(row)}
@@ -422,7 +650,7 @@ export function CrudPage<T extends { id: string }>({
                                                                     <>
                                                                         {showEdit ? (
                                                                             <Button
-                                                                                size="sm"
+                                                                                size="xs"
                                                                                 variant="secondary"
                                                                                 aria-label={label ? `Ubah ${label}` : undefined}
                                                                                 onClick={() => openEdit(row)}
@@ -432,7 +660,7 @@ export function CrudPage<T extends { id: string }>({
                                                                         ) : null}
                                                                         {showDelete ? (
                                                                             <Button
-                                                                                size="sm"
+                                                                                size="xs"
                                                                                 variant="danger"
                                                                                 loading={destroy.isPending}
                                                                                 aria-label={label ? `Hapus ${label}` : undefined}
@@ -514,131 +742,76 @@ export function CrudPage<T extends { id: string }>({
                     </>
                 }
             >
-                <div className="space-y-4">
-                    {fields.map((field) => {
-                        if (editing && field.hideOnEdit) {
-                            return null;
-                        }
+                {groups !== null ? (
+                    <>
+                        <div
+                            role="tablist"
+                            aria-label="Bagian formulir"
+                            className="border-light-border bg-light-surface dark:border-surface-300 dark:bg-surface-700 sticky top-0 z-10 -mx-5 -mt-5 flex flex-wrap gap-2 border-b px-5 py-3"
+                        >
+                            {groups.map((group, index) => {
+                                const active = group.id === currentGroupId;
+                                const errorCount = errorCountsByGroup.get(group.id) ?? 0;
 
-                        if (field.hideWhen?.(values)) {
-                            return null;
-                        }
+                                return (
+                                    <Button
+                                        key={group.id}
+                                        type="button"
+                                        size="sm"
+                                        variant={active ? 'primary' : 'secondary'}
+                                        role="tab"
+                                        id={tabId(group.id)}
+                                        aria-controls={panelId(group.id)}
+                                        aria-selected={active}
+                                        aria-label={
+                                            errorCount > 0
+                                                ? `${group.label} (${errorCount} kesalahan)`
+                                                : undefined
+                                        }
+                                        tabIndex={active ? 0 : -1}
+                                        onClick={() => changeGroup(group.id)}
+                                        onKeyDown={(event) => handleTabKeyDown(event, index)}
+                                    >
+                                        {group.label}
+                                        {errorCount > 0 ? (
+                                            <span
+                                                aria-hidden="true"
+                                                className="inline-flex min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white"
+                                            >
+                                                {errorCount}
+                                            </span>
+                                        ) : null}
+                                    </Button>
+                                );
+                            })}
+                        </div>
+                        <div className="mt-4 space-y-4">
+                            {groups.map((group) => {
+                                const active = group.id === currentGroupId;
 
-                        const value = values[field.key] ?? '';
-                        const error = errors[field.key];
-                        const label = field.labelFor?.(values) ?? field.label;
-                        const fieldOptions = typeof field.options === 'function'
-                            ? field.options(editing, values)
-                            : field.options;
-                        const applyChange = (next: FormValue) => {
-                            setValues(field.onChange?.(next, values) ?? { ...values, [field.key]: next });
-                        };
-
-                        if (field.type === 'multiselect') {
-                            const selectedIds = (Array.isArray(value) ? value : []) as string[];
-                            const disabled = field.disabledWhen?.(values) ?? false;
-
-                            return (
-                                <fieldset key={field.key} className="space-y-2">
-                                    <legend className="text-light-muted block text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
-                                        {label}
-                                    </legend>
-                                    <div className="border-light-border dark:border-surface-300 max-h-48 space-y-2 overflow-y-auto rounded-xl border p-3">
-                                        {(fieldOptions ?? []).length === 0 ? (
-                                            <p className="text-light-muted text-xs dark:text-gray-400">
-                                                Belum ada pilihan.
-                                            </p>
-                                        ) : (
-                                            (fieldOptions ?? []).map((option) => {
-                                                const checked = selectedIds.includes(option.value);
-
-                                                return (
-                                                    <Checkbox
-                                                        key={option.value}
-                                                        label={option.label}
-                                                        checked={checked}
-                                                        disabled={readOnly || disabled}
-                                                        onChange={(event) => {
-                                                            const next = event.target.checked
-                                                                ? [...selectedIds, option.value]
-                                                                : selectedIds.filter(
-                                                                      (id) => id !== option.value
-                                                                  );
-
-                                                            applyChange(next);
-                                                        }}
-                                                    />
-                                                );
-                                            })
-                                        )}
+                                return (
+                                    <div
+                                        key={group.id}
+                                        id={panelId(group.id)}
+                                        role="tabpanel"
+                                        aria-labelledby={tabId(group.id)}
+                                        hidden={!active}
+                                        className="space-y-4"
+                                    >
+                                        {fields
+                                            .filter(
+                                                (field) =>
+                                                    (field.group ?? firstGroupId) === group.id
+                                            )
+                                            .map(renderField)}
                                     </div>
-                                    {error ? (
-                                        <p className="text-xs text-red-600 dark:text-red-400">
-                                            {error}
-                                        </p>
-                                    ) : null}
-                                </fieldset>
-                            );
-                        }
-
-                        if (field.type === 'checkbox') {
-                            return (
-                                <Checkbox
-                                    key={field.key}
-                                    label={label}
-                                    checked={Boolean(value)}
-                                    error={error}
-                                    disabled={readOnly}
-                                    onChange={(event) => applyChange(event.target.checked)}
-                                />
-                            );
-                        }
-
-                        if (field.type === 'select') {
-                            return (
-                                <Select
-                                    key={field.key}
-                                    label={label}
-                                    value={String(value)}
-                                    error={error}
-                                    hint={field.hint}
-                                    required={field.required}
-                                    disabled={readOnly}
-                                    onChange={(event) => applyChange(event.target.value)}
-                                >
-                                    <option value="">{field.emptyOptionLabel ?? 'Pilih'}</option>
-                                    {(fieldOptions ?? []).map((option) => (
-                                        <option key={option.value} value={option.value}>
-                                            {option.label}
-                                        </option>
-                                    ))}
-                                </Select>
-                            );
-                        }
-
-                        if (field.type === 'custom') {
-                            return <div key={field.key}>{field.render?.(values, setValues, errors, readOnly) ?? null}</div>;
-                        }
-
-                        return (
-                            <Input
-                                key={field.key}
-                                label={label}
-                                hint={field.hint}
-                                type={field.type ?? 'text'}
-                                value={String(value)}
-                                error={error}
-                                required={field.required}
-                                min={field.min}
-                                max={field.max}
-                                step={field.step}
-                                disabled={readOnly}
-                                onChange={(event) => applyChange(event.target.value)}
-                            />
-                        );
-                    })}
-
-                </div>
+                                );
+                            })}
+                        </div>
+                    </>
+                ) : (
+                    <div className="space-y-4">{fields.map(renderField)}</div>
+                )}
             </Modal>
 
             <ConfirmDialog
