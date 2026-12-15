@@ -27,6 +27,7 @@ use App\Modules\Production\Http\Controllers\WasteController;
 use App\Modules\Reporting\Http\Controllers\AuditController;
 use App\Modules\Reporting\Http\Controllers\DashboardController;
 use App\Modules\Reporting\Http\Controllers\ReportController;
+use App\Modules\Sales\Http\Controllers\CashierShiftController;
 use App\Modules\Sales\Http\Controllers\CustomerController;
 use App\Modules\Sales\Http\Controllers\DesignController;
 use App\Modules\Sales\Http\Controllers\ExpenseController;
@@ -190,6 +191,11 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::get('/expenses', [ExpenseController::class, 'index']);
         Route::post('/expenses', [ExpenseController::class, 'store']);
         Route::post('/expenses/{expense}/void', [ExpenseController::class, 'void']);
+        Route::get('/cashier-shifts', [CashierShiftController::class, 'index']);
+        Route::get('/cashier-shifts/current', [CashierShiftController::class, 'current']);
+        Route::post('/cashier-shifts/open', [CashierShiftController::class, 'open']);
+        Route::post('/cashier-shifts/{shift}/close', [CashierShiftController::class, 'close'])
+            ->whereUuid('shift');
 
         Route::get('/production/queue', [ProductionController::class, 'queue']);
         Route::get('/production/summary', [ProductionController::class, 'summary']);
