@@ -190,6 +190,33 @@ describe('ProfilePage forced password change', () => {
         });
     });
 
+    it('stays on the profile page and shows the success toast after a voluntary password change', async () => {
+        state.user = user({ must_change_password: false, role: 'owner' });
+        state.apiFetch.mockResolvedValue(undefined);
+
+        renderPage({
+            3: { current_password: 'lama-12345', password: 'baru-12345', password_confirmation: 'baru-12345' },
+        });
+
+        button('Perbarui kata sandi').onClick?.();
+
+        await vi.waitFor(() => expect(state.writes.get(5)).toBe(false));
+        expect(state.refresh).toHaveBeenCalledTimes(1);
+        expect(state.navigate).not.toHaveBeenCalled();
+        expect(state.apiFetch).toHaveBeenCalledWith('/auth/password', {
+            method: 'PUT',
+            body: JSON.stringify({
+                current_password: 'lama-12345',
+                password: 'baru-12345',
+                password_confirmation: 'baru-12345',
+            }),
+        });
+        expect([...state.writes.values()]).toContain('Kata sandi diperbarui.');
+
+        const html = renderPage(Object.fromEntries(state.writes.entries()));
+        expect(html).toContain('Kata sandi diperbarui.');
+    });
+
     it('maps current password and same-as-current errors with mapApiErrors', async () => {
         state.user = user({ must_change_password: true });
         state.apiFetch.mockRejectedValue(

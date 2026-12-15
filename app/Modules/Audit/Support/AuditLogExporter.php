@@ -25,6 +25,8 @@ final class AuditLogExporter
 
     private const ROWS_PER_CHUNK = 500;
 
+    private const MAX_ROWS = 50000;
+
     /**
      * @param  Builder<ActivityLog>  $query
      */
@@ -43,11 +45,19 @@ final class AuditLogExporter
             $writer->addRow(Row::fromValues($this->neutralizeAll(self::HEADERS)));
 
             $timezone = (string) config('app.timezone');
+            $written = 0;
 
-            $query->chunk(self::ROWS_PER_CHUNK, function (Collection $logs) use ($writer, $timezone): void {
+            $query->chunk(self::ROWS_PER_CHUNK, function (Collection $logs) use ($writer, $timezone, &$written): bool {
                 foreach ($logs as $log) {
+                    if ($written >= self::MAX_ROWS) {
+                        return false;
+                    }
+
                     $writer->addRow(Row::fromValues($this->rowValues($log, $timezone)));
+                    $written++;
                 }
+
+                return $written < self::MAX_ROWS;
             });
 
             $writer->close();

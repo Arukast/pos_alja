@@ -74,7 +74,10 @@ export function ProfilePage() {
             setPassword({ current_password: '', password: '', password_confirmation: '' });
             setNotice('Kata sandi diperbarui.');
             await refresh();
-            navigate(roleHome(user.role), { replace: true });
+
+            if (forcedPasswordChange) {
+                navigate(roleHome(user.role), { replace: true });
+            }
         } catch (caught) {
             setPasswordErrors(caught instanceof ApiError ? mapApiErrors(caught.payload) : {});
             setNotice(errorMessage(caught));
