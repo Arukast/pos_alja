@@ -20,6 +20,7 @@ export function ProductAttributeOverridesField({
     attributes,
     materials,
     sellingUnit,
+    fixedRollWidth,
     errors,
     onChange,
     disabled = false,
@@ -29,6 +30,7 @@ export function ProductAttributeOverridesField({
     attributes: Attribute[];
     materials: Material[];
     sellingUnit: string;
+    fixedRollWidth?: string | number | null;
     errors: Record<string, string>;
     onChange: (overrides: Array<Record<string, unknown>>) => void;
     disabled?: boolean;
@@ -67,8 +69,17 @@ export function ProductAttributeOverridesField({
             typeof row?.pricing_unit === 'string' && row.pricing_unit !== ''
                 ? row.pricing_unit
                 : null;
+        const effectivePricingUnit = override ?? attribute.pricing_unit;
 
-        return !disabled && (override ?? attribute.pricing_unit) === 'per_m2' && sellingUnit !== 'm2';
+        if (disabled || effectivePricingUnit !== 'per_m2') {
+            return false;
+        }
+
+        if (sellingUnit === 'm2') {
+            return false;
+        }
+
+        return !(sellingUnit === 'meter_lari' && Number(fixedRollWidth) > 0);
     };
 
     return (

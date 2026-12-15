@@ -21,8 +21,10 @@ import {
     ProductAttributeOverridesField,
     pricingUnitLabel,
 } from './ProductAttributeOverridesField';
+import { ProductBomField } from './ProductBomField';
 import { ProductMaterialYieldField } from './ProductMaterialYieldField';
 import { ProductTiersField, productPayload, type ProductTierValue } from './ProductTiersField';
+import { ProductVariantsField } from './ProductVariantsField';
 import { useDeactivationConfirm } from './useDeactivationConfirm';
 
 export interface ProductListFilters {
@@ -271,6 +273,14 @@ export function ProductsPage({
             label: attributeOptionLabel(attribute, row),
         }));
     };
+    const requiredAttributeTypeOptionsFor = (_row: Product | null, values: FormValues) => {
+        const selectedTypeIds = Array.isArray(values.attribute_type_ids)
+            ? (values.attribute_type_ids as string[])
+            : [];
+        const selected = new Set(selectedTypeIds);
+
+        return attributeTypeOptions.filter((option) => selected.has(option.value));
+    };
     const changeBranch = (value: FormValue, values: FormValues): FormValues => {
         const branchId = String(value ?? '');
 
@@ -307,6 +317,10 @@ export function ProductsPage({
         const overrides = Array.isArray(values.attribute_overrides)
             ? (values.attribute_overrides as Array<Record<string, unknown>>)
             : [];
+        const requiredIds = Array.isArray(values.required_attribute_type_ids)
+            ? (values.required_attribute_type_ids as string[])
+            : null;
+        const allowedTypeIds = new Set(typeIds);
 
         return {
             ...values,
@@ -315,6 +329,26 @@ export function ProductsPage({
             attribute_overrides: overrides.filter((row) =>
                 remaining.has(String(row.attribute_id))
             ),
+            ...(requiredIds !== null
+                ? {
+                      required_attribute_type_ids: requiredIds.filter((id) =>
+                          allowedTypeIds.has(id)
+                      ),
+                  }
+                : {}),
+        };
+    };
+    const changeRequiredAttributeTypes = (value: FormValue, values: FormValues): FormValues => {
+        const requiredIds = Array.isArray(value) ? (value as string[]) : [];
+        const allowedTypeIds = new Set(
+            Array.isArray(values.attribute_type_ids)
+                ? (values.attribute_type_ids as string[])
+                : []
+        );
+
+        return {
+            ...values,
+            required_attribute_type_ids: requiredIds.filter((id) => allowedTypeIds.has(id)),
         };
     };
     const changeAttributeIds = (value: FormValue, values: FormValues): FormValues => {
@@ -372,9 +406,20 @@ export function ProductsPage({
         branch_id: isOwner ? values.branch_id : user?.branch?.id,
     });
 
+    const tierDefaultBasis = (values: FormValues) => {
+        const tiers = Array.isArray(values.tiers) ? (values.tiers as ProductTierValue[]) : [];
+
+        return (
+            tiers.find(
+                (row) => typeof row.tier_basis === 'string' && row.tier_basis !== ''
+            )?.tier_basis ?? 'quantity'
+        );
+    };
+
     const materialLabel = 'Bahan yang Kompatibel';
     const attributeTypeLabel = 'Tipe Atribut yang Kompatibel';
     const attributeLabel = 'Atribut yang Kompatibel';
+    const requiredAttributeTypeLabel = 'Tipe atribut wajib';
 
     const fields: Array<CrudField<Product>> = [
         { key: 'name', label: 'Nama', required: true },
@@ -424,6 +469,127 @@ export function ProductsPage({
                     </p>
                 ) : null;
             },
+        },
+        {
+            key: 'sku',
+            label: 'SKU',
+            defaultValue: '',
+            getValue: (product) => product.sku ?? '',
+            hint: 'Opsional, unik per cabang.',
+        },
+        {
+            key: 'estimated_lead_hours',
+            label: 'Estimasi waktu pengerjaan (jam)',
+            type: 'number',
+            min: 0,
+            max: 65535,
+            defaultValue: '',
+            getValue: (product) => product.estimated_lead_hours ?? '',
+        },
+        {
+            key: 'fixed_roll_width',
+            label: 'Lebar roll tetap (m)',
+            type: 'number',
+            min: 0.0001,
+            max: 20,
+            step: '0.0001',
+            defaultValue: '',
+            getValue: (product) => product.fixed_roll_width ?? '',
+            hint: 'Wajib untuk satuan meter lari dengan bahan m².',
+        },
+        {
+            key: 'min_charge_unit',
+            label: 'Minimum satuan muatan',
+            type: 'number',
+            min: 0,
+            max: 999999.9999,
+            step: '0.0001',
+            defaultValue: '',
+            getValue: (product) => product.min_charge_unit ?? '',
+            hint: 'Kosongkan untuk bawaan: 1 m² untuk satuan m², 0 untuk satuan lain.',
+        },
+        {
+            key: 'min_charge_mode',
+            label: 'Mode minimum satuan',
+            type: 'select',
+            defaultValue: 'total',
+            options: [
+                { value: 'total', label: 'Total per baris' },
+                { value: 'per_piece', label: 'Per potong' },
+            ],
+            getValue: (product) => product.min_charge_mode ?? 'total',
+        },
+        {
+            key: 'min_charge_amount',
+            label: 'Minimum tagihan (Rp)',
+            type: 'number',
+            min: 0,
+            step: '0.01',
+            defaultValue: '0.00',
+            getValue: (product) => product.min_charge_amount ?? '0.00',
+        },
+        {
+            key: 'setup_fee',
+            label: 'Biaya setup (Rp)',
+            type: 'number',
+            min: 0,
+            step: '0.01',
+            defaultValue: '0.00',
+            getValue: (product) => product.setup_fee ?? '0.00',
+            hint: 'Biaya tetap sekali per baris pesanan, tidak terkena diskon tier.',
+        },
+        {
+            key: 'setup_cost',
+            label: 'Biaya modal setup (Rp)',
+            type: 'number',
+            min: 0,
+            step: '0.01',
+            defaultValue: '0.00',
+            getValue: (product) => product.setup_cost ?? '0.00',
+        },
+        {
+            key: 'supports_double_sided',
+            label: 'Dukung 2 sisi',
+            type: 'checkbox',
+            defaultValue: false,
+            getValue: (product) => Boolean(product.supports_double_sided),
+        },
+        {
+            key: 'double_sided_price_multiplier',
+            label: 'Pengali harga 2 sisi',
+            type: 'number',
+            min: 0,
+            max: 99.9999,
+            step: '0.0001',
+            defaultValue: '1.0000',
+            getValue: (product) => product.double_sided_price_multiplier ?? '1.0000',
+            hint: 'Faktor harga cetak saat 2 sisi, mis. 1.8.',
+        },
+        {
+            key: 'supports_pages',
+            label: 'Dukung jumlah halaman',
+            type: 'checkbox',
+            defaultValue: false,
+            getValue: (product) => Boolean(product.supports_pages),
+        },
+        {
+            key: 'default_pages',
+            label: 'Jumlah halaman bawaan',
+            type: 'number',
+            min: 1,
+            step: '1',
+            defaultValue: 1,
+            getValue: (product) => product.default_pages ?? 1,
+        },
+        {
+            key: 'pages_per_sheet',
+            label: 'Halaman per lembar',
+            type: 'number',
+            min: 1,
+            step: '1',
+            defaultValue: 1,
+            getValue: (product) => product.pages_per_sheet ?? 1,
+            hint: 'Banyak halaman per satu sisi lembar fisik.',
         },
         {
             key: 'requires_material',
@@ -501,6 +667,21 @@ export function ProductsPage({
             onChange: changeAttributeTypes,
         },
         {
+            key: 'required_attribute_type_ids',
+            label: requiredAttributeTypeLabel,
+            type: 'multiselect',
+            defaultValue: [],
+            options: requiredAttributeTypeOptionsFor,
+            getValue: (product) => product.required_attribute_type_ids ?? [],
+            disabledWhen: (values) => !values.uses_attributes,
+            hideWhen: (values) => !values.uses_attributes,
+            labelFor: (values) =>
+                values.uses_attributes
+                    ? requiredAttributeTypeLabel
+                    : `${requiredAttributeTypeLabel} (diabaikan)`,
+            onChange: changeRequiredAttributeTypes,
+        },
+        {
             key: 'attribute_ids',
             label: attributeLabel,
             type: 'multiselect',
@@ -534,11 +715,50 @@ export function ProductsPage({
                     attributes={attributeRows}
                     materials={materials.data ?? []}
                     sellingUnit={String(values.selling_unit ?? '')}
+                    fixedRollWidth={String(values.fixed_roll_width ?? '')}
                     errors={errors}
                     disabled={disabled}
                     onChange={(overrides) =>
                         setValues({ ...values, attribute_overrides: overrides })
                     }
+                />
+            ),
+        },
+        {
+            key: 'bom_items',
+            label: 'Bahan BOM',
+            type: 'custom',
+            getValue: (product) => product.bom_items ?? [],
+            render: (values, setValues, errors, disabled) => (
+                <ProductBomField
+                    items={
+                        Array.isArray(values.bom_items)
+                            ? (values.bom_items as Array<Record<string, unknown>>)
+                            : []
+                    }
+                    materials={materials.data ?? []}
+                    errors={errors}
+                    disabled={disabled}
+                    onChange={(bomItems) => setValues({ ...values, bom_items: bomItems })}
+                />
+            ),
+        },
+        {
+            key: 'variants',
+            label: 'Varian',
+            type: 'custom',
+            getValue: (product) => product.variants ?? [],
+            render: (values, setValues, errors, disabled) => (
+                <ProductVariantsField
+                    variants={
+                        Array.isArray(values.variants)
+                            ? (values.variants as Array<Record<string, unknown>>)
+                            : []
+                    }
+                    materials={materials.data ?? []}
+                    errors={errors}
+                    disabled={disabled}
+                    onChange={(variants) => setValues({ ...values, variants })}
                 />
             ),
         },
@@ -557,6 +777,7 @@ export function ProductsPage({
             render: (values, setValues, errors, disabled) => (
                 <ProductTiersField
                     value={Array.isArray(values.tiers) ? (values.tiers as ProductTierValue[]) : []}
+                    defaultTierBasis={tierDefaultBasis(values)}
                     onChange={(tiers) => setValues({ ...values, tiers })}
                     errors={errors}
                     disabled={disabled}

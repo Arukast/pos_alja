@@ -211,7 +211,7 @@ describe('read-only product modal compatibility options', () => {
         expect(html).toContain('Kain Katun');
         expect(html).toContain('Finishing');
         expect(html).toContain('Glossy · Finishing · per pcs');
-        expect(html).not.toContain('Belum ada pilihan.');
+        expect(html).toContain('Tipe atribut wajib');
     });
 
     it('keeps stored attribute selections visible when the type filter would hide them', () => {

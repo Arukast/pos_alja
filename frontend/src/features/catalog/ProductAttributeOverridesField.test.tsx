@@ -257,6 +257,62 @@ describe('ProductAttributeOverridesField', () => {
         ]);
     });
 
+    it('test_meter_lari_per_m2_warning_depends_on_positive_fixed_roll_width', () => {
+        const warns = renderToStaticMarkup(
+            <ProductAttributeOverridesField
+                attributeIds={['a1']}
+                overrides={[]}
+                attributes={[attribute]}
+                materials={[material]}
+                sellingUnit="meter_lari"
+                fixedRollWidth={0}
+                errors={{}}
+                onChange={vi.fn()}
+            />
+        );
+        expect(warns).toContain('Atribut per m2 memerlukan');
+
+        const warnsWithoutProp = renderToStaticMarkup(
+            <ProductAttributeOverridesField
+                attributeIds={['a1']}
+                overrides={[]}
+                attributes={[attribute]}
+                materials={[material]}
+                sellingUnit="meter_lari"
+                errors={{}}
+                onChange={vi.fn()}
+            />
+        );
+        expect(warnsWithoutProp).toContain('Atribut per m2 memerlukan');
+
+        const meterLariWithRoll = renderToStaticMarkup(
+            <ProductAttributeOverridesField
+                attributeIds={['a1']}
+                overrides={[]}
+                attributes={[attribute]}
+                materials={[material]}
+                sellingUnit="meter_lari"
+                fixedRollWidth="0.6"
+                errors={{}}
+                onChange={vi.fn()}
+            />
+        );
+        expect(meterLariWithRoll).not.toContain('Atribut per m2 memerlukan');
+
+        const m2 = renderToStaticMarkup(
+            <ProductAttributeOverridesField
+                attributeIds={['a1']}
+                overrides={[]}
+                attributes={[attribute]}
+                materials={[material]}
+                sellingUnit="m2"
+                errors={{}}
+                onChange={vi.fn()}
+            />
+        );
+        expect(m2).not.toContain('Atribut per m2 memerlukan');
+    });
+
     it('test_override_errors_render_on_the_right_row', () => {
         const secondAttribute: Attribute = {
             ...attribute,

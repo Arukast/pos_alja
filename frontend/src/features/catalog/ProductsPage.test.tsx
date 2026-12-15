@@ -647,6 +647,236 @@ describe('products page', () => {
         );
     });
 
+    it('test_selling_unit_options_include_meter_lari', () => {
+        const fields = renderWithOptions('manager');
+        const sellingUnit = fields.find((field) => field.key === 'selling_unit') as {
+            options: Array<{ value: string; label: string }>;
+        };
+
+        expect(sellingUnit.options).toEqual(
+            expect.arrayContaining([
+                { value: 'meter_lari', label: 'meter lari' },
+                { value: 'm2', label: 'm²' },
+            ])
+        );
+    });
+
+    it('test_required_attribute_type_options_and_pruning', () => {
+        const fields = renderWithOptions('owner');
+        const typeField = fields.find((field) => field.key === 'attribute_type_ids') as {
+            onChange?: (value: unknown, values: FormValues) => FormValues;
+        };
+        const requiredField = fields.find(
+            (field) => field.key === 'required_attribute_type_ids'
+        ) as {
+            label: string;
+            options: (row: unknown, values: FormValues) => Array<{ value: string; label: string }>;
+            onChange?: (value: unknown, values: FormValues) => FormValues;
+        };
+
+        expect(requiredField.label).toBe('Tipe atribut wajib');
+        expect(
+            requiredField.options(null, {
+                attribute_type_ids: ['at2'],
+            })
+        ).toEqual([{ value: 'at2', label: 'Cut' }]);
+        expect(
+            requiredField.options(null, {
+                attribute_type_ids: ['at1', 'at2'],
+            })
+        ).toEqual([
+            { value: 'at1', label: 'Finishing' },
+            { value: 'at2', label: 'Cut' },
+        ]);
+
+        const values: FormValues = {
+            attribute_type_ids: ['at1'],
+            required_attribute_type_ids: ['at1'],
+            attribute_ids: [],
+            attribute_overrides: [],
+        };
+        expect(typeField.onChange?.(['at2'], values)).toEqual({
+            ...values,
+            attribute_type_ids: ['at2'],
+            required_attribute_type_ids: [],
+        });
+        expect(
+            requiredField.onChange?.(['at1', 'at2'], {
+                attribute_type_ids: ['at1'],
+                required_attribute_type_ids: ['at1'],
+            })
+        ).toEqual({
+            attribute_type_ids: ['at1'],
+            required_attribute_type_ids: ['at1'],
+        });
+    });
+
+    it('test_product_form_renders_v2_fields_and_submits_v2_payload', async () => {
+        const html = renderProductsPage('manager');
+        const fieldLabels = (crudProps.fields as Array<{ label: string }>).map(
+            (field) => field.label
+        );
+
+        expect(fieldLabels).toEqual(
+            expect.arrayContaining([
+                'SKU',
+                'Estimasi waktu pengerjaan (jam)',
+                'Lebar roll tetap (m)',
+                'Minimum tagihan (Rp)',
+                'Biaya setup (Rp)',
+                'Dukung 2 sisi',
+                'Dukung jumlah halaman',
+                'Bahan BOM',
+                'Varian',
+                'Tipe atribut wajib',
+            ])
+        );
+        expect(html).toContain('SKU');
+        expect(html).toContain('Estimasi waktu pengerjaan (jam)');
+        expect(html).toContain('Lebar roll tetap (m)');
+        expect(html).toContain('Minimum tagihan (Rp)');
+        expect(html).toContain('Biaya setup (Rp)');
+        expect(html).toContain('Dukung 2 sisi');
+        expect(html).toContain('Dukung jumlah halaman');
+        expect(html).toContain('Bahan BOM');
+        expect(html).toContain('Varian');
+
+        const values: FormValues = {
+            name: 'Kaos',
+            product_category_id: 'c1',
+            selling_unit: 'meter_lari',
+            price: '50000.00',
+            cost: '20000.00',
+            is_active: true,
+            requires_material: true,
+            requires_design: true,
+            uses_attributes: true,
+            sku: '  KAOS-01  ',
+            estimated_lead_hours: '48',
+            fixed_roll_width: '0.6',
+            min_charge_unit: '0.5',
+            min_charge_mode: 'per_piece',
+            min_charge_amount: '10000.00',
+            setup_fee: '5000.00',
+            setup_cost: '2000.00',
+            supports_double_sided: true,
+            double_sided_price_multiplier: '1.8',
+            supports_pages: true,
+            default_pages: '12',
+            pages_per_sheet: '2',
+            material_ids: ['m2'],
+            material_yields: [{ material_id: 'm2', yield_quantity: '1' }],
+            attribute_type_ids: ['at1', 'at2'],
+            required_attribute_type_ids: ['at1'],
+            attribute_ids: ['a1'],
+            attribute_overrides: [],
+            bom_items: [
+                {
+                    material_id: 'm1',
+                    usage_per_unit: '2.5',
+                    usage_basis: 'per_sheet',
+                    include_price: true,
+                },
+            ],
+            variants: [
+                {
+                    id: 'v1',
+                    name: 'XL',
+                    sku: ' KAOS-XL ',
+                    price_delta: '15000.00',
+                    cost_delta: '5000.00',
+                    material_id: 'm1',
+                    sort_order: '2',
+                    is_active: true,
+                },
+            ],
+            tiers: [
+                {
+                    id: 't1',
+                    min_qty: 10,
+                    discount_percent: '10.00',
+                    tier_basis: 'charge_units',
+                    pricing_mode: 'percent_discount',
+                    unit_price: '',
+                },
+            ],
+        };
+
+        await (crudProps.create as (values: FormValues) => Promise<unknown>)(values);
+        expect(api.admin.createProduct).toHaveBeenCalledWith(
+            expect.objectContaining({
+                branch_id: 'b1',
+                sku: 'KAOS-01',
+                estimated_lead_hours: 48,
+                fixed_roll_width: 0.6,
+                min_charge_unit: 0.5,
+                min_charge_mode: 'per_piece',
+                min_charge_amount: '10000.00',
+                setup_fee: '5000.00',
+                setup_cost: '2000.00',
+                supports_double_sided: true,
+                double_sided_price_multiplier: '1.8',
+                supports_pages: true,
+                default_pages: 12,
+                pages_per_sheet: 2,
+                required_attribute_type_ids: ['at1'],
+                bom_items: [
+                    {
+                        material_id: 'm1',
+                        usage_per_unit: 2.5,
+                        usage_basis: 'per_sheet',
+                        include_price: true,
+                    },
+                ],
+                variants: [
+                    {
+                        id: 'v1',
+                        name: 'XL',
+                        sku: 'KAOS-XL',
+                        price_delta: '15000',
+                        cost_delta: '5000',
+                        material_id: 'm1',
+                        sort_order: 2,
+                        is_active: true,
+                    },
+                ],
+                tiers: [
+                    {
+                        id: 't1',
+                        min_qty: 10,
+                        discount_percent: '10.00',
+                        tier_basis: 'charge_units',
+                        pricing_mode: 'percent_discount',
+                        unit_price: null,
+                    },
+                ],
+            })
+        );
+
+        vi.mocked(api.admin.updateProduct).mockClear();
+        await (crudProps.update as (id: string, values: FormValues) => Promise<unknown>)(
+            'p1',
+            values
+        );
+        expect(api.admin.updateProduct).toHaveBeenCalledWith(
+            'p1',
+            expect.objectContaining({
+                required_attribute_type_ids: ['at1'],
+                bom_items: [
+                    {
+                        material_id: 'm1',
+                        usage_per_unit: 2.5,
+                        usage_basis: 'per_sheet',
+                        include_price: true,
+                    },
+                ],
+                variants: [
+                    expect.objectContaining({ id: 'v1', name: 'XL' }),
+                ],
+            })
+        );
+    });
+
     it('test_product_create_and_update_invalidate_categories', async () => {
         authState.role = 'manager';
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
