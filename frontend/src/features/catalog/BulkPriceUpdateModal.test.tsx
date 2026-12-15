@@ -132,6 +132,22 @@ vi.mock('@tanstack/react-query', () => ({
     },
 }));
 
+vi.mock('react-router', () => ({
+    Link: ({
+        to,
+        children,
+        className,
+    }: {
+        to: string;
+        children?: ReactNode;
+        className?: string;
+    }) => (
+        <a href={to} className={className}>
+            {children}
+        </a>
+    ),
+}));
+
 vi.mock('../../auth/useAuth', () => ({
     useAuth: () => ({ user: harness.user }),
 }));
@@ -321,7 +337,7 @@ function applyWrites(overrides: Record<number, unknown>): Record<number, unknown
 }
 
 function selectByLabel(label: string) {
-    const select = harness.selects.find((props) => props.label === label);
+    const select = [...harness.selects].reverse().find((props) => props.label === label);
 
     if (!select) {
         throw new Error(`Select "${label}" was not rendered.`);

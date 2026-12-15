@@ -21,6 +21,7 @@ use App\Modules\Catalog\Actions\UpdateMaterial;
 use App\Modules\Catalog\Http\Requests\ActivateMaterialRequest;
 use App\Modules\Catalog\Http\Requests\AdjustStockRequest;
 use App\Modules\Catalog\Http\Requests\CopyMaterialRequest;
+use App\Modules\Catalog\Http\Requests\ListMaterialsRequest;
 use App\Modules\Catalog\Http\Requests\RestockMaterialRequest;
 use App\Modules\Catalog\Http\Requests\SetMaterialBranchPriceRequest;
 use App\Modules\Catalog\Http\Requests\SetMinimumStockRequest;
@@ -40,7 +41,7 @@ use Illuminate\Support\Facades\Gate;
 
 final class MaterialController extends Controller
 {
-    public function index(Request $request, MaterialQueries $queries): AnonymousResourceCollection
+    public function index(ListMaterialsRequest $request, MaterialQueries $queries): AnonymousResourceCollection
     {
         $actor = $request->user();
 
@@ -48,26 +49,20 @@ final class MaterialController extends Controller
             abort(401);
         }
 
-        Gate::authorize('viewAny', Material::class);
+        $filters = $request->validated();
+        $branchId = is_string($filters['branch_id'] ?? null) ? $filters['branch_id'] : null;
+        $search = trim((string) ($filters['search'] ?? ''));
+        $filters['branch_id'] = $branchId;
+        $filters['search'] = $search === '' ? null : $search;
 
-        $branchId = $request->query('branch_id');
-        $search = trim($request->string('search')->toString());
-
-        $materials = $queries->paginate($actor, [
-            'branch_id' => is_string($branchId) ? $branchId : null,
-            'search' => $search === '' ? null : $search,
-            'include_deleted' => $request->boolean('include_deleted'),
-            'low_stock' => $request->boolean('low_stock'),
-            'sort' => $request->query('sort'),
-            'direction' => $request->query('direction'),
-        ]);
+        $materials = $queries->paginate($actor, $filters);
 
         if ($actor->role === 'production') {
             return ProductionMaterialResource::collection($materials);
         }
 
         return MaterialResource::collection($materials)->additional([
-            'available_total' => $queries->availableCount($actor, is_string($branchId) ? $branchId : null),
+            'available_total' => $queries->availableCount($actor, $branchId),
         ]);
     }
 

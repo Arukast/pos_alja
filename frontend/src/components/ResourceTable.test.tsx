@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
@@ -22,8 +22,14 @@ const envelope: Paginated<Row> = {
 
 function renderTable(
     initialSort?: TableSort,
-    cardActions?: ReactNode
+    second: Partial<Parameters<typeof ResourceTable>[0]> | ReactNode = {}
 ): { html: string; queryClient: QueryClient } {
+    const isProps =
+        second === null || (typeof second === 'object' && !isValidElement(second));
+    const props = isProps
+        ? (second as Partial<Parameters<typeof ResourceTable>[0]> | null) ?? {}
+        : {};
+    const cardActions = isProps ? undefined : (second as ReactNode);
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     queryClient.setQueryData(
         ['unit', 'list', initialSort?.sort ?? '', initialSort?.direction ?? '', 1],
@@ -40,6 +46,7 @@ function renderTable(
                     columns={columns}
                     cardActions={cardActions}
                     initialSort={initialSort}
+                    {...props}
                 />
             </AuthProvider>
         </QueryClientProvider>
@@ -61,6 +68,32 @@ describe('ResourceTable initialSort', () => {
 
         expect(queryClient.getQueryData(['unit', 'list', '', '', 1])).toEqual(envelope);
         expect(html).not.toContain('aria-sort="descending"');
+    });
+});
+
+describe('ResourceTable responsive layout', () => {
+    it('renders afterBanner content between the banner and the table card', () => {
+        const { html } = renderTable(undefined, {
+            afterBanner: <p>Ringkasan pembelian</p>,
+        });
+
+        const bannerEnd = html.indexOf('</header>');
+        const summaryIndex = html.indexOf('Ringkasan pembelian');
+        const cardStart = html.indexOf('<section');
+
+        expect(bannerEnd).toBeGreaterThan(-1);
+        expect(summaryIndex).toBeGreaterThan(bannerEnd);
+        expect(cardStart).toBeGreaterThan(summaryIndex);
+    });
+
+    it('lets card header actions fill the available width on phones', () => {
+        const { html } = renderTable(undefined, {
+            cardActions: <button type="button">Aksi</button>,
+            heading: 'Daftar Unit',
+        });
+
+        expect(html).toMatch(/<header[^>]*class="[^"]*flex-col[^"]*sm:flex-row/);
+        expect(html).toContain('w-full min-w-0 sm:ml-auto sm:w-auto sm:flex-1');
     });
 });
 

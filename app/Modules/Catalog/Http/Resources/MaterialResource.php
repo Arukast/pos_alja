@@ -45,7 +45,7 @@ final class MaterialResource extends JsonResource
             ? Decimal::money($single->cost)
             : Decimal::money($this->cost);
 
-        return [
+        $data = [
             'id' => $this->id,
             'name' => $this->name,
             'type' => $this->type,
@@ -75,5 +75,12 @@ final class MaterialResource extends JsonResource
                 'is_low_stock' => (float) $stock->current_stock <= (float) $stock->min_stock,
             ])->values(),
         ];
+
+        if ($actor instanceof User && in_array($actor->role, ['owner', 'manager'], true)) {
+            $data['purchase_unit'] = $this->purchase_unit;
+            $data['conversion_factor'] = number_format((float) $this->conversion_factor, 4, '.', '');
+        }
+
+        return $data;
     }
 }

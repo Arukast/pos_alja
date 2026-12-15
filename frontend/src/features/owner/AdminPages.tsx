@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 
 import { api } from '../../api/queries';
 import type { Branch, Material, UserRecord } from '../../api/types';
@@ -19,6 +21,7 @@ import { AdjustMaterialModal } from '../catalog/AdjustMaterialModal';
 import { MaterialActiveToggle } from '../catalog/MaterialActiveToggle';
 import { MinimumStockInline } from '../catalog/MinimumStockInline';
 import { RestockMaterialButton } from '../catalog/RestockMaterialButton';
+import { SimilarMaterialHint } from '../catalog/SimilarMaterialHint';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody } from '../../components/ui/Card';
@@ -28,13 +31,20 @@ import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { useBranches } from '../../hooks/useBranches';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { costNote } from '../../lib/costNote';
 import { formatLocalDateTime } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { roleLabel } from '../../lib/labels';
-import { formatMoney } from '../../lib/money';
+import { formatMoney, formatQuantity } from '../../lib/money';
 import { DEFAULT_RECEIPT_SETTINGS, formatTermsText, parseTermsText } from '../../lib/receiptSettings';
-import { quantityWithUnit, unitLabel, unitOptions } from '../../lib/units';
+import {
+    purchaseUnitLabel,
+    purchaseUnitOptions,
+    quantityWithUnit,
+    unitLabel,
+    unitOptions,
+} from '../../lib/units';
 
 const branchOptions = (branches: Array<{ id: string; name: string; is_active: boolean }>) =>
     branches.map((branch) => ({
@@ -48,6 +58,167 @@ const roleOptions = ['owner', 'manager', 'cashier', 'designer', 'production'].ma
 }));
 
 const unitLabelFor = (values: Record<string, unknown>) => unitLabel(String(values.unit ?? ''));
+
+export interface MaterialFilterState {
+    search: string;
+    categoryId: string;
+    status: string;
+    branch: string;
+    lowStock: boolean;
+}
+
+// oxlint-disable-next-line react/only-export-components
+export function initialMaterialFilterState(search: string): MaterialFilterState {
+    const params = new URLSearchParams(search);
+    const isActive = params.get('is_active');
+
+    return {
+        search: '',
+        categoryId: '',
+        status: isActive === '1' || isActive === '0' ? isActive : '',
+        branch: 'all',
+        lowStock: params.get('low_stock') === '1',
+    };
+}
+
+// oxlint-disable-next-line react/only-export-components
+export function initialMaterialFiltersFromWindow(): Pick<MaterialFilterState, 'status' | 'lowStock'> {
+    if (typeof window === 'undefined') {
+        return { status: '', lowStock: false };
+    }
+
+    const defaults = initialMaterialFilterState(window.location.search);
+
+    return { status: defaults.status, lowStock: defaults.lowStock };
+}
+
+// oxlint-disable-next-line react/only-export-components
+export function materialFilterParams(
+    filters: MaterialFilterState,
+    isOwner: boolean
+): Record<string, string | number | undefined> {
+    const search = filters.search.trim();
+
+    return {
+        ...(search !== '' ? { search } : {}),
+        ...(filters.categoryId !== '' ? { category_id: filters.categoryId } : {}),
+        ...(filters.status !== '' ? { is_active: filters.status === '1' ? 1 : 0 } : {}),
+        ...(filters.lowStock ? { low_stock: 1 } : {}),
+        ...(isOwner ? { branch_id: filters.branch || 'all' } : {}),
+    };
+}
+
+// oxlint-disable-next-line react/only-export-components
+export function materialPayload(values: FormValues): Record<string, unknown> {
+    const purchaseUnit = String(values.purchase_unit ?? '').trim();
+    const conversionFactor = String(values.conversion_factor ?? '').trim();
+
+    return {
+        ...values,
+        purchase_unit: purchaseUnit === '' ? null : purchaseUnit,
+        conversion_factor: conversionFactor === '' ? null : conversionFactor,
+    };
+}
+
+function renderConversionPreview(values: FormValues) {
+    const purchaseUnit = String(values.purchase_unit ?? '').trim();
+    const factor = String(values.conversion_factor ?? '').trim();
+
+    if (purchaseUnit === '' || factor === '') {
+        return null;
+    }
+
+    const numeric = Number(factor);
+
+    if (!Number.isFinite(numeric) || numeric <= 0) {
+        return null;
+    }
+
+    return (
+        <p className="text-light-muted text-xs dark:text-gray-400">
+            1 {purchaseUnitLabel(purchaseUnit)} = {formatQuantity(factor)}{' '}
+            {unitLabel(String(values.unit ?? ''))}
+        </p>
+    );
+}
+
+// oxlint-disable-next-line react/only-export-components
+export function materialFields(
+    categoryOptions: Array<{ value: string; label: string }>
+): Array<CrudField<Material>> {
+    return [
+        { key: 'name', label: 'Nama', required: true },
+        { key: 'type', label: 'Tipe/Jenis', getValue: (material) => material.type ?? '' },
+        {
+            key: 'dimensions',
+            label: 'Ukuran/Dimensi',
+            getValue: (material) => material.dimensions ?? '',
+        },
+        {
+            key: 'product_category_id',
+            label: 'Kategori',
+            type: 'select',
+            options: categoryOptions,
+            getValue: (material) => material.category?.id ?? '',
+        },
+        { key: 'unit', label: 'Satuan', type: 'select', options: unitOptions, defaultValue: 'pcs' },
+        {
+            key: 'purchase_unit',
+            label: 'Satuan Beli',
+            type: 'select',
+            options: purchaseUnitOptions,
+            emptyOptionLabel: 'Tidak ada',
+            getValue: (material) => material.purchase_unit ?? '',
+        },
+        {
+            key: 'conversion_factor',
+            label: 'Konversi ke Satuan Pakai',
+            type: 'number',
+            min: '0.0001',
+            step: '0.0001',
+            getValue: (material) => material.conversion_factor ?? '',
+        },
+        {
+            key: 'conversion_preview',
+            label: '',
+            type: 'custom',
+            render: (values) => renderConversionPreview(values),
+        },
+        {
+            key: 'cost',
+            label: 'Biaya',
+            type: 'number',
+            labelFor: (values) => `Biaya per ${unitLabelFor(values)}`,
+        },
+        {
+            key: 'price',
+            label: 'Harga',
+            type: 'number',
+            labelFor: (values) => `Harga per ${unitLabelFor(values)}`,
+        },
+        {
+            key: 'base_cost_hint',
+            label: '',
+            type: 'custom',
+            render: (values) => {
+                const note = costNote(Number(values.cost), Number(values.price));
+
+                return note ? (
+                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{note}</p>
+                ) : null;
+            },
+        },
+        {
+            key: 'similar_hint',
+            label: '',
+            type: 'custom',
+            hideOnEdit: true,
+            render: (values) => <SimilarMaterialHint name={String(values.name ?? '')} />,
+        },
+        { key: 'initial_stock', label: 'Stok awal', type: 'number', hideOnEdit: true },
+        { key: 'min_stock', label: 'Stok minimum', type: 'number', hideOnEdit: true },
+    ];
+}
 
 const copyTargetBranches = (branches: Branch[], sourceBranchId: string): Branch[] =>
     branches.filter((branch) => branch.id !== sourceBranchId);
@@ -110,9 +281,29 @@ export function MaterialBranchPriceModal({
     const [price, setPrice] = useState(initialStock?.price ?? material.price);
     const [cost, setCost] = useState(initialStock?.cost ?? material.cost);
     const queryClient = useQueryClient();
+    const selectedStock = material.stocks.find((stock) => stock.branch_id === branchId);
+    const canReset =
+        selectedStock !== undefined &&
+        (selectedStock.price !== null || selectedStock.cost !== null);
+
+    const reset = useMutation({
+        mutationFn: (data: { branch_id: string; price: null; cost: null }) =>
+            api.setMaterialBranchPrice(material.id, data),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['materials'] });
+            void queryClient.invalidateQueries({ queryKey: [queryKeyPrefix, 'materials'] });
+            void queryClient.invalidateQueries({ queryKey: ['products'] });
+            onNotice({
+                message: 'Harga bahan dikembalikan ke harga global.',
+                tone: 'success',
+            });
+            onClose();
+        },
+        onError: (error) => onNotice({ message: errorMessage(error), tone: 'error' }),
+    });
 
     const save = useMutation({
-        mutationFn: (data: { branch_id: string; price: string; cost: string }) =>
+        mutationFn: (data: { branch_id: string; price: string | null; cost: string | null }) =>
             api.setMaterialBranchPrice(material.id, data),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: ['materials'] });
@@ -143,12 +334,28 @@ export function MaterialBranchPriceModal({
             description="Harga dan biaya berlaku untuk cabang yang dipilih."
             footer={
                 <>
-                    <Button variant="secondary" disabled={save.isPending} onClick={onClose}>
+                    {canReset ? (
+                        <Button
+                            variant="secondary"
+                            loading={reset.isPending}
+                            disabled={!branchId || save.isPending || reset.isPending}
+                            onClick={() =>
+                                reset.mutate({ branch_id: branchId, price: null, cost: null })
+                            }
+                        >
+                            Reset ke harga global
+                        </Button>
+                    ) : null}
+                    <Button
+                        variant="secondary"
+                        disabled={save.isPending || reset.isPending}
+                        onClick={onClose}
+                    >
                         Batal
                     </Button>
                     <Button
                         loading={save.isPending}
-                        disabled={!branchId || price === '' || cost === ''}
+                        disabled={!branchId || price === '' || cost === '' || reset.isPending}
                         onClick={() => save.mutate({ branch_id: branchId, price, cost })}
                     >
                         Simpan
@@ -841,7 +1048,13 @@ export function OwnerMaterialsPage() {
     const queryClient = useQueryClient();
     const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
     const branches = useBranches();
-    const [lowStock, setLowStock] = useState(false);
+    const filterDefaults = initialMaterialFiltersFromWindow();
+    const [searchInput, setSearchInput] = useState('');
+    const debouncedSearch = useDebouncedValue(searchInput, 300);
+    const [categoryId, setCategoryId] = useState('');
+    const [status, setStatus] = useState(filterDefaults.status);
+    const [branch, setBranch] = useState('all');
+    const [lowStock, setLowStock] = useState(filterDefaults.lowStock);
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
         null
     );
@@ -853,44 +1066,16 @@ export function OwnerMaterialsPage() {
         value: category.id,
         label: category.name,
     }));
-
-    const fields: Array<CrudField<Material>> = [
-        { key: 'name', label: 'Nama', required: true },
-        {
-            key: 'product_category_id',
-            label: 'Kategori',
-            type: 'select',
-            options: categoryOptions,
-            getValue: (material) => material.category?.id ?? '',
-        },
-        { key: 'unit', label: 'Satuan', type: 'select', options: unitOptions, defaultValue: 'pcs' },
-        {
-            key: 'cost',
-            label: 'Biaya',
-            type: 'number',
-            labelFor: (values) => `Biaya per ${unitLabelFor(values)}`,
-        },
-        {
-            key: 'price',
-            label: 'Harga',
-            type: 'number',
-            labelFor: (values) => `Harga per ${unitLabelFor(values)}`,
-        },
-        {
-            key: 'base_cost_hint',
-            label: '',
-            type: 'custom',
-            render: (values) => {
-                const note = costNote(Number(values.cost), Number(values.price));
-
-                return note ? (
-                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{note}</p>
-                ) : null;
-            },
-        },
-        { key: 'initial_stock', label: 'Stok awal', type: 'number', hideOnEdit: true },
-        { key: 'min_stock', label: 'Stok minimum', type: 'number', hideOnEdit: true },
-    ];
+    const fields = materialFields(categoryOptions);
+    const filterState: MaterialFilterState = {
+        search: debouncedSearch,
+        categoryId,
+        status,
+        branch,
+        lowStock,
+    };
+    const filterParams = materialFilterParams(filterState, true);
+    const filtersSignature = JSON.stringify(filterParams);
 
     const renderStocks = (material: Material) =>
         material.stocks.length === 0 ? (
@@ -905,6 +1090,19 @@ export function OwnerMaterialsPage() {
                         <span className="block tabular-nums">
                             {quantityWithUnit(stock.current_stock, material.unit)}
                         </span>
+                        {stock.price !== null || stock.cost !== null ? (
+                            <div className="mt-1 space-y-0.5 text-xs tabular-nums">
+                                {stock.price !== null ? (
+                                    <span className="block">Harga: {formatMoney(stock.price)}</span>
+                                ) : null}
+                                {stock.cost !== null ? (
+                                    <span className="block">Biaya: {formatMoney(stock.cost)}</span>
+                                ) : null}
+                                <Badge tone="neutral" className="mt-1">
+                                    Override
+                                </Badge>
+                            </div>
+                        ) : null}
                         <div className="mt-1 flex flex-wrap items-center gap-2">
                             <Badge tone={stock.is_active ? 'success' : 'danger'}>
                                 {stock.is_active ? 'Aktif' : 'Nonaktif'}
@@ -943,16 +1141,15 @@ export function OwnerMaterialsPage() {
             eyebrow="Administrasi"
             title="Bahan & Stok"
             description="Bahan global, stok per cabang, dan harga."
-            pageResetKey={lowStock}
+            pageResetKey={filtersSignature}
             selectable
             selectedIds={selectedIds}
             onSelectionChange={setSelectedIds}
-            queryKey={['owner', 'materials', lowStock]}
+            queryKey={['owner', 'materials', filtersSignature]}
             queryFn={({ page, sort, direction }) =>
                 api.materials({
                     page,
-                    branch_id: 'all',
-                    low_stock: lowStock ? 1 : undefined,
+                    ...filterParams,
                     sort,
                     direction,
                 })
@@ -960,13 +1157,70 @@ export function OwnerMaterialsPage() {
             toolbar={
                 <Card>
                     <CardBody>
-                        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                            <Checkbox
-                                label="Hanya stok minimum"
-                                checked={lowStock}
-                                onChange={(event) => setLowStock(event.target.checked)}
-                            />
-                            <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                            <div className="w-full min-w-0 sm:max-w-xs">
+                                <Input
+                                    label="Cari"
+                                    type="search"
+                                    placeholder="Cari bahan"
+                                    value={searchInput}
+                                    onChange={(event) => setSearchInput(event.target.value)}
+                                />
+                            </div>
+                            <div className="w-full sm:w-48">
+                                <Select
+                                    label="Kategori"
+                                    value={categoryId}
+                                    onChange={(event) => setCategoryId(event.target.value)}
+                                >
+                                    <option value="">Semua kategori</option>
+                                    {categoryOptions.map((option) => (
+                                        <option key={option.value} value={option.value}>
+                                            {option.label}
+                                        </option>
+                                    ))}
+                                </Select>
+                            </div>
+                            <div className="w-full sm:w-40">
+                                <Select
+                                    label="Status"
+                                    value={status}
+                                    onChange={(event) => setStatus(event.target.value)}
+                                >
+                                    <option value="">Semua</option>
+                                    <option value="1">Aktif</option>
+                                    <option value="0">Nonaktif</option>
+                                </Select>
+                            </div>
+                            <div className="w-full sm:w-48">
+                                <Select
+                                    label="Cabang"
+                                    value={branch}
+                                    onChange={(event) => setBranch(event.target.value)}
+                                >
+                                    <option value="all">Semua cabang</option>
+                                    {(branches.data?.data ?? []).map((item) => (
+                                        <option key={item.id} value={item.id}>
+                                            {item.name}
+                                        </option>
+                                    ))}
+                                </Select>
+                            </div>
+                            <div className="flex min-h-10 items-center sm:pb-1">
+                                <Checkbox
+                                    label="Hanya stok minimum"
+                                    checked={lowStock}
+                                    onChange={(event) => setLowStock(event.target.checked)}
+                                />
+                            </div>
+                            <div className="flex min-h-10 flex-wrap items-center gap-3 sm:ml-auto sm:pb-1">
+                                <Link
+                                    to="/owner/inventory-valuation"
+                                    className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                                >
+                                    Valuasi Stok
+                                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                                </Link>
                                 <span className="text-light-muted text-xs dark:text-gray-400">
                                     {selectedIds.length} dipilih
                                 </span>
@@ -1054,8 +1308,18 @@ export function OwnerMaterialsPage() {
             rowLabel={(material) => material.name}
             notice={notice}
             onNoticeChange={setNotice}
-            create={(values) => api.admin.createMaterial(values)}
-            update={(id, values) => api.admin.updateMaterial(id, values)}
+            create={async (values) => {
+                const result = await api.admin.createMaterial(materialPayload(values));
+                await queryClient.invalidateQueries({ queryKey: ['materials'] });
+                await queryClient.invalidateQueries({ queryKey: ['owner', 'materials'] });
+                return result;
+            }}
+            update={async (id, values) => {
+                const result = await api.admin.updateMaterial(id, materialPayload(values));
+                await queryClient.invalidateQueries({ queryKey: ['materials'] });
+                await queryClient.invalidateQueries({ queryKey: ['owner', 'materials'] });
+                return result;
+            }}
             rowActions={(material) => (
                 <>
                     <Button

@@ -148,6 +148,8 @@ class CatalogWriteApiTest extends TestCase
             'type' => 'roll',
             'dimensions' => null,
             'unit' => 'roll',
+            'purchase_unit' => null,
+            'conversion_factor' => '1.0000',
             'cost' => '1000.00',
             'price' => '2000.00',
         ], $log->payload['after']);

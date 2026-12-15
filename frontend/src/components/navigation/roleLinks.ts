@@ -1,6 +1,9 @@
 import {
+    ArrowLeftRight,
     Box,
     Building2,
+    Calculator,
+    ClipboardCheck,
     ClipboardList,
     CreditCard,
     DatabaseBackup,
@@ -50,6 +53,18 @@ export const roleLinks: Record<string, NavGroup[]> = {
             ],
         },
         {
+            label: 'Inventaris',
+            links: [
+                { to: '/owner/materials', label: 'Bahan & Stok', icon: Package },
+                { to: '/owner/purchases', label: 'Pembelian', icon: ShoppingCart },
+                { to: '/owner/suppliers', label: 'Pemasok', icon: Truck },
+                { to: '/owner/ledgers', label: 'Buku Stok', icon: ListOrdered },
+                { to: '/owner/stock-transfers', label: 'Mutasi Stok', icon: ArrowLeftRight },
+                { to: '/owner/stock-opnames', label: 'Stok Opname', icon: ClipboardCheck },
+                { to: '/owner/inventory-valuation', label: 'Valuasi Stok', icon: Calculator },
+            ],
+        },
+        {
             label: 'Administrasi',
             links: [
                 { to: '/owner/orders', label: 'Pesanan', icon: ClipboardList },
@@ -60,8 +75,6 @@ export const roleLinks: Record<string, NavGroup[]> = {
                 { to: '/owner/categories', label: 'Kategori Produk', icon: Tags },
                 { to: '/owner/products', label: 'Produk', icon: Box },
                 { to: '/owner/attributes', label: 'Atribut', icon: Tags },
-                { to: '/owner/materials', label: 'Bahan & Stok', icon: Package },
-                { to: '/owner/purchases', label: 'Pembelian', icon: ShoppingCart },
                 { to: '/owner/backups', label: 'Backup Data', icon: DatabaseBackup },
             ],
         },
@@ -89,7 +102,11 @@ export const roleLinks: Record<string, NavGroup[]> = {
             links: [
                 { to: '/manager/materials', label: 'Bahan & Stok', icon: Package },
                 { to: '/manager/purchases', label: 'Pembelian', icon: ShoppingCart },
+                { to: '/manager/suppliers', label: 'Pemasok', icon: Truck },
                 { to: '/manager/ledgers', label: 'Buku Stok', icon: ListOrdered },
+                { to: '/manager/stock-transfers', label: 'Mutasi Stok', icon: ArrowLeftRight },
+                { to: '/manager/stock-opnames', label: 'Stok Opname', icon: ClipboardCheck },
+                { to: '/manager/inventory-valuation', label: 'Valuasi Stok', icon: Calculator },
             ],
         },
         {

@@ -26,9 +26,18 @@ class Material extends Model
         'type',
         'dimensions',
         'unit',
+        'purchase_unit',
+        'conversion_factor',
         'cost',
         'price',
         'is_active',
+    ];
+
+    /**
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'conversion_factor' => '1.0000',
     ];
 
     /**
@@ -36,6 +45,7 @@ class Material extends Model
      */
     protected $casts = [
         'is_active' => 'boolean',
+        'conversion_factor' => 'decimal:4',
     ];
 
     /**

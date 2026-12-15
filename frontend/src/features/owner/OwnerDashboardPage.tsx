@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router';
 
 import { api } from '../../api/queries';
 import type { BackupAlert } from '../../api/types';
+import { LowStockAlertCard } from '../../components/LowStockAlertCard';
 import { PageBanner } from '../../components/PageBanner';
 import { Sparkline } from '../../components/Sparkline';
 import { Button } from '../../components/ui/Button';
@@ -173,6 +174,13 @@ export function OwnerDashboardPage() {
 
             {data ? (
                 <>
+                    <LowStockAlertCard
+                        count={data.low_stock_count}
+                        items={data.low_stock_items}
+                        materialsHref="/owner/materials?low_stock=1&is_active=1"
+                        isOwner
+                    />
+
                     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
                         <StatCard
                             label="Pendapatan Akrual"

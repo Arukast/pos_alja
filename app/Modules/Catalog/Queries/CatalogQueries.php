@@ -209,7 +209,7 @@ final class CatalogQueries
     }
 
     /**
-     * @param  array{branch_id?: string|null, sort?: string|null, direction?: string|null}  $filters
+     * @param  array<string, mixed>  $filters
      */
     public function stockLedgers(User $actor, array $filters): LengthAwarePaginator
     {
@@ -219,6 +219,34 @@ final class CatalogQueries
             ['logged_at', 'type', 'reason', 'branch_id', 'notes', 'reference_type', 'created_at']
         );
 
+        $query = $this->stockLedgerQuery($actor, $filters);
+
+        if ($sort === null) {
+            $query->orderByDesc('logged_at')->orderByDesc('id');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->paginate((int) ($filters['per_page'] ?? 20))->withQueryString();
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Builder<StockLedger>
+     */
+    public function stockLedgerExportQuery(User $actor, array $filters): Builder
+    {
+        return $this->stockLedgerQuery($actor, $filters)
+            ->orderByDesc('logged_at')
+            ->orderByDesc('id');
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Builder<StockLedger>
+     */
+    private function stockLedgerQuery(User $actor, array $filters): Builder
+    {
         $query = StockLedger::query()->with(['material', 'branch', 'user']);
 
         if ($actor->role === 'owner') {
@@ -231,12 +259,45 @@ final class CatalogQueries
             BranchScope::apply($query, $actor);
         }
 
-        if ($sort === null) {
-            $query->orderByDesc('logged_at');
-        } else {
-            Sorting::apply($query, $sort);
+        $materialId = $filters['material_id'] ?? null;
+
+        if (is_string($materialId) && $materialId !== '') {
+            $query->where('material_id', $materialId);
         }
 
-        return $query->paginate(20)->withQueryString();
+        $type = $filters['type'] ?? null;
+
+        if (is_string($type) && $type !== '') {
+            $query->where('type', $type);
+        }
+
+        $from = $filters['from'] ?? null;
+
+        if (is_string($from) && $from !== '') {
+            $query->whereDate('logged_at', '>=', $from);
+        }
+
+        $to = $filters['to'] ?? null;
+
+        if (is_string($to) && $to !== '') {
+            $query->whereDate('logged_at', '<=', $to);
+        }
+
+        $search = $filters['search'] ?? null;
+
+        if (is_string($search) && $search !== '') {
+            $pattern = '%'.$search.'%';
+
+            $query->where(function (Builder $nested) use ($pattern): void {
+                $nested->whereLike('reason', $pattern, false)
+                    ->orWhereLike('notes', $pattern, false)
+                    ->orWhereHas(
+                        'material',
+                        fn (Builder $materialQuery) => $materialQuery->whereLike('name', $pattern, false)
+                    );
+            });
+        }
+
+        return $query;
     }
 }

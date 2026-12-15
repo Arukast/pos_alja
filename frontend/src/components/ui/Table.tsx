@@ -19,7 +19,7 @@ export function Table({
             role="region"
             aria-label={ariaLabel}
             tabIndex={0}
-            className="focus:outline-brand-fill overflow-x-auto focus:outline-2 focus:outline-offset-2"
+            className="focus:outline-brand-fill overflow-x-auto overscroll-x-contain [scrollbar-width:thin] focus:outline-2 focus:outline-offset-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-light-muted/60 dark:[&::-webkit-scrollbar-thumb]:bg-surface-200"
         >
             <table
                 aria-label={ariaLabel}
@@ -61,7 +61,7 @@ export function TableHeaderCell({
     ...props
 }: ThHTMLAttributes<HTMLTableCellElement> & { children: ReactNode }) {
     return (
-        <th scope="col" className={cn('px-2 py-2 sm:px-3', className)} {...props}>
+        <th scope="col" className={cn('px-2 py-2 whitespace-nowrap sm:px-3', className)} {...props}>
             {children}
         </th>
     );

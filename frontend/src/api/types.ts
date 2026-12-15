@@ -244,6 +244,8 @@ export interface Material {
     price: string;
     is_active: boolean;
     category: { id: string; name: string; is_active: boolean } | null;
+    purchase_unit?: string | null;
+    conversion_factor?: string;
     current_stock: string | null;
     min_stock: string | null;
     is_low_stock: boolean | null;
@@ -362,6 +364,11 @@ export interface PurchaseItem {
     quantity: string;
     unit_cost: string;
     subtotal: string;
+    purchase_unit: string | null;
+    purchase_quantity: string | null;
+    purchase_unit_cost: string | null;
+    conversion_factor: string;
+    returned_quantity: string;
 }
 
 export interface Purchase {
@@ -369,11 +376,178 @@ export interface Purchase {
     branch: { id: string; name: string } | null;
     user: { id: string; name: string } | null;
     purchased_at: string;
+    supplier_id: string | null;
     supplier: string | null;
+    invoice_number: string | null;
+    payment_method: 'Cash' | 'Transfer' | 'QRIS' | 'Tempo';
+    payment_status: 'paid' | 'partial' | 'unpaid';
+    paid_amount: string;
+    returned_amount: string;
+    due_date: string | null;
+    voided_at: string | null;
+    voided_by: { id: string; name: string } | null;
+    void_reason: string | null;
     total_amount: string;
     notes: string | null;
     items: PurchaseItem[];
     created_at: string;
+}
+
+export interface PurchaseSummary {
+    total_spend: string;
+    total_paid: string;
+    total_payable: string;
+    overdue_count: number;
+}
+
+export interface PurchasePage extends Paginated<Purchase> {
+    summary?: PurchaseSummary;
+}
+
+export interface Supplier {
+    id: string;
+    name: string;
+    code: string | null;
+    phone: string | null;
+    email: string | null;
+    address: string | null;
+    payment_terms_days: number;
+    notes: string | null;
+    is_active: boolean;
+    outstanding_payable: string;
+    purchase_count: number;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface PurchasePayment {
+    id: string;
+    purchase_id: string;
+    amount: string;
+    payment_method: 'Cash' | 'Transfer' | 'QRIS';
+    paid_at: string;
+    reference_number: string | null;
+    notes: string | null;
+    user: { id: string; name: string } | null;
+    created_at: string;
+}
+
+export interface PurchaseReturnItem {
+    id: string;
+    purchase_item_id: string;
+    material_id: string;
+    quantity: string;
+    unit_cost: string;
+    subtotal: string;
+}
+
+export interface PurchaseReturn {
+    id: string;
+    purchase_id: string;
+    branch_id: string;
+    returned_at: string;
+    total_amount: string;
+    reason: string;
+    notes: string | null;
+    user: { id: string; name: string } | null;
+    items: PurchaseReturnItem[];
+}
+
+export interface StockTransferItem {
+    id: string;
+    material: { id: string; name: string; unit: string } | null;
+    quantity: string;
+    unit_cost: string;
+}
+
+export interface StockTransfer {
+    id: string;
+    transfer_number: string;
+    source_branch: { id: string; name: string } | null;
+    destination_branch: { id: string; name: string } | null;
+    status: 'in_transit' | 'received' | 'cancelled';
+    created_by: { id: string; name: string } | null;
+    received_by: { id: string; name: string } | null;
+    cancelled_by: { id: string; name: string } | null;
+    sent_at: string;
+    received_at: string | null;
+    cancelled_at: string | null;
+    notes: string | null;
+    cancel_reason: string | null;
+    items: StockTransferItem[];
+}
+
+export interface TransferBranchOption {
+    id: string;
+    name: string;
+    code: string | null;
+}
+
+export interface StockOpnameItem {
+    id: string;
+    material: { id: string; name: string; unit: string } | null;
+    system_quantity: string;
+    physical_quantity: string | null;
+    variance_quantity: string;
+    unit_cost: string;
+    variance_value: string;
+    notes: string | null;
+}
+
+export interface StockOpname {
+    id: string;
+    opname_number: string;
+    branch: { id: string; name: string } | null;
+    status: 'draft' | 'finalized' | 'cancelled';
+    created_by: { id: string; name: string } | null;
+    finalized_by: { id: string; name: string } | null;
+    finalized_at: string | null;
+    notes: string | null;
+    total_variance_value: string;
+    items_count: number;
+    items?: StockOpnameItem[];
+}
+
+export interface InventoryValuationItem {
+    material_id: string;
+    material_name: string;
+    unit: string;
+    category_name: string;
+    branch_id: string;
+    branch_name: string;
+    current_stock: string;
+    min_stock: string;
+    is_active: boolean;
+    effective_cost: string;
+    total_value: string;
+}
+
+export interface InventoryValuationSummary {
+    total_value: string;
+    total_stock_rows: number;
+    low_stock_count: number;
+    negative_stock_count: number;
+}
+
+export interface InventoryValuationCategoryRow {
+    category_id: string | null;
+    category_name: string;
+    stock_row_count: number;
+    total_value: string;
+}
+
+export interface InventoryValuationBranchRow {
+    branch_id: string;
+    branch_name: string;
+    stock_row_count: number;
+    total_value: string;
+}
+
+export interface InventoryValuationResponse {
+    summary: InventoryValuationSummary;
+    by_category: InventoryValuationCategoryRow[];
+    by_branch?: InventoryValuationBranchRow[];
+    items: Paginated<InventoryValuationItem>;
 }
 
 export interface OrderPricingBreakdown {
@@ -682,6 +856,16 @@ export interface ProductionStatusCounts {
     failed: number;
 }
 
+export interface LowStockItem {
+    material_id: string;
+    material_name: string;
+    unit: string;
+    branch_id: string;
+    branch_name: string;
+    current_stock: string;
+    min_stock: string;
+}
+
 export interface OwnerDashboard {
     role: 'owner';
     period: DashboardPeriod;
@@ -696,6 +880,8 @@ export interface OwnerDashboard {
     order_count: number;
     production: ProductionStatusCounts;
     sparkline: Sparkline;
+    low_stock_count: number;
+    low_stock_items: LowStockItem[];
     backup_alert: BackupAlert | null;
 }
 
@@ -718,6 +904,8 @@ export interface ManagerDashboard {
     stock_ledgers: StockLedger[];
     expenses: Expense[];
     leaderboard: Leader[];
+    low_stock_count: number;
+    low_stock_items: LowStockItem[];
 }
 
 export interface CashierDashboard {

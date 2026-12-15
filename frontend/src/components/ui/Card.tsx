@@ -19,7 +19,7 @@ export function CardHeader({ className, children }: { className?: string; childr
     return (
         <header
             className={cn(
-                'flex items-start justify-between gap-3 border-b border-light-border px-5 py-4 dark:border-surface-300',
+                'flex flex-col gap-3 border-b border-light-border px-5 py-4 sm:flex-row sm:items-start sm:justify-between dark:border-surface-300',
                 className
             )}
         >

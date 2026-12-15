@@ -28,4 +28,10 @@ final class ReportPolicy
     {
         return $user->role === 'manager' && filled($user->branch_id);
     }
+
+    public function viewInventoryValuation(User $user): bool
+    {
+        return $user->role === 'owner'
+            || ($user->role === 'manager' && filled($user->branch_id));
+    }
 }

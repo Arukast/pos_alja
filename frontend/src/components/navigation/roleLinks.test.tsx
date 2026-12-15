@@ -30,6 +30,35 @@ describe('roleLinks', () => {
         }
     });
 
+    it('gives owners and managers the same seven Inventaris links in order', () => {
+        for (const role of ['owner', 'manager']) {
+            const group = roleLinks[role]?.find((item) => item.label === 'Inventaris');
+
+            expect(group).toBeDefined();
+            expect(group!.links.map((link) => [link.to, link.label])).toEqual([
+                [`/${role}/materials`, 'Bahan & Stok'],
+                [`/${role}/purchases`, 'Pembelian'],
+                [`/${role}/suppliers`, 'Pemasok'],
+                [`/${role}/ledgers`, 'Buku Stok'],
+                [`/${role}/stock-transfers`, 'Mutasi Stok'],
+                [`/${role}/stock-opnames`, 'Stok Opname'],
+                [`/${role}/inventory-valuation`, 'Valuasi Stok'],
+            ]);
+            expect(group!.links.every((link) => Boolean(link.icon))).toBe(true);
+        }
+    });
+
+    it('removes materials and purchases from the owner Administrasi group', () => {
+        const group = roleLinks.owner?.find((item) => item.label === 'Administrasi');
+        const paths = group?.links.map((link) => link.to) ?? [];
+
+        expect(group).toBeDefined();
+        expect(paths).not.toContain('/owner/materials');
+        expect(paths).not.toContain('/owner/purchases');
+        expect(paths).toContain('/owner/users');
+        expect(paths).toContain('/owner/orders');
+    });
+
     it('advertises Jejak Audit to managers under Analitik and keeps the owner route unchanged', () => {
         const managerAnalitik = roleLinks.manager.find((group) => group.label === 'Analitik');
         const ownerAnalitik = roleLinks.owner.find((group) => group.label === 'Analitik');

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 
 import { api } from '../../api/queries';
+import { LowStockAlertCard } from '../../components/LowStockAlertCard';
 import { PageBanner } from '../../components/PageBanner';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
@@ -87,6 +88,13 @@ export function ManagerDashboardPage() {
 
             {data ? (
                 <>
+                    <LowStockAlertCard
+                        count={data.low_stock_count}
+                        items={data.low_stock_items}
+                        materialsHref="/manager/materials?low_stock=1&is_active=1"
+                        isOwner={false}
+                    />
+
                     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                         <StatCard
                             label="Pendapatan Akrual"

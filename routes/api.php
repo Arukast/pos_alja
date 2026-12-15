@@ -17,7 +17,11 @@ use App\Modules\Identity\Http\Controllers\AuthController;
 use App\Modules\Identity\Http\Controllers\BranchController;
 use App\Modules\Identity\Http\Controllers\BranchSettingsController;
 use App\Modules\Identity\Http\Controllers\UserController;
+use App\Modules\Inventory\Http\Controllers\InventoryValuationController;
 use App\Modules\Inventory\Http\Controllers\PurchaseController;
+use App\Modules\Inventory\Http\Controllers\StockOpnameController;
+use App\Modules\Inventory\Http\Controllers\StockTransferController;
+use App\Modules\Inventory\Http\Controllers\SupplierController;
 use App\Modules\Production\Http\Controllers\ProductionController;
 use App\Modules\Production\Http\Controllers\WasteController;
 use App\Modules\Reporting\Http\Controllers\AuditController;
@@ -85,6 +89,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::get('/materials', [MaterialController::class, 'index']);
         Route::get('/product-quantity-discounts', [ProductQuantityDiscountController::class, 'index']);
         Route::get('/stock-ledgers', [StockLedgerController::class, 'index']);
+        Route::get('/stock-ledgers/export', [StockLedgerController::class, 'export']);
 
         Route::get('/materials/similar', [MaterialController::class, 'similar']);
         Route::post('/materials', [MaterialController::class, 'store']);
@@ -101,7 +106,39 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::patch('/materials/{material}/branch-price', [MaterialController::class, 'branchPrice']);
 
         Route::get('/purchases', [PurchaseController::class, 'index']);
+        Route::get('/purchases/export', [PurchaseController::class, 'export']);
         Route::post('/purchases', [PurchaseController::class, 'store']);
+        Route::post('/purchases/{purchase}/payments', [PurchaseController::class, 'pay'])
+            ->whereUuid('purchase');
+        Route::post('/purchases/{purchase}/void', [PurchaseController::class, 'void'])
+            ->whereUuid('purchase');
+        Route::post('/purchases/{purchase}/returns', [PurchaseController::class, 'returnItems'])
+            ->whereUuid('purchase');
+
+        Route::get('/suppliers', [SupplierController::class, 'index']);
+        Route::post('/suppliers', [SupplierController::class, 'store']);
+        Route::get('/suppliers/{supplier}', [SupplierController::class, 'show'])->whereUuid('supplier');
+        Route::put('/suppliers/{supplier}', [SupplierController::class, 'update'])->whereUuid('supplier');
+        Route::patch('/suppliers/{supplier}/status', [SupplierController::class, 'status'])->whereUuid('supplier');
+        Route::delete('/suppliers/{supplier}', [SupplierController::class, 'destroy'])->whereUuid('supplier');
+        Route::post('/suppliers/{supplier}/restore', [SupplierController::class, 'restore'])->whereUuid('supplier');
+
+        Route::get('/inventory/valuation', [InventoryValuationController::class, 'index']);
+        Route::get('/inventory/valuation/export', [InventoryValuationController::class, 'export']);
+
+        Route::get('/stock-transfers/branch-options', [StockTransferController::class, 'branchOptions']);
+        Route::get('/stock-transfers', [StockTransferController::class, 'index']);
+        Route::post('/stock-transfers', [StockTransferController::class, 'store']);
+        Route::get('/stock-transfers/{transfer}', [StockTransferController::class, 'show'])->whereUuid('transfer');
+        Route::post('/stock-transfers/{transfer}/receive', [StockTransferController::class, 'receive'])->whereUuid('transfer');
+        Route::post('/stock-transfers/{transfer}/cancel', [StockTransferController::class, 'cancel'])->whereUuid('transfer');
+
+        Route::get('/stock-opnames', [StockOpnameController::class, 'index']);
+        Route::post('/stock-opnames', [StockOpnameController::class, 'store']);
+        Route::get('/stock-opnames/{opname}', [StockOpnameController::class, 'show'])->whereUuid('opname');
+        Route::put('/stock-opnames/{opname}', [StockOpnameController::class, 'update'])->whereUuid('opname');
+        Route::post('/stock-opnames/{opname}/finalize', [StockOpnameController::class, 'finalize'])->whereUuid('opname');
+        Route::post('/stock-opnames/{opname}/cancel', [StockOpnameController::class, 'cancel'])->whereUuid('opname');
 
         Route::post('/categories', [CategoryController::class, 'store']);
         Route::put('/categories/{category}', [CategoryController::class, 'update']);

@@ -74,6 +74,8 @@ function dashboardWith(alert: BackupAlert | null): OwnerDashboard {
         order_count: 3,
         production: { queued: 1, processing: 1, completed: 1, failed: 0 },
         sparkline: { points: [1000, 2000, 3000], labels: ['A', 'B', 'C'] },
+        low_stock_count: 0,
+        low_stock_items: [],
         backup_alert: alert,
     };
 }

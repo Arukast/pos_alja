@@ -14,6 +14,12 @@ import { DesignerNewOrderPage } from '../features/designer/DesignerNewOrderPage'
 import { DesignerOrdersPage } from '../features/designer/DesignerOrdersPage';
 import { NotFoundPage } from '../features/errors/NotFoundPage';
 import { OrdersPage } from '../features/orders/OrdersPage';
+import { InventoryValuationPage } from '../features/inventory/InventoryValuationPage';
+import { StockOpnameDetailPage } from '../features/opnames/StockOpnameDetailPage';
+import { StockOpnamesPage } from '../features/opnames/StockOpnamesPage';
+import { StockLedgersPage } from '../features/stockLedgers/StockLedgersPage';
+import { SuppliersPage } from '../features/suppliers/SuppliersPage';
+import { StockTransfersPage } from '../features/transfers/StockTransfersPage';
 import {
     BranchesPage,
     OwnerAttributesPage,
@@ -33,7 +39,6 @@ import {
     ManagerCategoriesPage,
     ManagerFinishingPage,
     ManagerLeaderboardPage,
-    ManagerLedgersPage,
     ManagerMaterialsPage,
     ManagerProductsPage,
     ManagerUsersPage,
@@ -98,6 +103,15 @@ export const router = createBrowserRouter([
                                 element: <Navigate to="/owner/products" replace />,
                             },
                             { path: 'purchases', element: <PurchasesPage /> },
+                            { path: 'suppliers', element: <SuppliersPage /> },
+                            { path: 'ledgers', element: <StockLedgersPage /> },
+                            { path: 'stock-transfers', element: <StockTransfersPage /> },
+                            { path: 'stock-opnames', element: <StockOpnamesPage /> },
+                            { path: 'stock-opnames/:id', element: <StockOpnameDetailPage /> },
+                            {
+                                path: 'inventory-valuation',
+                                element: <InventoryValuationPage />,
+                            },
                         ],
                     },
                     {
@@ -113,7 +127,15 @@ export const router = createBrowserRouter([
                             { path: 'orders', element: <OrdersPage /> },
                             { path: 'materials', element: <ManagerMaterialsPage /> },
                             { path: 'purchases', element: <PurchasesPage /> },
-                            { path: 'ledgers', element: <ManagerLedgersPage /> },
+                            { path: 'suppliers', element: <SuppliersPage /> },
+                            { path: 'ledgers', element: <StockLedgersPage /> },
+                            { path: 'stock-transfers', element: <StockTransfersPage /> },
+                            { path: 'stock-opnames', element: <StockOpnamesPage /> },
+                            { path: 'stock-opnames/:id', element: <StockOpnameDetailPage /> },
+                            {
+                                path: 'inventory-valuation',
+                                element: <InventoryValuationPage />,
+                            },
                             { path: 'finishing', element: <ManagerFinishingPage /> },
                             { path: 'branch-settings', element: <BranchSettingsPage /> },
                             {
