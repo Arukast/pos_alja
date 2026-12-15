@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 
 import { api } from '../../api/queries';
 import type { Branch, Material, UserRecord } from '../../api/types';
@@ -829,6 +831,7 @@ export function BranchesPage() {
 }
 
 export function OwnerMaterialsPage() {
+    const queryClient = useQueryClient();
     const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
     const branches = useBranches();
     const filterDefaults = initialMaterialFiltersFromWindow();
@@ -991,6 +994,15 @@ export function OwnerMaterialsPage() {
                                     onChange={(event) => setLowStock(event.target.checked)}
                                 />
                             </div>
+                            <div className="flex min-h-10 items-center sm:ml-auto sm:pb-1">
+                                <Link
+                                    to="/owner/inventory-valuation"
+                                    className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                                >
+                                    Valuasi Stok
+                                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                                </Link>
+                            </div>
                         </div>
                     </CardBody>
                 </Card>
@@ -1063,8 +1075,18 @@ export function OwnerMaterialsPage() {
             rowLabel={(material) => material.name}
             notice={notice}
             onNoticeChange={setNotice}
-            create={(values) => api.admin.createMaterial(materialPayload(values))}
-            update={(id, values) => api.admin.updateMaterial(id, materialPayload(values))}
+            create={async (values) => {
+                const result = await api.admin.createMaterial(materialPayload(values));
+                await queryClient.invalidateQueries({ queryKey: ['materials'] });
+                await queryClient.invalidateQueries({ queryKey: ['owner', 'materials'] });
+                return result;
+            }}
+            update={async (id, values) => {
+                const result = await api.admin.updateMaterial(id, materialPayload(values));
+                await queryClient.invalidateQueries({ queryKey: ['materials'] });
+                await queryClient.invalidateQueries({ queryKey: ['owner', 'materials'] });
+                return result;
+            }}
             rowActions={(material) => (
                 <>
                     <Button

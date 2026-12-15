@@ -32,6 +32,7 @@ const state = vi.hoisted(() => ({
     auth: { role: 'manager' } as { role: string },
     table: null as ResourceTableProps | null,
     branchesCalls: [] as boolean[],
+    queries: [] as unknown[][],
     buttons: [] as CapturedButtonProps[],
     branches: [] as Branch[],
     materials: [] as Material[],
@@ -63,12 +64,16 @@ vi.mock('../../api/queries', () => ({
 }));
 
 vi.mock('@tanstack/react-query', () => ({
-    useQuery: ({ queryKey }: { queryKey: unknown[] }) => ({
-        data: queryKey.includes('materials') ? state.materials : undefined,
-        isLoading: false,
-        isError: false,
-        refetch: vi.fn(),
-    }),
+    useQuery: ({ queryKey }: { queryKey: unknown[] }) => {
+        state.queries.push(queryKey);
+
+        return {
+            data: queryKey.includes('materials') ? state.materials : undefined,
+            isLoading: false,
+            isError: false,
+            refetch: vi.fn(),
+        };
+    },
 }));
 
 vi.mock('../../components/ResourceTable', () => ({
@@ -150,6 +155,7 @@ function renderPage(role: 'owner' | 'manager'): string {
     state.table = null;
     state.buttons = [];
     state.branchesCalls = [];
+    state.queries = [];
 
     return renderToStaticMarkup(<StockLedgersPage />);
 }
@@ -221,6 +227,14 @@ describe('StockLedgersPage', () => {
         expect(html).toContain('>Cabang Dua</option>');
         expect(html).toContain('Kain Katun');
         expect(state.branchesCalls).toEqual([true]);
+    });
+
+    it('keys material options under the materials query prefix invalidated by material writes', () => {
+        renderPage('manager');
+        expect(state.queries).toContainEqual(['materials', 'stock-ledger-options', 'own']);
+
+        renderPage('owner');
+        expect(state.queries).toContainEqual(['materials', 'stock-ledger-options', 'all']);
     });
 
     it('lists all thirteen movement types with Indonesian labels', () => {

@@ -184,6 +184,14 @@ vi.mock('../../components/ui/Button', async (importOriginal) => {
     };
 });
 
+vi.mock('react-router', () => ({
+    Link: ({ to, children, ...props }: { to: string; children?: ReactNode }) => (
+        <a href={to} {...props}>
+            {children}
+        </a>
+    ),
+}));
+
 import { GlobalMaterialAdoptionModal } from '../catalog/GlobalMaterialAdoptionModal';
 import { ManagerMaterialsPage } from './AdminPages';
 
@@ -272,9 +280,11 @@ describe('ManagerMaterialsPage upgrades', () => {
         expect(html).not.toContain('>Cabang</label>');
         expect(html).not.toContain('Semua cabang');
         expect(html).toContain('Aktifkan Bahan Global');
-        expect(
-            state.buttons.some((button) => button.children === 'Aktifkan Bahan Global')
-        ).toBe(true);
+        expect(state.buttons.some((button) => button.children === 'Aktifkan Bahan Global')).toBe(
+            true
+        );
+        expect(html).toContain('href="/manager/inventory-valuation"');
+        expect(html).toContain('Valuasi Stok');
         expect(html).toMatch(/<option value="1" selected="">Aktif<\/option>/);
         expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*checked=""/);
 
@@ -322,6 +332,8 @@ describe('ManagerMaterialsPage upgrades', () => {
         expect(state.api.admin.createMaterial).toHaveBeenCalledWith(
             expect.objectContaining({ purchase_unit: null, conversion_factor: null })
         );
+        expect(state.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['materials'] });
+        expect(state.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['manager', 'materials'] });
     });
 });
 

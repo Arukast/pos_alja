@@ -178,6 +178,14 @@ vi.mock('../../components/ui/Button', async (importOriginal) => {
     };
 });
 
+vi.mock('react-router', () => ({
+    Link: ({ to, children, ...props }: { to: string; children?: ReactNode }) => (
+        <a href={to} {...props}>
+            {children}
+        </a>
+    ),
+}));
+
 import { SimilarMaterialHint } from '../catalog/SimilarMaterialHint';
 import {
     MaterialBranchPriceModal,
@@ -300,6 +308,8 @@ describe('OwnerMaterialsPage upgrades', () => {
         expect(html).toContain('>Cabang Satu</option>');
         expect(html).toContain('>Cabang Dua</option>');
         expect(html).toContain('Hanya stok minimum');
+        expect(html).toContain('href="/owner/inventory-valuation"');
+        expect(html).toContain('Valuasi Stok');
         expect(html).toMatch(/<option value="1" selected="">Aktif<\/option>/);
         expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*checked=""/);
 
@@ -419,7 +429,10 @@ describe('OwnerMaterialsPage upgrades', () => {
         expect(state.api.admin.createMaterial).toHaveBeenCalledWith(
             expect.objectContaining({ purchase_unit: null, conversion_factor: null })
         );
+        expect(state.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['materials'] });
+        expect(state.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['owner', 'materials'] });
 
+        state.invalidateQueries.mockClear();
         await crud.update!('m1', {
             name: 'Kain',
             unit: 'm2',
@@ -430,6 +443,8 @@ describe('OwnerMaterialsPage upgrades', () => {
             'm1',
             expect.objectContaining({ purchase_unit: 'roll', conversion_factor: '224' })
         );
+        expect(state.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['materials'] });
+        expect(state.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['owner', 'materials'] });
         expect(materialPayload({ purchase_unit: '', conversion_factor: '' })).toMatchObject({
             purchase_unit: null,
             conversion_factor: null,

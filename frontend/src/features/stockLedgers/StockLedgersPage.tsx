@@ -100,7 +100,7 @@ export function StockLedgersPage() {
     const filtersSignature = JSON.stringify(filterParams);
 
     const materialsQuery = useQuery({
-        queryKey: ['stock-ledgers', 'materials', isOwner ? branch || 'all' : 'own'],
+        queryKey: ['materials', 'stock-ledger-options', isOwner ? branch || 'all' : 'own'],
         queryFn: () => fetchMaterials(isOwner ? branch || 'all' : undefined),
     });
     const materials = materialsQuery.data ?? [];
