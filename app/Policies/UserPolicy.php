@@ -39,6 +39,16 @@ final class UserPolicy
         return $this->view($user, $target);
     }
 
+    public function resetPassword(User $actor, User $target): bool
+    {
+        return $this->view($actor, $target);
+    }
+
+    public function revokeSessions(User $actor, User $target): bool
+    {
+        return $this->view($actor, $target);
+    }
+
     public function delete(User $user, User $target): bool
     {
         return $user->role === 'owner';

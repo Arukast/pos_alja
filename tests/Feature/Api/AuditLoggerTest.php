@@ -88,6 +88,39 @@ class AuditLoggerTest extends TestCase
         $this->assertSame($this->actor->id, $log->user_id);
     }
 
+    public function test_exposes_action_constants(): void
+    {
+        $this->assertSame([
+            'CREATE' => 'CREATE',
+            'UPDATE' => 'UPDATE',
+            'DELETE' => 'DELETE',
+            'PAYMENT' => 'PAYMENT',
+            'STOCK_USAGE' => 'STOCK_USAGE',
+            'LOGIN' => 'LOGIN',
+            'LOGIN_FAILED' => 'LOGIN_FAILED',
+            'LOGOUT' => 'LOGOUT',
+            'PASSWORD_CHANGE' => 'PASSWORD_CHANGE',
+            'PASSWORD_RESET' => 'PASSWORD_RESET',
+            'SESSION_REVOKE' => 'SESSION_REVOKE',
+            'EXPORT' => 'EXPORT',
+            'PRUNE' => 'PRUNE',
+        ], [
+            'CREATE' => AuditLogger::CREATE,
+            'UPDATE' => AuditLogger::UPDATE,
+            'DELETE' => AuditLogger::DELETE,
+            'PAYMENT' => AuditLogger::PAYMENT,
+            'STOCK_USAGE' => AuditLogger::STOCK_USAGE,
+            'LOGIN' => AuditLogger::LOGIN,
+            'LOGIN_FAILED' => AuditLogger::LOGIN_FAILED,
+            'LOGOUT' => AuditLogger::LOGOUT,
+            'PASSWORD_CHANGE' => AuditLogger::PASSWORD_CHANGE,
+            'PASSWORD_RESET' => AuditLogger::PASSWORD_RESET,
+            'SESSION_REVOKE' => AuditLogger::SESSION_REVOKE,
+            'EXPORT' => AuditLogger::EXPORT,
+            'PRUNE' => AuditLogger::PRUNE,
+        ]);
+    }
+
     public function test_sensitive_keys_are_scrubbed_from_payload(): void
     {
         $log = app(AuditLogger::class)->record(
@@ -99,11 +132,27 @@ class AuditLoggerTest extends TestCase
                 'password' => 'secret',
                 'PASSWORD' => 'secret',
                 'password_confirmation' => 'secret',
+                'current_password' => 'secret',
+                'new_password' => 'secret',
                 'remember_token' => 'token',
                 'token' => 'token',
                 'access_key' => 'key',
                 'secret_key' => 'key',
-                'nested' => ['secret' => 'x', 'ok' => 'y'],
+                'nested' => [
+                    'secret' => 'x',
+                    'password' => 'secret',
+                    'current_password' => 'secret',
+                    'new_password' => 'secret',
+                    'ok' => 'y',
+                ],
+                'deep' => [
+                    'outer' => [
+                        'password' => 'secret',
+                        'current_password' => 'secret',
+                        'new_password' => 'secret',
+                        'keep' => 'value',
+                    ],
+                ],
             ],
         );
 
@@ -112,11 +161,16 @@ class AuditLoggerTest extends TestCase
         $this->assertArrayNotHasKey('password', $payload);
         $this->assertArrayNotHasKey('PASSWORD', $payload);
         $this->assertArrayNotHasKey('password_confirmation', $payload);
+        $this->assertArrayNotHasKey('current_password', $payload);
+        $this->assertArrayNotHasKey('new_password', $payload);
         $this->assertArrayNotHasKey('remember_token', $payload);
         $this->assertArrayNotHasKey('token', $payload);
         $this->assertArrayNotHasKey('access_key', $payload);
         $this->assertArrayNotHasKey('secret_key', $payload);
         $this->assertSame(['ok' => 'y'], $payload['nested']);
+        $this->assertSame([
+            'outer' => ['keep' => 'value'],
+        ], $payload['deep']);
     }
 
     public function test_description_is_truncated_to_255_characters(): void

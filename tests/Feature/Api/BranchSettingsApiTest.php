@@ -244,6 +244,62 @@ final class BranchSettingsApiTest extends TestCase
         $this->assertSame(7.0, (float) $branch->fresh()?->reseller_discount_percent);
     }
 
+    public function test_manager_can_read_and_update_receipt_settings_for_own_branch(): void
+    {
+        $branch = $this->branch('Nota Branch');
+        $branch->update(['reseller_discount_percent' => 5]);
+        $manager = $this->user('manager', $branch);
+
+        $defaultTerms = [
+            '1. Pesanan ACC & DP tidak dapat dibatalkan.',
+            '2. Kesalahan desain/ketik pada file siap cetak di luar tanggung jawab kami.',
+            '3. Toleransi perbedaan warna layar & cetak.',
+            '4. Komplain maks. 1x24 jam setelah ambil.',
+            '5. Batas simpan barang maks. 30 hari.',
+            '6. Wajib tunjukkan nota saat pengambilan.',
+        ];
+
+        $this->actingAs($manager)
+            ->getJson('/api/v1/branch-settings')
+            ->assertOk()
+            ->assertJsonPath('branch.receipt_settings.paper_width', '80mm')
+            ->assertJsonPath('branch.receipt_settings.header_note', null)
+            ->assertJsonPath('branch.receipt_settings.payment_info', null)
+            ->assertJsonPath('branch.receipt_settings.terms', $defaultTerms)
+            ->assertJsonPath('branch.receipt_settings.footer', 'Terima kasih atas pesanan Anda.')
+            ->assertJsonPath('branch.receipt_settings.has_custom_terms', false)
+            ->assertJsonPath('branch.receipt_settings.has_custom_footer', false);
+
+        $this->actingAs($manager)
+            ->putJson('/api/v1/branch-settings', [
+                'receipt_paper_width' => '58mm',
+                'receipt_header_note' => '  Header Manager  ',
+                'receipt_payment_info' => '  Info Bayar  ',
+                'receipt_terms' => ['  Satu  ', ' Dua '],
+                'receipt_footer' => '  Footer Manager  ',
+            ])
+            ->assertOk()
+            ->assertJsonPath('branch.receipt_settings.paper_width', '58mm')
+            ->assertJsonPath('branch.receipt_settings.header_note', 'Header Manager')
+            ->assertJsonPath('branch.receipt_settings.payment_info', 'Info Bayar')
+            ->assertJsonPath('branch.receipt_settings.terms', ['Satu', 'Dua'])
+            ->assertJsonPath('branch.receipt_settings.footer', 'Footer Manager')
+            ->assertJsonPath('branch.receipt_settings.has_custom_terms', true)
+            ->assertJsonPath('branch.receipt_settings.has_custom_footer', true);
+
+        $this->actingAs($manager)
+            ->putJson('/api/v1/branch-settings', [
+                'receipt_header_note' => 'Header saja',
+            ])
+            ->assertOk()
+            ->assertJsonPath('branch.receipt_settings.paper_width', '58mm')
+            ->assertJsonPath('branch.receipt_settings.header_note', 'Header saja')
+            ->assertJsonPath('branch.receipt_settings.payment_info', 'Info Bayar')
+            ->assertJsonPath('branch.receipt_settings.terms', ['Satu', 'Dua'])
+            ->assertJsonPath('branch.receipt_settings.footer', 'Footer Manager')
+            ->assertJsonPath('branch.reseller_discount_percent', '5.00');
+    }
+
     public function test_update_writes_audit_row_with_before_and_after(): void
     {
         $branch = $this->branch('Audit Branch');

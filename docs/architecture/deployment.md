@@ -129,6 +129,9 @@ Set these in the production `.env` before starting Compose:
 | `BACKUP_TIMEOUT=600` | `pg_dump` and job timeout, seconds |
 | `BACKUP_REMOTE_QUOTA_MB=10240` | Quota used for the usage percentage and warnings |
 | `BACKUP_PG_DUMP` | Optional `pg_dump` binary override; empty means `pg_dump` on `PATH` |
+| `BACKUP_PG_RESTORE` | Optional `pg_restore` binary override used by dump verification (`pg_restore --list`); empty means `pg_restore` on `PATH` |
+| `BACKUP_VERIFY_DUMP` | Enable `pg_restore --list` dump verification after `pg_dump` (default `true`). Read via Laravel `env()` casting, so set an explicit boolean-safe value `true` or `false`; an arbitrary non-empty string casts truthy |
+| `BACKUP_STALE_MINUTES` | Active-backup stale threshold in minutes (default `30`) used by the 409 lock, the reaper, and the dashboard alert |
 | `TRUSTED_PROXIES` | Exact proxy CIDRs, never `*` unless the proxy is fully trusted |
 
 The SPA is built during the Docker image build. Rebuild the `nginx` target whenever the `VITE_REVERB_*` values change.
@@ -179,15 +182,16 @@ CI does not auto-commit formatting changes.
 
 ## 7. Backups
 
-PB-10 implements FR26. There are three independent run types, all recorded in `backups` and audited:
+PB-10 implements FR26. Run rows are recorded in `backups` and audited:
 
-1. **Manual by the owner.** `POST /api/v1/backups` returns `202` and queues the job; the dump never runs in the request. Destination is `both` (local + R2) when remote backup is enabled and configured, `local` when remote is disabled, and `422` with no row when remote is enabled but unconfigured.
+1. **Manual by the owner.** `POST /api/v1/backups` returns `202` and queues the job; the dump never runs in the request. Destination is `both` (local + R2) when remote backup is enabled and configured, `local` when remote is disabled, and `422` with no row when remote is enabled but unconfigured. The check and row creation lock `backup_settings`; any `queued`/`running` backup within `BACKUP_STALE_MINUTES` returns `409` `Backup lain sedang berjalan.`.
 2. **Scheduled local.** `backup:tick` queues a local run when the owner-set local time is due and local backup is enabled.
-3. **Scheduled remote (R2/S3).** `backup:tick` queues a remote-only run when the owner-set remote time is due and remote backup is enabled.
+3. **Scheduled remote (R2/S3).** `backup:tick` queues a remote-only run when the owner-set remote time is due and remote backup is enabled. When both destinations are due together, the tick creates one `destination=both` row. A dispatch failure marks the row failed and leaves the schedule date unstamped for the next tick.
 
 ### 7.1 Scheduling And Settings
 
-- `routes/console.php` schedules `backup:tick` every minute with `withoutOverlapping(5)`: the mutex expires after five minutes, not the framework default 24 hours.
+- `routes/console.php` schedules `backup:tick` every minute with `withoutOverlapping(5)`: the mutex expires after five minutes, not the framework default 24 hours. It also schedules `backup:reap-stale` every 15 minutes with `withoutOverlapping(5)` to fail `queued`/`running` rows older than `BACKUP_STALE_MINUTES` and clean their pending files.
+- The tick locks the `backup_settings` singleton row, skips while any active backup exists, creates one `destination=both` row when local and remote are due together, and stamps `last_local_date`/`last_remote_date` only after queue dispatch succeeds, so a dispatch failure retries on the next tick.
 - The tick reads `backup_settings` every run, so owner time/retention changes apply on the next tick without a scheduler restart. A missed time catches up on the next tick after downtime; `last_local_date`/`last_remote_date` stop duplicate daily runs.
 - Defaults seed from `config/backup.php` on first access: local enabled at `02:00`, remote at `02:30` (application timezone, `Asia/Jakarta`), remote disabled by `BACKUP_REMOTE_ENABLED=false`. After the row exists, the database is the source of truth and env values are initial defaults only.
 - The owner edits enable flags, times, and retention at `/owner/backups`. R2 credentials are never editable there; the operator sets them in `.env`.
@@ -197,14 +201,15 @@ PB-10 implements FR26. There are three independent run types, all recorded in `b
 - Retention is GFS per destination, applied only to the destinations written by that run.
 - Default windows: local 30/12/12/3 and remote 7/4/12/3 (daily/weekly/monthly/yearly). The owner may change them within 7-90, 4-52, 6-24, and 1-10.
 - Selection keeps the newest file overall, the newest file in the current and previous daily/weekly/monthly/yearly periods, and every pinned filename. Everything else in the destination tree `YYYY/MM/DD/*.dump` is deleted; the matching `local_path` or `remote_path` is set to `null` and the history row remains.
-- Pinned files are exempt from deletion, still count toward usage, and can still be downloaded. Unpinning makes a file eligible on the next successful run.
+- Pinned files are exempt from deletion, still count toward usage, and can still be downloaded. Unpinning makes a file eligible on the next successful run. Only `success`/`partial` rows with an available local or remote file can be pinned (422 on `pinned` otherwise); failed/empty unpinned rows with no available file can be deleted through `DELETE /api/v1/backups/{backup}` (204). Both write audit rows.
 - A retention window below 1 fails closed (the prune throws) rather than deleting everything; the failure is recorded in `meta.retention_error` and does not change a successful dump/upload status.
+- `POST /api/v1/backups/prune` (owner, `sensitive`) applies retention on demand; it returns 409 `Backup lain sedang berjalan.` while an active backup exists and runs local and configured remote retention in independent try/catch blocks, returning `pruned` counts plus any per-destination `errors` and a `PRUNE` audit row. A partial failure does not roll back local deletions.
 - Lowering retention is irreversible on the next successful run; raising it cannot restore deleted files.
-- R2 quota defaults to 10 GB (`BACKUP_REMOTE_QUOTA_MB=10240`). `remote_usage_percent = remote_usage_bytes / remote_quota_bytes * 100`, computed from tracked rows. The page warns at 80% (amber) and 100% (red); the app never deletes archives or rewrites retention to meet the quota.
+- R2 quota defaults to 10 GB (`BACKUP_REMOTE_QUOTA_MB=10240`). `remote_usage_percent = remote_usage_bytes / remote_quota_bytes * 100`, computed from tracked rows; local usage is `local_usage_bytes`. The page warns at 80% (amber) and 100% (red); the app never deletes archives or rewrites retention to meet the quota.
 
 ### 7.3 Image And Compose
 
-- The app image adds the PGDG repository and `postgresql-client-16`, then creates `storage/app/backups` and `storage/app/backup-tmp` before the `www-data` chown. `pg_dump` and `pg_restore` must be on `PATH` for `www-data`.
+- The app image adds the PGDG repository and `postgresql-client-16`, then creates `storage/app/backups` and `storage/app/backup-tmp` before the `www-data` chown. `pg_dump` and `pg_restore` must be on `PATH` for `www-data`; `pg_restore` is required both for manual restore and for the `pg_restore --list` dump verification (`BACKUP_PG_RESTORE`, `BACKUP_VERIFY_DUMP`). Verification stamps `verified_at` and stores `sha256` on the backup row; a failed verification fails the run.
 - Application code stays root-owned and read-only at runtime; the image normalizes it with `chmod -R a+rX,go-w` so `www-data` can read and traverse it, and only `storage` and `bootstrap/cache` are chowned to `www-data` for writes.
 - The web stage normalizes `/usr/share/nginx/html` the same way, because build contexts with a restrictive umask produce 600 files that nginx workers cannot read.
 - `worker` runs `php artisan queue:work --sleep=3 --tries=1 --timeout=600` and mounts the `backupdata` volume at `/var/www/html/storage/app/backups`. A backup is queued, never inline; without a worker the row stays `queued`.
@@ -215,7 +220,7 @@ PB-10 implements FR26. There are three independent run types, all recorded in `b
 
 ### 7.4 Required Environment
 
-The backup and R2 variables are listed once in the required-environment table in section 3. This section adds only the production requirements: keep the bucket private, enable R2 server-side encryption, use TLS, and scope the token to the backup bucket. Client-side encryption is deferred; the dump is not encrypted by the app. `.env.example` ships `AWS_DEFAULT_REGION=us-east-1`; R2 needs `auto`, so confirm that value and `AWS_USE_PATH_STYLE_ENDPOINT` with the operator.
+The backup and R2 variables are listed once in the required-environment table in section 3. This section adds only the production requirements: keep the bucket private, enable R2 server-side encryption, use TLS, and scope the token to the backup bucket. Client-side encryption is deferred; the dump is not encrypted by the app. `.env.example` ships `AWS_DEFAULT_REGION=us-east-1`; R2 needs `auto`, so confirm that value and `AWS_USE_PATH_STYLE_ENDPOINT` with the operator. `BACKUP_VERIFY_DUMP` is read through Laravel's `env()` casting; set it to `true` or `false` explicitly so the boolean is unambiguous. `POST /api/v1/backup-settings/test-r2` probes the configured bucket with a temporary `.healthcheck-<uuid>.txt` object and returns a generic success/failure message without exposing credentials; failed probes are logged with actor context only.
 
 ### 7.5 Restore Procedure
 
@@ -257,7 +262,8 @@ Drill status: **not verified.** This environment has no Docker CLI, no PostgreSQ
 - The dump covers PostgreSQL only. Uploaded files and object-storage assets are not backed up.
 - No client-side encryption, no point-in-time recovery, and no WAL archiving.
 - No in-app restore and no backup of the backup.
-- No stale-run cleanup or automatic retry. A killed worker leaves a `running` row; the page labels it `Mungkin macet` after 30 minutes. A queued row with no worker stays `queued`.
+- `backup:reap-stale` fails stale `queued`/`running` rows every 15 minutes (`withoutOverlapping(5)`) using `BACKUP_STALE_MINUTES`, cleaning pending files and writing one `BACKUP` audit row. A killed worker is therefore cleared within roughly one reaper interval after the threshold, and the page also labels the row `Mungkin macet` after 30 minutes. Automatic retry of the failed run is still not implemented.
+- Dump verification depends on `pg_restore` being available and `BACKUP_VERIFY_DUMP` being set to a boolean-safe value; a verification failure marks the run failed and clears `sha256`/`verified_at`. Live `pg_restore --list` execution is unverified in this environment.
 - The first real dump size is unknown, so whether the lean R2 set fits the free tier is unmeasured. The defaults are 7/4/12/3 on R2 and 30/12/12/3 locally.
 - The `change()` migration (`backups.filename` nullable), the Docker image with `postgresql-client-16`, and the nginx config are unverified in this environment (no Docker, no `pg_dump`, no nginx binary).
 - UI smoke and 390/768/1440 screenshots are recorded in `.ai-docs/screens/pb10/`; dark mode remains unverified.
@@ -366,6 +372,16 @@ One new migration runs after the six 2026-12-04 catalog migrations:
 
 The other owner-audit changes need no migration: `App\Rules\BranchFilter` is application code, the service-level row locks and guards are already in the schema, and the tier, dashboard, expense, and audit changes reuse existing columns. No new environment variable, route family, or dependency is introduced. Deploy the API before the SPA because the renamed `revenue`/`cash_collected` dashboard and net-profit fields, `voided_by`, and the audit `branch_id` filter are read by the new UI. Run the migration on SQLite and PostgreSQL; PostgreSQL DDL for the nullable column is straightforward but remains unexercised in this environment, and the last-active-branch `lockForUpdate()` is a no-op on SQLite, so its concurrency stays unverified until a PostgreSQL run.
 
+### Batch 2 Admin Ops (Additive, 2026-12-15)
+
+Three portable additive migrations run in filename order, all with reversible `down()`:
+
+1. `2026_12_15_000001_add_security_columns_to_users_table.php` adds `users.must_change_password` (boolean, default `false`, not null), `users.last_login_at` (nullable timestamp), and `users.session_version` (unsigned integer, default `1`, not null).
+2. `2026_12_15_000002_add_request_meta_and_indexes_to_activity_logs_table.php` adds nullable `activity_logs.ip_address` (`string(45)`) and `user_agent` (`string(512)`), plus indexes `activity_logs_branch_id_index`, `activity_logs_action_index`, and `activity_logs_model_type_index`.
+3. `2026_12_15_000003_add_verification_columns_to_backups_table.php` adds nullable `backups.sha256` (`string(64)`) and `verified_at` (timestamp).
+
+No backfill is required: existing users keep `must_change_password = false` and `session_version = 1`, existing audit rows have null IP/user-agent, and existing backups have null checksum/verification time. Deploy the API before the SPA: the new UI uses `/users/{user}/reset-password`, `/users/{user}/revoke-sessions`, `/audit-logs/export`, `/audit-logs/{id}`, `/backups/prune`, `/backups/{id}` delete, `/backup-settings/test-r2`, `receipt_settings`, and `backup_alert`, and `POST /branches`/`PUT /branch-settings` accept the flat receipt keys. Configure `BACKUP_VERIFY_DUMP=true`, `BACKUP_STALE_MINUTES=30`, and `BACKUP_PG_RESTORE=pg_restore` (or leave defaults) and ensure the scheduler runs both `backup:tick` and `backup:reap-stale`. PostgreSQL DDL for the three migrations remains unverified locally (SQLite suite only).
+
 ## 8. Deployment Checklist
 
 1. Set production `.env` values, including HTTPS session and Sanctum domains.
@@ -376,7 +392,7 @@ The other owner-audit changes need no migration: `App\Rules\BranchFilter` is app
 6. Log in through the SPA; verify CSRF, cookies, and one flow per role.
 7. Confirm Reverb connects and `OrderUpdated` arrives on the private channel.
 8. Confirm the SPA is served from `frontend/dist` and API paths never return the SPA shell.
-9. Confirm the `worker` and `scheduler` services are running; `docker compose exec scheduler php artisan schedule:list` must show `backup:tick` every minute with `withoutOverlapping`.
+9. Confirm the `worker` and `scheduler` services are running; `docker compose exec scheduler php artisan schedule:list` must show `backup:tick` every minute and `backup:reap-stale` every 15 minutes, each with `withoutOverlapping`.
 10. Open `/owner/backups`; save settings, run one manual backup, confirm it leaves `queued`, and download the file. Inspect `backups` and the `BACKUP` audit row.
 11. Run the restore drill in section 7.5 and record the result; until then RPO/RTO stay unclaimed.
 12. Record any skipped verification in the change description.
@@ -385,3 +401,4 @@ The other owner-audit changes need no migration: `App\Rules\BranchFilter` is app
 15. For the expense accounting fixes, confirm the exported `expenses` row count and distinct `category`/`type` values, the verified backup, and Owner approval of the legacy mapping before migrating. After migration verify that `type` is gone, `payment_method` defaults to `Cash`, all category values are in the nine-value list, and void rows remain listable but absent from reports; record that PostgreSQL DDL, the `down()` FK rebuild, and void concurrency remain unverified here.
 16. For the printing catalog and pricing change, run the product-duplicate pre-flight query, confirm the verified backup and Owner approval, then migrate. After migration verify `attributes.branch_id` is NOT NULL, no attribute has a null branch, both partial unique indexes exist, seeded attributes carry their pricing units, `Brosur A5 Full Colour`/`Flyer A5` carry yield `2.0000`, the `Nota` category is canonical (no `NOTA` row), and `orders.design_mode`/`design_fee` are populated. Record that the PostgreSQL NOT NULL rebuild, the partial-index DDL, the repair duration, and the irreversibility of `000004`/`000006` are unverified until a real PostgreSQL run.
 17. For the owner audit fixes, run `2026_12_04_000007_add_unit_cost_to_wasted_materials.php` after the catalog migrations; it is additive with no backfill, so legacy `wasted_materials.unit_cost` stays null and reports fall back to the current cost. Confirm the dashboard/net-profit payloads carry `revenue`/`cash_collected` and no legacy gross-revenue field, `/reports/expenses` detail shows voided rows while its totals and exports exclude them, and the audit `branch_id` filter and queue branch 422/403 rules behave as documented. Record that PostgreSQL DDL for the new column and last-active-branch lock concurrency remain unverified.
+18. For Batch 2 admin ops, set `BACKUP_VERIFY_DUMP=true`, `BACKUP_STALE_MINUTES=30`, and `BACKUP_PG_RESTORE=pg_restore` in `.env`, confirm `pg_restore` is on `PATH` for `www-data`, and run the three `2026_12_15_*` additive migrations. Verify `users.session_version`, `activity_logs.ip_address`/`user_agent` plus the three new indexes, and `backups.sha256`/`verified_at`; confirm `schedule:list` shows `backup:reap-stale` every 15 minutes; check Manager audit access excludes global rows; confirm production responses omit `receipt_settings`/raw `settings` and other roles omit `backup_alert`. Record that PostgreSQL DDL and concurrency remain unverified locally.

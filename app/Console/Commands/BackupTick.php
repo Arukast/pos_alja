@@ -10,6 +10,7 @@ use App\Services\Backup\BackupDispatcher;
 use App\Services\BackupService;
 use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -23,42 +24,49 @@ final class BackupTick extends Command
     {
         $settings = BackupSetting::current();
 
-        foreach (['local', 'remote'] as $destination) {
-            $this->dispatchIfDue($settings, $destination, $service, $dispatcher);
+        $due = DB::transaction(function () use ($settings, $service): ?array {
+            $locked = BackupSetting::query()
+                ->whereKey($settings->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($service->hasActiveBackup()) {
+                return null;
+            }
+
+            $today = today()->toDateString();
+            $localDue = $this->isDue($locked, 'local', $today);
+            $remoteDue = $this->isDue($locked, 'remote', $today);
+
+            if (! $localDue && ! $remoteDue) {
+                return null;
+            }
+
+            $destination = match (true) {
+                $localDue && $remoteDue => 'both',
+                $localDue => 'local',
+                default => 'remote',
+            };
+
+            $backup = Backup::query()->create([
+                'trigger' => 'scheduled',
+                'destination' => $destination,
+                'status' => 'queued',
+            ]);
+
+            return [
+                'backup' => $backup,
+                'local' => $localDue,
+                'remote' => $remoteDue,
+                'today' => $today,
+            ];
+        });
+
+        if ($due === null) {
+            return self::SUCCESS;
         }
 
-        return self::SUCCESS;
-    }
-
-    private function dispatchIfDue(
-        BackupSetting $settings,
-        string $destination,
-        BackupService $service,
-        BackupDispatcher $dispatcher,
-    ): void {
-        if (! (bool) $settings->getAttribute($destination.'_enabled')) {
-            return;
-        }
-
-        $due = now()->copy()->setTimeFromTimeString((string) $settings->getAttribute($destination.'_time'));
-
-        if (now()->lt($due)) {
-            return;
-        }
-
-        $lastDate = $settings->getAttribute('last_'.$destination.'_date');
-
-        if ($lastDate instanceof CarbonInterface && $lastDate->isToday()) {
-            return;
-        }
-
-        $backup = Backup::query()->create([
-            'trigger' => 'scheduled',
-            'destination' => $destination,
-            'status' => 'queued',
-        ]);
-
-        $today = today()->toDateString();
+        $backup = $due['backup'];
 
         try {
             $dispatcher->dispatch($backup->id);
@@ -66,16 +74,53 @@ final class BackupTick extends Command
             Log::error('Scheduled backup dispatch failed.', [
                 'backup_id' => $backup->id,
                 'trigger' => $backup->trigger,
-                'destination' => $destination,
+                'destination' => $backup->destination,
                 'user_id' => null,
+                'branch_id' => null,
                 'error' => $e->getMessage(),
             ]);
 
             $service->fail($backup->id, $e);
-        } finally {
-            $settings->forceFill([
-                'last_'.$destination.'_date' => $today,
-            ])->save();
+
+            return self::SUCCESS;
         }
+
+        DB::transaction(function () use ($settings, $due): void {
+            $locked = BackupSetting::query()
+                ->whereKey($settings->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $updates = [];
+
+            if ($due['local']) {
+                $updates['last_local_date'] = $due['today'];
+            }
+
+            if ($due['remote']) {
+                $updates['last_remote_date'] = $due['today'];
+            }
+
+            $locked->forceFill($updates)->save();
+        });
+
+        return self::SUCCESS;
+    }
+
+    private function isDue(BackupSetting $settings, string $destination, string $today): bool
+    {
+        if (! (bool) $settings->getAttribute($destination.'_enabled')) {
+            return false;
+        }
+
+        $due = now()->copy()->setTimeFromTimeString((string) $settings->getAttribute($destination.'_time'));
+
+        if (now()->lt($due)) {
+            return false;
+        }
+
+        $lastDate = $settings->getAttribute('last_'.$destination.'_date');
+
+        return ! ($lastDate instanceof CarbonInterface && $lastDate->toDateString() === $today);
     }
 }

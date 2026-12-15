@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+    Fragment,
     useEffect,
     useId,
     useRef,
@@ -20,6 +21,7 @@ import { Modal } from '../ui/Modal';
 import { Pagination } from '../ui/Pagination';
 import { Select } from '../ui/Select';
 import { Spinner } from '../ui/Spinner';
+import { Textarea } from '../ui/Textarea';
 import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../ui/Table';
 import { Toast } from '../ui/Toast';
 import type { ResourceColumn } from '../ResourceTable';
@@ -33,7 +35,7 @@ export type FormValues = Record<string, FormValue>;
 export interface CrudField<T> {
     key: string;
     label: string;
-    type?: 'text' | 'number' | 'email' | 'password' | 'select' | 'checkbox' | 'multiselect' | 'custom';
+    type?: 'text' | 'number' | 'email' | 'password' | 'select' | 'checkbox' | 'multiselect' | 'custom' | 'textarea';
     options?: Array<{ value: string; label: string }> | ((row: T | null, values: FormValues) => Array<{ value: string; label: string }>);
     emptyOptionLabel?: string;
     required?: boolean;
@@ -41,6 +43,8 @@ export interface CrudField<T> {
     getValue?: (row: T) => FormValue | null | undefined;
     labelFor?: (values: FormValues) => string;
     hint?: string;
+    placeholder?: string;
+    section?: string;
     disabledWhen?: (values: FormValues) => boolean;
     hideWhen?: (values: FormValues) => boolean;
     onChange?: (value: FormValue, values: FormValues) => FormValues | void;
@@ -476,7 +480,9 @@ export function CrudPage<T extends { id: string }>({
                     disabled={readOnly}
                     onChange={(event) => applyChange(event.target.value)}
                 >
-                    <option value="">{field.emptyOptionLabel ?? 'Pilih'}</option>
+                    <option value="">
+                        {field.emptyOptionLabel ?? field.placeholder ?? 'Pilih'}
+                    </option>
                     {(fieldOptions ?? []).map((option) => (
                         <option key={option.value} value={option.value}>
                             {option.label}
@@ -490,6 +496,22 @@ export function CrudPage<T extends { id: string }>({
             return <div key={field.key}>{field.render?.(values, setValues, errors, readOnly) ?? null}</div>;
         }
 
+        if (field.type === 'textarea') {
+            return (
+                <Textarea
+                    key={field.key}
+                    label={label}
+                    hint={field.hint}
+                    value={String(value)}
+                    error={error}
+                    required={field.required}
+                    placeholder={field.placeholder}
+                    disabled={readOnly}
+                    onChange={(event) => applyChange(event.target.value)}
+                />
+            );
+        }
+
         return (
             <Input
                 key={field.key}
@@ -499,6 +521,7 @@ export function CrudPage<T extends { id: string }>({
                 value={String(value)}
                 error={error}
                 required={field.required}
+                placeholder={field.placeholder}
                 min={field.min}
                 max={field.max}
                 step={field.step}
@@ -507,6 +530,29 @@ export function CrudPage<T extends { id: string }>({
             />
         );
     };
+
+    const renderFieldList = (list: Array<CrudField<T>>): ReactNode =>
+        list.map((field, index) => {
+            const content = renderField(field);
+
+            if (content === null) {
+                return null;
+            }
+
+            const showSection =
+                Boolean(field.section) && list[index - 1]?.section !== field.section;
+
+            return (
+                <Fragment key={field.key}>
+                    {showSection ? (
+                        <h3 className="border-light-border dark:border-surface-300 border-t pt-2 text-sm font-semibold">
+                            {field.section}
+                        </h3>
+                    ) : null}
+                    {content}
+                </Fragment>
+            );
+        });
 
     return (
         <div className="space-y-6">
@@ -798,19 +844,19 @@ export function CrudPage<T extends { id: string }>({
                                         hidden={!active}
                                         className="space-y-4"
                                     >
-                                        {fields
-                                            .filter(
+                                        {renderFieldList(
+                                            fields.filter(
                                                 (field) =>
                                                     (field.group ?? firstGroupId) === group.id
                                             )
-                                            .map(renderField)}
+                                        )}
                                     </div>
                                 );
                             })}
                         </div>
                     </>
                 ) : (
-                    <div className="space-y-4">{fields.map(renderField)}</div>
+                    <div className="space-y-4">{renderFieldList(fields)}</div>
                 )}
             </Modal>
 

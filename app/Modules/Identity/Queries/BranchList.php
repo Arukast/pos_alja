@@ -32,8 +32,8 @@ final class BranchList
             ->when($includeDeleted, fn (Builder $query) => $query->withTrashed())
             ->when($search, function (Builder $query, string $term): void {
                 $query->where(function (Builder $query) use ($term): void {
-                    $query->where('name', 'like', "%{$term}%")
-                        ->orWhere('code', 'like', "%{$term}%");
+                    $query->whereLike('name', "%{$term}%", false)
+                        ->orWhereLike('code', "%{$term}%", false);
                 });
             });
 

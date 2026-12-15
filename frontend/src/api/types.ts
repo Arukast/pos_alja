@@ -1,3 +1,12 @@
+import type { ReceiptSettings } from '../lib/receiptSettings';
+
+export type { ReceiptSettings };
+
+export interface BranchReceiptSettings extends ReceiptSettings {
+    has_custom_terms: boolean;
+    has_custom_footer: boolean;
+}
+
 export interface Paginated<T> {
     data: T[];
     links: {
@@ -44,7 +53,8 @@ export interface Branch {
     priority_high_fee_value: string;
     priority_urgent_fee_type: 'percent' | 'flat';
     priority_urgent_fee_value: string;
-    settings: Record<string, unknown> | null;
+    settings?: Record<string, unknown> | null;
+    receipt_settings?: BranchReceiptSettings;
 }
 
 export interface UserRecord {
@@ -58,6 +68,8 @@ export interface UserRecord {
     phone: string | null;
     address: string | null;
     branch: { id: string; name: string; code: string | null } | null;
+    must_change_password: boolean;
+    last_login_at: string | null;
 }
 
 export interface Customer {
@@ -448,7 +460,13 @@ export interface Payment {
 export interface Invoice {
     id: string;
     invoice_number: string;
-    branch: { id: string; name: string; address?: string | null; phone?: string | null } | null;
+    branch: {
+        id: string;
+        name: string;
+        address?: string | null;
+        phone?: string | null;
+        receipt_settings?: ReceiptSettings;
+    } | null;
     customer: {
         id: string;
         name: string;
@@ -572,7 +590,10 @@ export interface ActivityLog {
     description: string;
     model_type: string | null;
     model_id: string | null;
-    payload: Record<string, unknown> | null;
+    payload?: Record<string, unknown> | null;
+    ip_address: string | null;
+    user_agent?: string | null;
+    has_payload?: boolean;
     created_at: string;
 }
 
@@ -595,6 +616,8 @@ export interface Backup {
     status: BackupStatus;
     filename: string | null;
     size_bytes: number | null;
+    sha256: string | null;
+    verified_at: string | null;
     local_available: boolean;
     remote_available: boolean;
     is_pinned: boolean;
@@ -625,6 +648,15 @@ export interface BackupSettings {
     remote_usage_percent: number;
     remote_configured: boolean;
     pinned_count: number;
+}
+
+export interface BackupAlert {
+    backup_id: string;
+    status: string;
+    trigger: string;
+    created_at: string;
+    stale: boolean;
+    error: string | null;
 }
 
 export interface Sparkline {
@@ -664,6 +696,7 @@ export interface OwnerDashboard {
     order_count: number;
     production: ProductionStatusCounts;
     sparkline: Sparkline;
+    backup_alert: BackupAlert | null;
 }
 
 export interface ManagerDashboard {

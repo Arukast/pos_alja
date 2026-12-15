@@ -118,11 +118,31 @@ export function backupDisplayName(filename: string | null, createdAt: string): s
 export function isBackupStale(backup: Backup, now = Date.now()): boolean {
     const anchor = backup.started_at ?? backup.created_at;
 
-    return backup.status === 'running' && ageMs(anchor, now) > MANUAL_LOCK_MS;
+    return isBackupActive(backup.status) && ageMs(anchor, now) > MANUAL_LOCK_MS;
 }
 
 export function isBackupActive(status: string): boolean {
     return status === 'queued' || status === 'running';
+}
+
+export function canPinBackup(backup: Backup): boolean {
+    if (backup.is_pinned) {
+        return true;
+    }
+
+    return (
+        (backup.status === 'success' || backup.status === 'partial') &&
+        (backup.local_available || backup.remote_available)
+    );
+}
+
+export function canDeleteBackup(backup: Backup): boolean {
+    return (
+        !backup.is_pinned &&
+        !isBackupActive(backup.status) &&
+        !backup.local_available &&
+        !backup.remote_available
+    );
 }
 
 function activeBackups(rows: Backup[]): Backup[] {

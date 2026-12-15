@@ -726,4 +726,6 @@ final class FakeDatabaseDumper implements DatabaseDumper
             throw new RuntimeException('pg_dump failed');
         }
     }
+
+    public function verify(string $absolutePath): void {}
 }

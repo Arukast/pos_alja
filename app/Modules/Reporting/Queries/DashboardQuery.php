@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Modules\Reporting\Queries;
 
+use App\Models\Backup;
+use App\Models\BackupSetting;
 use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\Order;
@@ -71,6 +73,65 @@ final class DashboardQuery
             'order_count' => $orders['order_count'],
             'production' => $orders['production'],
             'sparkline' => $this->sparkline->get($branchId, $period),
+            'backup_alert' => $this->backupAlert(),
+        ];
+    }
+
+    /**
+     * @return array{
+     *     backup_id: string,
+     *     status: string,
+     *     trigger: string,
+     *     created_at: string|null,
+     *     stale: bool,
+     *     error: string|null
+     * }|null
+     */
+    private function backupAlert(): ?array
+    {
+        $settings = BackupSetting::query()->first();
+
+        $localEnabled = $settings instanceof BackupSetting
+            ? (bool) $settings->local_enabled
+            : (bool) config('backup.schedule.local.enabled');
+        $remoteEnabled = $settings instanceof BackupSetting
+            ? (bool) $settings->remote_enabled
+            : (bool) config('backup.schedule.remote.enabled');
+
+        if (! $localEnabled && ! $remoteEnabled) {
+            return null;
+        }
+
+        $backup = Backup::query()
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->first();
+
+        if (! $backup instanceof Backup) {
+            return null;
+        }
+
+        $stale = false;
+
+        if (in_array($backup->status, ['queued', 'running'], true)) {
+            $anchor = $backup->started_at ?? $backup->created_at;
+            $stale = $anchor !== null
+                && $anchor->lt(now()->subMinutes((int) config('backup.stale_minutes', 30)));
+
+            if (! $stale) {
+                return null;
+            }
+        } elseif (! in_array($backup->status, ['failed', 'partial'], true)) {
+            return null;
+        }
+
+        return [
+            'backup_id' => $backup->id,
+            'status' => $backup->status,
+            'trigger' => $backup->trigger,
+            'created_at' => $backup->created_at?->toIso8601String(),
+            'stale' => $stale,
+            'error' => $backup->error,
         ];
     }
 

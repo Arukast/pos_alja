@@ -6,19 +6,23 @@ namespace App\Modules\Catalog\Actions;
 
 use App\Models\AttributeType;
 use App\Models\User;
+use App\Services\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
 final class UpdateAttributeType
 {
+    public function __construct(private readonly AuditLogger $audit) {}
+
     /**
      * @param  array{name: string, sort_order?: int|null, is_active?: bool, allow_multiple?: bool}  $data
      */
     public function execute(AttributeType $type, array $data, User $actor): AttributeType
     {
         try {
-            $updated = DB::transaction(function () use ($type, $data): AttributeType {
+            $updated = DB::transaction(function () use ($type, $data, $actor): AttributeType {
+                $before = $type->toArray();
                 $attributes = ['name' => $data['name']];
 
                 if (($data['sort_order'] ?? null) !== null) {
@@ -34,6 +38,20 @@ final class UpdateAttributeType
                 }
 
                 $type->update($attributes);
+
+                $after = ($type->fresh() ?? $type)->toArray();
+
+                $this->audit->record(
+                    $actor,
+                    AuditLogger::UPDATE,
+                    "Memperbarui jenis atribut: {$type->name}",
+                    $type,
+                    [
+                        'before' => $before,
+                        'after' => $after,
+                    ],
+                    null,
+                );
 
                 return $type;
             });

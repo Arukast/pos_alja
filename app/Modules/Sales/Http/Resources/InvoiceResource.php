@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Sales\Http\Resources;
 
 use App\Models\Invoice;
+use App\Support\BranchReceiptSettings;
 use App\Support\Decimal;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -29,6 +30,7 @@ final class InvoiceResource extends JsonResource
                 'name' => $this->branch->name,
                 'address' => $this->branch->address,
                 'phone' => $this->branch->phone,
+                'receipt_settings' => BranchReceiptSettings::receipt($this->branch->settings),
             ] : null,
             'customer' => $this->customer ? [
                 'id' => $this->customer->id,
