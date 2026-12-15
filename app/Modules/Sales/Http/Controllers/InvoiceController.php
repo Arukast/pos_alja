@@ -122,7 +122,7 @@ final class InvoiceController extends Controller
         ]);
     }
 
-    /** Cancels an unpaid invoice whose orders have not entered production. */
+    /** Cancels an invoice, forfeiting paid DP or recording an audited refund. */
     public function cancel(
         CancelInvoiceRequest $request,
         Invoice $invoice,
@@ -136,7 +136,7 @@ final class InvoiceController extends Controller
 
         Gate::authorize('cancel', $invoice);
 
-        $cancelled = $action->execute($invoice, (string) $request->validated()['reason'], $actor);
+        $cancelled = $action->execute($invoice, $request->validated(), $actor);
 
         return response()->json([
             'invoice' => new InvoiceResource($cancelled),
@@ -236,6 +236,7 @@ final class InvoiceController extends Controller
                 'orders.material' => fn ($query) => $query->withTrashed(),
                 'orders.designer',
                 'payments',
+                'refunds',
             ];
 
         $invoice->load($relations);
@@ -303,6 +304,7 @@ final class InvoiceController extends Controller
             'orders.material' => fn ($query) => $query->withTrashed(),
             'orders.designer',
             'payments',
+            'refunds',
         ]);
 
         $selectedAttributes = [];

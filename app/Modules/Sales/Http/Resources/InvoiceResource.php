@@ -21,6 +21,7 @@ final class InvoiceResource extends JsonResource
         $role = $request->user()?->role;
         $showCost = in_array($role, ['owner', 'manager'], true);
         $showDp = in_array($role, ['owner', 'manager', 'cashier'], true);
+        $showCancelMoney = in_array($role, ['owner', 'manager', 'cashier'], true);
 
         return [
             'id' => $this->id,
@@ -78,6 +79,26 @@ final class InvoiceResource extends JsonResource
                     : Decimal::money($this->min_dp_override_percent)
             ),
             'min_dp_override_reason' => $this->when($showDp, fn (): ?string => $this->min_dp_override_reason),
+            'cancel_fault' => $this->when($showCancelMoney, fn (): ?string => $this->cancel_fault),
+            'forfeited_amount' => $this->when(
+                $showCancelMoney,
+                fn (): string => Decimal::money($this->forfeited_amount)
+            ),
+            'refunded_amount' => $this->when(
+                $showCancelMoney,
+                fn (): string => Decimal::money($this->refunded_amount)
+            ),
+            'refunds' => $this->when(
+                $showCancelMoney && $this->relationLoaded('refunds'),
+                fn (): array => $this->refunds->map(static fn ($refund): array => [
+                    'id' => $refund->id,
+                    'amount' => Decimal::money($refund->amount),
+                    'refund_method' => $refund->refund_method,
+                    'refunded_at' => $refund->refunded_at->toIso8601String(),
+                    'reason' => $refund->reason,
+                    'notes' => $refund->notes,
+                ])->all()
+            ),
         ];
     }
 }

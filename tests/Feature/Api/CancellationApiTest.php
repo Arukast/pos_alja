@@ -26,9 +26,8 @@ class CancellationApiTest extends TestCase
 
     private const CANCELLED_MESSAGE = 'Invoice sudah dibatalkan.';
 
-    private const NOT_ELIGIBLE_MESSAGE = 'Hanya invoice yang belum dibayar yang dapat dibatalkan.';
-
-    private const ORDERS_PROCESSED_MESSAGE = 'Pesanan sudah diproses dan tidak dapat dibatalkan.';
+    private const MISSING_FAULT_MESSAGE =
+        'Pilih pihak penyebab pembatalan untuk invoice yang sudah dibayar.';
 
     private const DESIGN_GUARD_MESSAGE =
         'Desainer tidak dapat membatalkan invoice yang desainnya sudah disetujui atau sedang dikerjakan desainer lain.';
@@ -119,46 +118,55 @@ class CancellationApiTest extends TestCase
             ->assertJsonPath('errors.invoice.0', self::CANCELLED_MESSAGE);
     }
 
-    public function test_paid_or_down_payment_invoice_is_rejected(): void
+    public function test_paid_and_down_payment_invoices_require_cancel_fault(): void
     {
         foreach ([1, 2] as $status) {
             $invoice = $this->invoice($this->branchOne, "INV-B1-STATUS-{$status}", $status);
+            $this->payment($invoice, $status === 1 ? 40000 : 100000);
+            $this->order($invoice, "job-status-{$status}.pdf");
 
             $this->actingAs($this->owner)
                 ->postJson("/api/v1/invoices/{$invoice->id}/cancel", [
                     'reason' => 'Pelanggan membatalkan pesanan',
                 ])
                 ->assertStatus(422)
-                ->assertJsonPath('errors.invoice.0', self::NOT_ELIGIBLE_MESSAGE);
+                ->assertJsonPath('errors.fault.0', self::MISSING_FAULT_MESSAGE);
+
+            $this->assertSame($status, (int) $invoice->fresh()->status);
+            $this->assertNull($invoice->fresh()->cancelled_at);
         }
     }
 
-    public function test_invoice_with_a_payment_row_is_rejected_even_at_status_zero(): void
+    public function test_invoice_with_a_payment_row_uses_paid_cancellation_path_even_at_status_zero(): void
     {
-        DB::table('payments')->insert([
-            'id' => (string) Str::uuid(),
-            'branch_id' => $this->branchOne->id,
-            'invoice_id' => $this->invoice->id,
-            'amount' => 10000,
-            'payment_method' => 'Cash',
-            'type' => 'partial',
-            'cashier_name' => 'Kasir',
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        $this->payment($this->invoice, 10000);
+        $this->order($this->invoice, 'job-paid-row.pdf');
 
         $this->actingAs($this->owner)
             ->postJson("/api/v1/invoices/{$this->invoice->id}/cancel", [
                 'reason' => 'Pelanggan membatalkan pesanan',
             ])
             ->assertStatus(422)
-            ->assertJsonPath('errors.invoice.0', self::NOT_ELIGIBLE_MESSAGE);
+            ->assertJsonPath('errors.fault.0', self::MISSING_FAULT_MESSAGE);
 
-        $this->assertSame(0, $this->invoice->fresh()->status);
+        $this->assertSame(0, (int) $this->invoice->fresh()->status);
         $this->assertNull($this->invoice->fresh()->cancelled_at);
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/cancel", [
+                'reason' => 'Pelanggan membatalkan pesanan',
+                'fault' => 'customer_fault',
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.status', 3)
+            ->assertJsonPath('invoice.forfeited_amount', '10000.00')
+            ->assertJsonPath('invoice.refunded_amount', '0.00');
+
+        $this->assertSame('10000.00', $this->invoice->fresh()->forfeited_amount);
+        $this->assertSame('0.00', $this->invoice->fresh()->refunded_amount);
     }
 
-    public function test_invoice_with_any_processed_order_is_rejected(): void
+    public function test_owner_can_cancel_unpaid_invoice_with_processed_orders(): void
     {
         foreach ([1, 2, 3, 4] as $status) {
             $invoice = $this->invoice($this->branchOne, "INV-B1-ORDER-{$status}");
@@ -169,8 +177,10 @@ class CancellationApiTest extends TestCase
                 ->postJson("/api/v1/invoices/{$invoice->id}/cancel", [
                     'reason' => 'Pelanggan membatalkan pesanan',
                 ])
-                ->assertStatus(422)
-                ->assertJsonPath('errors.invoice.0', self::ORDERS_PROCESSED_MESSAGE);
+                ->assertOk()
+                ->assertJsonPath('invoice.status', 3);
+
+            $this->assertSame(4, (int) $order->fresh()->status);
         }
     }
 
@@ -265,12 +275,14 @@ class CancellationApiTest extends TestCase
         $otherDesigner = $this->user('designer', $this->branchOne);
 
         $cases = [
-            ['design_approved_at' => now(), 'design_status' => 1],
-            ['requires_design' => true, 'design_status' => 2],
-            ['designer_id' => $otherDesigner->id],
+            [['design_approved_at' => now(), 'design_status' => 1], 0],
+            [['requires_design' => true, 'design_status' => 2], 0],
+            [['designer_id' => $otherDesigner->id], 0],
+            [['status' => 1], 1],
+            [['is_outsourced' => true, 'outsource_status' => 'at_vendor'], 0],
         ];
 
-        foreach ($cases as $index => $overrides) {
+        foreach ($cases as $index => [$overrides, $expectedOrderStatus]) {
             $invoice = $this->invoice($this->branchOne, "INV-D-DESIGN-{$index}");
             $this->order($invoice, "job-design-{$index}.pdf", $overrides);
 
@@ -282,7 +294,7 @@ class CancellationApiTest extends TestCase
                 ->assertJsonPath('errors.invoice.0', self::DESIGN_GUARD_MESSAGE);
 
             $this->assertSame(0, (int) $invoice->fresh()->status);
-            $this->assertSame(0, (int) $invoice->orders()->firstOrFail()->status);
+            $this->assertSame($expectedOrderStatus, (int) $invoice->orders()->firstOrFail()->status);
         }
     }
 
@@ -475,5 +487,20 @@ class CancellationApiTest extends TestCase
             'status' => 0,
             'pickup_status' => 0,
         ], $overrides));
+    }
+
+    private function payment(Invoice $invoice, float $amount): void
+    {
+        DB::table('payments')->insert([
+            'id' => (string) Str::uuid(),
+            'branch_id' => $invoice->branch_id,
+            'invoice_id' => $invoice->id,
+            'amount' => $amount,
+            'payment_method' => 'Cash',
+            'type' => 'down_payment',
+            'cashier_name' => 'Kasir',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 }
