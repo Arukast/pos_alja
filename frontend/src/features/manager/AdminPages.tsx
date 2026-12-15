@@ -7,7 +7,6 @@ import { useAuth } from '../../auth/useAuth';
 import { ActiveToggleButton } from '../../components/admin/ActiveToggleButton';
 import { CrudPage, type CrudField } from '../../components/admin/CrudPage';
 import { PageBanner } from '../../components/PageBanner';
-import { ResourceTable } from '../../components/ResourceTable';
 import { RoleBadge } from '../../components/RoleBadge';
 import { AttributesPage } from '../catalog/AttributesPage';
 import { CategoriesPage } from '../catalog/CategoriesPage';
@@ -37,7 +36,7 @@ import { StatCard } from '../../components/ui/StatCard';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { costNote } from '../../lib/costNote';
-import { ledgerTypeLabel, roleLabel } from '../../lib/labels';
+import { roleLabel } from '../../lib/labels';
 import { formatDate } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { formatMoney } from '../../lib/money';
@@ -522,53 +521,6 @@ export function ManagerMaterialsPage() {
                     ) : null}
                 </>
             }
-        />
-    );
-}
-
-export function ManagerLedgersPage() {
-    return (
-        <ResourceTable
-            eyebrow="Inventaris"
-            title="Buku Stok"
-            description="Riwayat pergerakan stok dan pengeluaran cabang terbaru."
-            queryKey={['manager', 'ledgers']}
-            queryFn={({ page, sort, direction }) => api.stockLedgers({ page, sort, direction })}
-            columns={[
-                { header: 'Tanggal', sortKey: 'logged_at', className: 'hidden whitespace-nowrap sm:table-cell', cell: (ledger) => formatDate(ledger.logged_at) },
-                {
-                    header: 'Bahan',
-                    cell: (ledger) => (
-                        <div>
-                            <span
-                                className="block max-w-[7rem] truncate font-medium sm:max-w-none"
-                                title={ledger.material?.name ?? undefined}
-                            >
-                                {ledger.material?.name ?? '-'}
-                            </span>
-                            <span className="text-light-muted text-xs whitespace-nowrap sm:hidden">
-                                {formatDate(ledger.logged_at)}
-                            </span>
-                        </div>
-                    ),
-                },
-                { header: 'Tipe', sortKey: 'type', cell: (ledger) => ledgerTypeLabel(ledger.type) },
-                {
-                    header: 'Alasan',
-                    sortKey: 'reason',
-                    className: 'hidden md:table-cell',
-                    cell: (ledger) => (
-                        <span className="block max-w-[9rem] truncate" title={ledger.reason ?? undefined}>
-                            {ledger.reason ?? '-'}
-                        </span>
-                    ),
-                },
-                { header: 'Pengguna', className: 'hidden whitespace-nowrap sm:table-cell', cell: (ledger) => ledger.user?.name ?? '-' },
-                { header: 'Ditambahkan', className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell', cell: (ledger) => ledgerQuantity(ledger.added_stock, ledger.material?.unit) },
-                { header: 'Digunakan', className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell', cell: (ledger) => ledgerQuantity(ledger.used_stock, ledger.material?.unit) },
-                { header: 'Bahan Terbuang', className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell', cell: (ledger) => ledgerQuantity(ledger.wasted_stock, ledger.material?.unit) },
-                { header: 'Tersisa', className: 'text-right tabular-nums sm:whitespace-nowrap', cell: (ledger) => quantityWithUnit(ledger.remaining_stock, ledger.material?.unit) },
-            ]}
         />
     );
 }
