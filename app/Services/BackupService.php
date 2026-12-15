@@ -217,6 +217,19 @@ final class BackupService
     }
 
     /**
+     * Whether a queued or running backup is within the configured stale window.
+     */
+    public function hasActiveBackup(): bool
+    {
+        $staleMinutes = (int) config('backup.stale_minutes', 30);
+
+        return Backup::query()
+            ->whereIn('status', ['queued', 'running'])
+            ->where('created_at', '>=', now()->subMinutes($staleMinutes))
+            ->exists();
+    }
+
+    /**
      * Mark a queued or running backup failed without duplicating its audit row.
      */
     public function fail(string $backupId, Throwable $e): void

@@ -8,12 +8,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Backup;
 use App\Models\BackupSetting;
 use App\Models\User;
+use App\Modules\Audit\Http\Requests\ListBackupsRequest;
 use App\Modules\Audit\Http\Requests\PinBackupRequest;
 use App\Modules\Audit\Http\Resources\BackupResource;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupDispatcher;
 use App\Services\BackupService;
 use App\Support\Sorting;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -21,34 +23,37 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 final class BackupController extends Controller
 {
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(ListBackupsRequest $request): AnonymousResourceCollection
     {
-        Gate::authorize('viewAny', Backup::class);
-
         $actor = $request->user();
 
         if (! $actor instanceof User) {
             abort(401);
         }
 
-        $validated = $request->validate([
-            'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],
-        ]);
-
-        $perPage = (int) ($validated['per_page'] ?? 20);
+        $status = $request->filled('status') ? $request->string('status')->toString() : null;
+        $trigger = $request->filled('trigger') ? $request->string('trigger')->toString() : null;
+        $hasIsPinned = $request->filled('is_pinned');
+        $isPinned = $request->boolean('is_pinned');
+        $perPage = (int) ($request->validated('per_page') ?? 20);
 
         $sort = Sorting::resolve(
             $request->only(['sort', 'direction']),
             $actor->role,
-            ['created_at', 'trigger', 'status', 'destination']
+            ['created_at', 'trigger', 'status', 'destination', 'size_bytes']
         );
 
-        $query = Backup::query()->with('user');
+        $query = Backup::query()
+            ->with('user')
+            ->when($status !== null, fn (Builder $query) => $query->where('status', $status))
+            ->when($trigger !== null, fn (Builder $query) => $query->where('trigger', $trigger))
+            ->when($hasIsPinned, fn (Builder $query) => $query->where('is_pinned', $isPinned));
 
         if ($sort === null) {
             $query->orderByDesc('created_at');
@@ -74,32 +79,39 @@ final class BackupController extends Controller
             abort(401);
         }
 
-        $manualActive = Backup::query()
-            ->where('trigger', 'manual')
-            ->whereIn('status', ['queued', 'running'])
-            ->where('created_at', '>=', now()->subMinutes(30))
-            ->exists();
-
-        if ($manualActive) {
-            return response()->json([
-                'message' => 'Backup manual sedang berjalan.',
-            ], 409);
-        }
-
         $settings = BackupSetting::current();
 
-        if ($settings->remote_enabled && ! $settings->remoteConfigured()) {
-            return response()->json([
-                'message' => 'Backup remote belum dikonfigurasi.',
-            ], 422);
+        $result = DB::transaction(function () use ($settings, $actor, $service): Backup|JsonResponse {
+            $lockedSettings = BackupSetting::query()
+                ->whereKey($settings->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($service->hasActiveBackup()) {
+                return response()->json([
+                    'message' => 'Backup lain sedang berjalan.',
+                ], 409);
+            }
+
+            if ($lockedSettings->remote_enabled && ! $lockedSettings->remoteConfigured()) {
+                return response()->json([
+                    'message' => 'Backup remote belum dikonfigurasi.',
+                ], 422);
+            }
+
+            return Backup::query()->create([
+                'trigger' => 'manual',
+                'destination' => $lockedSettings->remote_enabled ? 'both' : 'local',
+                'status' => 'queued',
+                'user_id' => $actor->id,
+            ]);
+        });
+
+        if ($result instanceof JsonResponse) {
+            return $result;
         }
 
-        $backup = Backup::query()->create([
-            'trigger' => 'manual',
-            'destination' => $settings->remote_enabled ? 'both' : 'local',
-            'status' => 'queued',
-            'user_id' => $actor->id,
-        ]);
+        $backup = $result;
 
         try {
             $dispatcher->dispatch($backup->id);
@@ -205,6 +217,12 @@ final class BackupController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            if ($pinned && ! $this->canPin($locked)) {
+                throw ValidationException::withMessages([
+                    'pinned' => 'Hanya backup yang berhasil dan berkasnya masih tersedia yang dapat disematkan.',
+                ]);
+            }
+
             $before = (bool) $locked->is_pinned;
 
             $locked->forceFill(['is_pinned' => $pinned])->save();
@@ -227,5 +245,26 @@ final class BackupController extends Controller
         return response()->json([
             'backup' => new BackupResource($backup->loadMissing('user')),
         ]);
+    }
+
+    private function canPin(Backup $backup): bool
+    {
+        if (! in_array($backup->status, ['success', 'partial'], true)) {
+            return false;
+        }
+
+        $localPath = $backup->local_path;
+
+        if (
+            is_string($localPath)
+            && $localPath !== ''
+            && Storage::disk((string) config('backup.disks.local'))->exists($localPath)
+        ) {
+            return true;
+        }
+
+        $remotePath = $backup->remote_path;
+
+        return is_string($remotePath) && $remotePath !== '';
     }
 }
