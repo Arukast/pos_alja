@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
 import { api } from '../../api/queries';
+import { useAuth } from '../../auth/useAuth';
 import type {
     Attribute,
     AttributeCollectionResponse,
@@ -26,6 +27,10 @@ import { collectionAsPage } from '../../lib/pagination';
 import type { TableQueryParams } from '../../lib/sorting';
 import { unitLabel } from '../../lib/units';
 import { attributePayload } from './attributePayload';
+import {
+    BulkPriceUpdateModal,
+    invalidateBulkPriceQueries,
+} from './BulkPriceUpdateModal';
 import {
     PRICING_UNIT_OPTIONS,
     pricingUnitLabel,
@@ -344,11 +349,14 @@ export function AttributesPage({
     eyebrow: string;
     queryKeyPrefix: 'owner' | 'manager';
 }) {
+    const { user } = useAuth();
     const isManager = queryKeyPrefix === 'manager';
     const isOwner = !isManager;
     const queryClient = useQueryClient();
     const [tab, setTab] = useState<'attributes' | 'types'>('attributes');
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(null);
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [bulkOpen, setBulkOpen] = useState(false);
     const [copyTarget, setCopyTarget] = useState<Attribute | null>(null);
     const [searchInput, setSearchInput] = useState('');
     const [search, setSearch] = useState('');
@@ -552,6 +560,28 @@ export function AttributesPage({
         </div>
     );
 
+    const attributeToolbar = (
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            {tabs}
+            <div className="flex flex-wrap items-center gap-2">
+                <span className="text-light-muted text-xs dark:text-gray-400">
+                    {selectedIds.length} dipilih
+                </span>
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={selectedIds.length === 0}
+                    onClick={() => {
+                        setNotice(null);
+                        setBulkOpen(true);
+                    }}
+                >
+                    Ubah Harga Massal
+                </Button>
+            </div>
+        </div>
+    );
+
     return (
         <div className="space-y-6">
             <PageBanner
@@ -564,9 +594,12 @@ export function AttributesPage({
                 <CrudPage<Attribute>
                     eyebrow={eyebrow}
                     hideBanner
-                    toolbar={tabs}
+                    toolbar={attributeToolbar}
                     title="Daftar atribut"
                     pageResetKey={attributeListResetKey(filters)}
+                    selectable
+                    selectedIds={selectedIds}
+                    onSelectionChange={setSelectedIds}
                     queryKey={attributeListQueryKey(queryKeyPrefix, filters)}
                     queryFn={(query: TableQueryParams) =>
                         api.attributes(attributeListQueryParams(filters, query)).then(attributeCollectionPage)
@@ -650,14 +683,40 @@ export function AttributesPage({
                         )
                     }
                     footer={
-                        !isManager && copyTarget ? (
-                            <CopyAttributeModal
-                                attribute={copyTarget}
-                                queryKeyPrefix={queryKeyPrefix}
-                                onClose={() => setCopyTarget(null)}
-                                onNotice={setNotice}
-                            />
-                        ) : null
+                        <>
+                            {!isManager && copyTarget ? (
+                                <CopyAttributeModal
+                                    attribute={copyTarget}
+                                    queryKeyPrefix={queryKeyPrefix}
+                                    onClose={() => setCopyTarget(null)}
+                                    onNotice={setNotice}
+                                />
+                            ) : null}
+                            {bulkOpen ? (
+                                <BulkPriceUpdateModal
+                                    targetType="attributes"
+                                    ids={selectedIds}
+                                    isOwner={isOwner}
+                                    defaultBranchId={
+                                        isOwner ? (branchId || undefined) : user?.branch?.id
+                                    }
+                                    onClose={() => setBulkOpen(false)}
+                                    onDone={() => {
+                                        void invalidateBulkPriceQueries(
+                                            queryClient,
+                                            'attributes',
+                                            queryKeyPrefix
+                                        );
+                                        setSelectedIds([]);
+                                        setBulkOpen(false);
+                                        setNotice({
+                                            message: 'Harga massal berhasil diperbarui.',
+                                            tone: 'success',
+                                        });
+                                    }}
+                                />
+                            ) : null}
+                        </>
                     }
                     create={async (values) => {
                         const result = await api.admin.createAttribute({

@@ -95,6 +95,9 @@ export function CrudPage<T extends { id: string }>({
     viewTitle,
     initialSort = null,
     guardSave,
+    selectable = false,
+    selectedIds = [],
+    onSelectionChange,
 }: {
     eyebrow: string;
     title: string;
@@ -132,6 +135,9 @@ export function CrudPage<T extends { id: string }>({
     viewTitle?: string;
     initialSort?: TableSort | null;
     guardSave?: (values: FormValues, row: T | null, save: () => void) => void;
+    selectable?: boolean;
+    selectedIds?: string[];
+    onSelectionChange?: (ids: string[]) => void;
 }) {
     const queryClient = useQueryClient();
     const [page, setPage] = useState(1);
@@ -231,6 +237,39 @@ export function CrudPage<T extends { id: string }>({
     };
 
     const hasActions = Boolean(update || remove || rowActions || readOnly);
+    const rows = query.data?.data ?? [];
+    const allVisibleSelected =
+        rows.length > 0 && rows.every((row) => selectedIds.includes(row.id));
+
+    const toggleAllRows = (checked: boolean) => {
+        if (!onSelectionChange) {
+            return;
+        }
+
+        if (checked) {
+            const visibleIds = rows.map((row) => row.id);
+            onSelectionChange([...new Set([...selectedIds, ...visibleIds])]);
+
+            return;
+        }
+
+        const visibleIds = new Set(rows.map((row) => row.id));
+        onSelectionChange(selectedIds.filter((id) => !visibleIds.has(id)));
+    };
+
+    const toggleRow = (id: string, checked: boolean) => {
+        if (!onSelectionChange) {
+            return;
+        }
+
+        if (checked) {
+            onSelectionChange(selectedIds.includes(id) ? selectedIds : [...selectedIds, id]);
+
+            return;
+        }
+
+        onSelectionChange(selectedIds.filter((selectedId) => selectedId !== id));
+    };
 
     const closeModal = () => {
         if (save.isPending) {
@@ -287,6 +326,19 @@ export function CrudPage<T extends { id: string }>({
                             <Table ariaLabel={title}>
                                 <TableHead>
                                     <TableRow>
+                                        {selectable ? (
+                                            <TableHeaderCell className="w-10">
+                                                <Checkbox
+                                                    label=""
+                                                    aria-label="Pilih semua item di halaman ini"
+                                                    checked={allVisibleSelected}
+                                                    disabled={!onSelectionChange || rows.length === 0}
+                                                    onChange={(event) =>
+                                                        toggleAllRows(event.target.checked)
+                                                    }
+                                                />
+                                            </TableHeaderCell>
+                                        ) : null}
                                         {columns.map((column) => column.sortKey ? (
                                             <SortableHeader
                                                 key={column.header}
@@ -309,12 +361,18 @@ export function CrudPage<T extends { id: string }>({
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
-                                    {(query.data?.data ?? []).length === 0 ? (
-                                        <TableEmpty colSpan={columns.length + (hasActions ? 1 : 0)}>
+                                    {rows.length === 0 ? (
+                                        <TableEmpty
+                                            colSpan={
+                                                columns.length +
+                                                (selectable ? 1 : 0) +
+                                                (hasActions ? 1 : 0)
+                                            }
+                                        >
                                             Belum ada data.
                                         </TableEmpty>
                                     ) : (
-                                        (query.data?.data ?? []).map((row) => {
+                                        rows.map((row) => {
                                             const label = rowLabel?.(row) ?? (row as { name?: string }).name;
                                             const showEdit =
                                                 update !== undefined && (canEditRow?.(row) ?? true);
@@ -322,6 +380,26 @@ export function CrudPage<T extends { id: string }>({
 
                                             return (
                                                 <TableRow key={row.id} className={rowClassName?.(row)}>
+                                                    {selectable ? (
+                                                        <TableCell className="w-10">
+                                                            <Checkbox
+                                                                label=""
+                                                                aria-label={
+                                                                    label
+                                                                        ? `Pilih ${label}`
+                                                                        : 'Pilih baris'
+                                                                }
+                                                                checked={selectedIds.includes(row.id)}
+                                                                disabled={!onSelectionChange}
+                                                                onChange={(event) =>
+                                                                    toggleRow(
+                                                                        row.id,
+                                                                        event.target.checked
+                                                                    )
+                                                                }
+                                                            />
+                                                        </TableCell>
+                                                    ) : null}
                                                     {columns.map((column) => (
                                                         <TableCell key={column.header} className={column.className}>
                                                             {column.cell(row)}

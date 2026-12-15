@@ -21,6 +21,10 @@ import {
     ProductAttributeOverridesField,
     pricingUnitLabel,
 } from './ProductAttributeOverridesField';
+import {
+    BulkPriceUpdateModal,
+    invalidateBulkPriceQueries,
+} from './BulkPriceUpdateModal';
 import { ProductBomField } from './ProductBomField';
 import {
     ProductMarginSimulatorModal,
@@ -180,6 +184,8 @@ export function ProductsPage({
     const queryClient = useQueryClient();
     const branches = useBranches(isOwner);
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(null);
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [bulkOpen, setBulkOpen] = useState(false);
     const [copyTarget, setCopyTarget] = useState<Product | null>(null);
     const [simulatorTarget, setSimulatorTarget] = useState<{
         productId: string;
@@ -805,6 +811,27 @@ export function ProductsPage({
             queryKey={productListQueryKey(queryKeyPrefix, filters)}
             queryFn={(query) => api.products(productListQueryParams(filters, query))}
             initialSort={{ sort: 'name', direction: 'asc' }}
+            selectable={!readOnly}
+            selectedIds={selectedIds}
+            onSelectionChange={setSelectedIds}
+            toolbar={
+                <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                    <p className="text-light-muted text-xs dark:text-gray-400">
+                        {selectedIds.length} dipilih
+                    </p>
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={readOnly || selectedIds.length === 0}
+                        onClick={() => {
+                            setNotice(null);
+                            setBulkOpen(true);
+                        }}
+                    >
+                        Ubah Harga Massal
+                    </Button>
+                </div>
+            }
             summary={
                 <Card>
                     <CardBody>
@@ -1066,6 +1093,30 @@ export function ProductsPage({
                             productName={simulatorTarget.productName}
                             draft={simulatorTarget.draft}
                             onClose={() => setSimulatorTarget(null)}
+                        />
+                    ) : null}
+                    {bulkOpen ? (
+                        <BulkPriceUpdateModal
+                            targetType="products"
+                            ids={selectedIds}
+                            isOwner={isOwner}
+                            defaultBranchId={
+                                isOwner ? (branchId || undefined) : user?.branch?.id
+                            }
+                            onClose={() => setBulkOpen(false)}
+                            onDone={() => {
+                                void invalidateBulkPriceQueries(
+                                    queryClient,
+                                    'products',
+                                    queryKeyPrefix
+                                );
+                                setSelectedIds([]);
+                                setBulkOpen(false);
+                                setNotice({
+                                    message: 'Harga massal berhasil diperbarui.',
+                                    tone: 'success',
+                                });
+                            }}
                         />
                     ) : null}
                     {dialog}
