@@ -176,6 +176,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::patch('/invoices/{invoice}/follow-up', [InvoiceController::class, 'followUp']);
         Route::patch('/invoices/{invoice}/dp-override', [InvoiceController::class, 'overrideDp']);
         Route::patch('/invoices/{invoice}/discount', [InvoiceController::class, 'applyDiscount']);
+        Route::patch('/invoices/{invoice}/delivery', [InvoiceController::class, 'updateDelivery']);
         Route::patch('/orders/{order}/design-status', [DesignController::class, 'updateStatus']);
         Route::post('/orders/{order}/design-claim', [DesignController::class, 'claim']);
         Route::delete('/orders/{order}/design-claim', [DesignController::class, 'release']);

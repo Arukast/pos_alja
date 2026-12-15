@@ -11,12 +11,14 @@ use App\Modules\Sales\Actions\ApplyInvoiceDiscount;
 use App\Modules\Sales\Actions\CancelInvoice;
 use App\Modules\Sales\Actions\CreateInvoice;
 use App\Modules\Sales\Actions\OverrideInvoiceDp;
+use App\Modules\Sales\Actions\UpdateInvoiceDelivery;
 use App\Modules\Sales\Actions\UpdateInvoiceFollowUp;
 use App\Modules\Sales\Actions\UpdateInvoiceItems;
 use App\Modules\Sales\Http\Requests\ApplyInvoiceDiscountRequest;
 use App\Modules\Sales\Http\Requests\CancelInvoiceRequest;
 use App\Modules\Sales\Http\Requests\OverrideInvoiceDpRequest;
 use App\Modules\Sales\Http\Requests\StoreInvoiceRequest;
+use App\Modules\Sales\Http\Requests\UpdateInvoiceDeliveryRequest;
 use App\Modules\Sales\Http\Requests\UpdateInvoiceFollowUpRequest;
 use App\Modules\Sales\Http\Requests\UpdateInvoiceItemsRequest;
 use App\Modules\Sales\Http\Resources\InvoiceResource;
@@ -198,6 +200,27 @@ final class InvoiceController extends Controller
         }
 
         Gate::authorize('applyDiscount', $invoice);
+
+        $updated = $action->execute($invoice, $request->validated(), $actor);
+
+        return response()->json([
+            'invoice' => new InvoiceResource($updated),
+        ]);
+    }
+
+    /** Updates invoice delivery logistics for Owner, own-branch Manager, and own-branch Cashier. */
+    public function updateDelivery(
+        UpdateInvoiceDeliveryRequest $request,
+        Invoice $invoice,
+        UpdateInvoiceDelivery $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        Gate::authorize('updateDelivery', $invoice);
 
         $updated = $action->execute($invoice, $request->validated(), $actor);
 

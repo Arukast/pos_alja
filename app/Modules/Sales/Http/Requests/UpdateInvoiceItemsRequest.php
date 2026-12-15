@@ -51,6 +51,11 @@ final class UpdateInvoiceItemsRequest extends FormRequest
         return [
             'deadline' => ['nullable', 'date'],
             'priority' => ['sometimes', 'integer', 'min:1', 'max:3'],
+            'delivery_method' => ['sometimes', 'string', Rule::in(['pickup', 'delivery'])],
+            'delivery_fee' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'],
+            'delivery_address' => ['nullable', 'string', 'max:500'],
+            'delivery_courier' => ['nullable', 'string', 'max:100'],
+            'delivery_tracking_number' => ['nullable', 'string', 'max:100'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.id' => ['bail', 'nullable', 'uuid', 'distinct', 'exists:orders,id'],
             'items.*.product_id' => ['bail', 'required', 'uuid', 'exists:products,id'],
