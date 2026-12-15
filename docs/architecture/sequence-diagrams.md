@@ -19,14 +19,22 @@ sequenceDiagram
     API->>DB: Find user by username
     API->>API: Bcrypt check and rate limit
     alt Invalid credentials, inactive user, or non-owner with inactive/trashed/missing branch
+        API->>DB: LOGIN_FAILED (attempted_username, reason; no password)
         API-->>SPA: 422 generic auth.failed
+    else Throttle lockout
+        API->>DB: LOGIN_FAILED (reason=rate_limited)
+        API-->>SPA: 429 throttle response
     else Valid
         Note over API: Owners skip the branch check. A non-owner with no branch keeps the previous behavior.
+        API->>DB: Update last_login_at, write LOGIN audit (remember, IP, user agent)
+        API->>DB: Regenerate session and store auth_session_version = users.session_version
         API-->>SPA: 200 user + session cookie
         SPA->>API: GET /api/v1/auth/me
-        API-->>SPA: User, role, branch
+        API-->>SPA: User, role, branch, must_change_password, last_login_at
     end
 ```
+
+Logout writes a `LOGOUT` audit row before the web guard logs out. Login failures never log the submitted password, and the external error response stays `auth.failed` / `429` so account enumeration is impossible.
 
 ### 1.2 User Administration And Branch-Scoped RBAC
 
@@ -80,6 +88,20 @@ sequenceDiagram
     end
 
     Note over A,API: The status route cannot emit the last-owner guard: a sole owner targeting themselves gets the self-toggle 422, and any other target implies a second active owner. The same guard returns 422 on profile deactivation and `DELETE /users/{user}`; role demotion is the guarded branch above. DELETE /users/{user} and restore are owner-only administrative APIs with no SPA action.
+
+    A->>SPA: Reset Sandi or Keluar Paksa (non-self row)
+    alt Reset password
+        SPA->>API: POST /api/v1/users/{user}/reset-password {password, password_confirmation}
+        API->>Policy: Authorize resetPassword (owner any; manager own-branch staff)
+        API->>DB: BEGIN, lock target, hash password, must_change_password=true, session_version++, rotate remember_token, delete sessions, PASSWORD_RESET audit, COMMIT
+        API-->>SPA: 200 message + UserResource
+    else Revoke sessions
+        SPA->>API: POST /api/v1/users/{user}/revoke-sessions
+        API->>Policy: Authorize revokeSessions
+        API->>DB: BEGIN, lock target, session_version++, rotate remember_token, delete sessions, SESSION_REVOKE audit, COMMIT
+        API-->>SPA: 200 message
+    end
+    Note over API: Self-reset and self-revoke return 422 with their respective messages; password values are never audited.
 ```
 
 ### 1.3 Immediate Access Revocation
@@ -92,18 +114,28 @@ sequenceDiagram
     participant MW as EnsureAccountIsActive
     participant DB
 
-    SPA->>API: Any authenticated /api/v1 request
+    SPA->>API: Any authenticated /api/v1 request or /broadcasting/auth
     API->>MW: auth:sanctum passed
-    MW->>DB: Read user.is_active and assigned branch
+    MW->>DB: Read user.is_active, assigned branch, session_version, must_change_password
     alt Inactive user, or non-owner with inactive/trashed/missing branch
         MW->>MW: Web guard logout, invalidate session, regenerate CSRF token
         MW-->>SPA: 401 Akun atau cabang Anda tidak aktif. Silakan hubungi pemilik.
+    else Session auth_session_version differs from users.session_version
+        MW->>MW: Web guard logout, invalidate session, regenerate CSRF token
+        MW-->>SPA: 401 Sesi Anda telah berakhir. Silakan masuk kembali.
+    else must_change_password and route not in allow-list
+        MW-->>SPA: 403 {message: Anda harus mengganti kata sandi terlebih dahulu., code: PASSWORD_CHANGE_REQUIRED}
     else Active
         MW-->>API: Continue
         API-->>SPA: Normal response
     end
 
-    Note over SPA,MW: Owners skip the branch check. Channel authorization also runs EnsureAccountIsActive and returns 401 for inactive users or non-owners with an inactive, trashed, or missing branch. Open sockets are not revoked, and broadcasts carry no money data.
+    Note over SPA,MW: Owners skip the branch check. Channel authorization also runs EnsureAccountIsActive. When must_change_password is true only GET /auth/me, POST /auth/logout, PUT /auth/password, and POST /auth/confirm-password are allowed. Open sockets are not revoked, and broadcasts carry no money data.
+
+    SPA->>API: PUT /auth/password (allowed during forced change)
+    API->>DB: BEGIN, lock user, require current_password and different new password, clear must_change_password, session_version++, rotate remember_token, delete other sessions, PASSWORD_CHANGE audit (was_forced), COMMIT
+    API->>API: Store refreshed auth_session_version in the current session
+    API-->>SPA: 204; refresh auth/me and continue to role home
 ```
 
 ### 1.4 Manager Branch Settings
@@ -123,16 +155,45 @@ sequenceDiagram
         API-->>SPA: 403
     else Manager with a branch
         API-->>SPA: {branch: BranchResource}
-        M->>SPA: Edit phone, address, reseller %, min DP %, and the Tinggi/Urgent priority surcharges
-        SPA->>API: PUT /api/v1/branch-settings (whitelisted keys only)
-        API->>DB: BEGIN, lock branch, validate percent <= 100 against the effective pair
-        API->>DB: Update settings, mirror reseller into branches.settings, write UPDATE audit, COMMIT
-        API-->>SPA: {branch: BranchResource}
+        M->>SPA: Edit phone, address, reseller %, min DP %, Tinggi/Urgent priority surcharges, and Pengaturan Nota
+        SPA->>API: PUT /api/v1/branch-settings (whitelisted keys plus flat receipt keys)
+        API->>DB: BEGIN, lock branch, validate percent <= 100 against the effective pair and receipt rules
+        API->>DB: Update settings, merge submitted receipt keys without dropping others, mirror reseller into branches.settings, write UPDATE audit, COMMIT
+        API-->>SPA: {branch: BranchResource} with settings and receipt_settings
         SPA->>SPA: Invalidate the branch-settings, quote-options, and branches query keys
     end
 ```
 
-The Manager can never change the branch name, code, or active status here; those stay Owner-only through Branch CRUD. The four `priority_*` values feed `App\Support\PriorityPricing` on the next invoice create or priority change, and omitted keys keep their stored values.
+The Manager can never change the branch name, code, or active status here; those stay Owner-only through Branch CRUD. The four `priority_*` values feed `App\Support\PriorityPricing` on the next invoice create or priority change, and omitted keys keep their stored values. Receipt keys (`receipt_paper_width`, `receipt_header_note`, `receipt_payment_info`, `receipt_terms`, `receipt_footer`) merge into `branches.settings` without dropping unsubmitted ones; explicit `null`/`''`/`[]` clears an override, and `receipt_paper_width` accepts only `80mm` or `58mm`.
+
+### 1.5 Branch Delete Guard
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Owner
+    participant SPA
+    participant API
+    participant DB
+
+    O->>SPA: Delete branch
+    SPA->>API: DELETE /api/v1/branches/{branch}
+    API->>DB: BEGIN, lock branch row, lock active branches
+    alt Last active branch
+        API-->>SPA: 422 branch: Cabang aktif terakhir tidak dapat dihapus.
+    else Any active user in branch
+        API-->>SPA: 422 branch: Cabang masih memiliki pengguna aktif dan tidak dapat dihapus.
+    else Any open invoice (status 0/1, or status 2 pickup_status 0)
+        API-->>SPA: 422 branch: Cabang masih memiliki pesanan aktif yang belum selesai atau belum diambil.
+    else Deletable
+        API->>DB: DELETE audit, soft delete branch, COMMIT
+        API-->>SPA: 204
+    end
+```
+
+### 1.6 Catalog And Stock Audit Writes
+
+`CreateAttribute` writes `CREATE` (`Membuat atribut: {name}`, payload `attribute->toArray()`, branch attribute branch), `UpdateAttribute` writes `UPDATE` (`Memperbarui atribut: {name}`, payload `{before, after}`), `CreateAttributeType`/`UpdateAttributeType` write `CREATE`/`UPDATE` (`Membuat/Memperbarui jenis atribut: {name}`, branch `null`), `SetMinimumStock` writes `UPDATE` (`Memperbarui stok minimum bahan: {name}`, payload `{branch_id, before: {min_stock}, after: {min_stock}}`, branch `$branchId`), and `SetMaterialBranchAvailability` writes `UPDATE` (`Mengubah ketersediaan cabang bahan: {name}`, payload `{branch_id, before: {is_active}, after: {is_active}}`, branch `$branchId`). Minimum-stock and branch-availability writes still create no `stock_ledgers` row and leave `current_stock` unchanged. All audit rows carry request `ip_address` and `user_agent` (null in console/queue contexts).
 
 ## 2. Catalog
 
@@ -1211,13 +1272,24 @@ sequenceDiagram
     actor O as Owner
     participant SPA
 
-    Writer->>API: Payment, order update, stock adjustment, or admin write
-    API->>DB: BEGIN, business write + activity_log, COMMIT
-    O->>SPA: Open audit trail
-    SPA->>API: GET /api/v1/audit-logs?search&sort
-    API->>DB: Query activity logs
-    API-->>SPA: Paginated logs and detail
+    Writer->>API: Auth event, catalog/stock write, payment, order update, or admin write
+    API->>DB: BEGIN, business write + activity_log (ip_address, user_agent), COMMIT
+    O->>SPA: Open /owner/audit or M open /manager/audit
+    SPA->>API: GET /api/v1/audit-logs?search&from&to&action&role&user_id&model_type&branch_id&sort
+    API->>DB: AuditLogList (manager forced branch_id = own AND NOT NULL; owner all or UUID)
+    API-->>SPA: Paginated logs without payload, with has_payload and ip_address
+    SPA->>API: GET /api/v1/audit-logs/{id} (lazy modal detail)
+    alt Manager requests global or foreign row
+        API-->>SPA: 403
+    else Allowed
+        API-->>SPA: {activity_log} with payload, ip_address, user_agent
+    end
+    SPA->>API: GET /api/v1/audit-logs/export?format=xlsx|csv&filters
+    API->>DB: Write EXPORT audit row before streaming
+    API-->>SPA: Streamed file jejak-audit-{scope}-{Y-m-d}.{ext} (formula-neutralized, max 50,000 rows)
 ```
+
+The filename template is `jejak-audit-{scope}-{Y-m-d}.{ext}`; the export excludes its own `EXPORT` row, and a Manager export always forces and records the own branch.
 
 ### 7.4 Manual Backup (PB-10, implemented)
 
@@ -1238,11 +1310,10 @@ sequenceDiagram
     O->>SPA: Jalankan Backup
     SPA->>API: POST /api/v1/backups (no body)
     API->>Policy: Authorize create (owner)
-    API->>DB: Any manual queued/running younger than 30 minutes?
-    alt Recent manual run
-        API-->>SPA: 409 Backup manual sedang berjalan.
-    else No recent manual run
-        API->>DB: Load backup_settings
+    API->>DB: BEGIN, lock BackupSetting row; any manual or scheduled q/r within stale_minutes?
+    alt Any active backup
+        API-->>SPA: 409 Backup lain sedang berjalan.
+    else No active backup
         alt remote_enabled and not configured
             API-->>SPA: 422 Backup remote belum dikonfigurasi. (no row)
         else remote disabled
@@ -1250,6 +1321,7 @@ sequenceDiagram
         else remote enabled and configured
             API->>DB: Create backups row trigger=manual, destination=both, status=queued
         end
+        API->>DB: COMMIT
         API->>Q: Dispatch RunBackup(backup id)
         alt Dispatch throws
             API->>DB: Mark failed, meta cleanup targets, BACKUP audit
@@ -1269,9 +1341,10 @@ sequenceDiagram
         W->>R2: Upload to <prefix>/YYYY/MM/DD/<file>.dump
         W->>W: Delete the temp dump
     end
+    W->>API: DatabaseDumper::verify (pg_restore --list when BACKUP_VERIFY_DUMP) + sha256 hash
     W->>L: Prune local GFS (newest overall, pinned exempt)
     W->>R2: Prune remote GFS (newest overall, pinned exempt)
-    W->>DB: Final status success/partial/failed, size, paths, meta, finished_at
+    W->>DB: Final status success/partial/failed, size, sha256, verified_at, paths, meta, finished_at
     W->>DB: One BACKUP audit row (manual actor)
 ```
 
@@ -1289,22 +1362,31 @@ sequenceDiagram
     participant PG as pg_dump
 
     SCH->>CMD: Every minute, withoutOverlapping(5)
-    CMD->>DB: Load backup_settings
-    alt local disabled, before local_time, or last_local_date is today
-        CMD-->>SCH: Skip
-    else Due
-        CMD->>DB: Create backups row trigger=scheduled, destination=local, status=queued
-        CMD->>Q: Dispatch RunBackup
-        opt Dispatch throws
-            CMD->>DB: Mark failed + BACKUP audit (system actor)
+    CMD->>DB: BEGIN, lock BackupSetting row; active backup exists?
+    alt Any active backup
+        CMD-->>SCH: Skip (retry next minute)
+    else Evaluate local and remote due flags
+        alt both due
+            CMD->>DB: Create one backups row trigger=scheduled, destination=both, status=queued
+        else only local due
+            CMD->>DB: Create one backups row trigger=scheduled, destination=local, status=queued
         end
-        CMD->>DB: Set last_local_date = today (also on dispatch failure)
+        CMD->>DB: COMMIT
+        CMD->>Q: Dispatch RunBackup (outside lock transaction)
+        alt Dispatch throws
+            CMD->>DB: Mark failed + BACKUP audit (system actor); dates left unstamped
+        else Dispatched
+            CMD->>DB: COMMIT, lock settings, set last_local_date = today
+        end
     end
     W->>PG: pg_dump
     PG-->>L: Write local dump
+    W->>W: verify dump + sha256
     W->>L: Prune local GFS
     W->>DB: Final status + BACKUP audit (system actor)
 ```
+
+`last_local_date`/`last_remote_date` are stamped only after dispatch succeeds, so a transient queue outage retries on the next tick instead of skipping the day. When both destinations are due on the same day, one `destination=both` row is created instead of two parallel dumps.
 
 ### 7.6 Scheduled Remote Backup (PB-10, implemented)
 
@@ -1320,15 +1402,25 @@ sequenceDiagram
     participant PG as pg_dump
 
     SCH->>CMD: Every minute, withoutOverlapping(5)
-    CMD->>DB: Load backup_settings
-    alt remote disabled, before remote_time, or last_remote_date is today
-        CMD-->>SCH: Skip
-    else Due
-        CMD->>DB: Create backups row trigger=scheduled, destination=remote, status=queued
-        CMD->>Q: Dispatch RunBackup
-        CMD->>DB: Set last_remote_date = today
+    CMD->>DB: BEGIN, lock BackupSetting row; active backup exists?
+    alt Any active backup
+        CMD-->>SCH: Skip (retry next minute)
+    else Evaluate local and remote due flags
+        alt both due
+            CMD->>DB: Create one backups row trigger=scheduled, destination=both, status=queued
+        else only remote due
+            CMD->>DB: Create one backups row trigger=scheduled, destination=remote, status=queued
+        end
+        CMD->>DB: COMMIT
+        CMD->>Q: Dispatch RunBackup (outside lock transaction)
+        alt Dispatch throws
+            CMD->>DB: Mark failed + BACKUP audit (system actor); dates left unstamped
+        else Dispatched
+            CMD->>DB: COMMIT, lock settings, set last_remote_date = today
+        end
     end
     W->>PG: pg_dump to storage/app/backup-tmp
+    W->>W: verify dump + sha256
     W->>R2: Upload YYYY/MM/DD/<file>.dump
     W->>W: Delete the temp dump
     alt Upload or dump fails
@@ -1338,6 +1430,70 @@ sequenceDiagram
         W->>DB: status=success
     end
     W->>DB: BACKUP audit (system actor)
+```
+
+### 7.6a Stale-Run Reaper
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant SCH as Scheduler
+    participant CMD as backup:reap-stale
+    participant DB
+    participant SVC as BackupService
+
+    SCH->>CMD: Every 15 minutes, withoutOverlapping(5)
+    CMD->>DB: Select queued/running rows where COALESCE(started_at, created_at) < now - stale_minutes
+    loop Each stale row
+        CMD->>SVC: fail(id, Backup melewati batas waktu (mungkin worker berhenti).)
+        SVC->>DB: Clean pending_local/pending_temp, status=failed, error, finished_at, one BACKUP audit row
+    end
+```
+
+### 7.6b Prune, R2 Connection Test, Delete, And Dashboard Alert
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Owner
+    participant SPA
+    participant API
+    participant DB
+    participant R2 as R2/S3
+
+    O->>SPA: Terapkan Retensi Sekarang
+    SPA->>API: POST /api/v1/backups/prune
+    API->>API: Authorize prune; active backup exists?
+    alt Active backup
+        API-->>SPA: 409 Backup lain sedang berjalan.
+    else Idle
+        API->>API: Prune local and (when configured) remote in independent try/catch blocks
+        API->>DB: PRUNE audit (pruned, errors)
+        API-->>SPA: 200 message + pruned + errors + settings
+    end
+
+    O->>SPA: Uji Koneksi R2
+    SPA->>API: POST /api/v1/backup-settings/test-r2
+    alt Credentials missing
+        API-->>SPA: 422 Kredensial R2 belum dikonfigurasi pada server.
+    else Configured
+        API->>R2: put/read/delete .healthcheck-<uuid>.txt
+        API-->>SPA: 200 ok true / 422 ok false (no secrets)
+    end
+
+    O->>SPA: Hapus failed/empty backup row
+    SPA->>API: DELETE /api/v1/backups/{id}
+    API->>DB: BEGIN, lock row; reject pinned, active, or existing file
+    alt Not deletable
+        API-->>SPA: 422 Hanya backup gagal atau kosong yang belum disematkan yang dapat dihapus.
+    else Deletable
+        API->>DB: DELETE audit, delete row, COMMIT
+        API-->>SPA: 204
+    end
+
+    SPA->>API: GET /api/v1/dashboard (owner)
+    API-->>SPA: owner payload with backup_alert (or null); other roles omit the key
+    SPA->>SPA: Show amber/red backup banner linking to /owner/backups when non-null
 ```
 
 ### 7.7 Backup Download (PB-10, implemented)
@@ -1382,10 +1538,14 @@ sequenceDiagram
     SPA->>API: PATCH /api/v1/backups/{id}/pin {pinned}
     API->>DB: Authorize update (owner), validate pinned boolean
     API->>DB: BEGIN, lock backup row
-    API->>DB: Snapshot is_pinned before, save new value
-    API->>DB: PIN or UNPIN audit with before/after, COMMIT
-    API-->>SPA: 200 backup
-    Note over DB: Pinned filenames are exempt from the next retention run; the file still counts toward usage.
+    alt pinned=true and status not success/partial or no available file
+        API-->>SPA: 422 pinned: Hanya backup yang berhasil dan berkasnya masih tersedia yang dapat disematkan.
+    else Allowed
+        API->>DB: Snapshot is_pinned before, save new value
+        API->>DB: PIN or UNPIN audit with before/after, COMMIT
+        API-->>SPA: 200 backup
+    end
+    Note over DB: Pinned filenames are exempt from the next retention run; the file still counts toward usage. Unpinning is always allowed.
 ```
 
 ### 7.9 Backup Settings (PB-10, implemented)
@@ -1431,3 +1591,4 @@ Every request shown above:
 6. Uses private Reverb channels for branch events; the owner channel is separate.
 7. Runs multi-table mutations inside one database transaction with `lockForUpdate()` on invoices, orders, and stock rows.
 8. Follows `docs/requirements/access-matrix.md` for design status, design claim/release, design queue, priority, cancellation, follow-up, expenses, and own-branch settings: only a designer claims (own branch, status `0` or `1`), only owner/manager release (any status), every designer status move requires the claimant, owner/manager overrides never transfer the claim, and `GET/PUT /branch-settings` is manager-only on the actor's own branch (owner uses Branch CRUD). Designer and production are denied expense writes, a cashier creates in their own branch with `payment_method = Cash`, a manager creates and voids in their own branch, and the owner creates and voids in any branch.
+9. Batch 2 admin ops: Managers read only their own branch's audit list/detail/export (never global `branch_id = null` or foreign branches); backup endpoints and dashboard `backup_alert` are owner-only; production branch payloads omit raw `settings` and `receipt_settings`; staff reset/revoke are owner-any-non-self or manager own-branch-staff only; and `must_change_password` allows only the four auth endpoints until changed.
