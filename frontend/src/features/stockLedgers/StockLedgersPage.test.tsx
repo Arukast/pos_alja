@@ -201,6 +201,8 @@ describe('StockLedgersPage', () => {
         expect(html).toContain('Tipe');
         expect(html).toContain('Dari');
         expect(html).toContain('Sampai');
+        expect(html).toContain('grid-cols-1 gap-2 sm:w-auto sm:grid-cols-2');
+        expect(html.match(/lang="id"/g)).toHaveLength(2);
         expect(html).not.toContain('Semua cabang');
         expect(html).not.toContain('>Cabang</label>');
         expect(state.branchesCalls).toEqual([false]);

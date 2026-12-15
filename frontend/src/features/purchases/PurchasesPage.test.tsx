@@ -20,6 +20,7 @@ type ResourceTableProps = {
     actions?: (row: Purchase) => ReactNode;
     expandedRow?: (row: Purchase) => ReactNode;
     cardActions?: ReactNode;
+    afterBanner?: ReactNode;
     emptyMessage?: string;
 };
 
@@ -144,7 +145,12 @@ vi.mock('../../components/ResourceTable', () => ({
     ResourceTable: (props: ResourceTableProps) => {
         state.table = props;
 
-        return <div>{props.cardActions}</div>;
+        return (
+            <div>
+                {props.afterBanner}
+                {props.cardActions}
+            </div>
+        );
     },
 }));
 
@@ -330,6 +336,8 @@ describe('PurchasesPage', () => {
         expect(html).toContain('>Status</label>');
         expect(html).toContain('>Dari</label>');
         expect(html).toContain('>Sampai</label>');
+        expect(html).toContain('grid-cols-1 gap-2 sm:w-auto sm:grid-cols-2');
+        expect(html.match(/lang="id"/g)).toHaveLength(2);
         expect(html).toContain('>Semua</option>');
         expect(html).toContain('>Aktif</option>');
         expect(html).toContain('>Dibatalkan</option>');
@@ -426,6 +434,8 @@ describe('PurchasesPage', () => {
 
         const html = renderPage('manager');
 
+        expect(state.table!.afterBanner).toBeTruthy();
+        expect(renderToStaticMarkup(<>{state.table!.afterBanner}</>)).toContain('Total Belanja');
         expect(html).toContain('Total Belanja');
         expect(html).toContain('Rp 500.000');
         expect(html).toContain('Total Dibayar');

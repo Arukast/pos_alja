@@ -250,11 +250,12 @@ export function StockLedgersPage() {
                                 ))}
                             </Select>
                         </div>
-                        <div className="grid w-full grid-cols-2 gap-2 sm:w-auto">
+                        <div className="grid w-full grid-cols-1 gap-2 sm:w-auto sm:grid-cols-2">
                             <div className="min-w-0 sm:w-40">
                                 <Input
                                     label="Dari"
                                     type="date"
+                                    lang="id"
                                     value={from}
                                     onChange={(event) => setFrom(event.target.value)}
                                 />
@@ -263,6 +264,7 @@ export function StockLedgersPage() {
                                 <Input
                                     label="Sampai"
                                     type="date"
+                                    lang="id"
                                     value={to}
                                     onChange={(event) => setTo(event.target.value)}
                                 />

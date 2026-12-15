@@ -14,7 +14,7 @@ export function Input({ label, error, hint, className, id, required, ...props }:
     const describedBy = error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined;
 
     return (
-        <div className="space-y-1.5">
+        <div className="min-w-0 space-y-1.5">
             {label ? (
                 <label
                     htmlFor={inputId}

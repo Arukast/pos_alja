@@ -34,6 +34,7 @@ export function ResourceTable<T extends { id: string }>({
     initialSort = null,
     rowClassName,
     actions,
+    afterBanner,
     cardBreakpoint = 'sm',
     panelId,
     panelLabelledBy,
@@ -44,6 +45,7 @@ export function ResourceTable<T extends { id: string }>({
     queryKey: readonly unknown[];
     queryFn: (params: TableQueryParams) => Promise<Paginated<T>>;
     columns: ResourceColumn<T>[];
+    afterBanner?: ReactNode;
     cardActions?: ReactNode;
     heading?: string;
     showSummary?: boolean;
@@ -82,11 +84,15 @@ export function ResourceTable<T extends { id: string }>({
         <div className="space-y-6">
             <PageBanner eyebrow={eyebrow} title={title} description={description} />
 
+            {afterBanner}
+
             <Card>
                 {cardActions ? (
                     <CardHeader>
                         <h2 className="font-semibold">{heading ?? listCardTitle(title)}</h2>
-                        <div className="ml-auto flex flex-wrap items-center gap-2">{cardActions}</div>
+                        <div className="flex w-full min-w-0 sm:ml-auto sm:w-auto sm:flex-1">
+                            {cardActions}
+                        </div>
                     </CardHeader>
                 ) : null}
                 <CardBody>
@@ -142,7 +148,7 @@ export function ResourceTable<T extends { id: string }>({
                                             </TableHeaderCell>
                                         ) : null}
                                         {expandedRow ? (
-                                            <TableHeaderCell className="text-right">
+                                            <TableHeaderCell className="relative text-right">
                                                 <span className="sr-only">Rincian</span>
                                             </TableHeaderCell>
                                         ) : null}

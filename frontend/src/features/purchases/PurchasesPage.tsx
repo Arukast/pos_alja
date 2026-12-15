@@ -205,22 +205,6 @@ export function PurchasesPage() {
 
     return (
         <>
-            {summary ? (
-                <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    <StatCard
-                        label="Total Belanja"
-                        value={formatMoney(summary.total_spend)}
-                    />
-                    <StatCard label="Total Dibayar" value={formatMoney(summary.total_paid)} />
-                    <StatCard label="Sisa Hutang" value={formatMoney(summary.total_payable)} />
-                    <StatCard
-                        label="Jatuh Tempo"
-                        value={String(summary.overdue_count)}
-                        hint="Pembelian lewat jatuh tempo"
-                    />
-                </div>
-            ) : null}
-
             <ResourceTable
                 eyebrow={isOwner ? 'Administrasi' : 'Inventaris'}
                 title="Pembelian"
@@ -230,6 +214,29 @@ export function PurchasesPage() {
                     api.purchases({ ...filterParams, page, sort, direction })
                 }
                 columns={columns}
+                afterBanner={
+                    summary ? (
+                        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                            <StatCard
+                                label="Total Belanja"
+                                value={formatMoney(summary.total_spend)}
+                            />
+                            <StatCard
+                                label="Total Dibayar"
+                                value={formatMoney(summary.total_paid)}
+                            />
+                            <StatCard
+                                label="Sisa Hutang"
+                                value={formatMoney(summary.total_payable)}
+                            />
+                            <StatCard
+                                label="Jatuh Tempo"
+                                value={String(summary.overdue_count)}
+                                hint="Pembelian lewat jatuh tempo"
+                            />
+                        </div>
+                    ) : null
+                }
                 actions={(purchase) => (
                     <>
                         {purchase.payment_method === 'Tempo' &&
@@ -366,11 +373,12 @@ export function PurchasesPage() {
                                 <option value="voided">Dibatalkan</option>
                             </Select>
                         </div>
-                        <div className="grid w-full grid-cols-2 gap-2 sm:w-auto">
+                        <div className="grid w-full grid-cols-1 gap-2 sm:w-auto sm:grid-cols-2">
                             <div className="min-w-0 sm:w-40">
                                 <Input
                                     label="Dari"
                                     type="date"
+                                    lang="id"
                                     value={filters.from}
                                     onChange={(event) =>
                                         updateFilter({ from: event.target.value })
@@ -381,6 +389,7 @@ export function PurchasesPage() {
                                 <Input
                                     label="Sampai"
                                     type="date"
+                                    lang="id"
                                     value={filters.to}
                                     onChange={(event) => updateFilter({ to: event.target.value })}
                                 />

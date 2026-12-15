@@ -334,7 +334,7 @@ export function InventoryValuationPage() {
                                     ) : (
                                         items.data.map((row) => (
                                             <TableRow key={`${row.material_id}:${row.branch_id}`}>
-                                                <TableCell>
+                                                <TableCell className="min-w-32">
                                                     <div>
                                                         <span className="block font-medium break-words">
                                                             {row.material_name}
