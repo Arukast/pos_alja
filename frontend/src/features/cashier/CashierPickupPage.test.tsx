@@ -1,11 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { api } from '../../api/queries';
 import type { Invoice, Order } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { formatDateTime } from '../../lib/dates';
+import { buildWhatsAppUrl, waOrderReadyMessage } from '../../lib/whatsapp';
 import {
     buildPickupPayload,
     CashierPickupPage,
@@ -14,22 +17,155 @@ import {
     pickupEligibility,
 } from './CashierPickupPage';
 
-// AuthProvider owns the first two useState calls; then search, pickupStatus, confirmTarget, pickupAt, notice.
-const CONFIRM_TARGET = 4;
+type ButtonProps = {
+    children?: ReactNode;
+    disabled?: boolean;
+    loading?: boolean;
+    onClick?: () => void;
+    [key: string]: unknown;
+};
 
-let stateCall = 0;
-let stateOverrides: Record<number, unknown> = {};
+type CheckboxProps = {
+    label: string;
+    checked?: boolean;
+    onChange?: (event: { target: { checked: boolean } }) => void;
+    [key: string]: unknown;
+};
+
+type MutationConfig = {
+    mutationFn: (variables: unknown) => Promise<unknown>;
+    onSuccess?: (data: unknown, variables: unknown) => void;
+    onError?: (error: unknown, variables: unknown) => void;
+};
+
+type ResourceTableProps = {
+    queryKey: readonly unknown[];
+    queryFn: (params: {
+        page: number;
+        sort?: string;
+        direction?: 'asc' | 'desc';
+    }) => Promise<unknown>;
+    [key: string]: unknown;
+};
+
+const buttons: ButtonProps[] = [];
+const checkboxes: CheckboxProps[] = [];
+const mutations: MutationConfig[] = [];
+const resourceTables: ResourceTableProps[] = [];
+const stateOverrides = new Map<number, unknown>();
+let stateCalls = 0;
+
+// AuthProvider owns the first two useState calls; then search, pickupStatus, confirmTarget,
+// pickupAt, selectedOrderIds, notice. ResourceTable owns later state calls.
+const CONFIRM_TARGET = 4;
+const PICKUP_AT = 5;
+const SELECTED_ORDER_IDS = 6;
 
 vi.mock('react', async (importOriginal) => {
     const actual = await importOriginal<typeof import('react')>();
 
     return {
         ...actual,
-        useState: (initial: unknown) => {
-            const index = stateCall++;
-            const resolved = typeof initial === 'function' ? (initial as () => unknown)() : initial;
+        useState: <T,>(initial: T | (() => T)) => {
+            const index = stateCalls++;
+            const resolved = typeof initial === 'function' ? (initial as () => T)() : initial;
+            const value = stateOverrides.has(index) ? (stateOverrides.get(index) as T) : resolved;
 
-            return [index in stateOverrides ? stateOverrides[index] : resolved, vi.fn()];
+            return [
+                value,
+                (next: T | ((current: T) => T)) => {
+                    const updated = typeof next === 'function'
+                        ? (next as (current: T) => T)(value)
+                        : next;
+
+                    stateOverrides.set(index, updated);
+                },
+            ];
+        },
+    };
+});
+
+vi.mock('@tanstack/react-query', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@tanstack/react-query')>();
+
+    return {
+        ...actual,
+        useMutation: (config: MutationConfig) => {
+            mutations.push(config);
+
+            return {
+                mutate: (variables: unknown) => {
+                    void config.mutationFn(variables).then(
+                        (data) => config.onSuccess?.(data, variables),
+                        (error) => config.onError?.(error, variables)
+                    );
+                },
+                isPending: false,
+                variables: undefined,
+            };
+        },
+    };
+});
+
+vi.mock('../../api/queries', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../api/queries')>();
+
+    return {
+        ...actual,
+        api: {
+            ...actual.api,
+            pickup: vi.fn().mockResolvedValue({
+                invoice: {
+                    id: 'inv-1',
+                    invoice_number: 'INV-001',
+                    pickup_status: 1,
+                    pickup_date: '2025-01-01 10:00:00',
+                } as Invoice,
+            }),
+            invoices: vi.fn().mockResolvedValue({
+                data: [],
+                links: { first: null, last: null, prev: null, next: null },
+                meta: { current_page: 1, last_page: 1, per_page: 20, total: 0 },
+            }),
+        },
+    };
+});
+
+vi.mock('../../components/ui/Button', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../components/ui/Button')>();
+
+    return {
+        ...actual,
+        Button: (props: ButtonProps) => {
+            buttons.push(props);
+
+            return (actual.Button as unknown as (props: ButtonProps) => ReactNode)(props);
+        },
+    };
+});
+
+vi.mock('../../components/ui/Checkbox', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../components/ui/Checkbox')>();
+
+    return {
+        ...actual,
+        Checkbox: (props: CheckboxProps) => {
+            checkboxes.push(props);
+
+            return (actual.Checkbox as unknown as (props: CheckboxProps) => ReactNode)(props);
+        },
+    };
+});
+
+vi.mock('../../components/ResourceTable', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../components/ResourceTable')>();
+
+    return {
+        ...actual,
+        ResourceTable: (props: ResourceTableProps) => {
+            resourceTables.push(props);
+
+            return (actual.ResourceTable as unknown as (props: ResourceTableProps) => ReactNode)(props);
         },
     };
 });
@@ -61,28 +197,6 @@ const invoice = (overrides: Partial<Invoice>): Invoice => ({
     ...overrides,
 });
 
-function renderPickedUp(picked: Invoice): string {
-    stateOverrides = {};
-    stateCall = 0;
-
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(['cashier', 'pickup', 1, '', '', '', 1], {
-        data: [picked],
-        links: { first: null, last: null, prev: null, next: null },
-        meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
-    });
-
-    return renderToStaticMarkup(
-        <QueryClientProvider client={queryClient}>
-            <AuthProvider>
-                <MemoryRouter>
-                    <CashierPickupPage initialPickupStatus={1} />
-                </MemoryRouter>
-            </AuthProvider>
-        </QueryClientProvider>
-    );
-}
-
 const order = (overrides: Partial<Order>): Order => ({
     id: 'ord-1',
     product_id: null,
@@ -109,27 +223,83 @@ const order = (overrides: Partial<Order>): Order => ({
     ...overrides,
 });
 
-function renderPending(pending: Invoice, overrides: Record<number, unknown> = {}): string {
-    stateOverrides = overrides;
-    stateCall = 0;
+function button(label: string): ButtonProps {
+    const found = buttons.find((props) => props.children === label);
+
+    expect(found, `button ${label}`).toBeDefined();
+
+    return found!;
+}
+
+function checkbox(labelPart: string): CheckboxProps {
+    const found = checkboxes.find((props) => props.label.includes(labelPart));
+
+    expect(found, `checkbox ${labelPart}`).toBeDefined();
+
+    return found!;
+}
+
+function renderPickup({
+    invoices = [],
+    initialPickupStatus,
+    overrides = {},
+    keepState = false,
+}: {
+    invoices?: Invoice[];
+    initialPickupStatus?: 'pending' | 0 | 1 | 2;
+    overrides?: Record<number, unknown>;
+    keepState?: boolean;
+} = {}): string {
+    if (!keepState) {
+        stateOverrides.clear();
+    }
+
+    for (const [key, value] of Object.entries(overrides)) {
+        stateOverrides.set(Number(key), value);
+    }
+
+    stateCalls = 0;
+    buttons.length = 0;
+    checkboxes.length = 0;
+    mutations.length = 0;
+    resourceTables.length = 0;
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(['cashier', 'pickup', 0, '', '', '', 1], {
-        data: [pending],
+    const status = initialPickupStatus ?? 'pending';
+
+    queryClient.setQueryData(['cashier', 'pickup', status, '', '', '', 1], {
+        data: invoices,
         links: { first: null, last: null, prev: null, next: null },
-        meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
+        meta: { current_page: 1, last_page: 1, per_page: 20, total: invoices.length },
     });
 
     return renderToStaticMarkup(
         <QueryClientProvider client={queryClient}>
             <AuthProvider>
                 <MemoryRouter>
-                    <CashierPickupPage initialPickupStatus={0} />
+                    <CashierPickupPage initialPickupStatus={initialPickupStatus} />
                 </MemoryRouter>
             </AuthProvider>
         </QueryClientProvider>
     );
 }
+
+function renderPickedUp(picked: Invoice): string {
+    return renderPickup({ invoices: [picked], initialPickupStatus: 1 });
+}
+
+function renderPending(
+    pending: Invoice,
+    overrides: Record<number, unknown> = {},
+    keepState = false
+): string {
+    return renderPickup({ invoices: [pending], overrides, keepState });
+}
+
+beforeEach(() => {
+    vi.mocked(api.pickup).mockClear();
+    vi.mocked(api.invoices).mockClear();
+});
 
 describe('CashierPickupPage pickup datetime', () => {
     it('defaults the confirmation input to the current local datetime', () => {
@@ -160,23 +330,69 @@ describe('CashierPickupPage pickup datetime', () => {
 });
 
 describe('CashierPickupPage pickup eligibility', () => {
-    it('allows pickup only when the invoice has completed orders', () => {
+    it('requires a fully paid invoice before any item can be picked up', () => {
+        for (const status of [0, 1, 3]) {
+            expect(
+                pickupEligibility(
+                    invoice({
+                        status,
+                        pickup_status: 0,
+                        orders: [order({ status: 2 })],
+                    })
+                )
+            ).toEqual({
+                allowed: false,
+                hint: 'Hanya invoice yang sudah lunas yang dapat diambil',
+            });
+        }
+    });
+
+    it('allows partial pickup when at least one completed item remains unpicked', () => {
+        expect(
+            pickupEligibility(
+                invoice({
+                    pickup_status: 0,
+                    orders: [order({ id: 'a', status: 2 }), order({ id: 'b', status: 1 })],
+                })
+            )
+        ).toEqual({ allowed: true, hint: null });
+    });
+
+    it('waits when there are no completed items left to pick up', () => {
         expect(pickupEligibility(invoice({ pickup_status: 0, orders: [] }))).toEqual({
             allowed: false,
             hint: 'Menunggu produksi selesai',
         });
 
         expect(
-            pickupEligibility(
-                invoice({ pickup_status: 0, orders: [order({ id: 'a', status: 2 }), order({ id: 'b', status: 1 })] })
-            )
+            pickupEligibility(invoice({ pickup_status: 0, orders: [order({ status: 1 })] }))
         ).toEqual({ allowed: false, hint: 'Menunggu produksi selesai' });
+    });
+
+    it('allows continuing partial pickup on remaining completed items', () => {
+        expect(
+            pickupEligibility(
+                invoice({
+                    pickup_status: 2,
+                    orders: [
+                        order({ id: 'a', status: 2, pickup_status: 1 }),
+                        order({ id: 'b', status: 2, pickup_status: 0 }),
+                    ],
+                })
+            )
+        ).toEqual({ allowed: true, hint: null });
 
         expect(
             pickupEligibility(
-                invoice({ pickup_status: 0, orders: [order({ id: 'a', status: 2 }), order({ id: 'b', status: 2 })] })
+                invoice({
+                    pickup_status: 2,
+                    orders: [
+                        order({ id: 'a', status: 2, pickup_status: 1 }),
+                        order({ id: 'b', status: 1, pickup_status: 0 }),
+                    ],
+                })
             )
-        ).toEqual({ allowed: true, hint: null });
+        ).toEqual({ allowed: false, hint: 'Menunggu produksi selesai' });
     });
 
     it('never allows pickup for an already picked up invoice', () => {
@@ -193,8 +409,13 @@ describe('CashierPickupPage pickup eligibility', () => {
         expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Tandai diambil<\/button>/);
     });
 
-    it('renders the pickup button once every order is completed', () => {
-        const html = renderPending(invoice({ pickup_status: 0, orders: [order({ status: 2 })] }));
+    it('renders the pickup button once at least one order is completed', () => {
+        const html = renderPending(
+            invoice({
+                pickup_status: 0,
+                orders: [order({ id: 'a', status: 2 }), order({ id: 'b', status: 1 })],
+            })
+        );
 
         expect(html).toContain('Tandai diambil');
         expect(html).not.toContain('Menunggu produksi selesai');
@@ -223,16 +444,242 @@ describe('CashierPickupPage pickup eligibility', () => {
         expect(html).not.toContain('Biaya prioritas');
     });
 
-    it('guards the confirmation modal until the invoice is pickup-ready', () => {
-        const waiting = invoice({ pickup_status: 0, orders: [order({ status: 1 })] });
-        const blocked = renderPending(waiting, { [CONFIRM_TARGET]: waiting });
+    it('keeps partial pickup disabled until a completed item is selected', () => {
+        const partial = invoice({
+            pickup_status: 0,
+            orders: [order({ id: 'a', status: 2 }), order({ id: 'b', status: 1 })],
+        });
 
-        expect(blocked).toContain('Menunggu produksi selesai');
-        expect(blocked).toMatch(/<button[^>]*disabled=""[^>]*>Konfirmasi Diambil<\/button>/);
+        renderPending(partial, { [CONFIRM_TARGET]: partial, [PICKUP_AT]: '' });
 
-        const ready = invoice({ pickup_status: 0, orders: [order({ status: 2 })] });
-        const allowed = renderPending(ready, { [CONFIRM_TARGET]: ready });
+        expect(button('Ambil Item Terpilih').disabled).toBe(true);
+        expect(buttons.some((props) => props.children === 'Ambil Semua')).toBe(false);
+    });
+});
 
-        expect(allowed).not.toMatch(/<button[^>]*disabled=""[^>]*>Konfirmasi Diambil<\/button>/);
+describe('CashierPickupPage filter and partial pickup', () => {
+    it('defaults to pending and requests pickup_status pending', async () => {
+        renderPickup({ invoices: [] });
+
+        expect(resourceTables.at(-1)).toBeDefined();
+        await resourceTables.at(-1)!.queryFn({ page: 1 });
+
+        expect(api.invoices).toHaveBeenCalledWith(
+            expect.objectContaining({ status: 2, pickup_status: 'pending' })
+        );
+    });
+
+    it('supports the pending, unpicked, partial, and picked filter options', async () => {
+        const html = renderPickup({ invoices: [] });
+
+        expect(html).toContain('Belum Diambil (0/2)');
+        expect(html).toContain('>Belum Diambil</option>');
+        expect(html).toContain('>Diambil Sebagian</option>');
+        expect(html).toContain('>Sudah Diambil</option>');
+
+        renderPickup({ invoices: [], initialPickupStatus: 2 });
+        await resourceTables.at(-1)!.queryFn({ page: 1 });
+
+        expect(api.invoices).toHaveBeenCalledWith(
+            expect.objectContaining({ pickup_status: 2 })
+        );
+    });
+
+    it('shows the Diambil Sebagian badge and allows continuing with remaining items', () => {
+        const partial = invoice({
+            pickup_status: 2,
+            orders: [
+                order({ id: 'ord-a', status: 2, pickup_status: 1, file_name: 'sudah.pdf' }),
+                order({ id: 'ord-b', status: 2, pickup_status: 0, file_name: 'sisa.pdf' }),
+            ],
+        });
+        const html = renderPending(partial, {
+            [CONFIRM_TARGET]: partial,
+            [PICKUP_AT]: '',
+        });
+
+        expect(html).toContain('Diambil Sebagian');
+        expect(button('Tandai diambil').disabled).toBeFalsy();
+    });
+
+    it('shows per-item checklist states for picked, completed, and uncompleted orders', () => {
+        const target = invoice({
+            pickup_status: 2,
+            orders: [
+                order({ id: 'ord-picked', status: 2, pickup_status: 1, file_name: 'sudah.pdf' }),
+                order({ id: 'ord-ready', status: 2, pickup_status: 0, file_name: 'siap.pdf' }),
+                order({ id: 'ord-waiting', status: 1, pickup_status: 0, file_name: 'proses.pdf' }),
+            ],
+        });
+        const html = renderPending(target, { [CONFIRM_TARGET]: target, [PICKUP_AT]: '' });
+
+        expect(html).toContain('Sudah diambil');
+        expect(html).toContain('Belum selesai');
+        expect(checkbox('siap.pdf')).toBeDefined();
+        expect(checkboxes.some((props) => props.label.includes('sudah.pdf'))).toBe(false);
+        expect(checkboxes.some((props) => props.label.includes('proses.pdf'))).toBe(false);
+    });
+
+    it('sends order_ids with only the selected completed unpicked items', () => {
+        const target = invoice({
+            id: 'inv-1',
+            pickup_status: 0,
+            orders: [
+                order({ id: 'ord-a', status: 2, pickup_status: 0, file_name: 'a.pdf' }),
+                order({ id: 'ord-b', status: 2, pickup_status: 0, file_name: 'b.pdf' }),
+                order({ id: 'ord-c', status: 1, pickup_status: 0, file_name: 'c.pdf' }),
+            ],
+        });
+
+        renderPending(target, {
+            [CONFIRM_TARGET]: target,
+            [PICKUP_AT]: '2025-01-01T10:00',
+        });
+
+        checkbox('a.pdf').onChange?.({ target: { checked: true } });
+        expect(stateOverrides.get(SELECTED_ORDER_IDS)).toEqual(['ord-a']);
+
+        renderPending(
+            target,
+            {
+                [CONFIRM_TARGET]: target,
+                [PICKUP_AT]: '2025-01-01T10:00',
+            },
+            true
+        );
+        button('Ambil Item Terpilih').onClick?.();
+
+        expect(api.pickup).toHaveBeenCalledWith('inv-1', {
+            pickup_date: '2025-01-01 10:00:00',
+            order_ids: ['ord-a'],
+        });
+    });
+
+    it('sends only order_ids when the pickup time is empty', () => {
+        const partial = invoice({
+            pickup_status: 2,
+            orders: [
+                order({ id: 'ord-a', status: 2, pickup_status: 1, file_name: 'sudah.pdf' }),
+                order({ id: 'ord-b', status: 2, pickup_status: 0, file_name: 'sisa.pdf' }),
+            ],
+        });
+
+        renderPending(partial, {
+            [CONFIRM_TARGET]: partial,
+            [PICKUP_AT]: '',
+            [SELECTED_ORDER_IDS]: ['ord-b'],
+        });
+        button('Ambil Item Terpilih').onClick?.();
+
+        expect(api.pickup).toHaveBeenCalledWith('inv-1', { order_ids: ['ord-b'] });
+    });
+
+    it('offers Ambil Semua only when all remaining items are completed and omits order_ids', () => {
+        const withWaiting = invoice({
+            pickup_status: 0,
+            orders: [
+                order({ id: 'ord-a', status: 2, pickup_status: 0, file_name: 'a.pdf' }),
+                order({ id: 'ord-b', status: 1, pickup_status: 0, file_name: 'b.pdf' }),
+            ],
+        });
+
+        renderPending(withWaiting, {
+            [CONFIRM_TARGET]: withWaiting,
+            [PICKUP_AT]: '2025-01-01T10:00',
+        });
+        expect(buttons.some((props) => props.children === 'Ambil Semua')).toBe(false);
+
+        const allReady = invoice({
+            pickup_status: 0,
+            orders: [
+                order({ id: 'ord-a', status: 2, pickup_status: 0, file_name: 'a.pdf' }),
+                order({ id: 'ord-b', status: 2, pickup_status: 0, file_name: 'b.pdf' }),
+            ],
+        });
+
+        renderPending(allReady, {
+            [CONFIRM_TARGET]: allReady,
+            [PICKUP_AT]: '2025-01-01T10:00',
+        });
+        const full = button('Ambil Semua');
+        expect(full.disabled).toBeFalsy();
+        full.onClick?.();
+
+        expect(api.pickup).toHaveBeenCalledWith('inv-1', {
+            pickup_date: '2025-01-01 10:00:00',
+        });
+        const [, payload] = vi.mocked(api.pickup).mock.calls.at(-1)!;
+        expect(payload).not.toHaveProperty('order_ids');
+    });
+});
+
+describe('CashierPickupPage WhatsApp ready action', () => {
+    const readyInvoice = (overrides: Partial<Invoice> = {}): Invoice =>
+        invoice({
+            pickup_status: 0,
+            customer: { id: 'cust-1', name: 'Toko Sinar', phone: '081234567890' },
+            branch: { id: 'branch-1', name: 'Cabang Alja' },
+            orders: [order({ id: 'ord-a', status: 2, pickup_status: 0 })],
+            ...overrides,
+        });
+
+    it('shows Pesanan Selesai only with a completed unpicked order and phone', () => {
+        const html = renderPending(readyInvoice());
+        const expected = buildWhatsAppUrl(
+            '081234567890',
+            waOrderReadyMessage({
+                invoiceNumber: 'INV-001',
+                customerName: 'Toko Sinar',
+                branchName: 'Cabang Alja',
+            })
+        );
+
+        expect(html).toContain('Pesanan Selesai');
+        expect(expected).not.toBeNull();
+        expect(html).toContain(expected!);
+
+        expect(
+            renderPending(
+                readyInvoice({ orders: [order({ id: 'ord-a', status: 1, pickup_status: 0 })] })
+            )
+        ).not.toContain('Pesanan Selesai');
+
+        expect(
+            renderPending(
+                readyInvoice({ orders: [order({ id: 'ord-a', status: 2, pickup_status: 1 })] })
+            )
+        ).not.toContain('Pesanan Selesai');
+
+        expect(
+            renderPending(
+                readyInvoice({
+                    customer: { id: 'cust-1', name: 'Toko Sinar', phone: null },
+                })
+            )
+        ).not.toContain('Pesanan Selesai');
+    });
+
+    it('includes delivery courier and tracking in the ready message', () => {
+        const html = renderPending(
+            readyInvoice({
+                delivery_method: 'delivery',
+                delivery_courier: 'JNE',
+                delivery_tracking_number: 'TRK-1',
+            })
+        );
+        const expected = buildWhatsAppUrl(
+            '081234567890',
+            waOrderReadyMessage({
+                invoiceNumber: 'INV-001',
+                customerName: 'Toko Sinar',
+                deliveryMethod: 'delivery',
+                branchName: 'Cabang Alja',
+                deliveryCourier: 'JNE',
+                deliveryTrackingNumber: 'TRK-1',
+            })
+        );
+
+        expect(expected).not.toBeNull();
+        expect(html).toContain(expected!);
     });
 });
