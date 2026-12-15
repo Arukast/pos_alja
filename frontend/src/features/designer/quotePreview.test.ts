@@ -70,4 +70,56 @@ describe('invoiceItemPreviewRequest', () => {
         expect(JSON.stringify(request)).not.toContain('design_fee');
         expect(JSON.stringify(request)).not.toContain('design_mode');
     });
+
+    it('forwards variant, sides, and page_count when present', () => {
+        const request = invoiceItemPreviewRequest(
+            {
+                product_id: 'p-1',
+                material_id: null,
+                selected_attributes: [],
+                quantity: '2',
+                width: '1',
+                length: '1',
+                variant_id: 'v-1',
+                sides: 2,
+                page_count: 12,
+            },
+            {},
+            'Reguler'
+        );
+
+        expect(request).toEqual({
+            product_id: 'p-1',
+            material_id: null,
+            selected_attributes: [],
+            attribute_quantities: {},
+            quantity: 2,
+            width: 1,
+            length: 1,
+            customer_type: 'Reguler',
+            variant_id: 'v-1',
+            sides: 2,
+            page_count: 12,
+        });
+    });
+
+    it('omits absent or null v2 fields from the request', () => {
+        const request = invoiceItemPreviewRequest(
+            {
+                product_id: 'p-1',
+                material_id: null,
+                selected_attributes: [],
+                quantity: '1',
+                width: '1',
+                length: '1',
+                variant_id: null,
+            },
+            {},
+            'Reguler'
+        );
+
+        expect('variant_id' in request).toBe(false);
+        expect('sides' in request).toBe(false);
+        expect('page_count' in request).toBe(false);
+    });
 });

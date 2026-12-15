@@ -26,17 +26,25 @@ export interface PreviewLine {
     length: string;
     design_mode?: 'file_ready' | 'design_service';
     design_fee?: string;
+    variant_id?: string | null;
+    sides?: number;
+    page_count?: number;
 }
+
+export type PreviewQuoteRequest = Omit<QuoteRequest, 'variant_id' | 'sides' | 'page_count'> & {
+    variant_id?: string | null;
+    sides?: number;
+    page_count?: number;
+};
 
 /** Permintaan /quotes untuk satu baris draf; biaya desain tidak ikut karena dihitung sekali per baris. */
 export function invoiceItemPreviewRequest(
     line: PreviewLine,
     attributeQuantities: Record<string, number>,
     customerType: string
-): QuoteRequest {
+): PreviewQuoteRequest {
     const selectedIds = new Set(line.selected_attributes.map((id) => id.toLowerCase()));
-
-    return {
+    const request: PreviewQuoteRequest = {
         product_id: line.product_id,
         material_id: line.material_id,
         selected_attributes: line.selected_attributes,
@@ -48,4 +56,18 @@ export function invoiceItemPreviewRequest(
         length: Number(line.length) > 0 ? Number(line.length) : undefined,
         customer_type: customerType,
     };
+
+    if (line.variant_id !== undefined && line.variant_id !== null && line.variant_id !== '') {
+        request.variant_id = line.variant_id;
+    }
+
+    if (line.sides !== undefined) {
+        request.sides = line.sides;
+    }
+
+    if (line.page_count !== undefined) {
+        request.page_count = line.page_count;
+    }
+
+    return request;
 }

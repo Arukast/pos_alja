@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Order } from '../../api/types';
-import { isOrderEditable, orderLockReason } from './orderSpecs';
+import { isOrderEditable, lockedItemSubmission, orderLockReason } from './orderSpecs';
 
 describe('isOrderEditable', () => {
     it('treats legacy orders with null material identity as non-editable', () => {
@@ -51,5 +51,45 @@ describe('orderLockReason', () => {
 
     it('keeps a pending file_ready line unlocked', () => {
         expect(orderLockReason(order({ requires_design: false, design_status: 2 }))).toBeNull();
+    });
+});
+
+describe('lockedItemSubmission', () => {
+    const baseOrder = {
+        id: 'order-1',
+        product_id: 'p-1',
+        material_id: null,
+        file_name: null,
+        notes: null,
+        quantity: '2.00',
+        width: null,
+        length: null,
+        selected_attributes: [],
+        design_mode: 'file_ready',
+        design_fee: '0.00',
+    } as unknown as Order;
+
+    it('includes stored variant, sides, and page_count values', () => {
+        const payload = lockedItemSubmission({
+            ...baseOrder,
+            variant_id: 'v-1',
+            sides: 2,
+            page_count: 12,
+        });
+
+        expect(payload.variant_id).toBe('v-1');
+        expect(payload.sides).toBe(2);
+        expect(payload.page_count).toBe(12);
+    });
+
+    it('falls back to legacy defaults for stored rows without v2 fields', () => {
+        const payload = lockedItemSubmission(baseOrder);
+
+        expect(payload.variant_id).toBeNull();
+        expect(payload.sides).toBe(1);
+        expect(payload.page_count).toBe(1);
+        expect(payload.quantity).toBe('2.00');
+        expect(payload.width).toBeNull();
+        expect(payload.length).toBeNull();
     });
 });
