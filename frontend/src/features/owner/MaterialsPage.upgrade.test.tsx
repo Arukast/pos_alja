@@ -67,6 +67,8 @@ const state = vi.hoisted(() => ({
     mutationMutates: [] as Array<ReturnType<typeof vi.fn>>,
     invalidateQueries: vi.fn(),
     buttons: [] as ButtonProps[],
+    pendingMutations: [] as boolean[],
+    modals: [] as Array<{ onClose: () => void }>,
     similar: { data: [] as Material[] },
     categories: [] as Category[],
     branches: [] as Branch[],
@@ -139,11 +141,16 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
         },
         useMutation: (config: MutationConfig) => {
             const mutate = vi.fn();
+            const index = state.mutations.length;
 
             state.mutations.push(config);
             state.mutationMutates.push(mutate);
 
-            return { isPending: false, mutate, variables: undefined };
+            return {
+                isPending: state.pendingMutations[index] ?? false,
+                mutate,
+                variables: undefined,
+            };
         },
     };
 });
@@ -177,6 +184,26 @@ vi.mock('../../components/ui/Button', async (importOriginal) => {
         },
     };
 });
+
+vi.mock('../../components/ui/Modal', () => ({
+    Modal: (props: {
+        onClose: () => void;
+        title?: string;
+        description?: string;
+        children?: ReactNode;
+        footer?: ReactNode;
+    }) => {
+        state.modals.push({ onClose: props.onClose });
+
+        return (
+            <div data-modal-title={props.title}>
+                {props.description ? <p>{props.description}</p> : null}
+                {props.children}
+                {props.footer}
+            </div>
+        );
+    },
+}));
 
 vi.mock('react-router', () => ({
     Link: ({ to, children, ...props }: { to: string; children?: ReactNode }) => (
@@ -256,6 +283,8 @@ beforeEach(() => {
     state.mutations.length = 0;
     state.mutationMutates.length = 0;
     state.buttons.length = 0;
+    state.pendingMutations.length = 0;
+    state.modals.length = 0;
     state.invalidateQueries.mockClear();
     state.similar.data = [];
     state.categories = [
@@ -594,5 +623,42 @@ describe('OwnerMaterialsPage upgrades', () => {
         expect(
             state.buttons.some((button) => button.children === 'Reset ke harga global')
         ).toBe(false);
+    });
+
+    it('blocks modal close while save or reset is pending and closes when idle', () => {
+        const renderPriceModal = (pending: boolean[]) => {
+            const onClose = vi.fn();
+            state.pendingMutations = pending;
+            state.modals.length = 0;
+            state.mutations.length = 0;
+            state.mutationMutates.length = 0;
+            state.buttons.length = 0;
+
+            renderToStaticMarkup(
+                <MaterialBranchPriceModal
+                    material={material({
+                        stocks: [stock('b1', { price: '90000', cost: '60000' })],
+                    })}
+                    branches={[branchOne, branchTwo]}
+                    queryKeyPrefix="owner"
+                    onClose={onClose}
+                    onNotice={vi.fn()}
+                />
+            );
+
+            return { onClose, modal: state.modals.at(-1)! };
+        };
+
+        const resetPending = renderPriceModal([true, false]);
+        resetPending.modal.onClose();
+        expect(resetPending.onClose).not.toHaveBeenCalled();
+
+        const savePending = renderPriceModal([false, true]);
+        savePending.modal.onClose();
+        expect(savePending.onClose).not.toHaveBeenCalled();
+
+        const idle = renderPriceModal([false, false]);
+        idle.modal.onClose();
+        expect(idle.onClose).toHaveBeenCalledTimes(1);
     });
 });

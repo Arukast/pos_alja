@@ -831,6 +831,22 @@ class PurchaseApiTest extends TestCase
             ->assertJsonPath('data.0.user.name', $this->manager->name);
     }
 
+    public function test_purchase_list_eager_loads_voiding_user_for_voided_purchases(): void
+    {
+        $purchase = $this->seedPurchase($this->branchOne, $this->manager, 'Voided Supplier');
+        $purchase->update([
+            'voided_at' => now(),
+            'voided_by' => $this->owner->id,
+            'void_reason' => 'Kesalahan input',
+        ]);
+
+        $page = app(PurchaseList::class)->paginate($this->owner, null, ['status' => 'voided']);
+        $row = $page->items()[0];
+
+        $this->assertTrue($row->relationLoaded('voidedByUser'));
+        $this->assertSame($this->owner->name, $row->voidedByUser?->name);
+    }
+
     public function test_purchase_history_keeps_a_soft_deleted_material_name_and_unit(): void
     {
         $this->actingAs($this->manager)
