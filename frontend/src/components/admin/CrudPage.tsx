@@ -86,6 +86,7 @@ export function CrudPage<T extends { id: string }>({
     toolbar,
     rowClassName,
     footer,
+    formFooter,
     paginated = true,
     hideBanner = false,
     notice,
@@ -117,6 +118,12 @@ export function CrudPage<T extends { id: string }>({
     toolbar?: ReactNode;
     rowClassName?: (row: T) => string | undefined;
     footer?: ReactNode;
+    formFooter?: (context: {
+        values: FormValues;
+        editing: T | null;
+        errors: Record<string, string>;
+        disabled: boolean;
+    }) => ReactNode;
     paginated?: boolean;
     hideBanner?: boolean;
     notice?: { message: string; tone: 'success' | 'error' } | null;
@@ -394,27 +401,39 @@ export function CrudPage<T extends { id: string }>({
                 onClose={closeModal}
                 title={readOnly ? (viewTitle ?? 'Lihat data') : (editing ? (editTitle?.(editing) ?? 'Ubah data') : createLabel)}
                 footer={
-                    readOnly ? (
-                        <Button variant="secondary" onClick={closeModal}>
-                            Tutup
-                        </Button>
-                    ) : (
-                        <>
-                            <Button variant="secondary" disabled={save.isPending} onClick={closeModal}>
-                                Batal
+                    <>
+                        {formFooter ? (
+                            <div className="mr-auto flex max-w-full items-center">
+                                {formFooter({
+                                    values,
+                                    editing,
+                                    errors,
+                                    disabled: readOnly || save.isPending,
+                                })}
+                            </div>
+                        ) : null}
+                        {readOnly ? (
+                            <Button variant="secondary" onClick={closeModal}>
+                                Tutup
                             </Button>
-                            <Button
-                                loading={save.isPending}
-                                onClick={() =>
-                                    guardSave
-                                        ? guardSave(values, editing, () => save.mutate())
-                                        : save.mutate()
-                                }
-                            >
-                                Simpan
-                            </Button>
-                        </>
-                    )
+                        ) : (
+                            <>
+                                <Button variant="secondary" disabled={save.isPending} onClick={closeModal}>
+                                    Batal
+                                </Button>
+                                <Button
+                                    loading={save.isPending}
+                                    onClick={() =>
+                                        guardSave
+                                            ? guardSave(values, editing, () => save.mutate())
+                                            : save.mutate()
+                                    }
+                                >
+                                    Simpan
+                                </Button>
+                            </>
+                        )}
+                    </>
                 }
             >
                 <div className="space-y-4">

@@ -22,6 +22,10 @@ import {
     pricingUnitLabel,
 } from './ProductAttributeOverridesField';
 import { ProductBomField } from './ProductBomField';
+import {
+    ProductMarginSimulatorModal,
+    simulatorDraftFromValues,
+} from './ProductMarginSimulatorModal';
 import { ProductMaterialYieldField } from './ProductMaterialYieldField';
 import { ProductTiersField, productPayload, type ProductTierValue } from './ProductTiersField';
 import { ProductVariantsField } from './ProductVariantsField';
@@ -172,10 +176,16 @@ export function ProductsPage({
 }) {
     const { user } = useAuth();
     const isOwner = user?.role === 'owner';
+    const canSimulateMargin = user?.role === 'owner' || user?.role === 'manager';
     const queryClient = useQueryClient();
     const branches = useBranches(isOwner);
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(null);
     const [copyTarget, setCopyTarget] = useState<Product | null>(null);
+    const [simulatorTarget, setSimulatorTarget] = useState<{
+        productId: string;
+        productName: string;
+        draft: Record<string, unknown> | null;
+    } | null>(null);
     const { guard, dialog } = useDeactivationConfirm('produk');
     const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
     const materials = useQuery({
@@ -937,21 +947,79 @@ export function ProductsPage({
             rowLabel={(product) => product.name}
             notice={notice}
             onNoticeChange={setNotice}
-            rowActions={(product) =>
-                isOwner ? (
+            rowActions={(product) => {
+                const showSimulator = canSimulateMargin && Boolean(product.id);
+
+                if (!isOwner && !showSimulator) {
+                    return null;
+                }
+
+                return (
+                    <>
+                        {isOwner ? (
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                aria-label={`Salin ${product.name}`}
+                                onClick={() => {
+                                    setNotice(null);
+                                    setCopyTarget(product);
+                                }}
+                            >
+                                Salin
+                            </Button>
+                        ) : null}
+                        {showSimulator ? (
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                aria-label={`Simulasi Margin ${product.name}`}
+                                onClick={() => {
+                                    setNotice(null);
+                                    setSimulatorTarget({
+                                        productId: product.id,
+                                        productName: product.name,
+                                        draft: null,
+                                    });
+                                }}
+                            >
+                                Simulasi Margin
+                            </Button>
+                        ) : null}
+                    </>
+                );
+            }}
+            formFooter={({ values, editing, disabled }) => {
+                if (!canSimulateMargin) {
+                    return null;
+                }
+
+                if (editing === null) {
+                    return (
+                        <p className="text-light-muted max-w-xs text-xs dark:text-gray-400">
+                            Simpan produk terlebih dahulu untuk simulasi margin
+                        </p>
+                    );
+                }
+
+                return (
                     <Button
                         size="sm"
                         variant="secondary"
-                        aria-label={`Salin ${product.name}`}
+                        disabled={disabled}
                         onClick={() => {
                             setNotice(null);
-                            setCopyTarget(product);
+                            setSimulatorTarget({
+                                productId: editing.id,
+                                productName: editing.name,
+                                draft: simulatorDraftFromValues(values),
+                            });
                         }}
                     >
-                        Salin
+                        Simulasi Margin
                     </Button>
-                ) : null
-            }
+                );
+            }}
             create={
                 readOnly
                     ? undefined
@@ -990,6 +1058,14 @@ export function ProductsPage({
                             queryKeyPrefix={queryKeyPrefix}
                             onClose={() => setCopyTarget(null)}
                             onNotice={setNotice}
+                        />
+                    ) : null}
+                    {simulatorTarget ? (
+                        <ProductMarginSimulatorModal
+                            productId={simulatorTarget.productId}
+                            productName={simulatorTarget.productName}
+                            draft={simulatorTarget.draft}
+                            onClose={() => setSimulatorTarget(null)}
                         />
                     ) : null}
                     {dialog}

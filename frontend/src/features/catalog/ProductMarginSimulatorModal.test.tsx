@@ -1,0 +1,362 @@
+import type { ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type {
+    ProductSimulationCell,
+    ProductSimulationResponse,
+} from '../../api/types';
+import type { FormValues } from '../../components/admin/CrudPage';
+
+type ButtonProps = {
+    children?: ReactNode;
+    disabled?: boolean;
+    onClick?: () => void;
+    [key: string]: unknown;
+};
+
+type QueryOptions = {
+    queryKey: unknown[];
+    queryFn: () => Promise<ProductSimulationResponse>;
+};
+
+type QueryState = {
+    isLoading: boolean;
+    isError: boolean;
+    error?: unknown;
+    data?: ProductSimulationResponse;
+    refetch: () => Promise<unknown>;
+};
+
+const queryMock = vi.hoisted(() => ({
+    options: null as QueryOptions | null,
+    state: null as QueryState | null,
+}));
+
+const buttonProps: ButtonProps[] = [];
+
+vi.mock('@tanstack/react-query', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@tanstack/react-query')>();
+
+    return {
+        ...actual,
+        useQuery: (options: QueryOptions) => {
+            queryMock.options = options;
+            const state = queryMock.state;
+
+            if (!state) {
+                throw new Error('Query state was not configured for the test.');
+            }
+
+            return state;
+        },
+    };
+});
+
+vi.mock('../../api/queries', () => ({
+    api: {
+        simulateProduct: vi.fn(),
+    },
+}));
+
+vi.mock('../../components/ui/Button', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../components/ui/Button')>();
+
+    return {
+        ...actual,
+        Button: (props: ButtonProps) => {
+            buttonProps.push(props);
+
+            return (actual.Button as unknown as (props: ButtonProps) => ReactNode)(props);
+        },
+    };
+});
+
+import { api } from '../../api/queries';
+import {
+    ProductMarginSimulatorModal,
+    simulatorDraftFromValues,
+} from './ProductMarginSimulatorModal';
+
+const positiveReguler: ProductSimulationCell = {
+    subtotal: '125000.00',
+    cost: '80000.00',
+    profit: '45000.00',
+    margin_percent: '36.00',
+    unit_price: '12500.00',
+    negative_margin: false,
+};
+
+const positiveReseller: ProductSimulationCell = {
+    subtotal: '112500.00',
+    cost: '80000.00',
+    profit: '32500.00',
+    margin_percent: '28.89',
+    unit_price: '11250.00',
+    negative_margin: false,
+};
+
+const negativeReguler: ProductSimulationCell = {
+    subtotal: '90000.00',
+    cost: '100000.00',
+    profit: '-10000.00',
+    margin_percent: '-11.11',
+    unit_price: '9000.00',
+    negative_margin: true,
+};
+
+const negativeReseller: ProductSimulationCell = {
+    subtotal: '80000.00',
+    cost: '100000.00',
+    profit: '-20000.00',
+    margin_percent: '-25.00',
+    unit_price: '8000.00',
+    negative_margin: true,
+};
+
+function response(
+    rows: ProductSimulationResponse['rows'],
+    hasNegativeMargin = false
+): ProductSimulationResponse {
+    return { rows, has_negative_margin: hasNegativeMargin };
+}
+
+function setQueryState(partial: Partial<QueryState>) {
+    queryMock.state = {
+        isLoading: false,
+        isError: false,
+        data: undefined,
+        refetch: vi.fn().mockResolvedValue(undefined),
+        ...partial,
+    };
+}
+
+function renderModal({
+    draft,
+    onClose = vi.fn(),
+}: {
+    draft?: Record<string, unknown> | null;
+    onClose?: () => void;
+} = {}) {
+    return renderToStaticMarkup(
+        <ProductMarginSimulatorModal
+            productId="p1"
+            productName="Spanduk"
+            draft={draft}
+            onClose={onClose}
+        />
+    );
+}
+
+beforeEach(() => {
+    buttonProps.length = 0;
+    queryMock.options = null;
+    vi.mocked(api.simulateProduct).mockReset();
+    vi.mocked(api.simulateProduct).mockResolvedValue(response([]));
+    setQueryState({
+        data: response([
+            {
+                quantity: 1,
+                reguler: positiveReguler,
+                reseller: positiveReseller,
+            },
+            {
+                quantity: 10,
+                reguler: positiveReguler,
+                reseller: positiveReseller,
+            },
+        ]),
+    });
+});
+
+describe('ProductMarginSimulatorModal', () => {
+    it('test_calls_simulate_api_and_renders_matrix_values', async () => {
+        const onClose = vi.fn();
+        const html = renderModal({ onClose });
+
+        expect(queryMock.options).not.toBeNull();
+
+        await queryMock.options!.queryFn();
+
+        expect(api.simulateProduct).toHaveBeenCalledWith('p1', {});
+        expect(html).toContain('Simulasi Margin');
+        expect(html).toContain('Spanduk');
+        expect(html).toContain('Jumlah');
+        expect(html).toContain('Reguler');
+        expect(html).toContain('Reseller');
+        expect(html).toContain('Subtotal');
+        expect(html).toContain('Biaya');
+        expect(html).toContain('Laba');
+        expect(html).toContain('Margin');
+        expect(html).toContain('Harga satuan');
+        expect(html).toContain('Rp 125.000');
+        expect(html).toContain('Rp 80.000');
+        expect(html).toContain('Rp 45.000');
+        expect(html).toContain('36%');
+        expect(html).toContain('Rp 12.500');
+        expect(html).toContain('Rp 112.500');
+        expect(html).toContain('28,89%');
+        expect(html).toContain('>10</td>');
+
+        const closeButton = buttonProps.find((props) => props.children === 'Tutup');
+        expect(closeButton).toBeDefined();
+        closeButton?.onClick?.();
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('test_passes_unsaved_draft_to_simulate_api', async () => {
+        const draft = {
+            price: '75000.00',
+            tiers: [{ min_qty: 10, tier_basis: 'quantity', pricing_mode: 'percent_discount' }],
+        };
+
+        renderModal({ draft });
+
+        await queryMock.options!.queryFn();
+
+        expect(api.simulateProduct).toHaveBeenCalledWith('p1', { draft });
+    });
+
+    it('test_highlights_negative_reguler_and_reseller_cells_and_shows_warning', () => {
+        setQueryState({
+            data: response(
+                [
+                    {
+                        quantity: 1,
+                        reguler: negativeReguler,
+                        reseller: positiveReseller,
+                    },
+                    {
+                        quantity: 10,
+                        reguler: positiveReguler,
+                        reseller: negativeReseller,
+                    },
+                ],
+                true
+            ),
+        });
+
+        const html = renderModal();
+
+        expect(html).toContain('role="alert"');
+        expect(html).toContain('Terdapat margin negatif');
+        expect(html).toContain('-Rp 10.000');
+        expect(html).toContain('-Rp 20.000');
+        expect(html).toContain('role="status"');
+        expect(html).toContain('aria-label="Margin negatif Reguler untuk jumlah 1"');
+        expect(html).toContain('aria-label="Margin negatif Reseller untuk jumlah 10"');
+        expect(html).toContain('bg-red-50');
+        expect(html).toContain('dark:bg-red-500/10');
+        expect(html).toContain('text-red-700');
+        expect(html).toContain('dark:text-red-300');
+        expect(html).toContain('Margin negatif');
+        expect(html.match(/role="status"/g)).toHaveLength(2);
+    });
+
+    it('test_renders_loading_state', () => {
+        setQueryState({ isLoading: true, data: undefined });
+
+        const html = renderModal();
+
+        expect(html).toContain('Memuat simulasi margin');
+        expect(html).not.toContain('Jumlah');
+    });
+
+    it('test_renders_error_state_and_retry_refetches', () => {
+        const refetch = vi.fn().mockResolvedValue(undefined);
+        setQueryState({
+            isError: true,
+            error: new Error('Harga belum valid.'),
+            data: undefined,
+            refetch,
+        });
+
+        const html = renderModal();
+
+        expect(html).toContain('Simulasi margin gagal dimuat');
+        expect(html).toContain('Harga belum valid.');
+        expect(html).toContain('Coba lagi');
+
+        const retryButton = buttonProps.find((props) => props.children === 'Coba lagi');
+        expect(retryButton).toBeDefined();
+        retryButton?.onClick?.();
+        expect(refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('test_renders_empty_state_when_no_rows_are_returned', () => {
+        setQueryState({ data: response([]) });
+
+        const html = renderModal();
+
+        expect(html).toContain('Belum ada data simulasi');
+        expect(html).not.toContain('Terdapat margin negatif');
+    });
+
+    it('test_simulator_draft_from_values_keeps_only_present_simulator_keys', () => {
+        const values: FormValues = {
+            name: 'Spanduk',
+            price: '100000.00',
+            cost: '60000.00',
+            setup_fee: '5000.00',
+            setup_cost: '2000.00',
+            min_charge_amount: '25000.00',
+            min_charge_unit: '0.5',
+            min_charge_mode: 'per_piece',
+            double_sided_price_multiplier: '1.8',
+            pages_per_sheet: '2',
+            material_ids: ['m1'],
+            tiers: [
+                {
+                    id: 't1',
+                    min_qty: '10',
+                    tier_basis: 'quantity',
+                    pricing_mode: 'percent_discount',
+                    discount_percent: '10.00',
+                    unit_price: '',
+                    note: 'ignored',
+                },
+                {
+                    id: 't2',
+                    min_qty: 100,
+                    tier_basis: 'charge_units',
+                    pricing_mode: 'fixed_unit_price',
+                    unit_price: '4000.00',
+                },
+            ],
+        };
+
+        expect(simulatorDraftFromValues(values)).toEqual({
+            price: '100000.00',
+            cost: '60000.00',
+            setup_fee: '5000.00',
+            setup_cost: '2000.00',
+            min_charge_amount: '25000.00',
+            min_charge_unit: '0.5',
+            min_charge_mode: 'per_piece',
+            double_sided_price_multiplier: '1.8',
+            pages_per_sheet: '2',
+            tiers: [
+                {
+                    min_qty: '10',
+                    tier_basis: 'quantity',
+                    pricing_mode: 'percent_discount',
+                    discount_percent: '10.00',
+                    unit_price: '',
+                },
+                {
+                    min_qty: 100,
+                    tier_basis: 'charge_units',
+                    pricing_mode: 'fixed_unit_price',
+                    unit_price: '4000.00',
+                },
+            ],
+        });
+
+        expect(simulatorDraftFromValues({ name: 'Baru', cost: '1000.00' })).toEqual({
+            cost: '1000.00',
+        });
+        expect(simulatorDraftFromValues({ tiers: [{ min_qty: 5 }] })).toEqual({
+            tiers: [{ min_qty: 5 }],
+        });
+    });
+});

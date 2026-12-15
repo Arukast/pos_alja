@@ -17,6 +17,26 @@ type CapturedConfirmProps = {
 const description = 'Data tetap tersimpan, tetapi tidak akan tersedia untuk pesanan baru sampai diaktifkan kembali.';
 let crudProps: Record<string, unknown>;
 const confirmProps: Array<CapturedConfirmProps> = [];
+const stateWrites: unknown[] = [];
+
+vi.mock('react', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react')>();
+
+    return {
+        ...actual,
+        useState: (initial: unknown) => {
+            const [value, setValue] = actual.useState(initial);
+
+            return [
+                value,
+                (next: unknown) => {
+                    stateWrites.push(next);
+                    setValue(next);
+                },
+            ];
+        },
+    };
+});
 
 vi.mock('../../components/ui/Modal', () => ({
     Modal: ({ children, title, footer }: { children: ReactNode; title: string; footer?: ReactNode }) => (
@@ -53,6 +73,10 @@ vi.mock('../../api/queries', () => ({
             links: { first: null, last: null, prev: null, next: null },
             meta: { current_page: 1, last_page: 1, per_page: 20, total: 0 },
         }),
+        simulateProduct: vi.fn().mockResolvedValue({
+            rows: [],
+            has_negative_margin: false,
+        }),
         admin: {
             createProduct: vi.fn().mockResolvedValue({}),
             updateProduct: vi.fn().mockResolvedValue({}),
@@ -82,11 +106,13 @@ vi.mock('../../components/ui/ConfirmDialog', () => ({
 }));
 
 import { api } from '../../api/queries';
-import type { Attribute, AttributeType, Branch, Material } from '../../api/types';
+import type { Attribute, AttributeType, Branch, Material, Product } from '../../api/types';
 import { ProductAttributeOverridesField } from './ProductAttributeOverridesField';
 import { ProductMaterialYieldField } from './ProductMaterialYieldField';
+import { simulatorDraftFromValues } from './ProductMarginSimulatorModal';
 import { ProductTiersField, productPayload } from './ProductTiersField';
 import {
+    ProductsPage,
     productListQueryKey,
     productListQueryParams,
     productListResetKey,
@@ -179,6 +205,68 @@ const paperMaterial: Material = {
     cost: '600.00',
     price: '1800.00',
 };
+const productRow: Product = {
+    id: 'p1',
+    name: 'Spanduk',
+    selling_unit: 'pcs',
+    is_active: true,
+    price: '125000.00',
+    cost: '80000.00',
+    branch_id: 'b1',
+    branch_name: 'Cabang Satu',
+    category: { id: 'c1', name: 'Banner', is_active: true },
+    materials: [],
+    material_ids: [],
+    requires_material: false,
+    requires_design: true,
+    uses_attributes: false,
+    attribute_types: [],
+    attribute_type_ids: [],
+    compatible_attributes: [],
+    attribute_ids: [],
+    tiers: [],
+};
+
+type ReactElementLike = {
+    props?: {
+        children?: ReactNode;
+        onClick?: () => void;
+    };
+};
+
+function findButton(node: ReactNode, label: string): { onClick?: () => void } | null {
+    if (node === null || node === undefined || typeof node === 'boolean') {
+        return null;
+    }
+
+    if (Array.isArray(node)) {
+        for (const child of node) {
+            const found = findButton(child, label);
+
+            if (found) {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    if (typeof node !== 'object' || !('props' in node)) {
+        return null;
+    }
+
+    const props = (node as ReactElementLike).props;
+
+    if (props?.children === label && typeof props.onClick === 'function') {
+        return { onClick: props.onClick };
+    }
+
+    if (props?.children !== undefined) {
+        return findButton(props.children, label);
+    }
+
+    return null;
+}
 
 function renderWithOptions(role: 'owner' | 'manager') {
     authState.role = role;
@@ -226,9 +314,11 @@ describe('products page', () => {
     beforeEach(() => {
         authState.role = 'manager';
         confirmProps.length = 0;
+        stateWrites.length = 0;
         vi.mocked(api.admin.createProduct).mockClear();
         vi.mocked(api.admin.updateProduct).mockClear();
         vi.mocked(api.products).mockClear();
+        vi.mocked(api.simulateProduct).mockClear();
     });
 
     it('test_manager_product_form_is_editable_and_has_no_branch_picker', () => {
@@ -910,4 +1000,148 @@ describe('products page', () => {
         expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['owner', 'categories'] });
         expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['manager', 'categories'] });
     });
+
+    it('test_row_action_opens_simulator_for_owner_and_manager_even_when_inactive', () => {
+        for (const role of ['owner', 'manager'] as const) {
+            renderProductsPage(role);
+            const rowActions = crudProps.rowActions as (row: Product) => ReactNode;
+            expect(rowActions).toBeTypeOf('function');
+
+            const inactive = { ...productRow, is_active: false };
+            const button = findButton(rowActions(inactive), 'Simulasi Margin');
+            expect(button).not.toBeNull();
+
+            stateWrites.length = 0;
+            button!.onClick!();
+
+            expect(stateWrites).toContainEqual({
+                productId: 'p1',
+                productName: 'Spanduk',
+                draft: null,
+            });
+        }
+    });
+
+    it('test_edit_modal_simulates_from_live_unsaved_values', () => {
+        renderProductsPage('manager');
+        const formFooter = crudProps.formFooter as (context: {
+            values: FormValues;
+            editing: Product | null;
+            errors: Record<string, string>;
+            disabled: boolean;
+        }) => ReactNode;
+        expect(formFooter).toBeTypeOf('function');
+
+        const values: FormValues = {
+            name: 'Spanduk',
+            price: '99999.00',
+            cost: '50000.00',
+            setup_fee: '15000.00',
+            setup_cost: '5000.00',
+            min_charge_amount: '25000.00',
+            min_charge_unit: '0.5',
+            min_charge_mode: 'per_piece',
+            double_sided_price_multiplier: '1.8',
+            pages_per_sheet: '2',
+            material_ids: ['m1'],
+            tiers: [
+                {
+                    min_qty: '10',
+                    tier_basis: 'quantity',
+                    pricing_mode: 'percent_discount',
+                    discount_percent: '10.00',
+                    unit_price: '',
+                },
+            ],
+        };
+
+        const node = formFooter({ values, editing: productRow, errors: {}, disabled: false });
+        const button = findButton(node, 'Simulasi Margin');
+        expect(button).not.toBeNull();
+
+        stateWrites.length = 0;
+        button!.onClick!();
+
+        expect(simulatorDraftFromValues(values)).toEqual({
+            price: '99999.00',
+            cost: '50000.00',
+            setup_fee: '15000.00',
+            setup_cost: '5000.00',
+            min_charge_amount: '25000.00',
+            min_charge_unit: '0.5',
+            min_charge_mode: 'per_piece',
+            double_sided_price_multiplier: '1.8',
+            pages_per_sheet: '2',
+            tiers: [
+                {
+                    min_qty: '10',
+                    tier_basis: 'quantity',
+                    pricing_mode: 'percent_discount',
+                    discount_percent: '10.00',
+                    unit_price: '',
+                },
+            ],
+        });
+        expect(stateWrites).toContainEqual({
+            productId: 'p1',
+            productName: 'Spanduk',
+            draft: simulatorDraftFromValues(values),
+        });
+    });
+
+    it('test_create_modal_shows_simulator_hint_and_never_calls_api', () => {
+        renderProductsPage('manager');
+        const formFooter = crudProps.formFooter as (context: {
+            values: FormValues;
+            editing: Product | null;
+            errors: Record<string, string>;
+            disabled: boolean;
+        }) => ReactNode;
+
+        const node = formFooter({
+            values: { name: 'Produk Baru', price: '1000.00', tiers: [] },
+            editing: null,
+            errors: {},
+            disabled: false,
+        });
+
+        expect(node).not.toBeNull();
+        const html = renderToStaticMarkup(<>{node}</>);
+        expect(html).toContain('Simpan produk terlebih dahulu untuk simulasi margin');
+        expect(findButton(node, 'Simulasi Margin')).toBeNull();
+        expect(stateWrites).toEqual([]);
+        expect(api.simulateProduct).not.toHaveBeenCalled();
+    });
+
+    it.each(['designer', 'cashier', 'production'])(
+        'test_simulator_actions_are_hidden_for_%s_role',
+        (role) => {
+            authState.role = role;
+            const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+            renderToStaticMarkup(
+                <QueryClientProvider client={client}>
+                    <ProductsPage eyebrow="Administrasi" queryKeyPrefix="manager" />
+                </QueryClientProvider>
+            );
+
+            const rowActions = crudProps.rowActions as (row: Product) => ReactNode;
+            expect(findButton(rowActions(productRow), 'Simulasi Margin')).toBeNull();
+
+            const formFooter = crudProps.formFooter as (context: {
+                values: FormValues;
+                editing: Product | null;
+                errors: Record<string, string>;
+                disabled: boolean;
+            }) => ReactNode;
+            expect(
+                formFooter({
+                    values: { price: '1000.00', tiers: [] },
+                    editing: productRow,
+                    errors: {},
+                    disabled: false,
+                })
+            ).toBeNull();
+            expect(api.simulateProduct).not.toHaveBeenCalled();
+        }
+    );
 });
