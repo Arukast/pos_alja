@@ -79,7 +79,12 @@ final class PaymentController extends Controller
 
         return response()->json([
             'invoice' => new InvoiceResource(
-                $action->execute($invoice, $actor, $validated['pickup_date'] ?? null)
+                $action->execute(
+                    $invoice,
+                    $actor,
+                    $validated['pickup_date'] ?? null,
+                    $validated['order_ids'] ?? null
+                )
             ),
         ]);
     }

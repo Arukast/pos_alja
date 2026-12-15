@@ -28,6 +28,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 
 /**
  * Manajemen pemesanan dan pembuatan invoice pelanggan (PB-02 / SCRUM-21).
@@ -55,7 +56,7 @@ final class InvoiceController extends Controller
                 ? ['nullable', 'uuid']
                 : ['nullable', 'string'],
             'status' => ['nullable', 'integer', 'in:0,1,2,3'],
-            'pickup_status' => ['nullable', 'integer', 'in:0,1'],
+            'pickup_status' => ['nullable', Rule::in(['0', '1', '2', 'pending'])],
             'unpaid' => ['nullable', 'boolean'],
             'follow_up' => ['nullable', 'boolean'],
             'search' => ['nullable', 'string', 'max:100'],
@@ -66,9 +67,7 @@ final class InvoiceController extends Controller
         $paginator = $invoices->paginate($actor, [
             'branch_id' => is_string($branchId) ? $branchId : null,
             'status' => isset($validated['status']) ? (int) $validated['status'] : null,
-            'pickup_status' => isset($validated['pickup_status'])
-                ? (int) $validated['pickup_status']
-                : null,
+            'pickup_status' => $validated['pickup_status'] ?? null,
             'unpaid' => isset($validated['unpaid']) ? (bool) $validated['unpaid'] : null,
             'follow_up' => isset($validated['follow_up']) ? (bool) $validated['follow_up'] : null,
             'search' => $search === '' ? null : $search,
