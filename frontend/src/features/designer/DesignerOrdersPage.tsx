@@ -10,7 +10,7 @@ import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge, PriorityBadge 
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
@@ -267,7 +267,7 @@ export function DesignerOrdersPage() {
                 cardActions={
                     <>
                         <div className="grid w-full gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
-                            <Input
+                            <SearchInput
                                 label="Cari invoice atau pelanggan"
                                 placeholder="Nomor invoice, nama, atau telepon..."
                                 value={search}

@@ -33,4 +33,24 @@ describe('Input validation message', () => {
         expect(html).not.toContain('pr-11');
         expect(html).toContain('coarse:min-h-11');
     });
+
+    it('keeps the default label class and markup without a label accessory', () => {
+        const html = renderToStaticMarkup(<Input label="Nama" required />);
+
+        expect(html).toContain('class="block text-label-md text-on-surface"');
+        expect(html).not.toContain('flex items-center gap-2');
+    });
+
+    it('renders the label accessory after the label and required asterisk in a flex row', () => {
+        const html = renderToStaticMarkup(
+            <Input label="Kode" required labelAccessory={<span>Opsional</span>} />
+        );
+
+        expect(html).toContain('flex items-center gap-2');
+        expect(html).toContain('text-label-md text-on-surface');
+        expect(html).not.toContain('class="block text-label-md text-on-surface"');
+        expect(html.indexOf('Kode')).toBeLessThan(html.indexOf('*'));
+        expect(html.indexOf('*')).toBeLessThan(html.indexOf('Opsional'));
+        expect(html).toContain('Opsional');
+    });
 });

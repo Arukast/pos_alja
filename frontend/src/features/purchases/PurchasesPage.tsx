@@ -8,6 +8,7 @@ import { ResourceTable, type ResourceColumn } from '../../components/ResourceTab
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Select } from '../../components/ui/Select';
 import { StatCard } from '../../components/ui/StatCard';
 import { Toast } from '../../components/ui/Toast';
@@ -273,7 +274,7 @@ export function PurchasesPage() {
                 cardActions={
                     <div className="flex w-full min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
                         <div className="w-full min-w-0 lg:max-w-xs">
-                            <Input
+                            <SearchInput
                                 label="Cari"
                                 type="search"
                                 placeholder="Cari pemasok, no. invoice, catatan"

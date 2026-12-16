@@ -11,7 +11,7 @@ import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Pagination } from '../../components/ui/Pagination';
 import { Select } from '../../components/ui/Select';
 import { StatCard } from '../../components/ui/StatCard';
@@ -178,7 +178,7 @@ export function InventoryValuationPage() {
                 <CardBody className="space-y-4">
                     <div className="flex w-full min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
                         <div className="w-full min-w-0 lg:max-w-xs">
-                            <Input
+                            <SearchInput
                                 label="Cari"
                                 type="search"
                                 placeholder="Cari bahan"

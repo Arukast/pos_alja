@@ -9,6 +9,7 @@ import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Textarea } from '../../components/ui/Textarea';
@@ -446,7 +447,7 @@ export function OutsourceQueuePage() {
                                 : 'lg:grid-cols-[minmax(0,1fr)_180px_200px]'
                         )}
                     >
-                        <Input
+                        <SearchInput
                             label="Cari invoice, pelanggan, atau vendor"
                             placeholder="Nomor invoice, nama, atau vendor..."
                             value={search}

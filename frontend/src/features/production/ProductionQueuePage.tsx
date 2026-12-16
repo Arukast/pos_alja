@@ -8,7 +8,7 @@ import { OrderStatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Select } from '../../components/ui/Select';
 import { StatCard } from '../../components/ui/StatCard';
 import { Toast } from '../../components/ui/Toast';
@@ -353,7 +353,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                                 <option value="1">Diproses</option>
                                 <option value="3">Gagal</option>
                             </Select>
-                            <Input
+                            <SearchInput
                                 label="Cari invoice atau pesanan"
                                 placeholder="Nomor invoice, nama file, atau ID pesanan..."
                                 value={search}

@@ -9,7 +9,7 @@ import { DesignStatusBadge, InvoiceStatusBadge, PriorityBadge } from '../../comp
 import { WhatsAppButton } from '../../components/WhatsAppButton';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Textarea } from '../../components/ui/Textarea';
@@ -413,7 +413,7 @@ export function DesignQueuePage() {
                             <option value="1">Sedang Desain</option>
                             <option value="2">Disetujui</option>
                         </Select>
-                        <Input
+                        <SearchInput
                             label="Cari invoice, pelanggan, atau file"
                             placeholder="Nomor invoice, nama, atau file..."
                             value={search}
