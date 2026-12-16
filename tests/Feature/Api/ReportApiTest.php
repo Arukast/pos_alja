@@ -662,8 +662,10 @@ class ReportApiTest extends TestCase
 
             $this->assertNotNull($wasteSection);
             $row = $wasteSection['rows'][0];
+            $wasteCost = end($row);
             // Waste quantity is 2 in setUp; the global material cost of 10000 must not be used.
-            $this->assertSame('180.00', (string) end($row));
+            $this->assertTrue(is_int($wasteCost) || is_float($wasteCost));
+            $this->assertEqualsWithDelta(180.0, (float) $wasteCost, 0.0001);
         }
     }
 

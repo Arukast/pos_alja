@@ -99,8 +99,8 @@ final class ExportReport
      *     branch: string,
      *     period: string,
      *     generated_at: string,
-     *     summary: list<array{0: string, 1: string}>,
-     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string>>}>
+     *     summary: list<array{0: string, 1: string|int|float}>,
+     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string|int|float>>}>
      * }
      */
     private function buildReport(
@@ -118,7 +118,7 @@ final class ExportReport
 
         return match ($type) {
             'gross-revenue' => [
-                'title' => 'Laporan Pendapatan Bruto',
+                'title' => 'Laporan Kas Diterima',
                 ...$meta,
                 ...$this->grossRevenueData($branchId, $startDate, $endDate),
             ],
@@ -142,8 +142,8 @@ final class ExportReport
 
     /**
      * @return array{
-     *     summary: list<array{0: string, 1: string}>,
-     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string>>}>
+     *     summary: list<array{0: string, 1: string|int|float}>,
+     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string|int|float>>}>
      * }
      */
     private function grossRevenueData(string $branchId, string $startDate, string $endDate): array
@@ -152,30 +152,30 @@ final class ExportReport
 
         $rows = $data['payments']->map(fn (Payment $payment): array => [
             $this->formatDate($payment->created_at),
-            $payment->invoice->invoice_number ?? '-',
-            $payment->invoice?->customer->name ?? '-',
-            $payment->branch->name ?? '-',
+            $payment->invoice->invoice_number ?? '',
+            $payment->invoice?->customer->name ?? '',
+            $payment->branch->name ?? '',
             (string) $payment->payment_method,
-            Decimal::money($payment->amount),
+            $this->money($payment->amount),
         ])->values()->all();
 
         $refundRows = $data['refunds']->map(fn (InvoiceRefund $refund): array => [
             $this->formatDate($refund->refunded_at),
-            optional($refund->invoice)->invoice_number ?? '-',
-            optional(optional($refund->invoice)->customer)->name ?? '-',
-            $refund->branch->name ?? '-',
+            optional($refund->invoice)->invoice_number ?? '',
+            optional(optional($refund->invoice)->customer)->name ?? '',
+            $refund->branch->name ?? '',
             (string) $refund->refund_method,
-            Decimal::money($refund->amount),
-            (string) $refund->reason,
+            $this->money($refund->amount),
+            (string) ($refund->reason ?? ''),
         ])->values()->all();
 
         return [
             'summary' => [
-                ['Total Diterima', Decimal::money($data['grand_total'])],
-                ['Tunai', Decimal::money($data['cash_total'])],
-                ['Transfer', Decimal::money($data['transfer_total'])],
-                ['QRIS', Decimal::money($data['qris_total'])],
-                ['Pengembalian Dana', Decimal::money($data['refunds_total'])],
+                ['Total Diterima', $this->money($data['grand_total'])],
+                ['Tunai', $this->money($data['cash_total'])],
+                ['Transfer', $this->money($data['transfer_total'])],
+                ['QRIS', $this->money($data['qris_total'])],
+                ['Pengembalian Dana', $this->money($data['refunds_total'])],
             ],
             'sections' => [
                 [
@@ -194,8 +194,8 @@ final class ExportReport
 
     /**
      * @return array{
-     *     summary: list<array{0: string, 1: string}>,
-     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string>>}>
+     *     summary: list<array{0: string, 1: string|int|float}>,
+     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string|int|float>>}>
      * }
      */
     private function baseCostData(string $branchId, string $startDate, string $endDate): array
@@ -205,25 +205,25 @@ final class ExportReport
         $invoiceRows = $data['invoices']->map(fn (Invoice $invoice): array => [
             $this->formatDate($invoice->created_date),
             (string) $invoice->invoice_number,
-            $invoice->customer->name ?? '-',
-            $invoice->branch->name ?? '-',
-            Decimal::money($invoice->total_cost),
+            $invoice->customer->name ?? '',
+            $invoice->branch->name ?? '',
+            $this->money($invoice->total_cost),
         ])->values()->all();
 
         $wasteRows = $data['wasted_materials']->map(fn (WastedMaterial $waste): array => [
             $this->formatDate($waste->logged_at),
-            $waste->material->name ?? '-',
-            $waste->material->unit ?? '-',
-            (string) $waste->quantity,
-            $waste->operator->name ?? '-',
-            Decimal::money(WasteCost::for($waste)),
+            $waste->material->name ?? '',
+            $waste->material->unit ?? '',
+            (float) $waste->quantity,
+            $waste->operator->name ?? '',
+            $this->money(WasteCost::for($waste)),
         ])->values()->all();
 
         return [
             'summary' => [
-                ['Total HPP', Decimal::money($data['total_hpp'])],
-                ['Invoice HPP', Decimal::money($data['invoice_cost_total'])],
-                ['HPP Bahan Terbuang', Decimal::money($data['wasted_cost_total'])],
+                ['Total HPP', $this->money($data['total_hpp'])],
+                ['Invoice HPP', $this->money($data['invoice_cost_total'])],
+                ['HPP Bahan Terbuang', $this->money($data['wasted_cost_total'])],
             ],
             'sections' => [
                 [
@@ -242,8 +242,8 @@ final class ExportReport
 
     /**
      * @return array{
-     *     summary: list<array{0: string, 1: string}>,
-     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string>>}>
+     *     summary: list<array{0: string, 1: string|int|float}>,
+     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string|int|float>>}>
      * }
      */
     private function netProfitData(string $branchId, string $startDate, string $endDate): array
@@ -253,38 +253,38 @@ final class ExportReport
         $invoiceRows = $data['invoices']->map(fn (Invoice $invoice): array => [
             $this->formatDate($invoice->created_date),
             (string) $invoice->invoice_number,
-            $invoice->customer->name ?? '-',
-            Decimal::money($invoice->grand_total),
-            Decimal::money($invoice->total_cost),
-            Decimal::money($invoice->total_profit),
+            $invoice->customer->name ?? '',
+            $this->money($invoice->grand_total),
+            $this->money($invoice->total_cost),
+            $this->money($invoice->total_profit),
         ])->values()->all();
 
         $expenseRows = $data['expenses']->map(fn (Expense $expense): array => [
             $this->formatDate($expense->incurred_at),
-            (string) ($expense->cashier_name ?? '-'),
+            (string) ($expense->cashier_name ?? ''),
             (string) $expense->category,
             (string) $expense->payment_method,
-            (string) ($expense->description ?? '-'),
-            Decimal::money($expense->amount),
+            (string) ($expense->description ?? ''),
+            $this->money($expense->amount),
         ])->values()->all();
 
         $wasteRows = $data['wasted_materials']->map(fn (WastedMaterial $waste): array => [
             $this->formatDate($waste->logged_at),
-            $waste->material->name ?? '-',
-            (string) $waste->quantity,
-            $waste->operator->name ?? '-',
-            Decimal::money(WasteCost::for($waste)),
+            $waste->material->name ?? '',
+            (float) $waste->quantity,
+            $waste->operator->name ?? '',
+            $this->money(WasteCost::for($waste)),
         ])->values()->all();
 
         return [
             'summary' => [
-                ['Laba Bersih', Decimal::money($data['net_profit'])],
+                ['Laba Bersih', $this->money($data['net_profit'])],
                 ['Margin Laba', number_format($data['margin_rate'], 2, '.', '').'%'],
-                ['Pendapatan Akrual', Decimal::money($data['revenue'])],
-                ['Kas Diterima', Decimal::money($data['cash_collected'])],
-                ['Pengembalian Dana', Decimal::money($data['refunds_total'])],
-                ['Total HPP', Decimal::money($data['total_hpp'])],
-                ['Pengeluaran', Decimal::money($data['expenses_total'])],
+                ['Pendapatan Akrual', $this->money($data['revenue'])],
+                ['Kas Diterima', $this->money($data['cash_collected'])],
+                ['Pengembalian Dana', $this->money($data['refunds_total'])],
+                ['Total HPP', $this->money($data['total_hpp'])],
+                ['Pengeluaran', $this->money($data['expenses_total'])],
             ],
             'sections' => [
                 [
@@ -308,8 +308,8 @@ final class ExportReport
 
     /**
      * @return array{
-     *     summary: list<array{0: string, 1: string}>,
-     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string>>}>
+     *     summary: list<array{0: string, 1: string|int|float}>,
+     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string|int|float>>}>
      * }
      */
     private function expensesData(string $branchId, string $startDate, string $endDate): array
@@ -317,27 +317,27 @@ final class ExportReport
         $data = $this->expenses->get($branchId, $startDate, $endDate);
 
         $summary = [
-            ['Total Pengeluaran', Decimal::money($data['expenses_total'])],
+            ['Total Pengeluaran', $this->money($data['expenses_total'])],
         ];
 
         foreach ($data['by_category'] as $category => $total) {
-            $summary[] = ['Kategori: '.$category, Decimal::money($total)];
+            $summary[] = ['Kategori: '.$category, $this->money($total)];
         }
 
         foreach ($data['by_payment_method'] as $method => $total) {
-            $summary[] = ['Metode: '.$method, Decimal::money($total)];
+            $summary[] = ['Metode: '.$method, $this->money($total)];
         }
 
         $rows = $data['expenses']
             ->filter(fn (Expense $expense): bool => $expense->voided_at === null)
             ->map(fn (Expense $expense): array => [
                 $this->formatDate($expense->incurred_at),
-                (string) ($expense->cashier_name ?? '-'),
-                $expense->branch->name ?? '-',
+                (string) ($expense->cashier_name ?? ''),
+                $expense->branch->name ?? '',
                 (string) $expense->category,
                 (string) $expense->payment_method,
-                (string) ($expense->description ?? '-'),
-                Decimal::money($expense->amount),
+                (string) ($expense->description ?? ''),
+                $this->money($expense->amount),
             ])->values()->all();
 
         return [
@@ -356,6 +356,11 @@ final class ExportReport
             return $value->format('Y-m-d H:i');
         }
 
-        return is_string($value) && $value !== '' ? $value : '-';
+        return is_string($value) && $value !== '' ? $value : '';
+    }
+
+    private function money(mixed $value): float
+    {
+        return (float) Decimal::money($value);
     }
 }

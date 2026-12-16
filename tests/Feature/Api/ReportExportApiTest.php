@@ -298,10 +298,14 @@ class ReportExportApiTest extends TestCase
 
         $expensesReport = $buildReport->invoke($export, 'expenses', $this->branchOne->id, 'Branch One', $today, $today);
         $this->assertTrue(collect($expensesReport['summary'])->contains(
-            fn (array $row): bool => $row[0] === 'Metode: Cash' && $row[1] === '15000.00'
+            fn (array $row): bool => $row[0] === 'Metode: Cash'
+                && (is_int($row[1]) || is_float($row[1]))
+                && (float) $row[1] === 15000.0
         ));
         $this->assertTrue(collect($expensesReport['summary'])->contains(
-            fn (array $row): bool => $row[0] === 'Metode: Transfer' && $row[1] === '25000.00'
+            fn (array $row): bool => $row[0] === 'Metode: Transfer'
+                && (is_int($row[1]) || is_float($row[1]))
+                && (float) $row[1] === 25000.0
         ));
 
         // Exported rows must add up to the exported total, so no voided amount sneaks into the detail.

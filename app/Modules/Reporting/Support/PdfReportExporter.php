@@ -18,8 +18,8 @@ final class PdfReportExporter
      *     branch: string,
      *     period: string,
      *     generated_at: string,
-     *     summary: list<array{0: string, 1: string}>,
-     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string>>}>
+     *     summary: list<array{0: string, 1: string|int|float}>,
+     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string|int|float>>}>
      * }  $report
      */
     public function render(array $report, string $filename): Response
@@ -47,8 +47,8 @@ final class PdfReportExporter
      *     branch: string,
      *     period: string,
      *     generated_at: string,
-     *     summary: list<array{0: string, 1: string}>,
-     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string>>}>
+     *     summary: list<array{0: string, 1: string|int|float}>,
+     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string|int|float>>}>
      * }  $report
      */
     private function buildHtml(array $report): string
@@ -124,8 +124,8 @@ final class PdfReportExporter
             .'</body></html>';
     }
 
-    private function escape(string $value): string
+    private function escape(string|int|float $value): string
     {
-        return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+        return htmlspecialchars(ReportValue::pdf($value), ENT_QUOTES, 'UTF-8');
     }
 }

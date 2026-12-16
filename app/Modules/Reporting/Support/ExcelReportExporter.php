@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Reporting\Support;
 
+use App\Support\SpreadsheetExporter;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\XLSX\Writer;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -17,8 +18,8 @@ final class ExcelReportExporter
      *     branch: string,
      *     period: string,
      *     generated_at: string,
-     *     summary: list<array{0: string, 1: string}>,
-     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string>>}>
+     *     summary: list<array{0: string, 1: string|int|float}>,
+     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string|int|float>>}>
      * }  $report
      */
     public function stream(array $report, string $filename): StreamedResponse
@@ -34,25 +35,25 @@ final class ExcelReportExporter
         try {
             $writer->openToFile($tempPath);
 
-            $writer->addRow(Row::fromValues(['Laporan', $report['title']]));
-            $writer->addRow(Row::fromValues(['Cabang', $report['branch']]));
-            $writer->addRow(Row::fromValues(['Periode', $report['period']]));
-            $writer->addRow(Row::fromValues(['Dicetak', $report['generated_at']]));
+            $writer->addRow($this->row(['Laporan', $report['title']]));
+            $writer->addRow($this->row(['Cabang', $report['branch']]));
+            $writer->addRow($this->row(['Periode', $report['period']]));
+            $writer->addRow($this->row(['Dicetak', $report['generated_at']]));
             $writer->addRow(Row::fromValues([]));
 
-            $writer->addRow(Row::fromValues(['Ringkasan', 'Nilai']));
+            $writer->addRow($this->row(['Ringkasan', 'Nilai']));
 
             foreach ($report['summary'] as [$label, $value]) {
-                $writer->addRow(Row::fromValues([$label, $value]));
+                $writer->addRow($this->row([$label, $value]));
             }
 
             foreach ($report['sections'] as $section) {
                 $writer->addRow(Row::fromValues([]));
-                $writer->addRow(Row::fromValues([$section['title']]));
-                $writer->addRow(Row::fromValues($section['headers']));
+                $writer->addRow($this->row([$section['title']]));
+                $writer->addRow($this->row($section['headers']));
 
                 foreach ($section['rows'] as $row) {
-                    $writer->addRow(Row::fromValues($row));
+                    $writer->addRow($this->row($row));
                 }
             }
 
@@ -79,5 +80,24 @@ final class ExcelReportExporter
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => 'attachment; filename="'.$filename.'"',
         ]);
+    }
+
+    /**
+     * @param  array<int, string|int|float>  $values
+     */
+    private function row(array $values): Row
+    {
+        $cells = [];
+
+        foreach ($values as $value) {
+            if (is_string($value)) {
+                $neutralized = SpreadsheetExporter::neutralizeCell($value);
+                $cells[] = is_string($neutralized) ? $neutralized : $value;
+            } else {
+                $cells[] = $value;
+            }
+        }
+
+        return Row::fromValues($cells);
     }
 }
