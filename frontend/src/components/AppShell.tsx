@@ -89,7 +89,7 @@ export function AppShell() {
                     />
 
                     <div className="flex min-w-0 flex-1 flex-col">
-                        <header className="border-outline-variant flex h-14 shrink-0 items-center justify-between border-b px-4 md:hidden">
+                        <header className="topbar border-outline-variant flex h-14 shrink-0 items-center justify-between border-b px-4 md:hidden">
                             <button
                                 type="button"
                                 aria-label="Buka navigasi"

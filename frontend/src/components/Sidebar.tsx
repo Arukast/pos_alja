@@ -27,7 +27,7 @@ export function Sidebar({
     return (
         <aside
             className={cn(
-                'border-outline-variant bg-surface relative z-20 hidden shrink-0 flex-col border-r md:flex',
+                'sidebar border-outline-variant bg-surface relative z-20 hidden shrink-0 flex-col border-r md:flex',
                 collapsed ? 'w-16' : 'w-60'
             )}
         >

@@ -35,7 +35,7 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
     const groups = roleLinks[user.role] ?? [];
 
     return (
-        <div className="fixed inset-0 z-40 md:hidden">
+        <div className="drawer-scrim fixed inset-0 z-40 md:hidden">
             <button
                 type="button"
                 aria-label="Tutup navigasi"

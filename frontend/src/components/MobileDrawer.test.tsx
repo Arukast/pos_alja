@@ -88,6 +88,17 @@ describe('MobileDrawer Escape precedence', () => {
         }
     });
 
+    it('renders the drawer root with the drawer-scrim print hook and unchanged screen classes', async () => {
+        await renderDrawer();
+
+        const root = container.querySelector('.drawer-scrim') as MiniElement | null;
+
+        expect(root).not.toBeNull();
+        expect(root?.className.split(/\s+/)).toEqual(
+            expect.arrayContaining(['fixed', 'inset-0', 'z-40', 'md:hidden', 'drawer-scrim'])
+        );
+    });
+
     it('closes on Escape when no modal dialog is open', async () => {
         await renderDrawer();
 
