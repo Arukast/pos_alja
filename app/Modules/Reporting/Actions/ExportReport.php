@@ -17,6 +17,7 @@ use App\Modules\Reporting\Queries\ExpensesQuery;
 use App\Modules\Reporting\Queries\GrossRevenueQuery;
 use App\Modules\Reporting\Queries\NetProfitQuery;
 use App\Modules\Reporting\Queries\ReceivablesAgingQuery;
+use App\Modules\Reporting\Queries\WasteReportQuery;
 use App\Modules\Reporting\Support\ExcelReportExporter;
 use App\Modules\Reporting\Support\PdfReportExporter;
 use App\Modules\Reporting\Support\WasteCost;
@@ -36,6 +37,7 @@ final class ExportReport
         private readonly ExpensesQuery $expenses,
         private readonly CashflowQuery $cashflow,
         private readonly ReceivablesAgingQuery $receivablesAging,
+        private readonly WasteReportQuery $wasteReport,
         private readonly ExcelReportExporter $excelExporter,
         private readonly PdfReportExporter $pdfExporter,
         private readonly AuditLogger $audit,
@@ -112,6 +114,18 @@ final class ExportReport
 
             if (is_string($filters['customer_id'] ?? null) && $filters['customer_id'] !== '') {
                 $filterParts[] = 'pelanggan '.$filters['customer_id'];
+            }
+
+            if (is_string($filters['search'] ?? null) && $filters['search'] !== '') {
+                $filterParts[] = 'pencarian '.$filters['search'];
+            }
+        } elseif ($type === 'waste') {
+            if (is_string($filters['material_id'] ?? null) && $filters['material_id'] !== '') {
+                $filterParts[] = 'bahan '.$filters['material_id'];
+            }
+
+            if (is_string($filters['designer_id'] ?? null) && $filters['designer_id'] !== '') {
+                $filterParts[] = 'desainer '.$filters['designer_id'];
             }
 
             if (is_string($filters['search'] ?? null) && $filters['search'] !== '') {
@@ -214,6 +228,11 @@ final class ExportReport
                 'title' => 'Aging Piutang Pelanggan',
                 ...$meta,
                 ...$this->receivablesAgingData($branchId, $filters),
+            ],
+            'waste' => [
+                'title' => 'Riwayat Bahan Terbuang',
+                ...$meta,
+                ...$this->wasteData($branchId, $startDate, $endDate, $filters),
             ],
             default => [
                 'title' => 'Laporan Pengeluaran',
@@ -558,6 +577,90 @@ final class ExportReport
                         'Sisa Piutang',
                     ],
                     'rows' => $invoiceRows,
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return array{
+     *     summary: list<array{0: string, 1: string|int|float}>,
+     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string|int|float>>}>
+     * }
+     */
+    private function wasteData(string $branchId, string $startDate, string $endDate, array $filters = []): array
+    {
+        $data = $this->wasteReport->export($branchId, $startDate, $endDate, $filters);
+        $summary = $data['summary'];
+
+        $summaryRows = [
+            ['Total Biaya Sisa Bahan', (float) $summary['total_waste_cost']],
+            ['Total Catatan', (int) $summary['total_records']],
+        ];
+
+        foreach ($summary['total_quantity_by_unit'] as $unitRow) {
+            $summaryRows[] = [
+                'Jumlah: '.$unitRow['unit'],
+                (float) $unitRow['quantity'],
+            ];
+        }
+
+        $materialRows = array_map(
+            static fn (array $row): array => [
+                (string) $row['material_name'],
+                (string) $row['unit'],
+                (float) $row['total_quantity'],
+                (float) $row['total_cost'],
+            ],
+            $data['by_material']
+        );
+
+        $itemRows = array_map(
+            function (WastedMaterial $waste): array {
+                $material = $waste->material;
+
+                return [
+                    $this->formatDate($waste->logged_at),
+                    $material->name ?? '',
+                    $material->unit ?? '',
+                    (string) ($waste->order->invoice->invoice_number ?? ''),
+                    (float) $waste->quantity,
+                    $this->money(WasteCost::unitCost($waste)),
+                    $this->money(WasteCost::for($waste)),
+                    $waste->operator->name ?? '',
+                    $waste->designer->name ?? '',
+                    (string) ($waste->dimensions ?? ''),
+                    (string) ($waste->notes ?? ''),
+                ];
+            },
+            $data['items']
+        );
+
+        return [
+            'summary' => $summaryRows,
+            'sections' => [
+                [
+                    'title' => 'Ringkasan per Bahan',
+                    'headers' => ['Bahan', 'Satuan', 'Total Jumlah', 'Total Biaya'],
+                    'rows' => $materialRows,
+                ],
+                [
+                    'title' => 'Catatan Bahan Terbuang',
+                    'headers' => [
+                        'Tanggal',
+                        'Bahan',
+                        'Satuan',
+                        'Invoice',
+                        'Jumlah',
+                        'Biaya Satuan',
+                        'Total Biaya',
+                        'Operator',
+                        'Desainer',
+                        'Dimensi',
+                        'Catatan',
+                    ],
+                    'rows' => $itemRows,
                 ],
             ],
         ];

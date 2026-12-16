@@ -357,6 +357,53 @@ class ReportExportHardeningApiTest extends TestCase
         $this->assertNumericEquals(50000, $invoiceRow[10]);
     }
 
+    public function test_waste_xlsx_export_uses_numeric_cells_and_neutralizes_material_text(): void
+    {
+        $category = ProductCategory::query()->firstOrFail();
+        $malevolentMaterial = Material::create([
+            'name' => '=SUM(A1)',
+            'product_category_id' => $category->id,
+            'type' => 'roll',
+            'unit' => 'm2',
+            'cost' => 20000,
+            'price' => 30000,
+        ]);
+
+        WastedMaterial::create([
+            'branch_id' => $this->branch->id,
+            'logged_at' => now(),
+            'material_id' => $malevolentMaterial->id,
+            'quantity' => 2,
+            'unit_cost' => '100.00',
+            'dimensions' => '-1+1',
+            'notes' => '+cmd',
+        ]);
+
+        $rows = $this->exportXlsx('waste');
+
+        $this->assertSame(['Laporan', 'Riwayat Bahan Terbuang'], $rows[0]);
+
+        $summary = $this->summaryValues($rows);
+        $this->assertNumericEquals(15200, $summary['Total Biaya Sisa Bahan'] ?? null);
+        $this->assertNumericEquals(2, $summary['Total Catatan'] ?? null);
+
+        $materialSection = $this->sectionRows($rows, 'Ringkasan per Bahan');
+        $this->assertSame(['Bahan', 'Satuan', 'Total Jumlah', 'Total Biaya'], $materialSection['headers']);
+        $this->assertCount(2, $materialSection['rows']);
+        $malevolentMaterialRow = $this->findRow($materialSection['rows'], [0 => "'=SUM(A1)"]);
+        $this->assertNumericEquals(2, $malevolentMaterialRow[2]);
+        $this->assertNumericEquals(200, $malevolentMaterialRow[3]);
+
+        $itemSection = $this->sectionRows($rows, 'Catatan Bahan Terbuang');
+        $this->assertCount(2, $itemSection['rows']);
+        $malevolentRow = $this->findRow($itemSection['rows'], [1 => "'=SUM(A1)"]);
+        $this->assertSame("'+cmd", $malevolentRow[10]);
+        $this->assertSame("'-1+1", $malevolentRow[9]);
+        $this->assertNumericEquals(2, $malevolentRow[4]);
+        $this->assertNumericEquals(100, $malevolentRow[5]);
+        $this->assertNumericEquals(200, $malevolentRow[6]);
+    }
+
     public function test_excel_exporter_neutralizes_all_string_slots_and_keeps_numbers(): void
     {
         $report = [

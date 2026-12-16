@@ -15,7 +15,9 @@ use App\Modules\Reporting\Http\Requests\DashboardRequest;
 use App\Modules\Reporting\Http\Requests\ExportReportRequest;
 use App\Modules\Reporting\Http\Requests\ReceivablesAgingRequest;
 use App\Modules\Reporting\Http\Requests\ReportFilterRequest;
+use App\Modules\Reporting\Http\Requests\WasteReportRequest;
 use App\Modules\Reporting\Http\Resources\ReceivablesAgingInvoiceResource;
+use App\Modules\Reporting\Http\Resources\WasteReportItemResource;
 use App\Modules\Reporting\Queries\BaseCostQuery;
 use App\Modules\Reporting\Queries\CashflowQuery;
 use App\Modules\Reporting\Queries\ExpensesQuery;
@@ -24,6 +26,7 @@ use App\Modules\Reporting\Queries\LeaderboardQuery;
 use App\Modules\Reporting\Queries\NetProfitQuery;
 use App\Modules\Reporting\Queries\ReceivablesAgingQuery;
 use App\Modules\Reporting\Queries\SparklineQuery;
+use App\Modules\Reporting\Queries\WasteReportQuery;
 use App\Modules\Reporting\Support\WasteCost;
 use App\Modules\Sales\Http\Resources\ExpenseResource;
 use App\Modules\Sales\Http\Resources\InvoiceResource;
@@ -220,6 +223,45 @@ final class ReportController extends Controller
         ]);
     }
 
+    public function waste(WasteReportRequest $request, WasteReportQuery $query): JsonResponse
+    {
+        $filters = array_merge($request->wasteFilters(), [
+            'sort' => $request->sortColumn(),
+            'direction' => $request->sortDirection(),
+        ]);
+        $page = max(1, (int) $request->query('page', 1));
+        [$startDate, $endDate] = $request->dateRange();
+
+        $data = $query->get(
+            $request->resolvedBranchId(),
+            $startDate,
+            $endDate,
+            $filters,
+            $request->perPage(),
+            $page
+        );
+
+        $summary = $data['summary'];
+
+        return response()->json([
+            'summary' => [
+                'total_waste_cost' => Decimal::money($summary['total_waste_cost']),
+                'total_records' => (int) $summary['total_records'],
+                'total_quantity_by_unit' => $summary['total_quantity_by_unit'],
+            ],
+            'by_material' => array_map(
+                static fn (array $row): array => [
+                    ...$row,
+                    'total_cost' => Decimal::money($row['total_cost']),
+                ],
+                $data['by_material']
+            ),
+            'items' => WasteReportItemResource::collection($data['items'])
+                ->response($request)
+                ->getData(true),
+        ]);
+    }
+
     public function sparkline(DashboardRequest $request, SparklineQuery $query): JsonResponse
     {
         Gate::authorize('viewOwnerReports');
@@ -302,6 +344,7 @@ final class ReportController extends Controller
 
             return [
                 'id' => $waste->id,
+                'branch_name' => $waste->branch?->name,
                 'material' => $waste->material ? [
                     'id' => $waste->material->id,
                     'name' => $waste->material->name,

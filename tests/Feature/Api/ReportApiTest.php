@@ -426,7 +426,8 @@ class ReportApiTest extends TestCase
         $this->actingAs($this->manager)
             ->getJson("/api/v1/reports/net-profit?{$range}")
             ->assertOk()
-            ->assertJsonPath('net_profit', '10000.00');
+            ->assertJsonPath('net_profit', '10000.00')
+            ->assertJsonPath('wasted_materials.0.branch_name', 'Branch One');
 
         $this->actingAs($this->manager)
             ->getJson("/api/v1/reports/expenses?{$range}")
@@ -581,7 +582,8 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('total_hpp', '80000.00')
             ->assertJsonPath('invoice_cost_total', '60000.00')
             ->assertJsonPath('wasted_cost_total', '20000.00')
-            ->assertJsonPath('wasted_materials.0.material.unit', 'm2');
+            ->assertJsonPath('wasted_materials.0.material.unit', 'm2')
+            ->assertJsonPath('wasted_materials.0.branch_name', 'Branch One');
 
         $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/expenses?branch_id='.$this->branchOne->id.'&start_date='.now()->toDateString().'&end_date='.now()->toDateString())
