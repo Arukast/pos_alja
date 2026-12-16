@@ -427,7 +427,7 @@ final class CreateInvoice
                 $branchId,
             );
 
-            return $invoice->load(['customer', 'branch', 'designer', 'orders', 'payments']);
+            return $invoice->load(['customer', 'branch', 'designer', 'orders.invoice', 'payments']);
         });
 
         SafeBroadcast::orderUpdated($branchId, $designer);

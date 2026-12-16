@@ -46,7 +46,7 @@ final class CancelInvoiceRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'refund_amount.gt' => 'Jumlah pengembalian tidak boleh melebihi total pembayaran.',
+            'refund_amount.gt' => 'Jumlah pengembalian harus lebih besar dari 0.',
         ];
     }
 }

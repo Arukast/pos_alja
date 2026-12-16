@@ -534,6 +534,18 @@ describe('OrdersPage delivery details and edit form', () => {
         expect(html).not.toContain('<span>Biaya kirim</span>');
     });
 
+    it('hides the delivery edit form for a cancelled invoice', () => {
+        const cancelled = renderOrdersPage(invoice({ status: 3 }), 'inv-1');
+
+        expect(cancelled).not.toContain('Metode pengiriman');
+        expect(cancelled).not.toContain('>Simpan Pengiriman<');
+
+        const active = renderOrdersPage(invoice({ status: 0 }), 'inv-1');
+
+        expect(active).toContain('Metode pengiriman');
+        expect(active).toContain('>Simpan Pengiriman<');
+    });
+
     it('builds trimmed delivery payloads and clears courier fields for pickup', () => {
         expect(buildDeliveryPayload({
             deliveryMethod: 'delivery',
@@ -952,16 +964,18 @@ describe('OrdersPage detail interactions', () => {
         expect(api.cancelOutsource).toHaveBeenCalledWith('order-1');
     });
 
-    it('disables Kurir and Nomor resi when the delivery method is pickup', async () => {
+    it('disables Alamat pengiriman, Kurir, and Nomor resi when the delivery method is pickup', async () => {
         await mount(invoice({ delivery_method: 'pickup' }));
 
+        expect(findField(container, 'Alamat pengiriman').disabled).toBe(true);
         expect(findField(container, 'Kurir').disabled).toBe(true);
         expect(findField(container, 'Nomor resi').disabled).toBe(true);
     });
 
-    it('enables Kurir and Nomor resi for delivery and disables them when switching to pickup', async () => {
+    it('enables Alamat pengiriman, Kurir, and Nomor resi for delivery and disables them when switching to pickup', async () => {
         await mount(invoice({ delivery_method: 'delivery' }));
 
+        expect(findField(container, 'Alamat pengiriman').disabled).toBe(false);
         expect(findField(container, 'Kurir').disabled).toBe(false);
         expect(findField(container, 'Nomor resi').disabled).toBe(false);
 
@@ -969,6 +983,7 @@ describe('OrdersPage detail interactions', () => {
             setFieldValue(container, 'Metode pengiriman', 'pickup');
         });
 
+        expect(findField(container, 'Alamat pengiriman').disabled).toBe(true);
         expect(findField(container, 'Kurir').disabled).toBe(true);
         expect(findField(container, 'Nomor resi').disabled).toBe(true);
     });

@@ -579,7 +579,7 @@ final class UpdateInvoiceItems
                 $branchId,
             );
 
-            return $lockedInvoice->load(['customer', 'branch', 'designer', 'orders', 'payments']);
+            return $lockedInvoice->load(['customer', 'branch', 'designer', 'orders.invoice', 'payments']);
         });
 
         SafeBroadcast::orderUpdated($branchId, $designer);

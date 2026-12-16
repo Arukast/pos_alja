@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { api, type ReceiveOutsourcePayload } from '../../api/queries';
 import type { OutsourceQueueItem } from '../../api/types';
+import { useAuth } from '../../auth/useAuth';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -12,6 +13,8 @@ import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Textarea } from '../../components/ui/Textarea';
 import { Toast, type ToastTone } from '../../components/ui/Toast';
+import { useBranches } from '../../hooks/useBranches';
+import { cn } from '../../lib/cn';
 import { formatDateTime } from '../../lib/dates';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { formatMoney } from '../../lib/money';
@@ -26,6 +29,7 @@ export interface OutsourceQueueFilterValues {
     outsourceStatus: OutsourceStatusFilter;
     search: string;
     supplierId: string;
+    branchId?: string;
 }
 
 export interface OutsourceQueueTableParams {
@@ -36,7 +40,8 @@ export interface OutsourceQueueTableParams {
 
 export function buildOutsourceQueueParams(
     filters: OutsourceQueueFilterValues,
-    table: OutsourceQueueTableParams
+    table: OutsourceQueueTableParams,
+    isOwner = false
 ): Record<string, string | number> {
     const params: Record<string, string | number> = {
         page: table.page,
@@ -61,6 +66,12 @@ export function buildOutsourceQueueParams(
 
     if (supplierId !== '') {
         params.supplier_id = supplierId;
+    }
+
+    const branchId = (filters.branchId ?? '').trim();
+
+    if (isOwner && branchId !== '' && branchId !== 'all') {
+        params.branch_id = branchId;
     }
 
     return params;
@@ -272,84 +283,105 @@ function CancelOutsourceDialog({
     );
 }
 
-const columns: Array<ResourceColumn<OutsourceQueueItem>> = [
-    {
-        header: 'Invoice',
-        className: 'font-medium [overflow-wrap:anywhere]',
-        cell: (item) => (
-            <>
-                <span className="font-medium">{item.invoice_number ?? '-'}</span>
-                <div className="text-light-muted mt-1 space-y-1 text-xs lg:hidden dark:text-gray-400">
-                    <p className="min-w-0 break-words">{item.customer?.name ?? '-'}</p>
-                    <p className="min-w-0 break-words">{itemLabel(item)}</p>
-                    <p className="min-w-0 break-words">{item.outsource_vendor_name ?? '-'}</p>
-                    <p className="tabular-nums">
-                        Biaya: {item.outsource_cost ? formatMoney(item.outsource_cost) : '-'}
-                    </p>
-                    <p>Dikirim: {formatDateTime(item.outsource_sent_at ?? '')}</p>
-                    <p>Diterima: {formatDateTime(item.outsource_received_at ?? '')}</p>
-                    <p>
-                        <OutsourceStatusBadge status={item.outsource_status} />
-                    </p>
-                </div>
-            </>
-        ),
-    },
-    {
-        header: 'Pelanggan',
-        className: 'hidden lg:table-cell',
-        cell: (item) => item.customer?.name ?? '-',
-    },
-    {
-        header: 'Item',
-        sortKey: 'file_name',
-        className: 'hidden [overflow-wrap:anywhere] lg:table-cell',
-        cell: (item) => (
-            <>
-                <p>{item.product ?? 'Item'}</p>
-                {item.file_name ? (
-                    <p className="text-light-muted text-xs dark:text-gray-400">{item.file_name}</p>
-                ) : null}
-            </>
-        ),
-    },
-    {
-        header: 'Vendor',
-        className: 'hidden [overflow-wrap:anywhere] lg:table-cell',
-        cell: (item) => item.outsource_vendor_name ?? '-',
-    },
-    {
-        header: 'Biaya',
-        className: 'hidden text-right whitespace-nowrap tabular-nums lg:table-cell',
-        cell: (item) => (item.outsource_cost ? formatMoney(item.outsource_cost) : '-'),
-    },
-    {
-        header: 'Dikirim',
-        sortKey: 'outsource_sent_at',
-        className: 'hidden whitespace-nowrap lg:table-cell',
-        cell: (item) => formatDateTime(item.outsource_sent_at ?? ''),
-    },
-    {
-        header: 'Diterima',
-        className: 'hidden whitespace-nowrap lg:table-cell',
-        cell: (item) => formatDateTime(item.outsource_received_at ?? ''),
-    },
-    {
-        header: 'Status',
-        className: 'hidden lg:table-cell',
-        cell: (item) => <OutsourceStatusBadge status={item.outsource_status} />,
-    },
-];
+function queueColumns(isOwner: boolean): Array<ResourceColumn<OutsourceQueueItem>> {
+    return [
+        {
+            header: 'Invoice',
+            className: 'font-medium [overflow-wrap:anywhere]',
+            cell: (item) => (
+                <>
+                    <span className="font-medium">{item.invoice_number ?? '-'}</span>
+                    <div className="text-light-muted mt-1 space-y-1 text-xs lg:hidden dark:text-gray-400">
+                        <p className="min-w-0 break-words">{item.customer?.name ?? '-'}</p>
+                        {isOwner ? (
+                            <p className="min-w-0 break-words">Cabang: {item.branch?.name ?? '-'}</p>
+                        ) : null}
+                        <p className="min-w-0 break-words">{itemLabel(item)}</p>
+                        <p className="min-w-0 break-words">{item.outsource_vendor_name ?? '-'}</p>
+                        <p className="tabular-nums">
+                            Biaya: {item.outsource_cost ? formatMoney(item.outsource_cost) : '-'}
+                        </p>
+                        <p>Dikirim: {formatDateTime(item.outsource_sent_at ?? '')}</p>
+                        <p>Diterima: {formatDateTime(item.outsource_received_at ?? '')}</p>
+                        <p>
+                            <OutsourceStatusBadge status={item.outsource_status} />
+                        </p>
+                    </div>
+                </>
+            ),
+        },
+        {
+            header: 'Pelanggan',
+            className: 'hidden lg:table-cell',
+            cell: (item) => item.customer?.name ?? '-',
+        },
+        ...(isOwner
+            ? [{
+                header: 'Cabang',
+                className: 'hidden [overflow-wrap:anywhere] lg:table-cell',
+                cell: (item: OutsourceQueueItem) => item.branch?.name ?? '-',
+            }]
+            : []),
+        {
+            header: 'Item',
+            sortKey: 'file_name',
+            className: 'hidden [overflow-wrap:anywhere] lg:table-cell',
+            cell: (item) => (
+                <>
+                    <p>{item.product ?? 'Item'}</p>
+                    {item.file_name ? (
+                        <p className="text-light-muted text-xs dark:text-gray-400">{item.file_name}</p>
+                    ) : null}
+                </>
+            ),
+        },
+        {
+            header: 'Vendor',
+            className: 'hidden [overflow-wrap:anywhere] lg:table-cell',
+            cell: (item) => item.outsource_vendor_name ?? '-',
+        },
+        {
+            header: 'Biaya',
+            className: 'hidden text-right whitespace-nowrap tabular-nums lg:table-cell',
+            cell: (item) => (item.outsource_cost ? formatMoney(item.outsource_cost) : '-'),
+        },
+        {
+            header: 'Dikirim',
+            sortKey: 'outsource_sent_at',
+            className: 'hidden whitespace-nowrap lg:table-cell',
+            cell: (item) => formatDateTime(item.outsource_sent_at ?? ''),
+        },
+        {
+            header: 'Diterima',
+            className: 'hidden whitespace-nowrap lg:table-cell',
+            cell: (item) => formatDateTime(item.outsource_received_at ?? ''),
+        },
+        {
+            header: 'Status',
+            className: 'hidden lg:table-cell',
+            cell: (item) => <OutsourceStatusBadge status={item.outsource_status} />,
+        },
+    ];
+}
 
 export function OutsourceQueuePage() {
+    const { user } = useAuth();
+    const isOwner = user?.role === 'owner';
+    const branchesQuery = useBranches(isOwner);
+    const branches = (branchesQuery.data?.data ?? []).filter(
+        (branch) => branch.is_active !== false
+    );
     const [search, setSearch] = useState('');
     const [outsourceStatus, setOutsourceStatus] = useState<OutsourceStatusFilter>('at_vendor');
     const [supplierId, setSupplierId] = useState('');
+    const [branchId, setBranchId] = useState('all');
     const [receiveTarget, setReceiveTarget] = useState<OutsourceQueueItem | null>(null);
     const [cancelTarget, setCancelTarget] = useState<OutsourceQueueItem | null>(null);
     const [notice, setNotice] = useState<{ message: string; tone: ToastTone } | null>(null);
 
     const trimmedSearch = search.trim();
+    const activeBranchId = isOwner ? branchId : '';
+    const columns = queueColumns(isOwner);
 
     const suppliersQuery = useQuery({
         queryKey: ['suppliers', 'outsource-filter'],
@@ -365,12 +397,20 @@ export function OutsourceQueuePage() {
                 eyebrow="Manajemen"
                 title="Makloon / Vendor Luar"
                 description="Pesanan yang dikirim ke vendor luar dan status penerimaannya."
-                queryKey={['outsource', 'queue', outsourceStatus, trimmedSearch, supplierId]}
+                queryKey={isOwner
+                    ? ['outsource', 'queue', outsourceStatus, trimmedSearch, supplierId, activeBranchId]
+                    : ['outsource', 'queue', outsourceStatus, trimmedSearch, supplierId]}
                 queryFn={({ page, sort, direction }) =>
                     api.outsourceQueue(
                         buildOutsourceQueueParams(
-                            { outsourceStatus, search: trimmedSearch, supplierId },
-                            { page, sort, direction }
+                            {
+                                outsourceStatus,
+                                search: trimmedSearch,
+                                supplierId,
+                                branchId: activeBranchId,
+                            },
+                            { page, sort, direction },
+                            isOwner
                         )
                     )
                 }
@@ -397,7 +437,14 @@ export function OutsourceQueuePage() {
                 }}
                 cardBreakpoint="lg"
                 cardActions={
-                    <div className="grid w-full min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_180px_200px]">
+                    <div
+                        className={cn(
+                            'grid w-full min-w-0 gap-3 sm:grid-cols-2',
+                            isOwner
+                                ? 'lg:grid-cols-[minmax(0,1fr)_160px_180px_180px]'
+                                : 'lg:grid-cols-[minmax(0,1fr)_180px_200px]'
+                        )}
+                    >
                         <Input
                             label="Cari invoice, pelanggan, atau vendor"
                             placeholder="Nomor invoice, nama, atau vendor..."
@@ -435,6 +482,20 @@ export function OutsourceQueuePage() {
                                 </option>
                             ))}
                         </Select>
+                        {isOwner ? (
+                            <Select
+                                label="Cabang"
+                                value={branchId}
+                                onChange={(event) => setBranchId(event.target.value)}
+                            >
+                                <option value="all">Semua Cabang</option>
+                                {branches.map((branch) => (
+                                    <option key={branch.id} value={branch.id}>
+                                        {branch.name}
+                                    </option>
+                                ))}
+                            </Select>
+                        ) : null}
                     </div>
                 }
                 emptyMessage={outsourceQueueEmptyMessage(outsourceStatus)}

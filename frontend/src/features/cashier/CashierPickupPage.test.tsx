@@ -502,6 +502,26 @@ describe('CashierPickupPage filter and partial pickup', () => {
         expect(button('Tandai diambil').disabled).toBeFalsy();
     });
 
+    it('shows the shared delivery edit form in the pickup confirmation modal', () => {
+        const target = invoice({
+            pickup_status: 0,
+            delivery_method: 'delivery',
+            delivery_fee: '15000.00',
+            delivery_address: 'Jl. Mawar 1',
+            delivery_courier: 'JNE',
+            delivery_tracking_number: 'JNE-123',
+            orders: [order({ status: 2 })],
+        });
+        const html = renderPending(target, { [CONFIRM_TARGET]: target, [PICKUP_AT]: '' });
+
+        expect(html).toContain('Pengiriman');
+        expect(html).toMatch(/<option value="delivery" selected="">/);
+        expect(html).toContain('Jl. Mawar 1');
+        expect(html).toContain('value="JNE"');
+        expect(html).toContain('JNE-123');
+        expect(html).toContain('Simpan Pengiriman');
+    });
+
     it('shows per-item checklist states for picked, completed, and uncompleted orders', () => {
         const target = invoice({
             pickup_status: 2,

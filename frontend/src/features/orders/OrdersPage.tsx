@@ -203,6 +203,7 @@ export function DeliveryEditForm({ invoice }: { invoice: Invoice }) {
                     maxLength={500}
                     value={address}
                     error={errors.delivery_address}
+                    disabled={method === 'pickup'}
                     onChange={(event) => {
                         setAddress(event.target.value);
                         clearError('delivery_address');
@@ -675,7 +676,9 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                             </div>
                         ) : null}
 
-                        <DeliveryEditForm key={detail.id} invoice={detail} />
+                        {detail.status !== 3 ? (
+                            <DeliveryEditForm key={detail.id} invoice={detail} />
+                        ) : null}
 
                         {/* The shared Table sets min-w-full; the important flag lets the scroll region keep columns readable. */}
                         <Table ariaLabel="Item pesanan" className="min-w-[40rem]!">

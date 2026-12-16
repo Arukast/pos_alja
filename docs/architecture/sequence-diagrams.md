@@ -2235,7 +2235,7 @@ sequenceDiagram
     alt Effective pickup with non-empty courier/tracking
         API-->>SPA: 422 Kurir dan nomor resi tidak dapat diisi untuk metode pengambilan.
     else Valid
-        API->>DB: Update logistics only; delivery_fee/totals unchanged; INVOICE_DELIVERY audit; COMMIT
+        API->>DB: Update logistics only (effective pickup clears stored address/courier/tracking); delivery_fee/totals unchanged; INVOICE_DELIVERY audit; COMMIT
         API->>R: OrderUpdated
         API-->>SPA: {invoice}
     end

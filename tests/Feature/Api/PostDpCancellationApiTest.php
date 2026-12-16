@@ -36,6 +36,8 @@ class PostDpCancellationApiTest extends TestCase
 
     private const REFUND_LIMIT_MESSAGE = 'Jumlah pengembalian tidak boleh melebihi total pembayaran.';
 
+    private const REFUND_POSITIVE_MESSAGE = 'Jumlah pengembalian harus lebih besar dari 0.';
+
     private const PICKUP_BLOCKED_MESSAGE =
         'Invoice yang sudah diambil sebagian atau seluruhnya tidak dapat dibatalkan.';
 
@@ -269,7 +271,11 @@ class PostDpCancellationApiTest extends TestCase
         $this->payment($invoice, 100000.0);
         $this->order($invoice, 'shop-limit.pdf');
 
-        foreach ([100000.01, 0, -5] as $amount) {
+        foreach ([
+            [100000.01, self::REFUND_LIMIT_MESSAGE],
+            [0, self::REFUND_POSITIVE_MESSAGE],
+            [-5, self::REFUND_POSITIVE_MESSAGE],
+        ] as [$amount, $message]) {
             $this->actingAs($this->owner)
                 ->postJson("/api/v1/invoices/{$invoice->id}/cancel", [
                     'reason' => 'Kesalahan percetakan',
@@ -278,7 +284,7 @@ class PostDpCancellationApiTest extends TestCase
                     'refund_amount' => $amount,
                 ])
                 ->assertStatus(422)
-                ->assertJsonPath('errors.refund_amount.0', self::REFUND_LIMIT_MESSAGE);
+                ->assertJsonPath('errors.refund_amount.0', $message);
         }
 
         $this->assertSame(2, (int) $invoice->fresh()->status);

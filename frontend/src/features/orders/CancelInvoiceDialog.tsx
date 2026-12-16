@@ -112,8 +112,7 @@ export function CancelInvoiceDialog({
             void queryClient.invalidateQueries({ queryKey: ['cashier', 'pickup'] });
             void queryClient.invalidateQueries({ queryKey: ['cashier', 'invoices'] });
             void queryClient.invalidateQueries({ queryKey: ['cashier', 'dashboard'] });
-            void queryClient.invalidateQueries({ queryKey: ['cashier', 'shifts'] });
-            void queryClient.invalidateQueries({ queryKey: ['shifts'] });
+            void queryClient.invalidateQueries({ queryKey: ['cashier-shifts'] });
             void queryClient.invalidateQueries({ queryKey: ['reports'] });
             onClose();
         },

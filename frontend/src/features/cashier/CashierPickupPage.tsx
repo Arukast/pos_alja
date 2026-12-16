@@ -18,6 +18,7 @@ import { formatDate, formatDateTime } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { formatMoney } from '../../lib/money';
 import { waOrderReadyMessage } from '../../lib/whatsapp';
+import { DeliveryEditForm } from '../orders/OrdersPage';
 
 function toDateTimeLocal(date: Date): string {
     const pad = (value: number) => String(value).padStart(2, '0');
@@ -386,7 +387,7 @@ export function CashierPickupPage({
             <Modal
                 open={confirmTarget !== null}
                 onClose={closeConfirm}
-                size="sm"
+                size="md"
                 title="Konfirmasi Pengambilan"
                 description={confirmTarget?.invoice_number}
                 footer={
@@ -444,6 +445,9 @@ export function CashierPickupPage({
                                 </dd>
                             </div>
                         </dl>
+                        {confirmTarget.status !== 3 ? (
+                            <DeliveryEditForm key={confirmTarget.id} invoice={confirmTarget} />
+                        ) : null}
                         {confirmOrders.length > 0 ? (
                             <div className="space-y-2">
                                 <p className="text-light-muted text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">

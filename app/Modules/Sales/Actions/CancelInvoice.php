@@ -208,7 +208,7 @@ final class CancelInvoice
                 $locked->branch_id,
             );
 
-            return $locked->load(['customer', 'branch', 'designer', 'orders', 'payments', 'refunds']);
+            return $locked->load(['customer', 'branch', 'designer', 'orders.invoice', 'payments', 'refunds']);
         });
 
         SafeBroadcast::orderUpdated($invoice->branch_id, $actor);

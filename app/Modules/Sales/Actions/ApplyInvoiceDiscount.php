@@ -96,7 +96,7 @@ final class ApplyInvoiceDiscount
                 $locked->branch_id,
             );
 
-            return $locked->load(['customer', 'branch', 'designer', 'orders', 'payments']);
+            return $locked->load(['customer', 'branch', 'designer', 'orders.invoice', 'payments']);
         });
 
         SafeBroadcast::orderUpdated($invoice->branch_id, $actor);

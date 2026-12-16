@@ -242,7 +242,7 @@ final class DashboardQuery
                 ->with(['customer', 'branch'])
                 ->where('branch_id', $branchId)
                 ->where('status', 2)
-                ->where('pickup_status', 0)
+                ->whereIn('pickup_status', [0, 2])
                 ->orderBy('payment_date')
                 ->limit(8)
                 ->get();
