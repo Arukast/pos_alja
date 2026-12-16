@@ -81,6 +81,8 @@ export interface Customer {
     institution: string;
     institutions: string[];
     type: string | null;
+    deleted_at?: string | null;
+    is_archived?: boolean;
 }
 
 export interface Category {
@@ -921,10 +923,12 @@ export interface Sparkline {
 export interface Leader {
     id: string;
     name: string;
+    branch_name?: string | null;
     order_count: number;
     revenue: string;
     average_order_value: string;
     waste_count: number;
+    waste_cost?: string;
 }
 
 export type DashboardPeriod = 'daily' | 'weekly' | 'monthly';
@@ -1065,9 +1069,12 @@ export interface BaseCostReport {
     total_hpp: string;
     invoice_cost_total: string;
     wasted_cost_total: string;
+    outsource_cost_total: string;
+    inhouse_cost_total: string;
     invoices: Invoice[];
     wasted_materials: Array<{
         id: string;
+        branch_name?: string | null;
         material: { id: string; name: string; unit: string; cost: string } | null;
         quantity: string;
         wasted_cost: string;
@@ -1082,6 +1089,10 @@ export interface NetProfitReport {
     cash_collected: string;
     refunds_total?: string;
     total_hpp: string;
+    invoice_cost_total: string;
+    wasted_cost_total: string;
+    outsource_cost_total: string;
+    inhouse_cost_total: string;
     expenses_total: string;
     margin_rate: number;
     invoices: Invoice[];
@@ -1098,4 +1109,136 @@ export interface ExpenseReport {
 
 export interface LeaderboardReport {
     leaders: Leader[];
+}
+
+export interface CashflowByMethod {
+    in: string;
+    out: string;
+    net: string;
+    refunds: string;
+    expenses: string;
+    purchases: string;
+}
+
+export interface CashflowEntry {
+    date: string;
+    branch_name: string;
+    direction: 'in' | 'out';
+    category: string;
+    reference: string;
+    description: string;
+    payment_method: string;
+    amount: string;
+}
+
+export interface CashflowReport {
+    total_in: string;
+    total_out: string;
+    net_cashflow: string;
+    payments_total: string;
+    refunds_total: string;
+    expenses_total: string;
+    direct_purchases_total: string;
+    supplier_payments_total: string;
+    by_method: Record<string, CashflowByMethod>;
+    entries: CashflowEntry[];
+    truncated: boolean;
+}
+
+export type ReceivablesAgingBucketKey = '0_7' | '8_30' | '31_60' | 'over_60';
+
+export interface ReceivablesAgingSummary {
+    total_receivable: string;
+    invoice_count: number;
+    overdue_count: number;
+    overdue_total: string;
+    buckets: Record<ReceivablesAgingBucketKey, { count: number; total: string }>;
+}
+
+export interface ReceivablesAgingCustomer {
+    customer_id: string | null;
+    customer_name: string;
+    customer_phone: string | null;
+    customer_type: string | null;
+    invoice_count: number;
+    overdue_count: number;
+    total_receivable: string;
+    oldest_invoice_date: string;
+}
+
+export interface ReceivablesAgingInvoice {
+    id: string;
+    invoice_number: string;
+    branch_id: string;
+    branch_name: string;
+    customer_id: string;
+    customer_name: string;
+    customer_phone: string | null;
+    created_date: string;
+    deadline: string | null;
+    age_days: number;
+    bucket: ReceivablesAgingBucketKey;
+    is_overdue: boolean;
+    status: number;
+    grand_total: string;
+    dp_amount: string;
+    accounts_receivable: string;
+    follow_up: boolean;
+    branch_payment_info: string | null;
+}
+
+export interface ReceivablesAgingReport {
+    as_of: string;
+    summary: ReceivablesAgingSummary;
+    by_customer: ReceivablesAgingCustomer[];
+    invoices: Paginated<ReceivablesAgingInvoice>;
+}
+
+export interface WasteReportSummary {
+    total_waste_cost: string;
+    total_records: number;
+    total_quantity_by_unit: Array<{ unit: string; quantity: number }>;
+}
+
+export interface WasteReportMaterial {
+    material_id: string;
+    material_name: string;
+    unit: string;
+    total_quantity: number;
+    total_cost: string;
+}
+
+export interface WasteReportItem {
+    id: string;
+    logged_at: string;
+    branch_name: string | null;
+    material: { id: string; name: string; unit: string } | null;
+    order_id: string | null;
+    invoice_number: string | null;
+    quantity: string;
+    unit_cost: string;
+    wasted_cost: string;
+    operator_name: string | null;
+    designer_name: string | null;
+    dimensions: string | null;
+    notes: string | null;
+}
+
+export interface WasteReport {
+    summary: WasteReportSummary;
+    by_material: WasteReportMaterial[];
+    items: Paginated<WasteReportItem>;
+}
+
+export interface CustomerSummaryResponse {
+    customer: Customer;
+    summary: {
+        invoice_count: number;
+        cancelled_count: number;
+        total_spent: string;
+        total_paid: string;
+        outstanding_receivable: string;
+        last_order_date: string | null;
+    };
+    recent_invoices: Paginated<Invoice>;
 }

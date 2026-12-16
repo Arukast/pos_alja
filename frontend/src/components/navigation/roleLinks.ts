@@ -46,10 +46,11 @@ export const roleLinks: Record<string, NavGroup[]> = {
         {
             label: 'Analitik',
             links: [
-                { to: '/owner/revenue', label: 'Rincian Pendapatan Bruto', icon: TrendingUp },
+                { to: '/owner/revenue', label: 'Rincian Kas Diterima', icon: TrendingUp },
                 { to: '/owner/base-cost', label: 'Rincian Biaya Dasar', icon: Wallet },
                 { to: '/owner/net-profit', label: 'Rincian Laba Bersih', icon: PiggyBank },
                 { to: '/owner/expenses', label: 'Rincian Pengeluaran', icon: Receipt },
+                { to: '/owner/leaderboard', label: 'Papan Peringkat Desainer', icon: TrendingUp },
                 { to: '/owner/audit', label: 'Jejak Audit', icon: ClipboardList },
             ],
         },
@@ -93,7 +94,7 @@ export const roleLinks: Record<string, NavGroup[]> = {
         {
             label: 'Analitik',
             links: [
-                { to: '/manager/revenue', label: 'Rincian Pendapatan Bruto', icon: TrendingUp },
+                { to: '/manager/revenue', label: 'Rincian Kas Diterima', icon: TrendingUp },
                 { to: '/manager/base-cost', label: 'Rincian Biaya Dasar', icon: Wallet },
                 { to: '/manager/net-profit', label: 'Rincian Laba Bersih', icon: PiggyBank },
                 { to: '/manager/expenses', label: 'Rincian Pengeluaran', icon: Receipt },

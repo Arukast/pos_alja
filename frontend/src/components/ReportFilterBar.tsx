@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import type { ReportExportFormat } from '../api/queries';
 import type { Branch } from '../api/types';
 import { periodRange, type Period } from '../lib/dates';
@@ -26,7 +28,9 @@ export function ReportFilterBar({
     branches,
     loading = false,
     showBranch = true,
+    showPeriod = true,
     exporting = null,
+    extraFilters,
     onChange,
     onApply,
     onExport,
@@ -35,7 +39,9 @@ export function ReportFilterBar({
     branches: Branch[];
     loading?: boolean;
     showBranch?: boolean;
+    showPeriod?: boolean;
     exporting?: ReportExportFormat | null;
+    extraFilters?: ReactNode;
     onChange: (draft: ReportDraft) => void;
     onApply: (nextDraft?: ReportDraft) => void;
     onExport?: (format: ReportExportFormat) => void;
@@ -61,41 +67,47 @@ export function ReportFilterBar({
 
     return (
         <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Preset periode">
-                {presetOptions.map((option) => (
-                    <Button
-                        key={option.value}
-                        size="sm"
-                        variant={draft.period === option.value ? 'primary' : 'secondary'}
-                        aria-pressed={draft.period === option.value}
-                        onClick={() => selectPreset(option.value)}
-                    >
-                        {option.label}
-                    </Button>
-                ))}
-            </div>
+            {showPeriod ? (
+                <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Preset periode">
+                    {presetOptions.map((option) => (
+                        <Button
+                            key={option.value}
+                            size="sm"
+                            variant={draft.period === option.value ? 'primary' : 'secondary'}
+                            aria-pressed={draft.period === option.value}
+                            onClick={() => selectPreset(option.value)}
+                        >
+                            {option.label}
+                        </Button>
+                    ))}
+                </div>
+            ) : null}
 
             <div className="flex flex-wrap items-end gap-3">
-                <div className="w-40">
-                    <Input
-                        label="Tanggal mulai"
-                        type="date"
-                        value={draft.start}
-                        onChange={(event) =>
-                            onChange({ ...draft, period: 'custom', start: event.target.value })
-                        }
-                    />
-                </div>
-                <div className="w-40">
-                    <Input
-                        label="Tanggal akhir"
-                        type="date"
-                        value={draft.end}
-                        onChange={(event) =>
-                            onChange({ ...draft, period: 'custom', end: event.target.value })
-                        }
-                    />
-                </div>
+                {showPeriod ? (
+                    <>
+                        <div className="w-40">
+                            <Input
+                                label="Tanggal mulai"
+                                type="date"
+                                value={draft.start}
+                                onChange={(event) =>
+                                    onChange({ ...draft, period: 'custom', start: event.target.value })
+                                }
+                            />
+                        </div>
+                        <div className="w-40">
+                            <Input
+                                label="Tanggal akhir"
+                                type="date"
+                                value={draft.end}
+                                onChange={(event) =>
+                                    onChange({ ...draft, period: 'custom', end: event.target.value })
+                                }
+                            />
+                        </div>
+                    </>
+                ) : null}
                 {showBranch ? (
                     <div className="w-52">
                         <Select
@@ -110,6 +122,11 @@ export function ReportFilterBar({
                                 </option>
                             ))}
                         </Select>
+                    </div>
+                ) : null}
+                {extraFilters ? (
+                    <div className="flex flex-wrap items-end gap-3 text-light-text dark:text-gray-100">
+                        {extraFilters}
                     </div>
                 ) : null}
                 <Button loading={loading} onClick={() => onApply()}>
