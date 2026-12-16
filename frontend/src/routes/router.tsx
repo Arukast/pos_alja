@@ -52,6 +52,7 @@ import { ProductionMaterialsPage } from '../features/production/ProductionMateri
 import { ProductionQueuePage } from '../features/production/ProductionQueuePage';
 import { ProductionWastePage } from '../features/production/ProductionWastePage';
 import { PurchasesPage } from '../features/purchases/PurchasesPage';
+import { CashflowPage } from '../features/reports/CashflowPage';
 import { LeaderboardPage } from '../features/reports/LeaderboardPage';
 import { ReceiptPage } from '../features/print/ReceiptPage';
 import { TicketPage } from '../features/print/TicketPage';
@@ -92,6 +93,7 @@ export const router = createBrowserRouter([
                             { path: 'base-cost', element: <BaseCostPage /> },
                             { path: 'net-profit', element: <NetProfitPage /> },
                             { path: 'expenses', element: <ExpensesPage /> },
+                            { path: 'cashflow', element: <CashflowPage /> },
                             { path: 'leaderboard', element: <LeaderboardPage /> },
                             { path: 'audit', element: <AuditPage /> },
                             { path: 'orders', element: <OrdersPage /> },
@@ -129,6 +131,7 @@ export const router = createBrowserRouter([
                             { path: 'base-cost', element: <BaseCostPage /> },
                             { path: 'net-profit', element: <NetProfitPage /> },
                             { path: 'expenses', element: <ExpensesPage /> },
+                            { path: 'cashflow', element: <CashflowPage /> },
                             { path: 'audit', element: <AuditPage /> },
                             { path: 'orders', element: <OrdersPage /> },
                             { path: 'outsource', element: <OutsourceQueuePage /> },

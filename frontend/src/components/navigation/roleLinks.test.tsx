@@ -136,4 +136,24 @@ describe('roleLinks', () => {
         );
         expect(managerAnalitik?.links.some((link) => link.to === '/manager/leaderboard')).toBe(false);
     });
+
+    it('advertises Laporan Arus Kas under Analitik for owners and managers', () => {
+        for (const role of ['owner', 'manager']) {
+            const html = linksFor(role);
+            const analitik = roleLinks[role]?.find((group) => group.label === 'Analitik');
+            const otherRole = role === 'owner' ? 'manager' : 'owner';
+
+            expect(html).toContain(`href="/${role}/cashflow"`);
+            expect(html).toContain('Laporan Arus Kas');
+            expect(analitik?.links).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({
+                        to: `/${role}/cashflow`,
+                        label: 'Laporan Arus Kas',
+                    }),
+                ])
+            );
+            expect(analitik?.links.some((link) => link.to === `/${otherRole}/cashflow`)).toBe(false);
+        }
+    });
 });
