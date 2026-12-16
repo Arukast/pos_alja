@@ -140,9 +140,13 @@ Rules that hold across them:
   buttons.
 - Table: `table-header` background, label headers, 1px `outline-variant` dividers, no zebra, `body-md`
   cells, numeric columns right-aligned + tabular (exceptions unchanged: production queue `Jml` and the
-  manager materials movements panel stay left-aligned). CRUD action columns stick right at every width;
-  the production queue action column and purchases total column stick only below `lg:`. No density modes
-  in Unit 1.
+  manager materials movements panel stay left-aligned). The shared `CrudPage` action column does not
+  stick at any width (`CrudPage.test.tsx` asserts non-sticky after Task 13 removed `sticky right-0`
+  because it covered preceding values), and `ResourceTable` actions likewise do not stick (they render
+  inline in the first cell below the card breakpoint). Parked sticky observations, unchanged in Unit 1:
+  `CategoriesPage` keeps a hand-rolled `sticky right-0` Aksi column at every width and `PurchasesPage`
+  keeps its Total column sticky only below `lg:` (`max-lg:sticky`); both still need the same clipping
+  check that removed the CrudPage sticky column. No density modes in Unit 1.
 - PageBanner: role-tinted panel (`owner` → `primary-container`; manager/cashier/production →
   `info-container`; designer → `secondary-container`; neutral → `surface-container`), four 8px CMYK
   registration squares in `brand-reference-*`, `label-sm` uppercase eyebrow, `headline-lg` title,

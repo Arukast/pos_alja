@@ -34,7 +34,7 @@ export function ProductionDashboardPage() {
                 </div>
             ) : null}
 
-            {query.isError ? (
+            {query.isError || (query.isPaused && query.data === undefined) ? (
                 <EmptyState
                     title="Dasbor gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."

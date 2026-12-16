@@ -137,6 +137,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                 {order.status === 0 ? (
                     <Button
                         size="sm"
+                        className="coarse:min-h-12"
                         aria-label={`Mulai ${itemLabel}`}
                         loading={start.isPending && start.variables === order.id}
                         onClick={() => start.mutate(order.id)}
@@ -147,6 +148,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                 {order.status === 1 ? (
                     <Button
                         size="sm"
+                        className="coarse:min-h-12"
                         aria-label={`Selesaikan ${itemLabel}`}
                         loading={complete.isPending && complete.variables === order.id}
                         onClick={() => complete.mutate(order.id)}
@@ -368,7 +370,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                 }
             />
 
-            {summary.isError ? (
+            {summary.isError || (summary.isPaused && summary.data === undefined) ? (
                 <EmptyState
                     title="Antrean cetak gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."

@@ -86,7 +86,7 @@ describe('ResourceTable responsive layout', () => {
         expect(cardStart).toBeGreaterThan(summaryIndex);
     });
 
-    it('uses semantic banner, sticky action, and expanded-row tokens without legacy shadows', () => {
+    it('uses semantic banner and expanded-row tokens without legacy shadows', () => {
         const { html } = renderTable(undefined, {
             actions: () => <button type="button">Aksi baris</button>,
             expandedRow: () => <p>Rincian baris</p>,

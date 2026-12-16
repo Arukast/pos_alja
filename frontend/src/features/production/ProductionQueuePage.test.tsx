@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
@@ -60,25 +60,50 @@ const summary = {
 function renderQueue({
     tab = 'ready',
     items = tab === 'ready' ? [actionable] : [waiting],
+    withSummary = true,
+    offline = false,
 }: {
     tab?: ProductionQueueTab;
     items?: ProductionQueueItem[];
+    withSummary?: boolean;
+    offline?: boolean;
 } = {}): string {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(['production', 'summary'], summary);
+    if (withSummary) {
+        queryClient.setQueryData(['production', 'summary'], summary);
+    }
     queryClient.setQueryData(['production', 'queue', tab, '', '', '', '', 1], {
         data: items,
         links: { first: null, last: null, prev: null, next: null },
         meta: { current_page: 1, last_page: 1, per_page: 20, total: items.length },
     });
 
-    return renderToStaticMarkup(
-        <QueryClientProvider client={queryClient}>
-            <AuthProvider>
-                <ProductionQueuePage initialTab={tab} />
-            </AuthProvider>
-        </QueryClientProvider>
-    );
+    if (offline) {
+        onlineManager.setOnline(false);
+    }
+    try {
+        return renderToStaticMarkup(
+            <QueryClientProvider client={queryClient}>
+                <AuthProvider>
+                    <ProductionQueuePage initialTab={tab} />
+                </AuthProvider>
+            </QueryClientProvider>
+        );
+    } finally {
+        if (offline) {
+            onlineManager.setOnline(true);
+        }
+    }
+}
+
+function buttonTagFor(html: string, ariaLabelPrefix: string): string {
+    const labelIndex = html.indexOf(`aria-label="${ariaLabelPrefix}`);
+    expect(labelIndex).toBeGreaterThan(-1);
+    const tagStart = html.lastIndexOf('<button', labelIndex);
+    const tagEnd = html.indexOf('>', labelIndex);
+    expect(tagStart).toBeGreaterThan(-1);
+    expect(tagEnd).toBeGreaterThan(labelIndex);
+    return html.slice(tagStart, tagEnd);
 }
 
 describe('ProductionQueuePage tabs', () => {
@@ -156,6 +181,33 @@ describe('ProductionQueuePage tabs', () => {
 
         expect(html).toContain(formatDate('2026-11-28'));
         expect(html).not.toContain(formatDate('2026-12-02'));
+    });
+
+    it('gives the primary print-floor status triggers 48px coarse-pointer height', () => {
+        const startHtml = renderQueue();
+        expect(buttonTagFor(startHtml, 'Mulai ')).toContain('coarse:min-h-12');
+        expect(buttonTagFor(startHtml, 'Bahan Terbuang ')).not.toContain('coarse:min-h-12');
+
+        const completeHtml = renderQueue({
+            items: [{ ...actionable, id: 'order-4', status: 1 }],
+        });
+        expect(buttonTagFor(completeHtml, 'Selesaikan ')).toContain('coarse:min-h-12');
+        expect(buttonTagFor(completeHtml, 'Gagal ')).not.toContain('coarse:min-h-12');
+        expect(buttonTagFor(completeHtml, 'Bahan Terbuang ')).not.toContain('coarse:min-h-12');
+    });
+
+    it('renders the summary error state for a paused summary query without cached data', () => {
+        const html = renderQueue({ withSummary: false, offline: true });
+
+        expect(html).toContain('Antrean cetak gagal dimuat');
+        expect(html).toContain('Coba lagi');
+    });
+
+    it('keeps summary stats for a paused summary query with cached data', () => {
+        const html = renderQueue({ offline: true });
+
+        expect(html).not.toContain('Antrean cetak gagal dimuat');
+        expect(html).toContain('Selesai Hari Ini');
     });
 
     it('falls back to the invoice deadline when the item has no effective deadline', () => {
