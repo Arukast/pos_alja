@@ -15,6 +15,7 @@ use App\Modules\Reporting\Http\Requests\DashboardRequest;
 use App\Modules\Reporting\Http\Requests\ExportReportRequest;
 use App\Modules\Reporting\Http\Requests\ReportFilterRequest;
 use App\Modules\Reporting\Queries\BaseCostQuery;
+use App\Modules\Reporting\Queries\CashflowQuery;
 use App\Modules\Reporting\Queries\ExpensesQuery;
 use App\Modules\Reporting\Queries\GrossRevenueQuery;
 use App\Modules\Reporting\Queries\LeaderboardQuery;
@@ -117,6 +118,46 @@ final class ReportController extends Controller
                 ->map(fn (float $total): string => Decimal::money($total))
                 ->all(),
             'expenses' => ExpenseResource::collection($data['expenses']),
+        ]);
+    }
+
+    public function cashflow(ReportFilterRequest $request, CashflowQuery $query): JsonResponse
+    {
+        [$startDate, $endDate] = $request->dateRange();
+        $data = $query->get($request->resolvedBranchId(), $startDate, $endDate);
+
+        return response()->json([
+            'total_in' => Decimal::money($data['total_in']),
+            'total_out' => Decimal::money($data['total_out']),
+            'net_cashflow' => Decimal::money($data['net_cashflow']),
+            'payments_total' => Decimal::money($data['payments_total']),
+            'refunds_total' => Decimal::money($data['refunds_total']),
+            'expenses_total' => Decimal::money($data['expenses_total']),
+            'direct_purchases_total' => Decimal::money($data['direct_purchases_total']),
+            'supplier_payments_total' => Decimal::money($data['supplier_payments_total']),
+            'by_method' => collect($data['by_method'])
+                ->map(fn (array $method): array => [
+                    'in' => Decimal::money($method['in']),
+                    'out' => Decimal::money($method['out']),
+                    'net' => Decimal::money($method['net']),
+                    'refunds' => Decimal::money($method['refunds']),
+                    'expenses' => Decimal::money($method['expenses']),
+                    'purchases' => Decimal::money($method['purchases']),
+                ])
+                ->all(),
+            'entries' => collect($data['entries'])
+                ->map(fn (array $entry): array => [
+                    'date' => $entry['date'],
+                    'branch_name' => $entry['branch_name'],
+                    'direction' => $entry['direction'],
+                    'category' => $entry['category'],
+                    'reference' => $entry['reference'],
+                    'description' => $entry['description'],
+                    'payment_method' => $entry['payment_method'],
+                    'amount' => Decimal::money($entry['amount']),
+                ])
+                ->all(),
+            'truncated' => $data['truncated'],
         ]);
     }
 

@@ -24,7 +24,7 @@ final class ExportReportRequest extends ReportFilterRequest
             'type' => [
                 'required',
                 'string',
-                Rule::in(['gross-revenue', 'base-cost', 'net-profit', 'expenses']),
+                Rule::in(['gross-revenue', 'base-cost', 'net-profit', 'expenses', 'cashflow']),
             ],
             'format' => ['required', 'string', Rule::in(['xlsx', 'pdf'])],
         ]);

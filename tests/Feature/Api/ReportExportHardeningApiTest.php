@@ -253,6 +253,59 @@ class ReportExportHardeningApiTest extends TestCase
         $this->assertNumericEquals(4000, $missingRow[6]);
     }
 
+    public function test_cashflow_xlsx_export_uses_numeric_cells_and_neutralizes_entry_descriptions(): void
+    {
+        $rows = $this->exportXlsx('cashflow');
+
+        $this->assertSame(['Laporan', 'Laporan Arus Kas'], $rows[0]);
+
+        $summary = $this->summaryValues($rows);
+        $this->assertNumericEquals(40000, $summary['Total Kas Masuk'] ?? null);
+        $this->assertNumericEquals(10000, $summary['Total Kas Keluar'] ?? null);
+        $this->assertNumericEquals(30000, $summary['Arus Kas Bersih'] ?? null);
+        $this->assertNumericEquals(0, $summary['Pengembalian Dana'] ?? null);
+        $this->assertNumericEquals(10000, $summary['Pengeluaran'] ?? null);
+        $this->assertNumericEquals(0, $summary['Pembelian Langsung'] ?? null);
+        $this->assertNumericEquals(0, $summary['Pembayaran Pemasok'] ?? null);
+
+        $methodSection = $this->sectionRows($rows, 'Arus Kas per Metode');
+        $this->assertSame(
+            ['Metode', 'Masuk', 'Keluar', 'Bersih', 'Pengembalian Dana', 'Pengeluaran', 'Pembelian & Pemasok'],
+            $methodSection['headers']
+        );
+        $cashRow = $this->findRow($methodSection['rows'], [0 => 'Cash']);
+        $this->assertNumericEquals(40000, $cashRow[1]);
+        $this->assertNumericEquals(5000, $cashRow[2]);
+        $this->assertNumericEquals(35000, $cashRow[3]);
+        $this->assertNumericEquals(0, $cashRow[4]);
+        $this->assertNumericEquals(5000, $cashRow[5]);
+        $this->assertNumericEquals(0, $cashRow[6]);
+
+        $section = $this->sectionRows($rows, 'Catatan Arus Kas');
+        $this->assertSame(
+            ['Tanggal', 'Cabang', 'Arah', 'Kategori', 'Referensi', 'Deskripsi', 'Metode', 'Jumlah'],
+            $section['headers']
+        );
+        $this->assertCount(5, $section['rows']);
+
+        $paymentRow = $this->findRow($section['rows'], [3 => 'payment']);
+        $this->assertSame("'=SUM(A1)", $paymentRow[5]);
+        $this->assertSame('INV-HARD-0001', $paymentRow[4]);
+        $this->assertSame('in', $paymentRow[2]);
+        $this->assertNumericEquals(40000, $paymentRow[7]);
+
+        $plusRow = $this->findRow($section['rows'], [5 => "'+cmd"]);
+        $this->assertSame('Supplies', $plusRow[4]);
+        $this->assertSame('out', $plusRow[2]);
+        $this->assertNumericEquals(1000, $plusRow[7]);
+        $this->assertSame("'-1+1", $this->findRow($section['rows'], [5 => "'-1+1"])[5]);
+        $this->assertSame("'@foo", $this->findRow($section['rows'], [5 => "'@foo"])[5]);
+
+        $missingDescription = $this->findRow($section['rows'], [4 => 'Utilities']);
+        $this->assertSame('Utilities', $missingDescription[5]);
+        $this->assertNumericEquals(4000, $missingDescription[7]);
+    }
+
     public function test_excel_exporter_neutralizes_all_string_slots_and_keeps_numbers(): void
     {
         $report = [

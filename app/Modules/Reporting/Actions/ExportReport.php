@@ -12,6 +12,7 @@ use App\Models\Payment;
 use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Modules\Reporting\Queries\BaseCostQuery;
+use App\Modules\Reporting\Queries\CashflowQuery;
 use App\Modules\Reporting\Queries\ExpensesQuery;
 use App\Modules\Reporting\Queries\GrossRevenueQuery;
 use App\Modules\Reporting\Queries\NetProfitQuery;
@@ -32,6 +33,7 @@ final class ExportReport
         private readonly BaseCostQuery $baseCost,
         private readonly NetProfitQuery $netProfit,
         private readonly ExpensesQuery $expenses,
+        private readonly CashflowQuery $cashflow,
         private readonly ExcelReportExporter $excelExporter,
         private readonly PdfReportExporter $pdfExporter,
         private readonly AuditLogger $audit,
@@ -153,6 +155,11 @@ final class ExportReport
                 'title' => 'Laporan Laba Bersih',
                 ...$meta,
                 ...$this->netProfitData($branchId, $startDate, $endDate),
+            ],
+            'cashflow' => [
+                'title' => 'Laporan Arus Kas',
+                ...$meta,
+                ...$this->cashflowData($branchId, $startDate, $endDate, $filters),
             ],
             default => [
                 'title' => 'Laporan Pengeluaran',
@@ -323,6 +330,69 @@ final class ExportReport
                     'title' => 'Bahan Terbuang',
                     'headers' => ['Tanggal', 'Bahan', 'Jumlah', 'Operator', 'Biaya'],
                     'rows' => $wasteRows,
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * @param  array{category?: string, payment_method?: string}  $filters
+     * @return array{
+     *     summary: list<array{0: string, 1: string|int|float}>,
+     *     sections: list<array{title: string, headers: list<string>, rows: list<list<string|int|float>>}>
+     * }
+     */
+    private function cashflowData(string $branchId, string $startDate, string $endDate, array $filters = []): array
+    {
+        $data = $this->cashflow->get($branchId, $startDate, $endDate, 50000);
+
+        $methodRows = collect($data['by_method'])
+            ->map(fn (array $method, string $name): array => [
+                $name,
+                $this->money($method['in']),
+                $this->money($method['out']),
+                $this->money($method['net']),
+                $this->money($method['refunds']),
+                $this->money($method['expenses']),
+                $this->money($method['purchases']),
+            ])
+            ->values()
+            ->all();
+
+        $entryRows = collect($data['entries'])
+            ->map(fn (array $entry): array => [
+                $this->formatDate($entry['date']),
+                (string) $entry['branch_name'],
+                (string) $entry['direction'],
+                (string) $entry['category'],
+                (string) $entry['reference'],
+                (string) $entry['description'],
+                (string) $entry['payment_method'],
+                $this->money($entry['amount']),
+            ])
+            ->values()
+            ->all();
+
+        return [
+            'summary' => [
+                ['Total Kas Masuk', $this->money($data['total_in'])],
+                ['Total Kas Keluar', $this->money($data['total_out'])],
+                ['Arus Kas Bersih', $this->money($data['net_cashflow'])],
+                ['Pengembalian Dana', $this->money($data['refunds_total'])],
+                ['Pengeluaran', $this->money($data['expenses_total'])],
+                ['Pembelian Langsung', $this->money($data['direct_purchases_total'])],
+                ['Pembayaran Pemasok', $this->money($data['supplier_payments_total'])],
+            ],
+            'sections' => [
+                [
+                    'title' => 'Arus Kas per Metode',
+                    'headers' => ['Metode', 'Masuk', 'Keluar', 'Bersih', 'Pengembalian Dana', 'Pengeluaran', 'Pembelian & Pemasok'],
+                    'rows' => $methodRows,
+                ],
+                [
+                    'title' => 'Catatan Arus Kas',
+                    'headers' => ['Tanggal', 'Cabang', 'Arah', 'Kategori', 'Referensi', 'Deskripsi', 'Metode', 'Jumlah'],
+                    'rows' => $entryRows,
                 ],
             ],
         ];
