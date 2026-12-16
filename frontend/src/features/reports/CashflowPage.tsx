@@ -71,7 +71,7 @@ export function CashflowPage() {
     });
 
     const showBranchColumn = isOwner && applied.branch === 'all';
-    const columnCount = showBranchColumn ? 9 : 8;
+    const columnCount = showBranchColumn ? 8 : 7;
 
     const directPurchasesTotal = query.data?.direct_purchases_total;
     const supplierPaymentsTotal = query.data?.supplier_payments_total;

@@ -419,6 +419,91 @@ describe('CustomerDetailModal summary and recent invoices', () => {
         expect(fallbackHtml).toContain('https://wa.me/6281299998888');
     });
 
+    it('renders the reminder only for unpaid or down-payment invoices with receivable', () => {
+        summaryWithData(
+            summaryFixture({
+                recent_invoices: {
+                    data: [
+                        invoiceFixture({
+                            id: 'inv-unpaid',
+                            invoice_number: 'INV-UNPAID',
+                            status: 0,
+                            accounts_receivable: '100000.00',
+                        }),
+                        invoiceFixture({
+                            id: 'inv-dp',
+                            invoice_number: 'INV-DP',
+                            status: 1,
+                            accounts_receivable: '50000.00',
+                        }),
+                        invoiceFixture({
+                            id: 'inv-paid',
+                            invoice_number: 'INV-PAID',
+                            status: 2,
+                            accounts_receivable: '0.00',
+                        }),
+                        invoiceFixture({
+                            id: 'inv-cancelled',
+                            invoice_number: 'INV-CANCELLED',
+                            status: 3,
+                            accounts_receivable: '75000.00',
+                        }),
+                    ],
+                    links: { first: null, last: null, prev: null, next: null },
+                    meta: { current_page: 1, last_page: 1, per_page: 10, total: 4 },
+                },
+            })
+        );
+
+        const html = renderModal({ customer: customerFixture() });
+
+        expect(html.match(/Pengingat Pembayaran/g)).toHaveLength(2);
+        expect(html).toContain(
+            buildWhatsAppUrl(
+                '081234567890',
+                waPaymentReminderMessage({
+                    invoiceNumber: 'INV-UNPAID',
+                    customerName: 'Toko Sinar',
+                    accountsReceivable: '100000.00',
+                    paymentInfo: receiptSettings.payment_info,
+                })
+            ) as string
+        );
+        expect(html).toContain(
+            buildWhatsAppUrl(
+                '081234567890',
+                waPaymentReminderMessage({
+                    invoiceNumber: 'INV-DP',
+                    customerName: 'Toko Sinar',
+                    accountsReceivable: '50000.00',
+                    paymentInfo: receiptSettings.payment_info,
+                })
+            ) as string
+        );
+        const paidUrl = buildWhatsAppUrl(
+            '081234567890',
+            waPaymentReminderMessage({
+                invoiceNumber: 'INV-PAID',
+                customerName: 'Toko Sinar',
+                accountsReceivable: '0.00',
+                paymentInfo: receiptSettings.payment_info,
+            })
+        );
+        const cancelledUrl = buildWhatsAppUrl(
+            '081234567890',
+            waPaymentReminderMessage({
+                invoiceNumber: 'INV-CANCELLED',
+                customerName: 'Toko Sinar',
+                accountsReceivable: '75000.00',
+                paymentInfo: receiptSettings.payment_info,
+            })
+        );
+        expect(paidUrl).not.toBeNull();
+        expect(cancelledUrl).not.toBeNull();
+        expect(html).not.toContain(paidUrl as string);
+        expect(html).not.toContain(cancelledUrl as string);
+    });
+
     it('omits the WhatsApp reminder when no valid phone is available', () => {
         summaryWithData(
             summaryFixture({
@@ -438,6 +523,25 @@ describe('CustomerDetailModal summary and recent invoices', () => {
 
         expect(html).not.toContain('wa.me');
         expect(html).not.toContain('Pengingat Pembayaran');
+
+        summaryWithData(
+            summaryFixture({
+                recent_invoices: {
+                    data: [
+                        invoiceFixture({
+                            customer: { id: 'c1', name: 'Toko Sinar', phone: null },
+                        }),
+                    ],
+                    links: { first: null, last: null, prev: null, next: null },
+                    meta: { current_page: 1, last_page: 1, per_page: 10, total: 1 },
+                },
+            })
+        );
+
+        const nullPhoneHtml = renderModal({ customer: customerFixture({ phone: null }) });
+
+        expect(nullPhoneHtml).not.toContain('wa.me');
+        expect(nullPhoneHtml).not.toContain('Pengingat Pembayaran');
     });
 
     it('never renders cost or profit columns or labels', () => {

@@ -503,6 +503,14 @@ describe('CashflowPage', () => {
             'Menampilkan 500 entri terbaru. Gunakan ekspor Excel untuk seluruh data.'
         );
         expect(html).toContain('Belum ada arus kas pada periode ini.');
+        expect(html).toContain('colSpan="8"');
+
+        state.role = 'manager';
+        const managerHtml = renderPage();
+
+        expect(managerHtml).toContain('Belum ada arus kas pada periode ini.');
+        expect(managerHtml).toContain('colSpan="7"');
+        expect(managerHtml).not.toContain('colSpan="8"');
     });
 
     it('shows loading and error retry states', () => {

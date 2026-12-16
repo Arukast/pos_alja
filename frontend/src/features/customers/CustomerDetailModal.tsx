@@ -141,6 +141,10 @@ export function CustomerDetailModal({
                                                     : customer.phone;
                                             const hasValidPhone =
                                                 normalizeWhatsAppPhone(phone) !== null;
+                                            const canSendReminder =
+                                                hasValidPhone &&
+                                                invoice.status !== 3 &&
+                                                Number(invoice.accounts_receivable) > 0;
 
                                             return (
                                                 <TableRow key={invoice.id}>
@@ -160,7 +164,7 @@ export function CustomerDetailModal({
                                                         {formatMoney(invoice.accounts_receivable)}
                                                     </TableCell>
                                                     <TableCell>
-                                                        {hasValidPhone ? (
+                                                        {canSendReminder ? (
                                                             <WhatsAppButton
                                                                 phone={phone}
                                                                 label="Pengingat Pembayaran"
