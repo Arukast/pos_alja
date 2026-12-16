@@ -670,7 +670,7 @@ final class DeliveryInvoiceApiTest extends TestCase
         $this->assertSame('0.00', Decimal::money($fresh->accounts_receivable));
     }
 
-    public function test_delivery_patch_pickup_rejects_non_empty_courier_or_tracking_and_clears_fields(): void
+    public function test_delivery_patch_pickup_clears_stored_logistics_without_touching_money(): void
     {
         $created = $this->actingAs($this->designer)
             ->postJson('/api/v1/invoices', $this->payload([
@@ -686,6 +686,43 @@ final class DeliveryInvoiceApiTest extends TestCase
         $this->actingAs($this->manager)
             ->patchJson("/api/v1/invoices/{$invoiceId}/delivery", [
                 'delivery_method' => 'pickup',
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.delivery_method', 'pickup')
+            ->assertJsonPath('invoice.delivery_address', null)
+            ->assertJsonPath('invoice.delivery_courier', null)
+            ->assertJsonPath('invoice.delivery_tracking_number', null)
+            ->assertJsonPath('invoice.delivery_fee', '15000.00')
+            ->assertJsonPath('invoice.grand_total', '315000.00');
+
+        $fresh = Invoice::query()->findOrFail($invoiceId);
+
+        $this->assertSame('pickup', $fresh->delivery_method);
+        $this->assertNull($fresh->delivery_address);
+        $this->assertNull($fresh->delivery_courier);
+        $this->assertNull($fresh->delivery_tracking_number);
+        $this->assertSame('15000.00', Decimal::money($fresh->delivery_fee));
+        $this->assertSame('315000.00', Decimal::money($fresh->grand_total));
+    }
+
+    public function test_delivery_patch_pickup_rejects_explicit_non_empty_courier_or_tracking_and_preserves_fields(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'delivery_method' => 'delivery',
+                'delivery_fee' => 15000,
+                'delivery_address' => 'Jl. Lama',
+                'delivery_courier' => 'JNE',
+                'delivery_tracking_number' => 'TRK-1',
+            ]))
+            ->assertCreated();
+        $invoiceId = (string) $created->json('invoice.id');
+
+        $this->actingAs($this->manager)
+            ->patchJson("/api/v1/invoices/{$invoiceId}/delivery", [
+                'delivery_method' => 'pickup',
+                'delivery_courier' => 'JNE',
+                'delivery_tracking_number' => 'TRK-2',
             ])
             ->assertStatus(422)
             ->assertJsonPath('errors.delivery_courier.0', self::PICKUP_LOGISTICS_MESSAGE)

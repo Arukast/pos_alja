@@ -62,12 +62,12 @@ final class OutsourceQueue
             $search = trim($search);
 
             $query->where(function (Builder $query) use ($search): void {
-                $query->where('orders.file_name', 'like', "%{$search}%")
+                $query->whereLike('orders.file_name', "%{$search}%", false)
                     ->orWhereHas('invoice', function (Builder $query) use ($search): void {
-                        $query->where('invoice_number', 'like', "%{$search}%")
+                        $query->whereLike('invoice_number', "%{$search}%", false)
                             ->orWhereHas('customer', function (Builder $query) use ($search): void {
-                                $query->where('name', 'like', "%{$search}%")
-                                    ->orWhere('phone', 'like', "%{$search}%");
+                                $query->whereLike('name', "%{$search}%", false)
+                                    ->orWhereLike('phone', "%{$search}%", false);
                             });
                     });
             });

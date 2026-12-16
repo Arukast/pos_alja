@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '../../api/queries';
-import type { Order, OutsourceQueueItem, Paginated, Supplier } from '../../api/types';
+import type { Branch, Order, OutsourceQueueItem, Paginated, Supplier } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { AuthContext } from '../../auth/context';
 import type { AuthUser } from '../../auth/types';
@@ -50,6 +50,42 @@ vi.mock('../../components/ResourceTable', async (importOriginal) => {
 const pageLinks = { first: null, last: null, prev: null, next: null };
 const pageMeta = { current_page: 1, last_page: 1, per_page: 20, total: 0 };
 const defaultQueryKey = ['outsource', 'queue', 'at_vendor', '', '', '', '', 1] as const;
+const ownerQueryKey = ['outsource', 'queue', 'at_vendor', '', '', 'all', '', '', 1] as const;
+
+const branch = (overrides: Partial<Branch> = {}): Branch => ({
+    id: 'branch-1',
+    name: 'Cabang Alja',
+    code: 'ALJ',
+    address: null,
+    phone: null,
+    is_active: true,
+    reseller_discount_percent: '0.00',
+    min_dp_percent: '70.00',
+    priority_high_fee_type: 'percent',
+    priority_high_fee_value: '0.00',
+    priority_urgent_fee_type: 'percent',
+    priority_urgent_fee_value: '0.00',
+    ...overrides,
+});
+
+const branchTwo = branch({ id: 'branch-2', name: 'Cabang Dua', code: 'DUA' });
+
+function authUser(role: 'owner' | 'manager'): AuthUser {
+    return {
+        id: `u-${role}`,
+        name: role === 'owner' ? 'Owner' : 'Manajer',
+        username: role,
+        email: null,
+        role,
+        phone: null,
+        address: null,
+        branch: role === 'owner'
+            ? null
+            : { id: 'branch-1', name: 'Cabang Alja', code: 'ALJ' },
+        must_change_password: false,
+        last_login_at: null,
+    };
+}
 
 function page<T>(data: T[]): Paginated<T> {
     return {
@@ -103,6 +139,7 @@ const supplier = (overrides: Partial<Supplier> = {}): Supplier => ({
 beforeEach(() => {
     vi.spyOn(api, 'outsourceQueue').mockResolvedValue(page<OutsourceQueueItem>([]));
     vi.spyOn(api, 'suppliers').mockResolvedValue(page([supplier()]));
+    vi.spyOn(api, 'branches').mockResolvedValue(page([branch(), branchTwo]));
     vi.spyOn(api, 'receiveOutsource').mockResolvedValue({ order: {} as Order });
     vi.spyOn(api, 'cancelOutsource').mockResolvedValue({ order: {} as Order });
 });
@@ -114,22 +151,43 @@ afterEach(() => {
 function renderPage({
     items = [],
     suppliers = [supplier()],
+    user,
+    branches = [branch(), branchTwo],
 }: {
     items?: OutsourceQueueItem[];
     suppliers?: Supplier[];
+    user?: AuthUser;
+    branches?: Branch[];
 } = {}): string {
     resourceTables.length = 0;
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queryClient.setQueryData(defaultQueryKey, page(items));
+    queryClient.setQueryData(user?.role === 'owner' ? ownerQueryKey : defaultQueryKey, page(items));
     queryClient.setQueryData(['suppliers', 'outsource-filter'], page(suppliers));
+    queryClient.setQueryData(['branches', 'selector'], page(branches));
+
+    const content = (
+        <MemoryRouter>
+            <OutsourceQueuePage />
+        </MemoryRouter>
+    );
 
     return renderToStaticMarkup(
         <QueryClientProvider client={queryClient}>
-            <AuthProvider>
-                <MemoryRouter>
-                    <OutsourceQueuePage />
-                </MemoryRouter>
-            </AuthProvider>
+            {user ? (
+                <AuthContext.Provider
+                    value={{
+                        user,
+                        loading: false,
+                        login: async () => user,
+                        logout: async () => undefined,
+                        refresh: async () => undefined,
+                    }}
+                >
+                    {content}
+                </AuthContext.Provider>
+            ) : (
+                <AuthProvider>{content}</AuthProvider>
+            )}
         </QueryClientProvider>
     );
 }
@@ -184,6 +242,58 @@ describe('OutsourceQueuePage filters and empty state', () => {
             search: 'toko',
             supplier_id: 'sup-1',
         });
+    });
+
+    it('includes branch_id only for owner with a specific branch', () => {
+        expect(
+            buildOutsourceQueueParams(
+                { outsourceStatus: 'all', search: '', supplierId: '', branchId: 'branch-1' },
+                { page: 1 },
+                true
+            )
+        ).toEqual({
+            page: 1,
+            outsource_status: 'all',
+            branch_id: 'branch-1',
+        });
+
+        expect(
+            buildOutsourceQueueParams(
+                { outsourceStatus: 'all', search: '', supplierId: '', branchId: 'all' },
+                { page: 1 },
+                true
+            )
+        ).toEqual({ page: 1, outsource_status: 'all' });
+
+        expect(
+            buildOutsourceQueueParams(
+                { outsourceStatus: 'all', search: '', supplierId: '', branchId: 'branch-1' },
+                { page: 1 },
+                false
+            )
+        ).toEqual({ page: 1, outsource_status: 'all' });
+    });
+
+    it('shows the Cabang filter and column only for owner', () => {
+        const ownerHtml = renderPage({
+            user: authUser('owner'),
+            items: [queueItem()],
+        });
+
+        expect(ownerHtml).toContain('>Cabang<');
+        expect(ownerHtml).toContain('Semua Cabang');
+        expect(ownerHtml).toContain('<option value="branch-1">Cabang Alja</option>');
+        expect(ownerHtml).toContain('<option value="branch-2">Cabang Dua</option>');
+        expect(ownerHtml).toContain('Cabang Alja');
+
+        const managerHtml = renderPage({
+            user: authUser('manager'),
+            items: [queueItem()],
+        });
+
+        expect(managerHtml).not.toContain('>Cabang<');
+        expect(managerHtml).not.toContain('Semua Cabang');
+        expect(managerHtml).not.toContain('Cabang:');
     });
 });
 
@@ -321,8 +431,9 @@ describe('OutsourceQueuePage receive and cancel interactions', () => {
     });
 
     async function mount(items: OutsourceQueueItem[]): Promise<void> {
-        queryClient.setQueryData(defaultQueryKey, page(items));
+        queryClient.setQueryData(ownerQueryKey, page(items));
         queryClient.setQueryData(['suppliers', 'outsource-filter'], page([supplier()]));
+        queryClient.setQueryData(['branches', 'selector'], page([branch(), branchTwo]));
 
         await act(async () => {
             root.render(
@@ -362,6 +473,35 @@ describe('OutsourceQueuePage receive and cancel interactions', () => {
             page: 1,
             outsource_status: 'received',
             supplier_id: 'sup-1',
+        });
+    });
+
+    it('sends branch_id for owner branch selection and omits it for Semua Cabang', async () => {
+        await mount([queueItem()]);
+        await act(async () => {
+            setFieldValue(container, 'Cabang', 'branch-2');
+        });
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        expect(api.outsourceQueue).toHaveBeenLastCalledWith({
+            page: 1,
+            outsource_status: 'at_vendor',
+            branch_id: 'branch-2',
+        });
+
+        queryClient.removeQueries({ queryKey: ownerQueryKey });
+        await act(async () => {
+            setFieldValue(container, 'Cabang', 'all');
+        });
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        expect(api.outsourceQueue).toHaveBeenLastCalledWith({
+            page: 1,
+            outsource_status: 'at_vendor',
         });
     });
 

@@ -7,11 +7,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, type Quote, type QuoteOptions } from '../../api/queries';
 import type { Attribute, Invoice, Order, Product } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
+import { formatDate } from '../../lib/dates';
 import { ApiError } from '../../lib/errors';
 import { editPriorityFeeEstimate } from './attributeQuantities';
 import { DesignerEditOrderPage } from './DesignerEditOrderPage';
 import { lockedItemSubmission } from './orderSpecs';
 import { invoiceItemPreviewRequest } from './quotePreview';
+
+type ButtonProps = { children?: ReactNode; onClick?: () => void; [key: string]: unknown };
 
 type SelectProps = {
     label?: string;
@@ -42,6 +45,7 @@ type MutationConfig = {
 const selectProps: SelectProps[] = [];
 const inputProps: InputProps[] = [];
 const checkboxProps: CheckboxProps[] = [];
+const buttonProps: ButtonProps[] = [];
 const mutations: MutationConfig[] = [];
 
 vi.mock('@tanstack/react-query', async (importOriginal) => {
@@ -96,10 +100,28 @@ vi.mock('../../components/ui/Checkbox', async (importOriginal) => {
     };
 });
 
+vi.mock('../../components/ui/Button', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../components/ui/Button')>();
+
+    return {
+        ...actual,
+        Button: (props: ButtonProps) => {
+            buttonProps.push(props);
+
+            return (actual.Button as unknown as (props: ButtonProps) => ReactNode)(props);
+        },
+    };
+});
+
 // AuthProvider owns the first two useState calls; the form owns the rest in declaration order.
 const ITEMS = 2;
 const PRIORITY = 4;
 const NOTICE = 6;
+const DELIVERY_METHOD = 7;
+const DELIVERY_FEE = 8;
+const DELIVERY_ADDRESS = 9;
+const DELIVERY_COURIER = 10;
+const DELIVERY_TRACKING_NUMBER = 11;
 
 let stateCall = 0;
 let stateOverrides: Record<number, unknown> = {};
@@ -237,6 +259,7 @@ function renderEditPage(
     selectProps.length = 0;
     inputProps.length = 0;
     checkboxProps.length = 0;
+    buttonProps.length = 0;
     mutations.length = 0;
     stateWrites.length = 0;
 
@@ -280,6 +303,13 @@ function toggleCheckbox(label: string, checked: boolean): void {
 
     expect(checkbox?.onChange).toBeTypeOf('function');
     checkbox!.onChange!({ target: { checked } });
+}
+
+function clickButton(label: string): void {
+    const button = buttonProps.find((props) => props.children === label);
+
+    expect(button).toBeDefined();
+    (button?.onClick as (() => void) | undefined)?.();
 }
 
 function previewFor(subtotal: string, order: Order = (invoice.orders ?? [])[0]) {
@@ -989,5 +1019,241 @@ describe('DesignerEditOrderPage per-item deadline', () => {
 
         const payload = updateInvoiceItems.mock.calls[0][1] as { items: Array<Record<string, unknown>> };
         expect(payload.items[0]).toMatchObject({ deadline: '2026-12-22' });
+    });
+
+    it('resets the per-item deadline when adding a new line', () => {
+        renderEditPage(
+            { ...invoice, orders: [variantOrder({ deadline: '2026-12-20' })] },
+            optionsWithVariantProduct
+        );
+        captureStateWrites = true;
+        clickButton('Tambah item');
+        captureStateWrites = false;
+
+        const itemsWrite = stateWrites.find(([index]) => index === ITEMS)?.[1] as
+            | Array<Record<string, unknown>>
+            | undefined;
+
+        expect(itemsWrite).toHaveLength(2);
+        expect(itemsWrite?.[1]).toMatchObject({ deadline: '', file_name: '', notes: '' });
+    });
+
+    it('shows effective deadline on locked cards with deadline fallbacks', () => {
+        const withEffective = renderEditPage(
+            {
+                ...invoice,
+                deadline: '2026-12-30',
+                orders: [variantOrder({
+                    status: 1,
+                    deadline: '2026-12-20',
+                    effective_deadline: '2026-12-15',
+                })],
+            },
+            optionsWithVariantProduct
+        );
+
+        expect(withEffective).toContain(`Tenggat: ${formatDate('2026-12-15')}`);
+
+        const withOrderDeadline = renderEditPage(
+            {
+                ...invoice,
+                deadline: '2026-12-30',
+                orders: [variantOrder({
+                    status: 1,
+                    deadline: '2026-12-20',
+                    effective_deadline: null,
+                })],
+            },
+            optionsWithVariantProduct
+        );
+
+        expect(withOrderDeadline).toContain(`Tenggat: ${formatDate('2026-12-20')}`);
+
+        const withInvoiceDeadline = renderEditPage(
+            {
+                ...invoice,
+                deadline: '2026-12-30',
+                orders: [variantOrder({
+                    status: 1,
+                    deadline: null,
+                    effective_deadline: null,
+                })],
+            },
+            optionsWithVariantProduct
+        );
+
+        expect(withInvoiceDeadline).toContain(`Tenggat: ${formatDate('2026-12-30')}`);
+    });
+});
+
+describe('DesignerEditOrderPage delivery fields', () => {
+    it('loads saved delivery fields and disables logistics inputs for pickup', () => {
+        const deliveryInvoice: Invoice = {
+            ...invoice,
+            delivery_method: 'delivery',
+            delivery_fee: '20000.00',
+            delivery_address: 'Jl. Mawar 1',
+            delivery_courier: 'JNE',
+            delivery_tracking_number: 'JNE-123',
+        };
+        const deliveryHtml = renderEditPage(deliveryInvoice, optionsWithVariantProduct);
+
+        expect(deliveryHtml).toMatch(/<option value="delivery" selected="">Kirim Kurir\/Ekspedisi<\/option>/);
+        expect(inputProps.find((props) => props.label === 'Biaya Kirim')?.value).toBe('20000.00');
+        expect(inputProps.find((props) => props.label === 'Biaya Kirim')?.disabled).toBe(false);
+        expect(inputProps.find((props) => props.label === 'Alamat Pengiriman')?.value).toBe('Jl. Mawar 1');
+        expect(inputProps.find((props) => props.label === 'Kurir')?.value).toBe('JNE');
+        expect(inputProps.find((props) => props.label === 'No. Resi')?.value).toBe('JNE-123');
+
+        const pickupHtml = renderEditPage(invoice, optionsWithVariantProduct);
+
+        expect(pickupHtml).toMatch(/<option value="pickup" selected="">Ambil di Toko<\/option>/);
+        expect(inputProps.find((props) => props.label === 'Biaya Kirim')?.disabled).toBe(true);
+        expect(inputProps.find((props) => props.label === 'Alamat Pengiriman')?.disabled).toBe(true);
+        expect(inputProps.find((props) => props.label === 'Kurir')?.disabled).toBe(true);
+        expect(inputProps.find((props) => props.label === 'No. Resi')?.disabled).toBe(true);
+    });
+
+    it('submits changed delivery fields alongside items', async () => {
+        const updateInvoiceItems = vi
+            .spyOn(api, 'updateInvoiceItems')
+            .mockResolvedValue({ invoice } as never);
+
+        renderEditPage(invoice, optionsWithVariantProduct);
+        captureStateWrites = true;
+        changeSelect('Metode Pengiriman', 'delivery');
+        changeInput('Biaya Kirim', ' 15000 ');
+        changeInput('Alamat Pengiriman', '  Jl. Melati 2  ');
+        changeInput('Kurir', ' SiCepat ');
+        changeInput('No. Resi', '   ');
+        captureStateWrites = false;
+
+        reRenderWithWrites(invoice, {}, optionsWithVariantProduct);
+        await mutations.at(-1)?.mutationFn();
+
+        expect(updateInvoiceItems).toHaveBeenCalledWith(
+            'inv-1',
+            expect.objectContaining({
+                deadline: null,
+                priority: 1,
+                delivery_method: 'delivery',
+                delivery_fee: 15000,
+                delivery_address: 'Jl. Melati 2',
+                delivery_courier: 'SiCepat',
+                delivery_tracking_number: null,
+            })
+        );
+    });
+
+    it('clears the delivery fee input when switching to pickup', () => {
+        const deliveryInvoice: Invoice = {
+            ...invoice,
+            delivery_method: 'delivery',
+            delivery_fee: '20000.00',
+            delivery_address: 'Jl. Mawar 1',
+            delivery_courier: 'JNE',
+            delivery_tracking_number: 'JNE-123',
+        };
+
+        renderEditPage(deliveryInvoice, optionsWithVariantProduct);
+        captureStateWrites = true;
+        changeSelect('Metode Pengiriman', 'pickup');
+        captureStateWrites = false;
+
+        expect(stateWrites).toContainEqual([DELIVERY_METHOD, 'pickup']);
+        expect(stateWrites).toContainEqual([DELIVERY_FEE, '']);
+
+        reRenderWithWrites(deliveryInvoice, {}, optionsWithVariantProduct);
+
+        expect(inputProps.find((props) => props.label === 'Biaya Kirim')?.value).toBe('');
+        expect(inputProps.find((props) => props.label === 'Biaya Kirim')?.disabled).toBe(true);
+    });
+
+    it('clears delivery fields in the payload when switching to pickup', async () => {
+        const updateInvoiceItems = vi
+            .spyOn(api, 'updateInvoiceItems')
+            .mockResolvedValue({ invoice } as never);
+        const deliveryInvoice: Invoice = {
+            ...invoice,
+            delivery_method: 'delivery',
+            delivery_fee: '20000.00',
+            delivery_address: 'Jl. Mawar 1',
+            delivery_courier: 'JNE',
+            delivery_tracking_number: 'JNE-123',
+        };
+
+        renderEditPage(deliveryInvoice, optionsWithVariantProduct, undefined, {
+            [DELIVERY_METHOD]: 'pickup',
+            [DELIVERY_FEE]: '20000.00',
+            [DELIVERY_ADDRESS]: 'Jl. Mawar 1',
+            [DELIVERY_COURIER]: 'JNE',
+            [DELIVERY_TRACKING_NUMBER]: 'JNE-123',
+        });
+        await mutations.at(-1)?.mutationFn();
+
+        expect(updateInvoiceItems).toHaveBeenCalledWith(
+            'inv-1',
+            expect.objectContaining({
+                delivery_method: 'pickup',
+                delivery_fee: 0,
+                delivery_address: null,
+                delivery_courier: null,
+                delivery_tracking_number: null,
+            })
+        );
+    });
+
+    it('includes delivery fee in the estimate and preserves locked lines when saving', async () => {
+        const lockedInvoice: Invoice = {
+            ...invoice,
+            deadline: '2026-12-30',
+            delivery_method: 'delivery',
+            delivery_fee: '20000.00',
+            delivery_address: 'Jl. Mawar 1',
+            delivery_courier: 'JNE',
+            delivery_tracking_number: 'JNE-123',
+            grand_total: '120000.00',
+            accounts_receivable: '120000.00',
+            orders: [variantOrder({
+                status: 1,
+                subtotal: '100000.00',
+                deadline: '2026-12-22',
+                effective_deadline: '2026-12-22',
+            })],
+        };
+        const updateInvoiceItems = vi
+            .spyOn(api, 'updateInvoiceItems')
+            .mockResolvedValue({ invoice: lockedInvoice } as never);
+
+        const html = renderEditPage(
+            lockedInvoice,
+            optionsWithVariantProduct,
+            { key: '[]', data: [] }
+        );
+
+        expect(html).toContain('Biaya kirim');
+        expect(html).toContain('Rp 20.000');
+        expect(html).toContain('Rp 120.000');
+        expect(html).toContain('Terkunci: Sudah diproduksi');
+
+        renderEditPage(lockedInvoice, optionsWithVariantProduct);
+        await mutations.at(-1)?.mutationFn();
+
+        expect(updateInvoiceItems).toHaveBeenCalledWith(
+            'inv-1',
+            expect.objectContaining({
+                delivery_method: 'delivery',
+                delivery_fee: 20000,
+                delivery_address: 'Jl. Mawar 1',
+                delivery_courier: 'JNE',
+                delivery_tracking_number: 'JNE-123',
+            })
+        );
+        const payload = updateInvoiceItems.mock.calls[0][1] as { items: Array<Record<string, unknown>> };
+        expect(payload.items[0]).toMatchObject({
+            id: 'order-variant',
+            quantity: '1',
+            deadline: '2026-12-22',
+        });
     });
 });

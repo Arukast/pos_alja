@@ -327,7 +327,7 @@ describe('CancelInvoiceDialog', () => {
         expect(renderDialog(applied)).toContain('Alasan wajib 3-255 karakter.');
     });
 
-    it('invalidates invoice, orders, designer, dashboard, cashier pickup, and reports after success', () => {
+    it('invalidates invoice, orders, designer, dashboard, cashier pickup, shifts, and reports after success', () => {
         vi.spyOn(api, 'cancelInvoice').mockResolvedValue({ invoice: invoice() });
 
         renderDialog({ [REASON]: 'Pembeli membatalkan' });
@@ -341,11 +341,14 @@ describe('CancelInvoiceDialog', () => {
             ['orders'],
             ['dashboard'],
             ['cashier', 'pickup'],
+            ['cashier-shifts'],
             ['reports'],
         ]) {
             expect(state.invalidateQueries).toHaveBeenCalledWith({ queryKey: key });
         }
 
+        expect(state.invalidateQueries).not.toHaveBeenCalledWith({ queryKey: ['cashier', 'shifts'] });
+        expect(state.invalidateQueries).not.toHaveBeenCalledWith({ queryKey: ['shifts'] });
         expect(state.onClose).toHaveBeenCalled();
     });
 

@@ -33,7 +33,7 @@ final class PaymentController extends Controller
 
         $payment = $action->execute($invoice, $request->validated(), $actor);
 
-        $invoice->refresh()->load(['customer', 'designer', 'branch', 'orders', 'payments']);
+        $invoice->refresh()->load(['customer', 'designer', 'branch', 'orders.invoice', 'payments']);
 
         return response()->json([
             'payment' => new PaymentResource($payment),
@@ -54,7 +54,7 @@ final class PaymentController extends Controller
 
         $payment = $action->execute($invoice, $request->validated(), $actor);
 
-        $invoice->refresh()->load(['customer', 'designer', 'branch', 'orders', 'payments']);
+        $invoice->refresh()->load(['customer', 'designer', 'branch', 'orders.invoice', 'payments']);
 
         return response()->json([
             'payment' => $payment ? new PaymentResource($payment) : null,

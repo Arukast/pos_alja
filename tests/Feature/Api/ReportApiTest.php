@@ -165,6 +165,30 @@ class ReportApiTest extends TestCase
             ->assertJsonMissingPath('queue.data.0.invoice.grand_total');
     }
 
+    public function test_cashier_pickup_queue_includes_not_picked_up_and_partially_picked_up_paid_invoices(): void
+    {
+        $ready = $this->invoice($this->branchOne, $this->designer, 2);
+        $partiallyPickedUp = $this->invoice($this->branchOne, $this->designer, 2);
+        $partiallyPickedUp->update(['pickup_status' => 2]);
+        $pickedUp = $this->invoice($this->branchOne, $this->designer, 2);
+        $pickedUp->update(['pickup_status' => 1]);
+        $unpaid = $this->invoice($this->branchOne, $this->designer, 0);
+        $cancelled = $this->invoice($this->branchOne, $this->designer, 3);
+
+        $response = $this->actingAs($this->cashier)
+            ->getJson('/api/v1/dashboard')
+            ->assertOk()
+            ->assertJsonPath('role', 'cashier');
+
+        $ids = collect($response->json('pickup_queue'))->pluck('id')->all();
+
+        $this->assertContains($ready->id, $ids);
+        $this->assertContains($partiallyPickedUp->id, $ids);
+        $this->assertNotContains($pickedUp->id, $ids);
+        $this->assertNotContains($unpaid->id, $ids);
+        $this->assertNotContains($cancelled->id, $ids);
+    }
+
     public function test_dashboard_requires_authentication_and_validates_period(): void
     {
         $this->getJson('/api/v1/dashboard')

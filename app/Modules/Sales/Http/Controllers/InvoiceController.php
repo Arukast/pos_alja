@@ -247,14 +247,14 @@ final class InvoiceController extends Controller
                 'customer',
                 'designer',
                 'branch',
-                'orders',
+                'orders.invoice',
                 'orders.product' => fn ($query) => $query->withTrashed(),
             ]
             : [
                 'customer',
                 'designer',
                 'branch',
-                'orders',
+                'orders.invoice',
                 'orders.product' => fn ($query) => $query->withTrashed(),
                 'orders.material' => fn ($query) => $query->withTrashed(),
                 'orders.designer',
@@ -296,7 +296,7 @@ final class InvoiceController extends Controller
             'customer',
             'designer',
             'branch',
-            'orders',
+            'orders.invoice',
             'orders.product' => fn ($query) => $query->withTrashed(),
         ]);
 
@@ -322,7 +322,7 @@ final class InvoiceController extends Controller
             'customer',
             'designer',
             'branch',
-            'orders',
+            'orders.invoice',
             'orders.product' => fn ($query) => $query->withTrashed(),
             'orders.material' => fn ($query) => $query->withTrashed(),
             'orders.designer',

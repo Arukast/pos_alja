@@ -13,7 +13,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
-import { toInputDate } from '../../lib/dates';
+import { formatDate, toInputDate } from '../../lib/dates';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { formatMoney, formatQuantity } from '../../lib/money';
 import {
@@ -24,6 +24,11 @@ import {
     typesForSelection,
 } from './attributeOptions';
 import { PRIORITY_OPTIONS, editPriorityFeeEstimate, prioritySurchargeHint, QUOTE_DEBOUNCE_MS } from './attributeQuantities';
+import {
+    buildInvoiceDeliveryPayload,
+    deliveryFeeEstimate,
+    type DeliveryMethod,
+} from './delivery';
 import { editEligibility } from './editEligibility';
 import { materialForProduct, materialOptionsForEdit } from './materialOptions';
 import { lockedItemSubmission, orderLockReason } from './orderSpecs';
@@ -108,6 +113,17 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
     const [priority, setPriority] = useState(invoice.priority ?? 1);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [notice, setNotice] = useState<string | null>(null);
+    const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>(
+        invoice.delivery_method === 'delivery' ? 'delivery' : 'pickup'
+    );
+    const [deliveryFee, setDeliveryFee] = useState(
+        invoice.delivery_method === 'delivery' ? invoice.delivery_fee ?? '' : ''
+    );
+    const [deliveryAddress, setDeliveryAddress] = useState(invoice.delivery_address ?? '');
+    const [deliveryCourier, setDeliveryCourier] = useState(invoice.delivery_courier ?? '');
+    const [deliveryTrackingNumber, setDeliveryTrackingNumber] = useState(
+        invoice.delivery_tracking_number ?? ''
+    );
     const optionsQuery = useQuery({ queryKey: ['quote-options', 'edit'], queryFn: () => api.quoteOptions({ include_inactive_attributes: 1 }) });
 
     const lockedReasons = new Map((invoice.orders ?? [])
@@ -152,33 +168,47 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
             optionsQuery.data?.priority_surcharges
         );
 
+    const deliveryFeeValue = deliveryFeeEstimate(deliveryMethod, deliveryFee);
+    const isPickup = deliveryMethod !== 'delivery';
+
     const update = useMutation({
-        mutationFn: () => api.updateInvoiceItems(invoiceId, {
-            deadline: deadline || null,
-            priority,
-            items: items.map((item) => {
-                const lockedOrder = item.id === undefined
-                    ? undefined
-                    : invoice.orders?.find((order) => order.id === item.id);
+        mutationFn: () => {
+            const delivery = buildInvoiceDeliveryPayload({
+                deliveryMethod,
+                deliveryFee,
+                deliveryAddress,
+                deliveryCourier,
+                deliveryTrackingNumber,
+            });
 
-                if (lockedOrder !== undefined && lockedReasons.has(lockedOrder.id)) {
-                    return lockedItemSubmission(lockedOrder);
-                }
+            return api.updateInvoiceItems(invoiceId, {
+                deadline: deadline || null,
+                priority,
+                ...delivery,
+                items: items.map((item) => {
+                    const lockedOrder = item.id === undefined
+                        ? undefined
+                        : invoice.orders?.find((order) => order.id === item.id);
 
-                return {
-                    ...item,
-                    variant_id: item.variant_id || null,
-                    sides: item.sides === 2 ? 2 : 1,
-                    page_count: Math.max(1, Math.trunc(Number(item.page_count) || 1)),
-                    quantity: Number(item.quantity),
-                    width: Number(item.width) > 0 ? Number(item.width) : undefined,
-                    length: Number(item.length) > 0 ? Number(item.length) : undefined,
-                    design_mode: item.design_mode,
-                    design_fee: item.design_mode === 'file_ready' ? 0 : Number(item.design_fee) || 0,
-                    deadline: item.deadline || null,
-                };
-            }),
-        }),
+                    if (lockedOrder !== undefined && lockedReasons.has(lockedOrder.id)) {
+                        return lockedItemSubmission(lockedOrder);
+                    }
+
+                    return {
+                        ...item,
+                        variant_id: item.variant_id || null,
+                        sides: item.sides === 2 ? 2 : 1,
+                        page_count: Math.max(1, Math.trunc(Number(item.page_count) || 1)),
+                        quantity: Number(item.quantity),
+                        width: Number(item.width) > 0 ? Number(item.width) : undefined,
+                        length: Number(item.length) > 0 ? Number(item.length) : undefined,
+                        design_mode: item.design_mode,
+                        design_fee: item.design_mode === 'file_ready' ? 0 : Number(item.design_fee) || 0,
+                        deadline: item.deadline || null,
+                    };
+                }),
+            });
+        },
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: ['invoice', 'detail', invoiceId] });
             void queryClient.invalidateQueries({ queryKey: ['invoices'] });
@@ -221,7 +251,7 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
         }
 
         const { id: _id, ...copy } = template;
-        setItems((current) => [...current, { ...copy, file_name: '', notes: '', quantity: '1' }]);
+        setItems((current) => [...current, { ...copy, file_name: '', notes: '', quantity: '1', deadline: '' }]);
     };
 
     /** Removes one line while keeping at least one line for a valid invoice. */
@@ -324,6 +354,9 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                                     {storedOrder.file_name ? (
                                         <p className="text-light-muted text-sm dark:text-gray-400">{storedOrder.file_name}</p>
                                     ) : null}
+                                    <p className="text-light-muted text-sm dark:text-gray-400">
+                                        Tenggat: {formatDate(storedOrder.effective_deadline ?? storedOrder.deadline ?? invoice.deadline ?? '-')}
+                                    </p>
                                 </section>
                             );
                         }
@@ -543,6 +576,69 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                             <option key={option} value={option}>{prioritySurchargeHint(option, optionsQuery.data?.priority_surcharges)}</option>
                         ))}
                     </Select>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                        <Select
+                            label="Metode Pengiriman"
+                            value={deliveryMethod}
+                            error={errors.delivery_method}
+                            onChange={(event) => {
+                                const nextMethod = event.target.value === 'delivery'
+                                    ? 'delivery'
+                                    : 'pickup';
+
+                                setDeliveryMethod(nextMethod);
+
+                                if (nextMethod === 'pickup') {
+                                    setDeliveryFee('');
+                                }
+                            }}
+                        >
+                            <option value="pickup">Ambil di Toko</option>
+                            <option value="delivery">Kirim Kurir/Ekspedisi</option>
+                        </Select>
+                        <Input
+                            label="Biaya Kirim"
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            inputMode="decimal"
+                            className="text-right tabular-nums disabled:cursor-not-allowed disabled:opacity-60"
+                            disabled={isPickup}
+                            value={deliveryFee}
+                            error={errors.delivery_fee}
+                            onChange={(event) => setDeliveryFee(event.target.value)}
+                        />
+                        <Input
+                            label="Alamat Pengiriman"
+                            type="text"
+                            maxLength={500}
+                            className="disabled:cursor-not-allowed disabled:opacity-60"
+                            disabled={isPickup}
+                            value={deliveryAddress}
+                            error={errors.delivery_address}
+                            onChange={(event) => setDeliveryAddress(event.target.value)}
+                        />
+                        <Input
+                            label="Kurir"
+                            type="text"
+                            maxLength={100}
+                            className="disabled:cursor-not-allowed disabled:opacity-60"
+                            disabled={isPickup}
+                            value={deliveryCourier}
+                            error={errors.delivery_courier}
+                            onChange={(event) => setDeliveryCourier(event.target.value)}
+                        />
+                        <Input
+                            label="No. Resi"
+                            type="text"
+                            maxLength={100}
+                            className="disabled:cursor-not-allowed disabled:opacity-60"
+                            disabled={isPickup}
+                            value={deliveryTrackingNumber}
+                            error={errors.delivery_tracking_number}
+                            onChange={(event) => setDeliveryTrackingNumber(event.target.value)}
+                        />
+                    </div>
                     <div aria-live="polite" className="space-y-1 text-sm">
                         {previewQuery.isFetching && previewQuery.data === undefined ? (
                             <p className="text-light-muted-strong dark:text-gray-400">Menunggu penawaran...</p>
@@ -554,7 +650,10 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                                 {priorityFee > 0 ? (
                                     <p className="text-light-muted-strong dark:text-gray-400">Biaya prioritas: <strong>{formatMoney(priorityFee)}</strong></p>
                                 ) : null}
-                                <p className="text-light-text dark:text-gray-100">Perkiraan total: <strong>{formatMoney(previewTotal + priorityFee)}</strong></p>
+                                {deliveryFeeValue > 0 ? (
+                                    <p className="text-light-muted-strong dark:text-gray-400">Biaya kirim: <strong>{formatMoney(deliveryFeeValue)}</strong></p>
+                                ) : null}
+                                <p className="text-light-text dark:text-gray-100">Perkiraan total: <strong>{formatMoney(previewTotal + priorityFee + deliveryFeeValue)}</strong></p>
                             </>
                         ) : null}
                     </div>

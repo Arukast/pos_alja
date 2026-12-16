@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Modules\Sales\Http\Resources;
 
-use App\Models\Invoice;
 use App\Models\Order;
 use App\Support\Decimal;
 use Illuminate\Http\Request;
@@ -133,7 +132,7 @@ final class OrderResource extends JsonResource
 
         $invoiceDeadline = $this->relationLoaded('invoice')
             ? $this->invoice?->deadline
-            : Invoice::query()->whereKey($this->invoice_id)->value('deadline');
+            : null;
 
         return $this->normalizeDate($invoiceDeadline);
     }

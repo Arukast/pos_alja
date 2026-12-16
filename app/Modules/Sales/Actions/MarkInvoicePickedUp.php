@@ -154,6 +154,6 @@ final class MarkInvoicePickedUp
 
         SafeBroadcast::orderUpdated($invoice->branch_id, $actor);
 
-        return $updated->load(['customer', 'branch', 'designer', 'orders', 'payments']);
+        return $updated->load(['customer', 'branch', 'designer', 'orders.invoice', 'payments']);
     }
 }

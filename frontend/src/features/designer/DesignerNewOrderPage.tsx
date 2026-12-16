@@ -52,6 +52,11 @@ import {
     toggleSelectedAttribute,
     typesForSelection,
 } from './attributeOptions';
+import {
+    buildInvoiceDeliveryPayload,
+    deliveryFeeEstimate,
+    type DeliveryMethod,
+} from './delivery';
 import { materialForProduct } from './materialOptions';
 import { useDebouncedValue } from './quotePreview';
 
@@ -119,6 +124,11 @@ export function DesignerNewOrderPage() {
     const [customerModalOpen, setCustomerModalOpen] = useState(false);
     const [dimensionUnit, setDimensionUnit] = useState<DimensionUnit>('m');
     const [manualRequest, setManualRequest] = useState<QuoteRequest | null>(null);
+    const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>('pickup');
+    const [deliveryFee, setDeliveryFee] = useState('');
+    const [deliveryAddress, setDeliveryAddress] = useState('');
+    const [deliveryCourier, setDeliveryCourier] = useState('');
+    const [deliveryTrackingNumber, setDeliveryTrackingNumber] = useState('');
 
     const options = optionsQuery.data;
     const filteredProducts = (options?.products ?? []).filter(
@@ -283,6 +293,14 @@ export function DesignerNewOrderPage() {
                 ? institution
                 : null;
 
+            const delivery = buildInvoiceDeliveryPayload({
+                deliveryMethod,
+                deliveryFee,
+                deliveryAddress,
+                deliveryCourier,
+                deliveryTrackingNumber,
+            });
+
             return api.createInvoice({
                 customer_id: customer.id,
                 ...(selectedInstitution ? { institution: selectedInstitution } : {}),
@@ -290,6 +308,7 @@ export function DesignerNewOrderPage() {
                 deadline: deadline || null,
                 source,
                 priority,
+                ...delivery,
                 items: cart.map(invoiceItemRequestBody),
             });
         },
@@ -307,6 +326,11 @@ export function DesignerNewOrderPage() {
             setDeadline('');
             setSource('Offline');
             setPriority(1);
+            setDeliveryMethod('pickup');
+            setDeliveryFee('');
+            setDeliveryAddress('');
+            setDeliveryCourier('');
+            setDeliveryTrackingNumber('');
             setSubmitErrors({});
             navigate('/designer/orders');
         },
@@ -378,6 +402,8 @@ export function DesignerNewOrderPage() {
 
     const cartTotal = cart.reduce((total, line) => total + cartLineTotal(line), 0);
     const priorityFee = priorityFeeEstimate(cartTotal, priority, options?.priority_surcharges);
+    const deliveryFeeValue = deliveryFeeEstimate(deliveryMethod, deliveryFee);
+    const isPickup = deliveryMethod !== 'delivery';
 
     return (
         <div className="space-y-6">
@@ -1048,6 +1074,67 @@ export function DesignerNewOrderPage() {
                                     </option>
                                 ))}
                             </Select>
+                            <Select
+                                label="Metode Pengiriman"
+                                value={deliveryMethod}
+                                error={submitErrors.delivery_method}
+                                onChange={(event) => {
+                                    const nextMethod = event.target.value === 'delivery'
+                                        ? 'delivery'
+                                        : 'pickup';
+
+                                    setDeliveryMethod(nextMethod);
+
+                                    if (nextMethod === 'pickup') {
+                                        setDeliveryFee('');
+                                    }
+                                }}
+                            >
+                                <option value="pickup">Ambil di Toko</option>
+                                <option value="delivery">Kirim Kurir/Ekspedisi</option>
+                            </Select>
+                            <Input
+                                label="Biaya Kirim"
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                inputMode="decimal"
+                                className="text-right tabular-nums disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={isPickup}
+                                value={deliveryFee}
+                                error={submitErrors.delivery_fee}
+                                onChange={(event) => setDeliveryFee(event.target.value)}
+                            />
+                            <Input
+                                label="Alamat Pengiriman"
+                                type="text"
+                                maxLength={500}
+                                className="disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={isPickup}
+                                value={deliveryAddress}
+                                error={submitErrors.delivery_address}
+                                onChange={(event) => setDeliveryAddress(event.target.value)}
+                            />
+                            <Input
+                                label="Kurir"
+                                type="text"
+                                maxLength={100}
+                                className="disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={isPickup}
+                                value={deliveryCourier}
+                                error={submitErrors.delivery_courier}
+                                onChange={(event) => setDeliveryCourier(event.target.value)}
+                            />
+                            <Input
+                                label="No. Resi"
+                                type="text"
+                                maxLength={100}
+                                className="disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={isPickup}
+                                value={deliveryTrackingNumber}
+                                error={submitErrors.delivery_tracking_number}
+                                onChange={(event) => setDeliveryTrackingNumber(event.target.value)}
+                            />
                         </div>
 
                         <Table>
@@ -1144,6 +1231,22 @@ export function DesignerNewOrderPage() {
                                         </td>
                                     </TableRow>
                                 ) : null}
+                                {deliveryFeeValue > 0 ? (
+                                    <TableRow>
+                                        <td
+                                            colSpan={2}
+                                            className="text-light-muted-strong px-3 py-2 text-right align-middle text-sm dark:text-gray-300"
+                                        >
+                                            Biaya kirim
+                                        </td>
+                                        <td
+                                            colSpan={2}
+                                            className="text-light-muted-strong px-3 py-2 text-right align-middle font-semibold whitespace-nowrap tabular-nums dark:text-gray-300"
+                                        >
+                                            {formatMoney(deliveryFeeValue)}
+                                        </td>
+                                    </TableRow>
+                                ) : null}
                                 <TableRow>
                                     <td
                                         colSpan={2}
@@ -1155,7 +1258,7 @@ export function DesignerNewOrderPage() {
                                         colSpan={2}
                                         className="text-brand-fill dark:text-brand-primary-light px-3 py-2 text-right align-middle text-lg font-bold whitespace-nowrap tabular-nums"
                                     >
-                                        {formatMoney(cartTotal + priorityFee)}
+                                        {formatMoney(cartTotal + priorityFee + deliveryFeeValue)}
                                     </td>
                                 </TableRow>
                             </tfoot>

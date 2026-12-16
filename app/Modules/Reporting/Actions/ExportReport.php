@@ -161,8 +161,8 @@ final class ExportReport
 
         $refundRows = $data['refunds']->map(fn (InvoiceRefund $refund): array => [
             $this->formatDate($refund->refunded_at),
-            $refund->invoice->invoice_number ?? '-',
-            $refund->invoice->customer->name ?? '-',
+            optional($refund->invoice)->invoice_number ?? '-',
+            optional(optional($refund->invoice)->customer)->name ?? '-',
             $refund->branch->name ?? '-',
             (string) $refund->refund_method,
             Decimal::money($refund->amount),

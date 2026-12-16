@@ -26,6 +26,11 @@ import {
     type DraftItemState,
 } from './attributeQuantities';
 import { AttributeQuantityInput, DesignerNewOrderPage } from './DesignerNewOrderPage';
+import {
+    buildInvoiceDeliveryPayload,
+    deliveryFeeEstimate,
+    normalizeDeliveryFee,
+} from './delivery';
 
 type ButtonProps = { children?: ReactNode; onClick?: () => void; [key: string]: unknown };
 type SelectProps = {
@@ -144,6 +149,11 @@ const PRIORITY = 10;
 const PRODUCT_CATEGORY = 13;
 const CUSTOMER_MODAL_OPEN = 14;
 const DIMENSION_UNIT = 15;
+const DELIVERY_METHOD = 17;
+const DELIVERY_FEE = 18;
+const DELIVERY_ADDRESS = 19;
+const DELIVERY_COURIER = 20;
+const DELIVERY_TRACKING_NUMBER = 21;
 
 let stateCall = 0;
 let stateOverrides: Record<number, unknown> = {};
@@ -1603,5 +1613,161 @@ describe('DesignerNewOrderPage per-item deadline', () => {
         const payload = createInvoice.mock.calls[0][0] as { items: Array<Record<string, unknown>> };
 
         expect(payload.items[0].deadline).toBeNull();
+    });
+});
+
+describe('DesignerNewOrderPage delivery fields', () => {
+    it('renders delivery controls with pickup defaults and disabled logistics inputs', () => {
+        const html = renderNewOrderPage({}, optionsWithCategories);
+        const fee = inputProps.find((props) => props.label === 'Biaya Kirim');
+        const address = inputProps.find((props) => props.label === 'Alamat Pengiriman');
+        const courier = inputProps.find((props) => props.label === 'Kurir');
+        const tracking = inputProps.find((props) => props.label === 'No. Resi');
+
+        expect(html).toContain('Metode Pengiriman');
+        expect(html).toMatch(/<option value="pickup" selected="">Ambil di Toko<\/option>/);
+        expect(html).toContain('<option value="delivery">Kirim Kurir/Ekspedisi</option>');
+        expect(fee).toMatchObject({ type: 'number', min: '0', step: '0.01', disabled: true });
+        expect(address).toMatchObject({ type: 'text', maxLength: 500, disabled: true });
+        expect(courier).toMatchObject({ type: 'text', maxLength: 100, disabled: true });
+        expect(tracking).toMatchObject({ type: 'text', maxLength: 100, disabled: true });
+    });
+
+    it('enables logistics inputs when delivery is selected', () => {
+        renderNewOrderPage({ [DELIVERY_METHOD]: 'delivery' }, optionsWithCategories);
+
+        expect(inputProps.find((props) => props.label === 'Biaya Kirim')?.disabled).toBe(false);
+        expect(inputProps.find((props) => props.label === 'Alamat Pengiriman')?.disabled).toBe(false);
+        expect(inputProps.find((props) => props.label === 'Kurir')?.disabled).toBe(false);
+        expect(inputProps.find((props) => props.label === 'No. Resi')?.disabled).toBe(false);
+    });
+
+    it('clears the delivery fee input when switching to pickup', () => {
+        renderNewOrderPage(
+            { [DELIVERY_METHOD]: 'delivery', [DELIVERY_FEE]: '15000' },
+            optionsWithCategories
+        );
+        captureStateWrites = true;
+        changeSelect('Metode Pengiriman', 'pickup');
+        captureStateWrites = false;
+
+        expect(stateWrites).toContainEqual([DELIVERY_METHOD, 'pickup']);
+        expect(stateWrites).toContainEqual([DELIVERY_FEE, '']);
+
+        reRenderWithWrites(
+            { [DELIVERY_METHOD]: 'delivery', [DELIVERY_FEE]: '15000' },
+            optionsWithCategories
+        );
+
+        expect(inputProps.find((props) => props.label === 'Biaya Kirim')?.value).toBe('');
+        expect(inputProps.find((props) => props.label === 'Biaya Kirim')?.disabled).toBe(true);
+    });
+
+    it('sends pickup delivery payload clearing fee, address, courier, and tracking', async () => {
+        const createInvoice = vi
+            .spyOn(api, 'createInvoice')
+            .mockResolvedValue({ invoice: { invoice_number: 'INV-1' } } as never);
+
+        renderNewOrderPage(
+            {
+                [CUSTOMER]: createdCustomer,
+                [CART]: [cartLine],
+                [DELIVERY_METHOD]: 'pickup',
+                [DELIVERY_FEE]: '15000',
+                [DELIVERY_ADDRESS]: 'Jl. Mawar 1',
+                [DELIVERY_COURIER]: 'JNE',
+                [DELIVERY_TRACKING_NUMBER]: 'JNE-1',
+            },
+            optionsWithCategories
+        );
+        await mutations.at(-1)?.mutationFn();
+
+        expect(createInvoice).toHaveBeenCalledWith(expect.objectContaining({
+            delivery_method: 'pickup',
+            delivery_fee: 0,
+            delivery_address: null,
+            delivery_courier: null,
+            delivery_tracking_number: null,
+        }));
+    });
+
+    it('sends delivery payload with numeric fee and trimmed logistics fields', async () => {
+        const createInvoice = vi
+            .spyOn(api, 'createInvoice')
+            .mockResolvedValue({ invoice: { invoice_number: 'INV-1' } } as never);
+
+        renderNewOrderPage(
+            {
+                [CUSTOMER]: createdCustomer,
+                [CART]: [cartLine],
+                [DELIVERY_METHOD]: 'delivery',
+                [DELIVERY_FEE]: ' 12500.5 ',
+                [DELIVERY_ADDRESS]: '  Jl. Melati 2  ',
+                [DELIVERY_COURIER]: '  SiCepat  ',
+                [DELIVERY_TRACKING_NUMBER]: '   ',
+            },
+            optionsWithCategories
+        );
+        await mutations.at(-1)?.mutationFn();
+
+        expect(createInvoice).toHaveBeenCalledWith(expect.objectContaining({
+            delivery_method: 'delivery',
+            delivery_fee: 12500.5,
+            delivery_address: 'Jl. Melati 2',
+            delivery_courier: 'SiCepat',
+            delivery_tracking_number: null,
+        }));
+    });
+
+    it('normalizes blank and invalid fees to zero and never sends NaN', () => {
+        expect(normalizeDeliveryFee('')).toBe(0);
+        expect(normalizeDeliveryFee('   ')).toBe(0);
+        expect(normalizeDeliveryFee('abc')).toBe(0);
+        expect(normalizeDeliveryFee('-5')).toBe(0);
+        expect(normalizeDeliveryFee(' 12500.50 ')).toBe(12500.5);
+        expect(deliveryFeeEstimate('pickup', '15000')).toBe(0);
+        expect(deliveryFeeEstimate('delivery', '')).toBe(0);
+
+        expect(buildInvoiceDeliveryPayload({
+            deliveryMethod: 'delivery',
+            deliveryFee: '',
+            deliveryAddress: 'Jl. Mawar 1',
+            deliveryCourier: '',
+            deliveryTrackingNumber: 'TRK-1',
+        })).toEqual({
+            delivery_method: 'delivery',
+            delivery_fee: 0,
+            delivery_address: 'Jl. Mawar 1',
+            delivery_courier: null,
+            delivery_tracking_number: 'TRK-1',
+        });
+    });
+
+    it('includes delivery fee in the estimated row and total only for delivery', () => {
+        const deliveryHtml = renderNewOrderPage(
+            {
+                [CART]: [cartLine],
+                [DELIVERY_METHOD]: 'delivery',
+                [DELIVERY_FEE]: '15000',
+            },
+            optionsWithCategories
+        );
+
+        expect(deliveryHtml).toContain('Biaya kirim');
+        expect(deliveryHtml).toContain('Rp 15.000');
+        expect(deliveryHtml).toContain('Rp 35.000');
+        expect(deliveryHtml.indexOf('Biaya kirim')).toBeLessThan(deliveryHtml.lastIndexOf('Total'));
+
+        const pickupHtml = renderNewOrderPage(
+            {
+                [CART]: [cartLine],
+                [DELIVERY_METHOD]: 'pickup',
+                [DELIVERY_FEE]: '15000',
+            },
+            optionsWithCategories
+        );
+
+        expect(pickupHtml).not.toContain('Biaya kirim');
+        expect(pickupHtml).toContain('Rp 20.000');
     });
 });

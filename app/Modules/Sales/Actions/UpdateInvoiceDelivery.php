@@ -47,12 +47,18 @@ final class UpdateInvoiceDelivery
 
             if ($method === 'pickup') {
                 $errors = [];
+                $submittedCourier = array_key_exists('delivery_courier', $data)
+                    ? $this->normalizeOptionalText($data['delivery_courier'])
+                    : null;
+                $submittedTracking = array_key_exists('delivery_tracking_number', $data)
+                    ? $this->normalizeOptionalText($data['delivery_tracking_number'])
+                    : null;
 
-                if ($effectiveCourier !== null) {
+                if ($submittedCourier !== null) {
                     $errors['delivery_courier'] = 'Kurir dan nomor resi tidak dapat diisi untuk metode pengambilan.';
                 }
 
-                if ($effectiveTracking !== null) {
+                if ($submittedTracking !== null) {
                     $errors['delivery_tracking_number'] = 'Kurir dan nomor resi tidak dapat diisi untuk metode pengambilan.';
                 }
 
@@ -99,7 +105,7 @@ final class UpdateInvoiceDelivery
                 $locked->branch_id,
             );
 
-            return $locked->load(['customer', 'branch', 'designer', 'orders', 'payments', 'refunds']);
+            return $locked->load(['customer', 'branch', 'designer', 'orders.invoice', 'payments', 'refunds']);
         });
 
         SafeBroadcast::orderUpdated($invoice->branch_id, $actor);
