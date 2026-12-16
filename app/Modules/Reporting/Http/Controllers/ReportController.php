@@ -13,13 +13,16 @@ use App\Models\WastedMaterial;
 use App\Modules\Reporting\Actions\ExportReport;
 use App\Modules\Reporting\Http\Requests\DashboardRequest;
 use App\Modules\Reporting\Http\Requests\ExportReportRequest;
+use App\Modules\Reporting\Http\Requests\ReceivablesAgingRequest;
 use App\Modules\Reporting\Http\Requests\ReportFilterRequest;
+use App\Modules\Reporting\Http\Resources\ReceivablesAgingInvoiceResource;
 use App\Modules\Reporting\Queries\BaseCostQuery;
 use App\Modules\Reporting\Queries\CashflowQuery;
 use App\Modules\Reporting\Queries\ExpensesQuery;
 use App\Modules\Reporting\Queries\GrossRevenueQuery;
 use App\Modules\Reporting\Queries\LeaderboardQuery;
 use App\Modules\Reporting\Queries\NetProfitQuery;
+use App\Modules\Reporting\Queries\ReceivablesAgingQuery;
 use App\Modules\Reporting\Queries\SparklineQuery;
 use App\Modules\Reporting\Support\WasteCost;
 use App\Modules\Sales\Http\Resources\ExpenseResource;
@@ -29,6 +32,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -161,6 +165,61 @@ final class ReportController extends Controller
         ]);
     }
 
+    public function receivablesAging(
+        ReceivablesAgingRequest $request,
+        ReceivablesAgingQuery $query
+    ): JsonResponse {
+        $filters = array_merge($request->filters(), [
+            'sort' => $request->sortColumn(),
+            'direction' => $request->sortDirection(),
+        ]);
+        $page = max(1, (int) $request->query('page', 1));
+
+        $data = $query->get(
+            $request->resolvedBranchId(),
+            $filters,
+            $request->perPage(),
+            $page
+        );
+
+        /** @var LengthAwarePaginator $paginator */
+        $paginator = $data['invoices'];
+        $paginator->through(
+            static fn (array $row): ReceivablesAgingInvoiceResource => new ReceivablesAgingInvoiceResource($row)
+        );
+
+        $summary = $data['summary'];
+        $buckets = [];
+
+        foreach ($summary['buckets'] as $bucket => $stats) {
+            $buckets[$bucket] = [
+                'count' => (int) $stats['count'],
+                'total' => Decimal::money($stats['total']),
+            ];
+        }
+
+        return response()->json([
+            'as_of' => $data['as_of'],
+            'summary' => [
+                'total_receivable' => Decimal::money($summary['total_receivable']),
+                'invoice_count' => (int) $summary['invoice_count'],
+                'overdue_count' => (int) $summary['overdue_count'],
+                'overdue_total' => Decimal::money($summary['overdue_total']),
+                'buckets' => $buckets,
+            ],
+            'by_customer' => array_map(
+                static fn (array $row): array => [
+                    ...$row,
+                    'total_receivable' => Decimal::money($row['total_receivable']),
+                ],
+                $data['by_customer']
+            ),
+            'invoices' => ReceivablesAgingInvoiceResource::collection($paginator)
+                ->response($request)
+                ->getData(true),
+        ]);
+    }
+
     public function sparkline(DashboardRequest $request, SparklineQuery $query): JsonResponse
     {
         Gate::authorize('viewOwnerReports');
@@ -211,11 +270,17 @@ final class ReportController extends Controller
             abort(401);
         }
 
-        [$startDate, $endDate] = $request->dateRange();
+        $reportType = $request->reportType();
+        $startDate = '';
+        $endDate = '';
+
+        if ($reportType !== 'receivables-aging') {
+            [$startDate, $endDate] = $request->dateRange();
+        }
 
         return $export->execute(
             $actor,
-            $request->reportType(),
+            $reportType,
             $request->exportFormat(),
             $request->period(),
             $request->resolvedBranchId(),

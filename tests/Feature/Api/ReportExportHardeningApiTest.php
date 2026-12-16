@@ -306,6 +306,57 @@ class ReportExportHardeningApiTest extends TestCase
         $this->assertNumericEquals(4000, $missingDescription[7]);
     }
 
+    public function test_receivables_aging_xlsx_export_neutralizes_customer_names_and_keeps_receivables_numeric(): void
+    {
+        $customer = Customer::query()->where('name', '=SUM(A1)')->firstOrFail();
+        $designer = User::query()->where('role', 'designer')->firstOrFail();
+
+        Invoice::create([
+            'invoice_number' => 'INV-HARD-AGING-0001',
+            'branch_id' => $this->branch->id,
+            'created_date' => $this->today,
+            'customer_id' => $customer->id,
+            'designer_id' => $designer->id,
+            'status' => 0,
+            'discount' => 0,
+            'dp_amount' => 0,
+            'accounts_receivable' => 50000,
+            'grand_total' => 50000,
+            'total_cost' => 0,
+            'total_profit' => 0,
+            'deadline' => now()->subDay()->toDateString(),
+            'pickup_status' => 0,
+            'source' => 0,
+        ]);
+
+        $response = $this->actingAs($this->owner)
+            ->get("/api/v1/reports/receivables-aging/export?format=xlsx&branch_id={$this->branch->id}")
+            ->assertOk();
+
+        $rows = $this->readXlsx((string) $response->streamedContent());
+
+        $this->assertSame(['Laporan', 'Aging Piutang Pelanggan'], $rows[0]);
+
+        $summary = $this->summaryValues($rows);
+        $this->assertNumericEquals(50000, $summary['Total Piutang'] ?? null);
+        $this->assertNumericEquals(1, $summary['Jumlah Invoice'] ?? null);
+        $this->assertNumericEquals(1, $summary['Lewat Tenggat'] ?? null);
+        $this->assertNumericEquals(50000, $summary['Total Lewat Tenggat'] ?? null);
+
+        $debtorSection = $this->sectionRows($rows, 'Pelanggan Teratas');
+        $this->assertCount(1, $debtorSection['rows']);
+        $debtorRow = $debtorSection['rows'][0];
+        $this->assertSame("'=SUM(A1)", $debtorRow[0]);
+        $this->assertNumericEquals(50000, $debtorRow[5]);
+
+        $invoiceSection = $this->sectionRows($rows, 'Daftar Invoice Belum Lunas');
+        $this->assertCount(1, $invoiceSection['rows']);
+        $invoiceRow = $this->findRow($invoiceSection['rows'], [1 => 'INV-HARD-AGING-0001']);
+        $this->assertSame("'=SUM(A1)", $invoiceRow[3]);
+        $this->assertNumericEquals(50000, $invoiceRow[8]);
+        $this->assertNumericEquals(50000, $invoiceRow[10]);
+    }
+
     public function test_excel_exporter_neutralizes_all_string_slots_and_keeps_numbers(): void
     {
         $report = [

@@ -16,6 +16,7 @@ use App\Modules\Reporting\Queries\CashflowQuery;
 use App\Modules\Reporting\Queries\ExpensesQuery;
 use App\Modules\Reporting\Queries\GrossRevenueQuery;
 use App\Modules\Reporting\Queries\NetProfitQuery;
+use App\Modules\Reporting\Queries\ReceivablesAgingQuery;
 use App\Modules\Reporting\Support\ExcelReportExporter;
 use App\Modules\Reporting\Support\PdfReportExporter;
 use App\Modules\Reporting\Support\WasteCost;
@@ -34,13 +35,14 @@ final class ExportReport
         private readonly NetProfitQuery $netProfit,
         private readonly ExpensesQuery $expenses,
         private readonly CashflowQuery $cashflow,
+        private readonly ReceivablesAgingQuery $receivablesAging,
         private readonly ExcelReportExporter $excelExporter,
         private readonly PdfReportExporter $pdfExporter,
         private readonly AuditLogger $audit,
     ) {}
 
     /**
-     * @param  array{category?: string, payment_method?: string}  $filters
+     * @param  array<string, mixed>  $filters
      */
     public function execute(
         User $actor,
@@ -68,29 +70,82 @@ final class ExportReport
         $scopeSlug = $branchId === 'all' ? 'all' : (Str::slug($rawSlug) ?: 'cabang');
         $auditBranchId = $branchId === 'all' ? null : $branchId;
 
+        $isReceivablesAging = $type === 'receivables-aging';
+        $asOf = $isReceivablesAging ? today()->toDateString() : '';
         $report = $this->buildReport($type, $branchId, $branchLabel, $startDate, $endDate, $filters);
-        $filename = sprintf('laporan-%s-%s-%s_%s.%s', $type, $scopeSlug, $startDate, $endDate, $format);
 
-        $description = sprintf(
-            'Mengekspor %s (%s) untuk %s periode %s s.d. %s',
-            $report['title'],
-            strtoupper($format),
-            $branchLabel,
-            $startDate,
-            $endDate,
-        );
-        $filterParts = [];
-
-        if (is_string($filters['category'] ?? null) && $filters['category'] !== '') {
-            $filterParts[] = 'kategori '.$filters['category'];
+        if ($isReceivablesAging) {
+            $filename = sprintf('laporan-receivables-aging-%s-%s.%s', $scopeSlug, $asOf, $format);
+            $description = sprintf(
+                'Mengekspor %s (%s) untuk %s per tanggal %s',
+                $report['title'],
+                strtoupper($format),
+                $branchLabel,
+                $asOf,
+            );
+        } else {
+            $filename = sprintf('laporan-%s-%s-%s_%s.%s', $type, $scopeSlug, $startDate, $endDate, $format);
+            $description = sprintf(
+                'Mengekspor %s (%s) untuk %s periode %s s.d. %s',
+                $report['title'],
+                strtoupper($format),
+                $branchLabel,
+                $startDate,
+                $endDate,
+            );
         }
 
-        if (is_string($filters['payment_method'] ?? null) && $filters['payment_method'] !== '') {
-            $filterParts[] = 'metode '.$filters['payment_method'];
+        $filterParts = [];
+
+        if ($isReceivablesAging) {
+            if (is_string($filters['bucket'] ?? null) && $filters['bucket'] !== '') {
+                $filterParts[] = 'bucket '.$filters['bucket'];
+            }
+
+            if (filter_var(
+                $filters['overdue_only'] ?? false,
+                FILTER_VALIDATE_BOOLEAN,
+                FILTER_NULL_ON_FAILURE
+            ) === true) {
+                $filterParts[] = 'lewat tenggat';
+            }
+
+            if (is_string($filters['customer_id'] ?? null) && $filters['customer_id'] !== '') {
+                $filterParts[] = 'pelanggan '.$filters['customer_id'];
+            }
+
+            if (is_string($filters['search'] ?? null) && $filters['search'] !== '') {
+                $filterParts[] = 'pencarian '.$filters['search'];
+            }
+        } else {
+            if (is_string($filters['category'] ?? null) && $filters['category'] !== '') {
+                $filterParts[] = 'kategori '.$filters['category'];
+            }
+
+            if (is_string($filters['payment_method'] ?? null) && $filters['payment_method'] !== '') {
+                $filterParts[] = 'metode '.$filters['payment_method'];
+            }
         }
 
         if ($filterParts !== []) {
             $description .= ' filter '.implode(', ', $filterParts);
+        }
+
+        $payload = [
+            'report_type' => $type,
+            'format' => $format,
+        ];
+
+        if ($isReceivablesAging) {
+            $payload['as_of'] = $asOf;
+            $payload['branch_id'] = $branchId;
+            $payload['filters'] = $filters;
+        } else {
+            $payload['period'] = $period;
+            $payload['branch_id'] = $branchId;
+            $payload['start_date'] = $startDate;
+            $payload['end_date'] = $endDate;
+            $payload['filters'] = $filters;
         }
 
         $this->audit->record(
@@ -98,15 +153,7 @@ final class ExportReport
             'EXPORT',
             $description.'.',
             null,
-            [
-                'report_type' => $type,
-                'format' => $format,
-                'period' => $period,
-                'branch_id' => $branchId,
-                'start_date' => $startDate,
-                'end_date' => $endDate,
-                'filters' => $filters,
-            ],
+            $payload,
             $auditBranchId,
         );
 
@@ -116,7 +163,7 @@ final class ExportReport
     }
 
     /**
-     * @param  array{category?: string, payment_method?: string}  $filters
+     * @param  array<string, mixed>  $filters
      * @return array{
      *     title: string,
      *     branch: string,
@@ -136,7 +183,9 @@ final class ExportReport
     ): array {
         $meta = [
             'branch' => $branchLabel,
-            'period' => $startDate.' s.d. '.$endDate,
+            'period' => $type === 'receivables-aging'
+                ? 'Per tanggal '.today()->toDateString()
+                : $startDate.' s.d. '.$endDate,
             'generated_at' => now()->format('Y-m-d H:i:s'),
         ];
 
@@ -160,6 +209,11 @@ final class ExportReport
                 'title' => 'Laporan Arus Kas',
                 ...$meta,
                 ...$this->cashflowData($branchId, $startDate, $endDate, $filters),
+            ],
+            'receivables-aging' => [
+                'title' => 'Aging Piutang Pelanggan',
+                ...$meta,
+                ...$this->receivablesAgingData($branchId, $filters),
             ],
             default => [
                 'title' => 'Laporan Pengeluaran',
@@ -336,7 +390,7 @@ final class ExportReport
     }
 
     /**
-     * @param  array{category?: string, payment_method?: string}  $filters
+     * @param  array<string, mixed>  $filters
      * @return array{
      *     summary: list<array{0: string, 1: string|int|float}>,
      *     sections: list<array{title: string, headers: list<string>, rows: list<list<string|int|float>>}>
@@ -399,12 +453,116 @@ final class ExportReport
     }
 
     /**
-     * @param  array{category?: string, payment_method?: string}  $filters
+     * @param  array<string, mixed>  $filters
      * @return array{
      *     summary: list<array{0: string, 1: string|int|float}>,
      *     sections: list<array{title: string, headers: list<string>, rows: list<list<string|int|float>>}>
      * }
      */
+    private function receivablesAgingData(string $branchId, array $filters = []): array
+    {
+        $data = $this->receivablesAging->export($branchId, $filters);
+        $summary = $data['summary'];
+        $bucketLabels = [
+            '0_7' => '0-7 Hari',
+            '8_30' => '8-30 Hari',
+            '31_60' => '31-60 Hari',
+            'over_60' => '> 60 Hari',
+        ];
+
+        $bucketRows = [];
+
+        foreach ($bucketLabels as $key => $label) {
+            $stats = $summary['buckets'][$key] ?? ['count' => 0, 'total' => 0.0];
+            $bucketRows[] = [
+                $label,
+                (int) $stats['count'],
+                (float) $stats['total'],
+            ];
+        }
+
+        $customerRows = array_map(
+            static fn (array $row): array => [
+                (string) $row['customer_name'],
+                (string) ($row['customer_phone'] ?? ''),
+                (string) ($row['customer_type'] ?? ''),
+                (int) $row['invoice_count'],
+                (int) $row['overdue_count'],
+                (float) $row['total_receivable'],
+                (string) $row['oldest_invoice_date'],
+            ],
+            $data['by_customer']
+        );
+
+        $invoiceRows = array_map(
+            function (array $row) use ($bucketLabels): array {
+                $bucket = (string) $row['bucket'];
+                $status = (int) $row['status'];
+
+                return [
+                    (string) $row['created_date'],
+                    (string) $row['invoice_number'],
+                    (string) $row['branch_name'],
+                    (string) $row['customer_name'],
+                    $row['deadline'] !== null ? (string) $row['deadline'] : '',
+                    (int) $row['age_days'],
+                    $bucketLabels[$bucket] ?? $bucket,
+                    $status === 1 ? 'DP' : 'Belum Lunas',
+                    (float) $row['grand_total'],
+                    (float) $row['dp_amount'],
+                    (float) $row['accounts_receivable'],
+                ];
+            },
+            $data['invoices']
+        );
+
+        return [
+            'summary' => [
+                ['Total Piutang', (float) $summary['total_receivable']],
+                ['Jumlah Invoice', (int) $summary['invoice_count']],
+                ['Lewat Tenggat', (int) $summary['overdue_count']],
+                ['Total Lewat Tenggat', (float) $summary['overdue_total']],
+            ],
+            'sections' => [
+                [
+                    'title' => 'Ringkasan Umur Piutang',
+                    'headers' => ['Kelompok Umur', 'Jumlah Invoice', 'Total Piutang'],
+                    'rows' => $bucketRows,
+                ],
+                [
+                    'title' => 'Pelanggan Teratas',
+                    'headers' => [
+                        'Pelanggan',
+                        'Telepon',
+                        'Tipe',
+                        'Jumlah Invoice',
+                        'Lewat Tenggat',
+                        'Total Piutang',
+                        'Invoice Tertua',
+                    ],
+                    'rows' => $customerRows,
+                ],
+                [
+                    'title' => 'Daftar Invoice Belum Lunas',
+                    'headers' => [
+                        'Tanggal',
+                        'Invoice',
+                        'Cabang',
+                        'Pelanggan',
+                        'Jatuh Tempo',
+                        'Umur (Hari)',
+                        'Kelompok Umur',
+                        'Status',
+                        'Total',
+                        'DP',
+                        'Sisa Piutang',
+                    ],
+                    'rows' => $invoiceRows,
+                ],
+            ],
+        ];
+    }
+
     private function expensesData(string $branchId, string $startDate, string $endDate, array $filters = []): array
     {
         $data = $this->expenses->get($branchId, $startDate, $endDate, $filters);
