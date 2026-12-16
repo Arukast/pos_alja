@@ -375,7 +375,7 @@ Reseller percent applies to the gross sell after the tier base (including a fixe
 | GET | `/customers?search=&page=` | owner, manager, cashier, designer |
 | POST | `/customers` | owner, manager, designer |
 | PUT | `/customers/{customer}` | owner, manager, designer |
-| GET | `/customers/{customer}/summary` | owner, manager, cashier, designer (branch-scoped) |
+| GET | `/customers/{customer}/summary` | owner (all/single branch), manager, cashier, designer (own branch) |
 | DELETE | `/customers/{customer}` | owner only |
 | POST | `/customers/{customer}/restore` | owner only |
 | GET | `/quotes/options` | designer |
