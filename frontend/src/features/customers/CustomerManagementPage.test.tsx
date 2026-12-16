@@ -128,7 +128,12 @@ function renderPage(role = 'owner'): void {
     auth.current = { role };
     captured.create = null;
     captured.update = null;
-    renderToStaticMarkup(<CustomerManagementPage />);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderToStaticMarkup(
+        <QueryClientProvider client={queryClient}>
+            <CustomerManagementPage />
+        </QueryClientProvider>
+    );
 }
 
 function mockCreate() {
