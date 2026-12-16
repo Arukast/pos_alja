@@ -1,3 +1,4 @@
+import { TriangleAlert } from 'lucide-react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
 import { cn } from '../../lib/cn';
@@ -14,20 +15,18 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variants: Record<ButtonVariant, string> = {
-    primary: 'bg-brand-fill text-white shadow-glow-primary hover:bg-brand-fill-hover',
+    primary: 'bg-primary text-on-primary hover:bg-primary-hover',
     secondary:
-        'border border-light-muted bg-light-surface text-light-text hover:bg-light-surface-2 dark:bg-surface-600 dark:text-gray-100 dark:hover:bg-surface-500',
-    danger: 'bg-red-600 text-white hover:bg-red-700',
-    'danger-outline':
-        'border border-red-300 text-red-700 hover:bg-red-50 dark:border-red-500/50 dark:text-red-300 dark:hover:bg-red-500/10',
-    ghost:
-        'text-light-muted hover:bg-light-surface-2 hover:text-light-text dark:text-gray-400 dark:hover:bg-surface-500 dark:hover:text-gray-100',
+        'border border-control-border bg-surface text-on-surface hover:bg-surface-container',
+    danger: 'bg-error text-on-error hover:bg-error-hover',
+    'danger-outline': 'border border-error text-error hover:bg-error-container',
+    ghost: 'bg-transparent text-on-surface-variant hover:bg-surface-container hover:text-on-surface',
 };
 
 const sizes: Record<ButtonSize, string> = {
-    xs: 'h-8 px-2 text-xs',
-    sm: 'h-8 px-3 text-xs',
-    md: 'h-10 px-4 text-sm',
+    xs: 'min-h-10 px-2.5 text-label-md coarse:min-h-11',
+    sm: 'min-h-10 px-3 text-label-md coarse:min-h-11',
+    md: 'min-h-10 px-4 text-label-lg coarse:min-h-11',
 };
 
 export function Button({
@@ -40,12 +39,19 @@ export function Button({
     type = 'button',
     ...props
 }: ButtonProps) {
+    const showDangerIcon = variant === 'danger' || variant === 'danger-outline';
+
     return (
         <button
             type={type}
             disabled={disabled || loading}
+            aria-busy={loading || undefined}
             className={cn(
-                'focus-visible:ring-brand-fill focus-visible:ring-offset-light-bg dark:focus-visible:ring-offset-surface-900 inline-flex items-center justify-center gap-2 rounded-xl font-semibold whitespace-nowrap transition focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60',
+                'inline-flex items-center justify-center gap-2 rounded-button font-semibold whitespace-nowrap transition duration-100 ease-state focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none disabled:cursor-not-allowed',
+                // A loading button keeps its variant identity while busy (spec §7 shared rules).
+                loading
+                    ? null
+                    : 'disabled:border-disabled-border disabled:bg-disabled-surface disabled:text-disabled-text',
                 variants[variant],
                 sizes[size],
                 className
@@ -53,6 +59,9 @@ export function Button({
             {...props}
         >
             {loading ? <Spinner className="h-4 w-4" /> : null}
+            {showDangerIcon ? (
+                <TriangleAlert className="h-4 w-4" aria-hidden="true" />
+            ) : null}
             {children}
         </button>
     );

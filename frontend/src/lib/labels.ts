@@ -13,7 +13,7 @@ const roleTones: Record<string, BadgeTone> = {
     owner: 'brand',
     manager: 'info',
     cashier: 'success',
-    designer: 'violet',
+    designer: 'secondary',
     production: 'warning',
     system: 'neutral',
 };

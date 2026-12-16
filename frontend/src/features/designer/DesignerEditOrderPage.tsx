@@ -338,7 +338,7 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                                 <section key={storedOrder.id} className="space-y-2 border-b border-light-border pb-5 last:border-0 dark:border-surface-300">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <h3 className="font-medium">Item {index + 1}</h3>
-                                        <Badge tone={lockReason === 'desain disetujui' ? 'violet' : 'warning'}>
+                                        <Badge tone={lockReason === 'desain disetujui' ? 'secondary' : 'warning'}>
                                             {lockReason === 'desain disetujui' ? 'Terkunci: Desain disetujui' : 'Terkunci: Sudah diproduksi'}
                                         </Badge>
                                     </div>

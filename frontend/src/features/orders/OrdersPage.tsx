@@ -711,7 +711,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                                     <p className="font-medium">{order.product ?? 'Item'}</p>
                                                     {order.is_outsourced ? (
                                                         <p className="mt-1">
-                                                            <Badge tone="violet">Makloon</Badge>
+                                                            <Badge tone="secondary">Makloon</Badge>
                                                         </p>
                                                     ) : null}
                                                     {order.file_name ? (

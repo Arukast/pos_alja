@@ -13,20 +13,27 @@ export function Checkbox({ label, error, className, id, ...props }: CheckboxProp
 
     return (
         <div className="space-y-1">
-            <label htmlFor={checkboxId} className="flex min-h-10 items-center gap-3 text-sm">
+            <label
+                htmlFor={checkboxId}
+                className="flex min-h-10 items-center gap-3 text-body-md text-on-surface coarse:min-h-11"
+            >
                 <input
                     id={checkboxId}
                     type="checkbox"
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? `${checkboxId}-error` : undefined}
                     className={cn(
-                        'text-brand-fill focus:ring-brand-fill/40 border-light-muted h-4 w-4 rounded-[4px] focus:border-brand-fill focus:ring-2 dark:bg-surface-700',
+                        'h-4 w-4 shrink-0 rounded-control border-control-border bg-surface text-primary accent-primary transition duration-100 ease-state focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none disabled:cursor-not-allowed disabled:border-disabled-border disabled:bg-disabled-surface disabled:text-disabled-text',
                         className
                     )}
                     {...props}
                 />
-                <span className="text-light-text dark:text-gray-200">{label}</span>
+                <span>{label}</span>
             </label>
             {error ? (
-                <p className="text-xs text-red-600 dark:text-red-400">{error}</p>
+                <p id={`${checkboxId}-error`} role="alert" className="text-body-sm text-error">
+                    {error}
+                </p>
             ) : null}
         </div>
     );

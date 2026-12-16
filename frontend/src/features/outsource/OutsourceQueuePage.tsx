@@ -99,7 +99,7 @@ const statusBadges: Record<
     NonNullable<OutsourceQueueItem['outsource_status']>,
     { label: string; tone: BadgeTone }
 > = {
-    at_vendor: { label: 'Dikirim ke Makloon', tone: 'violet' },
+    at_vendor: { label: 'Dikirim ke Makloon', tone: 'secondary' },
     received: { label: 'Diterima', tone: 'success' },
     cancelled: { label: 'Dibatalkan', tone: 'neutral' },
 };

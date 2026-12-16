@@ -19,12 +19,9 @@ export function Table({
             role="region"
             aria-label={ariaLabel}
             tabIndex={0}
-            className="focus:outline-brand-fill overflow-x-auto overscroll-x-contain [scrollbar-width:thin] focus:outline-2 focus:outline-offset-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-light-muted/60 dark:[&::-webkit-scrollbar-thumb]:bg-surface-200"
+            className="overflow-x-auto overscroll-x-contain [scrollbar-width:thin] focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-outline"
         >
-            <table
-                aria-label={ariaLabel}
-                className={cn('w-full min-w-full text-left text-sm tabular-nums', className)}
-            >
+            <table aria-label={ariaLabel} className={cn('w-full min-w-full text-left text-body-md tabular-nums', className)}>
                 {children}
             </table>
         </div>
@@ -33,26 +30,18 @@ export function Table({
 
 export function TableHead({ children }: { children: ReactNode }) {
     return (
-        <thead className="border-b border-light-border bg-light-surface-2/60 text-[10px] font-semibold uppercase tracking-wider text-light-muted dark:border-surface-300 dark:bg-surface-600/60 dark:text-gray-400">
+        <thead className="border-b border-outline-variant bg-table-header text-label-sm uppercase text-on-surface-variant">
             {children}
         </thead>
     );
 }
 
 export function TableBody({ children }: { children: ReactNode }) {
-    return (
-        <tbody className="divide-y divide-light-border dark:divide-surface-300">
-            {children}
-        </tbody>
-    );
+    return <tbody className="divide-y divide-outline-variant">{children}</tbody>;
 }
 
 export function TableRow({ className, children }: { className?: string; children: ReactNode }) {
-    return (
-        <tr className={cn('hover:bg-light-surface-2/70 dark:hover:bg-surface-600/60', className)}>
-            {children}
-        </tr>
-    );
+    return <tr className={cn('hover:bg-table-row-hover', className)}>{children}</tr>;
 }
 
 export function TableHeaderCell({
@@ -112,10 +101,7 @@ export function TableCell({
 export function TableEmpty({ colSpan, children }: { colSpan: number; children: ReactNode }) {
     return (
         <tr>
-            <td
-                colSpan={colSpan}
-                className="px-3 py-8 text-left text-sm text-light-muted sm:text-center dark:text-gray-400"
-            >
+            <td colSpan={colSpan} className="px-3 py-8 text-left text-body-md text-on-surface-variant sm:text-center">
                 {children}
             </td>
         </tr>
