@@ -31,11 +31,11 @@ function BackupAlertBanner({ alert }: { alert: BackupAlert }) {
           ? 'Backup terakhir mungkin macet dan belum selesai.'
           : 'Backup terakhir hanya berhasil sebagian.';
     const toneClasses = failed
-        ? 'border-red-200 bg-red-50 text-red-900 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-200'
-        : 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200';
+        ? 'border-error/20 bg-error-container text-on-error-container'
+        : 'border-warning/20 bg-warning-container text-on-warning-container';
     const linkClasses = failed
-        ? 'focus-visible:ring-red-600 inline-flex shrink-0 items-center justify-center rounded-xl border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-800 transition hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none dark:border-red-400/40 dark:bg-red-950/40 dark:text-red-100 dark:hover:bg-red-900/40'
-        : 'focus-visible:ring-amber-600 inline-flex shrink-0 items-center justify-center rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100 dark:hover:bg-amber-900/40';
+        ? 'focus-visible:ring-focus-ring inline-flex shrink-0 items-center justify-center rounded-xl border border-error bg-surface px-3 py-2 text-xs font-semibold text-error transition hover:bg-error-container focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none'
+        : 'focus-visible:ring-focus-ring inline-flex shrink-0 items-center justify-center rounded-xl border border-warning bg-surface px-3 py-2 text-xs font-semibold text-warning transition hover:bg-warning-container focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none';
 
     return (
         <section role="alert" className={`rounded-2xl border px-4 py-3 text-sm ${toneClasses}`}>
@@ -155,7 +155,7 @@ export function OwnerDashboardPage() {
             {dashboardQuery.isLoading ? (
                 <Card>
                     <div role="status" className="flex items-center justify-center px-5 py-16">
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 </Card>
             ) : null}
@@ -231,7 +231,7 @@ export function OwnerDashboardPage() {
                         <Card>
                             <CardHeader>
                                 <h2 className="font-semibold">Status Produksi</h2>
-                                <span className="text-light-muted text-xs dark:text-gray-400">
+                                <span className="text-on-surface-variant text-xs">
                                     {periodLabels[period] ?? period}
                                 </span>
                             </CardHeader>
@@ -249,12 +249,12 @@ export function OwnerDashboardPage() {
                                     ].map((item) => (
                                         <div
                                             key={item.label}
-                                            className="bg-light-surface-2 dark:bg-surface-700 border-light-border dark:border-surface-300 rounded-xl border px-3 py-2.5"
+                                            className="bg-surface-container border-outline-variant rounded-xl border px-3 py-2.5"
                                         >
-                                            <p className="text-light-muted text-xs dark:text-gray-400">
+                                            <p className="text-on-surface-variant text-xs">
                                                 {item.label}
                                             </p>
-                                            <p className="text-light-text mt-1 text-xl font-extrabold tabular-nums dark:text-gray-100">
+                                            <p className="text-on-surface mt-1 text-xl font-extrabold tabular-nums">
                                                 {item.value}
                                             </p>
                                         </div>
@@ -269,15 +269,15 @@ export function OwnerDashboardPage() {
                             <CardHeader>
                                 <div className="min-w-0">
                                     <h2 className="font-semibold">Pergerakan laba bersih</h2>
-                                    <p className="text-light-muted text-sm dark:text-gray-400">
+                                    <p className="text-on-surface-variant text-sm">
                                         {periodDescription}
                                     </p>
                                 </div>
                                 <div className="shrink-0 text-right">
-                                    <p className="text-light-muted text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                                    <p className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
                                         Laba bersih
                                     </p>
-                                    <p className="text-light-text mt-1 text-lg font-extrabold tabular-nums dark:text-gray-100">
+                                    <p className="text-on-surface mt-1 text-lg font-extrabold tabular-nums">
                                         {formatMoney(data.finance.net_profit)}
                                     </p>
                                 </div>
@@ -295,7 +295,7 @@ export function OwnerDashboardPage() {
                             <CardHeader>
                                 <h2 className="font-semibold">Rincian keuangan</h2>
                             </CardHeader>
-                            <div className="divide-light-border dark:divide-surface-300 divide-y">
+                            <div className="divide-outline-variant divide-y">
                                 {[
                                     {
                                         label: 'Pendapatan Akrual',
@@ -326,18 +326,18 @@ export function OwnerDashboardPage() {
                                     <Link
                                         key={row.label}
                                         to={row.to}
-                                        className="hover:bg-light-surface-2 dark:hover:bg-surface-600 focus-visible:ring-brand-fill flex items-center justify-between gap-3 px-5 py-3 transition focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
+                                        className="hover:bg-surface-container focus-visible:ring-focus-ring focus-visible:ring-offset-surface flex items-center justify-between gap-3 px-5 py-3 transition focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
                                     >
-                                        <span className="text-light-text text-sm font-medium dark:text-gray-100">
+                                        <span className="text-on-surface text-sm font-medium">
                                             {row.label}
                                         </span>
                                         <span className="flex items-center gap-2">
-                                            <span className="text-light-text text-sm font-semibold tabular-nums dark:text-gray-100">
+                                            <span className="text-on-surface text-sm font-semibold tabular-nums">
                                                 {formatMoney(row.value)}
                                             </span>
                                             <ChevronRight
                                                 aria-hidden="true"
-                                                className="text-light-muted h-4 w-4 shrink-0 dark:text-gray-400"
+                                                className="text-on-surface-variant h-4 w-4 shrink-0"
                                             />
                                         </span>
                                     </Link>

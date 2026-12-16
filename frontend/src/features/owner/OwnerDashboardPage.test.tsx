@@ -117,7 +117,7 @@ describe('OwnerDashboardPage backup alert', () => {
         expect(html).toContain('Koneksi R2 gagal.');
         expect(html).toContain('href="/owner/backups"');
         expect(html).toContain('Buka Backup Data');
-        expect(html).toContain('bg-red-50');
+        expect(html).toContain('bg-error-container');
         expect(html).toContain('role="alert"');
     });
 
@@ -138,7 +138,7 @@ describe('OwnerDashboardPage backup alert', () => {
         expect(html).toContain('Sebagian');
         expect(html).toContain('Manual');
         expect(html).toContain('R2 tidak dapat dijangkau.');
-        expect(html).toContain('bg-amber-50');
+        expect(html).toContain('bg-warning-container');
         expect(html).toContain('href="/owner/backups"');
     });
 
@@ -157,7 +157,7 @@ describe('OwnerDashboardPage backup alert', () => {
         expect(html).toContain('Perhatian Backup');
         expect(html).toContain('Backup terakhir mungkin macet dan belum selesai.');
         expect(html).toContain('Menunggu');
-        expect(html).toContain('bg-amber-50');
+        expect(html).toContain('bg-warning-container');
         expect(html).toContain('href="/owner/backups"');
     });
 });

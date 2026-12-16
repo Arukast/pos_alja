@@ -424,7 +424,7 @@ describe('ReceivablesAgingPage', () => {
         expect(html).toContain('Belum Lunas');
         expect(html).toContain('>DP</span>');
         expect(html).toContain('>Sudah</span>');
-        expect(html).toContain('text-red-700');
+        expect(html).toContain('text-on-error-container');
         expect(html).toContain('Pengingat Pembayaran');
 
         const expectedUrl = buildWhatsAppUrl(

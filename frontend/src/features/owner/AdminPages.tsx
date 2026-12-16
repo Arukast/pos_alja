@@ -135,7 +135,7 @@ function renderConversionPreview(values: FormValues) {
     }
 
     return (
-        <p className="text-light-muted text-xs dark:text-gray-400">
+        <p className="text-on-surface-variant text-xs">
             1 {purchaseUnitLabel(purchaseUnit)} = {formatQuantity(factor)}{' '}
             {unitLabel(String(values.unit ?? ''))}
         </p>
@@ -204,7 +204,7 @@ export function materialFields(
                 const note = costNote(Number(values.cost), Number(values.price));
 
                 return note ? (
-                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{note}</p>
+                    <p className="mt-1 text-xs text-warning">{note}</p>
                 ) : null;
             },
         },
@@ -657,7 +657,7 @@ export function OwnerUsersPage() {
                                     <RoleBadge role={user.role} />
                                 </span>
                                 {user.id === authUser?.id ? (
-                                    <span className="text-light-muted mt-1 block text-xs dark:text-gray-400">
+                                    <span className="text-on-surface-variant mt-1 block text-xs">
                                         Akun Anda — kelola dari Profil.
                                     </span>
                                 ) : null}
@@ -1116,7 +1116,7 @@ export function OwnerMaterialsPage() {
                                 materialName={material.name}
                             />
                         </div>
-                        <div className="text-light-muted flex flex-wrap items-center gap-1 text-xs dark:text-gray-400">
+                        <div className="text-on-surface-variant flex flex-wrap items-center gap-1 text-xs">
                             <span>min</span>
                             <MinimumStockInline
                                 materialId={material.id}
@@ -1127,7 +1127,7 @@ export function OwnerMaterialsPage() {
                             />
                         </div>
                         {stock.is_low_stock ? (
-                            <span className="block font-semibold text-amber-700 dark:text-amber-300">
+                            <span className="block font-semibold text-warning">
                                 menipis
                             </span>
                         ) : null}
@@ -1216,12 +1216,12 @@ export function OwnerMaterialsPage() {
                             <div className="flex min-h-10 flex-wrap items-center gap-3 sm:ml-auto sm:pb-1">
                                 <Link
                                     to="/owner/inventory-valuation"
-                                    className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                                    className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
                                 >
                                     Valuasi Stok
                                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                                 </Link>
-                                <span className="text-light-muted text-xs dark:text-gray-400">
+                                <span className="text-on-surface-variant text-xs">
                                     {selectedIds.length} dipilih
                                 </span>
                                 <Button
@@ -1263,13 +1263,13 @@ export function OwnerMaterialsPage() {
                                     Kategori nonaktif
                                 </Badge>
                             ) : null}
-                            <p className="text-light-muted text-xs dark:text-gray-400">
+                            <p className="text-on-surface-variant text-xs">
                                 {[material.type, material.dimensions, unitLabel(material.unit)]
                                     .filter(Boolean)
                                     .join(' · ')}
                             </p>
                             {note ? (
-                                <p className="mt-1 text-xs text-amber-700 dark:text-amber-300 lg:hidden">
+                                <p className="mt-1 text-xs text-warning lg:hidden">
                                     {note}
                                 </p>
                             ) : null}
@@ -1294,7 +1294,7 @@ export function OwnerMaterialsPage() {
                             <div>
                                 {formatMoney(material.cost)}
                                 {note ? (
-                                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                                    <p className="mt-1 text-xs text-warning">
                                         {note}
                                     </p>
                                 ) : null}

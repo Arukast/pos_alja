@@ -16,7 +16,7 @@ import { formatMoney } from '../../lib/money';
 import { ledgerQuantity, quantityWithUnit } from '../../lib/units';
 
 const panelLink =
-    'text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none';
+    'text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none';
 
 const periodLabels: Record<string, string> = {
     daily: 'Harian',
@@ -69,7 +69,7 @@ export function ManagerDashboardPage() {
             {query.isLoading ? (
                 <Card>
                     <div role="status" className="flex items-center justify-center px-5 py-16">
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 </Card>
             ) : null}
@@ -122,7 +122,7 @@ export function ManagerDashboardPage() {
                         <Card>
                             <CardHeader>
                                 <h2 className="font-semibold">Status Produksi Cabang</h2>
-                                <span className="text-light-muted text-xs dark:text-gray-400">
+                                <span className="text-on-surface-variant text-xs">
                                     {periodLabels[period] ?? period}
                                 </span>
                             </CardHeader>
@@ -140,12 +140,12 @@ export function ManagerDashboardPage() {
                                     ].map((item) => (
                                         <div
                                             key={item.label}
-                                            className="bg-light-surface-2 dark:bg-surface-700 border-light-border dark:border-surface-300 rounded-xl border px-3 py-2.5"
+                                            className="bg-surface-container border-outline-variant rounded-xl border px-3 py-2.5"
                                         >
-                                            <p className="text-light-muted text-xs dark:text-gray-400">
+                                            <p className="text-on-surface-variant text-xs">
                                                 {item.label}
                                             </p>
-                                            <p className="text-light-text mt-1 text-xl font-extrabold tabular-nums dark:text-gray-100">
+                                            <p className="text-on-surface mt-1 text-xl font-extrabold tabular-nums">
                                                 {item.value}
                                             </p>
                                         </div>
@@ -246,7 +246,7 @@ export function ManagerDashboardPage() {
                             <h2 className="font-semibold">
                                 <Link
                                     to="/manager/leaderboard"
-                                    className="focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                                    className="focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm hover:underline focus-visible:ring-2 focus-visible:outline-none"
                                 >
                                     Papan Peringkat Desainer
                                 </Link>

@@ -321,8 +321,8 @@ describe('CashflowPage', () => {
         expect(html).toContain('Budi Santoso');
         expect(html).toContain('>Masuk<');
         expect(html).toContain('>Keluar<');
-        expect(html).toContain('text-emerald-700');
-        expect(html).toContain('text-red-700');
+        expect(html).toContain('text-on-success-container');
+        expect(html).toContain('text-on-error-container');
         expect(html).toContain('Pembayaran');
         expect(html).toContain('Pembelian Bahan');
         expect(html).toContain('Pembayaran Pemasok');
