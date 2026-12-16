@@ -6,6 +6,7 @@ namespace App\Modules\Reporting\Queries;
 
 use App\Models\Expense;
 use App\Models\Invoice;
+use App\Models\InvoiceRefund;
 use App\Models\Payment;
 use App\Models\WastedMaterial;
 use App\Modules\Reporting\Support\WasteCost;
@@ -18,12 +19,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 final class NetProfitQuery
 {
     /**
-     * @return array{revenue: float, cash_collected: float, total_hpp: float, expenses_total: float, net_profit: float, margin_rate: float}
+     * @return array{revenue: float, cash_collected: float, total_hpp: float, expenses_total: float, refunds_total: float, net_profit: float, margin_rate: float}
      */
     public function totals(?string $branchId, CarbonInterface $start, CarbonInterface $end): array
     {
         $wholeDays = $start->equalTo($start->copy()->startOfDay())
             && $end->equalTo($end->copy()->endOfDay());
+        $refundsTotal = (float) $this->refundsInRange($branchId, $start, $end)->sum('amount');
+        $cashCollected = (float) $this->paymentsInRange($branchId, $start, $end)->sum('amount') - $refundsTotal;
 
         return $this->buildTotals(
             (float) $this->invoicesInRange($branchId, $start, $end, $wholeDays)->sum('grand_total'),
@@ -33,13 +36,14 @@ final class NetProfitQuery
                     ->with($this->wasteMaterialRelations($branchId))
                     ->get()
             ),
-            (float) $this->paymentsInRange($branchId, $start, $end)->sum('amount'),
+            $cashCollected,
             (float) $this->expensesInRange($branchId, $start, $end, $wholeDays)->sum('amount'),
+            $refundsTotal,
         );
     }
 
     /**
-     * @return array{revenue: float, cash_collected: float, total_hpp: float, expenses_total: float, net_profit: float, margin_rate: float, invoices: Collection<int, Invoice>, wasted_materials: Collection<int, WastedMaterial>, expenses: Collection<int, Expense>}
+     * @return array{revenue: float, cash_collected: float, total_hpp: float, expenses_total: float, refunds_total: float, net_profit: float, margin_rate: float, invoices: Collection<int, Invoice>, wasted_materials: Collection<int, WastedMaterial>, expenses: Collection<int, Expense>}
      */
     public function get(?string $branchId, string $startDate, string $endDate): array
     {
@@ -61,7 +65,8 @@ final class NetProfitQuery
             ->orderByDesc('incurred_at')
             ->get();
 
-        $cashCollected = (float) $this->paymentsInRange($branchId, $start, $end)->sum('amount');
+        $refundsTotal = (float) $this->refundsInRange($branchId, $start, $end)->sum('amount');
+        $cashCollected = (float) $this->paymentsInRange($branchId, $start, $end)->sum('amount') - $refundsTotal;
 
         return [
             ...$this->buildTotals(
@@ -70,6 +75,7 @@ final class NetProfitQuery
                 WasteCost::sum($wastedMaterials),
                 $cashCollected,
                 (float) $expenses->sum('amount'),
+                $refundsTotal,
             ),
             'invoices' => $invoices,
             'wasted_materials' => $wastedMaterials,
@@ -78,14 +84,15 @@ final class NetProfitQuery
     }
 
     /**
-     * @return array{revenue: float, cash_collected: float, total_hpp: float, expenses_total: float, net_profit: float, margin_rate: float}
+     * @return array{revenue: float, cash_collected: float, total_hpp: float, expenses_total: float, refunds_total: float, net_profit: float, margin_rate: float}
      */
     private function buildTotals(
         float $revenue,
         float $invoiceCost,
         float $wasteCost,
         float $cashCollected,
-        float $expensesTotal
+        float $expensesTotal,
+        float $refundsTotal = 0.0
     ): array {
         $totalHpp = $invoiceCost + $wasteCost;
         $netProfit = $revenue - $totalHpp - $expensesTotal;
@@ -95,6 +102,7 @@ final class NetProfitQuery
             'cash_collected' => $cashCollected,
             'total_hpp' => $totalHpp,
             'expenses_total' => $expensesTotal,
+            'refunds_total' => $refundsTotal,
             'net_profit' => $netProfit,
             'margin_rate' => $revenue > 0 ? ($netProfit / $revenue) * 100 : 0.0,
         ];
@@ -140,6 +148,18 @@ final class NetProfitQuery
     private function paymentsInRange(?string $branchId, CarbonInterface $start, CarbonInterface $end): Builder
     {
         $query = Payment::query()->whereBetween('created_at', [$start, $end]);
+
+        $this->scopeBranch($query, $branchId);
+
+        return $query;
+    }
+
+    /**
+     * @return Builder<InvoiceRefund>
+     */
+    private function refundsInRange(?string $branchId, CarbonInterface $start, CarbonInterface $end): Builder
+    {
+        $query = InvoiceRefund::query()->whereBetween('refunded_at', [$start, $end]);
 
         $this->scopeBranch($query, $branchId);
 

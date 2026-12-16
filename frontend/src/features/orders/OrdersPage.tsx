@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { api } from '../../api/queries';
-import type { Invoice } from '../../api/types';
+import { api, type UpdateInvoiceDeliveryPayload } from '../../api/queries';
+import type { Invoice, Order } from '../../api/types';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge, PriorityBadge } from '../../components/StatusBadge';
+import { WhatsAppButton } from '../../components/WhatsAppButton';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Checkbox } from '../../components/ui/Checkbox';
@@ -15,50 +16,235 @@ import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
 import { formatDate } from '../../lib/dates';
-import { errorMessage } from '../../lib/errors';
+import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { priorityLabel } from '../../lib/labels';
 import { formatMoney, formatQuantity } from '../../lib/money';
 import {
     attributePriceRows,
     basePriceRow,
+    deliveryFeeRow,
     designFeeRow,
     modalDimensionLabel,
     pelunasanAmount,
     receiptTotals,
     specLine,
 } from '../../lib/receipt';
+import { resolveReceiptSettings } from '../../lib/receiptSettings';
+import { waOrderReadyMessage, waPaymentReminderMessage } from '../../lib/whatsapp';
 import { CancelInvoiceDialog } from './CancelInvoiceDialog';
 import { DpOverrideDialog } from './DpOverrideDialog';
 import { FollowUpDialog } from './FollowUpDialog';
 import { InvoiceDiscountDialog } from './InvoiceDiscountDialog';
+import {
+    OutsourceAssignDialog,
+    OutsourceCancelDialog,
+    OutsourceReceiveDialog,
+} from './OutsourceDialogs';
 
 const priorityValues = [1, 2, 3];
 
+const outsourceStatusLabels: Record<string, string> = {
+    at_vendor: 'Di Vendor',
+    received: 'Diterima',
+    cancelled: 'Dibatalkan',
+};
+
 /**
- * The server accepts cancellation only while the invoice is unpaid and every order is
- * still queued. The list renders the same rule so an impossible action is never shown.
+ * The server accepts cancellation for owner/manager while the invoice and every order
+ * have no picked-up items. Paid and DP invoices are allowed; only picked-up items block.
  */
 export function cancelEligibility(invoice: Invoice): { allowed: boolean; reason: string | null } {
     if (invoice.status === 3) {
         return { allowed: false, reason: 'Invoice sudah dibatalkan.' };
     }
 
-    if (invoice.status !== 0) {
-        return { allowed: false, reason: 'Hanya invoice yang belum dibayar dapat dibatalkan.' };
-    }
-
-    if (Number(invoice.dp_amount ?? 0) > 0) {
-        return { allowed: false, reason: 'Hanya invoice yang belum dibayar dapat dibatalkan.' };
-    }
-
-    if ((invoice.orders ?? []).some((order) => order.status !== 0)) {
+    if (
+        invoice.pickup_status !== 0
+        || (invoice.orders ?? []).some((order) => order.pickup_status !== 0)
+    ) {
         return {
             allowed: false,
-            reason: 'Semua pesanan harus masih menunggu produksi.',
+            reason: 'Invoice yang sudah diambil sebagian atau seluruhnya tidak dapat dibatalkan.',
         };
     }
 
     return { allowed: true, reason: null };
+}
+
+export function hasReadyOrder(invoice: Invoice): boolean {
+    return (invoice.orders ?? []).some(
+        (order) => order.status === 2 && order.pickup_status === 0
+    );
+}
+
+export function canSendPaymentReminder(invoice: Invoice): boolean {
+    return Number(invoice.accounts_receivable) > 0 && invoice.status !== 3;
+}
+
+export interface DeliveryFormValues {
+    deliveryMethod: 'pickup' | 'delivery';
+    deliveryAddress: string;
+    deliveryCourier: string;
+    deliveryTrackingNumber: string;
+}
+
+export function buildDeliveryPayload(values: DeliveryFormValues): UpdateInvoiceDeliveryPayload {
+    const method = values.deliveryMethod === 'delivery' ? 'delivery' : 'pickup';
+    const optionalText = (value: string): string | null => {
+        const trimmed = value.trim();
+
+        return trimmed === '' ? null : trimmed;
+    };
+
+    if (method === 'pickup') {
+        return {
+            delivery_method: 'pickup',
+            delivery_address: null,
+            delivery_courier: null,
+            delivery_tracking_number: null,
+        };
+    }
+
+    return {
+        delivery_method: 'delivery',
+        delivery_address: optionalText(values.deliveryAddress),
+        delivery_courier: optionalText(values.deliveryCourier),
+        delivery_tracking_number: optionalText(values.deliveryTrackingNumber),
+    };
+}
+
+export function DeliveryEditForm({ invoice }: { invoice: Invoice }) {
+    const queryClient = useQueryClient();
+    const [method, setMethod] = useState<'pickup' | 'delivery'>(
+        invoice.delivery_method === 'delivery' ? 'delivery' : 'pickup'
+    );
+    const [address, setAddress] = useState(invoice.delivery_address ?? '');
+    const [courier, setCourier] = useState(invoice.delivery_courier ?? '');
+    const [tracking, setTracking] = useState(invoice.delivery_tracking_number ?? '');
+    const [errors, setErrors] = useState<Record<string, string>>({});
+    const [notice, setNotice] = useState<{ tone: 'success' | 'error'; message: string } | null>(
+        null
+    );
+
+    const mutation = useMutation({
+        mutationFn: (payload: UpdateInvoiceDeliveryPayload) =>
+            api.updateInvoiceDelivery(invoice.id, payload),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['invoice'] });
+            void queryClient.invalidateQueries({ queryKey: ['invoices'] });
+            void queryClient.invalidateQueries({ queryKey: ['orders'] });
+            void queryClient.invalidateQueries({ queryKey: ['cashier', 'pickup'] });
+            void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            setErrors({});
+            setNotice({ tone: 'success', message: 'Pengiriman disimpan.' });
+        },
+        onError: (mutationError) => {
+            setErrors(mapApiErrors(mutationError));
+            setNotice({ tone: 'error', message: errorMessage(mutationError) });
+        },
+    });
+
+    const submit = () => {
+        setErrors({});
+        setNotice(null);
+        mutation.mutate(
+            buildDeliveryPayload({
+                deliveryMethod: method,
+                deliveryAddress: address,
+                deliveryCourier: courier,
+                deliveryTrackingNumber: tracking,
+            })
+        );
+    };
+
+    const clearError = (field: string) => {
+        setErrors((current) => ({ ...current, [field]: '' }));
+        setNotice(null);
+    };
+
+    return (
+        <section className="border-light-border dark:border-surface-300 space-y-3 rounded-xl border px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">Pengiriman</h3>
+                <span className="text-light-muted text-xs dark:text-gray-400">
+                    {method === 'delivery' ? 'Dikirim ke pelanggan' : 'Ambil di tempat'}
+                </span>
+            </div>
+
+            {notice ? (
+                <p
+                    role={notice.tone === 'error' ? 'alert' : 'status'}
+                    className={
+                        notice.tone === 'error'
+                            ? 'rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300'
+                            : 'rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+                    }
+                >
+                    {notice.message}
+                </p>
+            ) : null}
+
+            <div className="grid gap-3 sm:grid-cols-2">
+                <Select
+                    label="Metode pengiriman"
+                    value={method}
+                    onChange={(event) => {
+                        setMethod(event.target.value === 'delivery' ? 'delivery' : 'pickup');
+                        setNotice(null);
+                    }}
+                >
+                    <option value="pickup">Ambil di tempat</option>
+                    <option value="delivery">Kirim ke alamat</option>
+                </Select>
+
+                <Input
+                    label="Alamat pengiriman"
+                    type="text"
+                    maxLength={500}
+                    value={address}
+                    error={errors.delivery_address}
+                    onChange={(event) => {
+                        setAddress(event.target.value);
+                        clearError('delivery_address');
+                    }}
+                />
+
+                <Input
+                    label="Kurir"
+                    type="text"
+                    maxLength={100}
+                    value={courier}
+                    error={errors.delivery_courier}
+                    hint="Untuk metode kirim."
+                    disabled={method === 'pickup'}
+                    onChange={(event) => {
+                        setCourier(event.target.value);
+                        clearError('delivery_courier');
+                    }}
+                />
+
+                <Input
+                    label="Nomor resi"
+                    type="text"
+                    maxLength={100}
+                    value={tracking}
+                    error={errors.delivery_tracking_number}
+                    hint="Untuk metode kirim."
+                    disabled={method === 'pickup'}
+                    onChange={(event) => {
+                        setTracking(event.target.value);
+                        clearError('delivery_tracking_number');
+                    }}
+                />
+            </div>
+
+            <div className="flex justify-end">
+                <Button size="sm" loading={mutation.isPending} onClick={submit}>
+                    Simpan Pengiriman
+                </Button>
+            </div>
+        </section>
+    );
 }
 
 /**
@@ -82,6 +268,9 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
     const [discountTarget, setDiscountTarget] = useState<Invoice | null>(null);
     const [followUpTarget, setFollowUpTarget] = useState<Invoice | null>(null);
     const [priorityNotice, setPriorityNotice] = useState<string | null>(null);
+    const [outsourceAssignTarget, setOutsourceAssignTarget] = useState<Order | null>(null);
+    const [outsourceReceiveTarget, setOutsourceReceiveTarget] = useState<Order | null>(null);
+    const [outsourceCancelTarget, setOutsourceCancelTarget] = useState<Order | null>(null);
 
     const trimmedSearch = search.trim();
     const parsedStatus = statusFilter === '' ? undefined : Number(statusFilter);
@@ -159,6 +348,33 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                         Terkunci
                     </Badge>
                 )}
+                {hasReadyOrder(invoice) && invoice.customer?.phone ? (
+                    <WhatsAppButton
+                        phone={invoice.customer.phone}
+                        label="Pesanan Selesai"
+                        message={waOrderReadyMessage({
+                            invoiceNumber: invoice.invoice_number,
+                            customerName: invoice.customer.name,
+                            deliveryMethod: invoice.delivery_method,
+                            branchName: invoice.branch?.name,
+                            deliveryCourier: invoice.delivery_courier,
+                            deliveryTrackingNumber: invoice.delivery_tracking_number,
+                        })}
+                    />
+                ) : null}
+                {canSendPaymentReminder(invoice) && invoice.customer?.phone ? (
+                    <WhatsAppButton
+                        phone={invoice.customer.phone}
+                        label="Pengingat Pembayaran"
+                        message={waPaymentReminderMessage({
+                            invoiceNumber: invoice.invoice_number,
+                            customerName: invoice.customer.name,
+                            accountsReceivable: invoice.accounts_receivable,
+                            paymentInfo: resolveReceiptSettings(invoice.branch?.receipt_settings)
+                                .payment_info,
+                        })}
+                    />
+                ) : null}
             </>
         );
     };
@@ -258,6 +474,9 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
 
     const detail = detailQuery.data?.invoice;
     const totals = detail ? receiptTotals(detail) : null;
+    const deliveryFee = detail ? deliveryFeeRow(detail) : null;
+    const detailReady = detail ? hasReadyOrder(detail) : false;
+    const detailCanRemind = detail ? canSendPaymentReminder(detail) : false;
 
     return (
         <div className="space-y-6">
@@ -423,6 +642,41 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                             </div>
                         </dl>
 
+                        {(detailReady || detailCanRemind) && detail.customer?.phone ? (
+                            <div className="flex flex-wrap gap-2">
+                                {detailReady ? (
+                                    <WhatsAppButton
+                                        phone={detail.customer.phone}
+                                        label="Pesanan Selesai"
+                                        message={waOrderReadyMessage({
+                                            invoiceNumber: detail.invoice_number,
+                                            customerName: detail.customer.name,
+                                            deliveryMethod: detail.delivery_method,
+                                            branchName: detail.branch?.name,
+                                            deliveryCourier: detail.delivery_courier,
+                                            deliveryTrackingNumber: detail.delivery_tracking_number,
+                                        })}
+                                    />
+                                ) : null}
+                                {detailCanRemind ? (
+                                    <WhatsAppButton
+                                        phone={detail.customer.phone}
+                                        label="Pengingat Pembayaran"
+                                        message={waPaymentReminderMessage({
+                                            invoiceNumber: detail.invoice_number,
+                                            customerName: detail.customer.name,
+                                            accountsReceivable: detail.accounts_receivable,
+                                            paymentInfo: resolveReceiptSettings(
+                                                detail.branch?.receipt_settings
+                                            ).payment_info,
+                                        })}
+                                    />
+                                ) : null}
+                            </div>
+                        ) : null}
+
+                        <DeliveryEditForm key={detail.id} invoice={detail} />
+
                         {/* The shared Table sets min-w-full; the important flag lets the scroll region keep columns readable. */}
                         <Table ariaLabel="Item pesanan" className="min-w-[40rem]!">
                             <TableHead>
@@ -452,6 +706,11 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                             <TableRow key={order.id}>
                                                 <TableCell className="[overflow-wrap:anywhere]">
                                                     <p className="font-medium">{order.product ?? 'Item'}</p>
+                                                    {order.is_outsourced ? (
+                                                        <p className="mt-1">
+                                                            <Badge tone="violet">Makloon</Badge>
+                                                        </p>
+                                                    ) : null}
                                                     {order.file_name ? (
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
                                                             {order.file_name}
@@ -497,6 +756,62 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                                         <p className="text-light-muted-strong text-xs dark:text-gray-400">
                                                             Catatan: {order.notes}
                                                         </p>
+                                                    ) : null}
+                                                    {order.is_outsourced ? (
+                                                        <>
+                                                            {order.outsource_vendor_name ? (
+                                                                <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                                    Vendor: {order.outsource_vendor_name}
+                                                                </p>
+                                                            ) : null}
+                                                            {order.outsource_status ? (
+                                                                <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                                    Status makloon:{' '}
+                                                                    {outsourceStatusLabels[order.outsource_status]
+                                                                        ?? order.outsource_status}
+                                                                </p>
+                                                            ) : null}
+                                                        </>
+                                                    ) : null}
+                                                    {order.outsource_notes ? (
+                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                            Catatan makloon: {order.outsource_notes}
+                                                        </p>
+                                                    ) : null}
+                                                    {order.outsource_cost ? (
+                                                        <p className="text-light-muted-strong text-xs tabular-nums dark:text-gray-400">
+                                                            Biaya makloon: {formatMoney(order.outsource_cost)}
+                                                        </p>
+                                                    ) : null}
+                                                    {order.status === 0 && !order.is_outsourced ? (
+                                                        <div className="mt-2 flex flex-wrap gap-2">
+                                                            <Button
+                                                                size="xs"
+                                                                variant="secondary"
+                                                                onClick={() => setOutsourceAssignTarget(order)}
+                                                            >
+                                                                Kirim ke Makloon
+                                                            </Button>
+                                                        </div>
+                                                    ) : null}
+                                                    {order.is_outsourced
+                                                    && order.outsource_status === 'at_vendor' ? (
+                                                        <div className="mt-2 flex flex-wrap gap-2">
+                                                            <Button
+                                                                size="xs"
+                                                                variant="secondary"
+                                                                onClick={() => setOutsourceReceiveTarget(order)}
+                                                            >
+                                                                Terima dari Vendor
+                                                            </Button>
+                                                            <Button
+                                                                size="xs"
+                                                                variant="danger-outline"
+                                                                onClick={() => setOutsourceCancelTarget(order)}
+                                                            >
+                                                                Batalkan Makloon
+                                                            </Button>
+                                                        </div>
                                                     ) : null}
                                                 </TableCell>
                                                 <TableCell>
@@ -547,6 +862,9 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                     ...(totals.priorityFee !== null && totals.priorityLabel !== null
                                         ? [[totals.priorityLabel, totals.priorityFee] as [string, string]]
                                         : []),
+                                    ...(deliveryFee !== null
+                                        ? [[deliveryFee.label, deliveryFee.amount] as [string, string]]
+                                        : []),
                                     ['Diskon', totals.diskon],
                                     ['Total', totals.total],
                                     ['DP', totals.dp],
@@ -591,6 +909,27 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                 <FollowUpDialog
                     invoice={followUpTarget}
                     onClose={() => setFollowUpTarget(null)}
+                />
+            ) : null}
+
+            {outsourceAssignTarget ? (
+                <OutsourceAssignDialog
+                    order={outsourceAssignTarget}
+                    onClose={() => setOutsourceAssignTarget(null)}
+                />
+            ) : null}
+
+            {outsourceReceiveTarget ? (
+                <OutsourceReceiveDialog
+                    order={outsourceReceiveTarget}
+                    onClose={() => setOutsourceReceiveTarget(null)}
+                />
+            ) : null}
+
+            {outsourceCancelTarget ? (
+                <OutsourceCancelDialog
+                    order={outsourceCancelTarget}
+                    onClose={() => setOutsourceCancelTarget(null)}
                 />
             ) : null}
         </div>

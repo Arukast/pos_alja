@@ -25,6 +25,7 @@ final class ProductionQueue
         $query = Order::query()
             ->with(['invoice.branch', 'invoice.customer', 'invoice.designer', 'operator', 'material'])
             ->withExists('wastedMaterials')
+            ->where('orders.is_outsourced', false)
             ->whereIn('status', [0, 1, 3])
             ->whereHas('invoice', fn (Builder $query) => $query->where('status', '!=', 3));
 

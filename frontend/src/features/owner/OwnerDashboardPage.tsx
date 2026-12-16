@@ -236,12 +236,16 @@ export function OwnerDashboardPage() {
                                 </span>
                             </CardHeader>
                             <CardBody>
-                                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
                                     {[
                                         { label: 'Antre', value: data.production.queued },
                                         { label: 'Diproses', value: data.production.processing },
                                         { label: 'Selesai', value: data.production.completed },
                                         { label: 'Gagal', value: data.production.failed },
+                                        {
+                                            label: 'Makloon Aktif',
+                                            value: data.production.outsourced_active ?? 0,
+                                        },
                                     ].map((item) => (
                                         <div
                                             key={item.label}

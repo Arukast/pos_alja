@@ -30,6 +30,29 @@ describe('roleLinks', () => {
         }
     });
 
+    it('advertises the Makloon queue to owners and managers', () => {
+        for (const role of ['owner', 'manager']) {
+            const html = linksFor(role);
+
+            expect(html).toContain(`href="/${role}/outsource"`);
+            expect(html).toContain('Makloon / Vendor Luar');
+        }
+    });
+
+    it('advertises Shift Kasir to cashiers and Rekap Shift Kasir to owners and managers', () => {
+        const cashier = linksFor('cashier');
+
+        expect(cashier).toContain('href="/cashier/shift"');
+        expect(cashier).toContain('Shift Kasir');
+
+        for (const role of ['owner', 'manager']) {
+            const html = linksFor(role);
+
+            expect(html).toContain(`href="/${role}/shifts"`);
+            expect(html).toContain('Rekap Shift Kasir');
+        }
+    });
+
     it('gives owners and managers the same seven Inventaris links in order', () => {
         for (const role of ['owner', 'manager']) {
             const group = roleLinks[role]?.find((item) => item.label === 'Inventaris');

@@ -303,6 +303,7 @@ const cartLine: CartLine = {
     quantity: 2,
     design_mode: 'design_service',
     design_fee: 0,
+    deadline: '',
 };
 
 const createdCustomer: Customer = {
@@ -490,6 +491,7 @@ describe('DesignerNewOrderPage attribute counts', () => {
                 notes: '',
                 design_mode: 'design_service',
                 design_fee: 0,
+                deadline: '',
             },
             { requiresMaterial: true, needsWidth: false, needsLength: false },
             'Reguler'
@@ -526,6 +528,7 @@ describe('DesignerNewOrderPage attribute counts', () => {
             quantity: 2,
             design_mode: 'design_service',
             design_fee: 0,
+            deadline: '',
         });
 
         expect(body.attribute_quantities).toEqual({ 'attr-1': 4 });
@@ -1123,6 +1126,7 @@ describe('DesignerNewOrderPage design mode and fee', () => {
             quantity: 5,
             design_mode: 'design_service',
             design_fee: 1000,
+            deadline: '',
         });
 
         expect(body.quantity).toBe(5);
@@ -1529,5 +1533,75 @@ describe('DesignerNewOrderPage pricing v2 adaptation', () => {
             sides: 2,
             page_count: 12,
         });
+    });
+});
+
+describe('DesignerNewOrderPage per-item deadline', () => {
+    it('renders an optional per-item deadline date input defaulting to blank', () => {
+        const html = renderNewOrderPage({}, optionsWithCategories);
+        const input = inputProps.find((props) => props.label === 'Tenggat item (opsional)');
+
+        expect(html).toContain('Tenggat item (opsional)');
+        expect(input?.type).toBe('date');
+        expect(input?.value).toBe('');
+    });
+
+    it('updates the draft item deadline from the date input', () => {
+        renderNewOrderPage({}, optionsWithCategories);
+        captureStateWrites = true;
+        changeInput('Tenggat item (opsional)', '2026-12-21');
+        captureStateWrites = false;
+
+        expect(stateWrites.find(([index]) => index === ITEM)?.[1]).toMatchObject({
+            deadline: '2026-12-21',
+        });
+    });
+
+    it('includes the item deadline in the cart line and invoice payload', async () => {
+        const draft: DraftItemState = {
+            ...emptyItem,
+            product_id: 'p-1',
+            quantity: 2,
+            deadline: '2026-12-20',
+        };
+
+        renderNewOrderPage({ [ITEM]: draft }, optionsWithCategories, quote);
+        captureStateWrites = true;
+        clickButton('Tambah ke keranjang');
+        captureStateWrites = false;
+
+        const cartWrite = stateWrites.find(([index]) => index === CART)?.[1] as CartLine[] | undefined;
+
+        expect(cartWrite?.[0]?.deadline).toBe('2026-12-20');
+
+        const createInvoice = vi
+            .spyOn(api, 'createInvoice')
+            .mockResolvedValue({ invoice: { invoice_number: 'INV-1' } } as never);
+
+        renderNewOrderPage(
+            { [CUSTOMER]: createdCustomer, [CART]: [{ ...cartLine, deadline: '2026-12-20' }] },
+            optionsWithCategories
+        );
+        await mutations.at(-1)?.mutationFn();
+
+        const payload = createInvoice.mock.calls[0][0] as { items: Array<Record<string, unknown>> };
+
+        expect(payload.items[0]).toMatchObject({ deadline: '2026-12-20' });
+    });
+
+    it('sends null deadline when the cart line deadline is blank', async () => {
+        const createInvoice = vi
+            .spyOn(api, 'createInvoice')
+            .mockResolvedValue({ invoice: { invoice_number: 'INV-1' } } as never);
+
+        renderNewOrderPage(
+            { [CUSTOMER]: createdCustomer, [CART]: [{ ...cartLine, deadline: '   ' }] },
+            optionsWithCategories
+        );
+        await mutations.at(-1)?.mutationFn();
+
+        const payload = createInvoice.mock.calls[0][0] as { items: Array<Record<string, unknown>> };
+
+        expect(payload.items[0].deadline).toBeNull();
     });
 });

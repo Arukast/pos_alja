@@ -9,6 +9,7 @@ import type {
     BaseCostReport,
     Branch,
     BulkPriceUpdateResponse,
+    CashierShift,
     Category,
     CopyAttributeMultiResponse,
     CopyProductMultiResponse,
@@ -25,6 +26,7 @@ import type {
     MaterialPage,
     NetProfitReport,
     Order,
+    OutsourceQueueItem,
     Paginated,
     Payment,
     Product,
@@ -74,6 +76,47 @@ export interface ReportParams {
 export interface PageParams {
     page?: number;
     search?: string;
+}
+
+export interface PickupInvoicePayload {
+    pickup_date?: string;
+    order_ids?: string[];
+}
+
+export interface CancelInvoicePayload {
+    reason: string;
+    fault?: 'customer_fault' | 'shop_fault';
+    refund_method?: 'Cash' | 'Transfer' | 'QRIS';
+    refund_amount?: number | string;
+    refund_notes?: string;
+}
+
+export interface UpdateInvoiceDeliveryPayload {
+    delivery_method?: 'pickup' | 'delivery';
+    delivery_address?: string | null;
+    delivery_courier?: string | null;
+    delivery_tracking_number?: string | null;
+}
+
+export interface AssignOutsourcePayload {
+    supplier_id?: string | null;
+    vendor_name?: string;
+    outsource_cost: number | string;
+    notes?: string;
+}
+
+export interface ReceiveOutsourcePayload {
+    actual_cost?: number | string;
+    notes?: string;
+}
+
+export interface OpenCashierShiftPayload {
+    opening_cash: number | string;
+}
+
+export interface CloseCashierShiftPayload {
+    counted_cash: number | string;
+    notes?: string;
 }
 
 export interface QuoteOptions {
@@ -345,11 +388,14 @@ export const api = {
             data
         ),
 
-    pickup: (invoiceId: string, data?: MutationBody) =>
+    pickup: (invoiceId: string, data?: PickupInvoicePayload) =>
         mutate<{ invoice: Invoice }>(`/invoices/${invoiceId}/pickup`, 'POST', data),
 
-    cancelInvoice: (invoiceId: string, data: { reason: string }) =>
+    cancelInvoice: (invoiceId: string, data: CancelInvoicePayload) =>
         mutate<{ invoice: Invoice }>(`/invoices/${invoiceId}/cancel`, 'POST', data),
+
+    updateInvoiceDelivery: (invoiceId: string, data: UpdateInvoiceDeliveryPayload) =>
+        mutate<{ invoice: Invoice }>(`/invoices/${invoiceId}/delivery`, 'PATCH', data),
 
     followUpInvoice: (
         invoiceId: string,
@@ -484,6 +530,30 @@ export const api = {
 
     updateOrderPriority: (orderId: string, data: { priority: number }) =>
         mutate<{ order: Order }>(`/orders/${orderId}/priority`, 'PATCH', data),
+
+    outsourceQueue: (params: QueryParams = {}) =>
+        apiFetch<Paginated<OutsourceQueueItem>>(`/outsource/queue${queryString(params)}`),
+
+    assignOutsource: (orderId: string, data: AssignOutsourcePayload) =>
+        mutate<{ order: Order }>(`/orders/${orderId}/outsource`, 'POST', data),
+
+    receiveOutsource: (orderId: string, data: ReceiveOutsourcePayload) =>
+        mutate<{ order: Order }>(`/orders/${orderId}/outsource-receive`, 'POST', data),
+
+    cancelOutsource: (orderId: string) =>
+        mutate<{ order: Order }>(`/orders/${orderId}/outsource`, 'DELETE'),
+
+    cashierShifts: (params: QueryParams = {}) =>
+        apiFetch<Paginated<CashierShift>>(`/cashier-shifts${queryString(params)}`),
+
+    currentCashierShift: (params: QueryParams = {}) =>
+        apiFetch<{ shift: CashierShift | null }>(`/cashier-shifts/current${queryString(params)}`),
+
+    openCashierShift: (data: OpenCashierShiftPayload) =>
+        mutate<{ shift: CashierShift }>('/cashier-shifts/open', 'POST', data),
+
+    closeCashierShift: (shiftId: string, data: CloseCashierShiftPayload) =>
+        mutate<{ shift: CashierShift }>(`/cashier-shifts/${shiftId}/close`, 'POST', data),
 
     wasteOptions: () =>
         apiFetch<{

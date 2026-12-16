@@ -22,6 +22,7 @@ use App\Support\AttributeQuantities;
 use App\Support\Decimal;
 use App\Support\PriorityPricing;
 use App\Support\SafeBroadcast;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -228,6 +229,7 @@ final class CreateInvoice
                     'requires_design' => $designMode === 'design_service',
                     'design_status' => $designMode === 'design_service' ? 0 : 2,
                     'design_approved_at' => null,
+                    'deadline' => $this->normalizeOptionalDate($item['deadline'] ?? null),
                 ];
 
                 $subtotal += $lineSubtotal;
@@ -240,6 +242,24 @@ final class CreateInvoice
                 ? PriorityPricing::forInvoice($branch, $priority, $itemsSubtotal)
                 : ['priority_fee_type' => null, 'priority_fee_value' => '0.00', 'priority_fee' => '0.00'];
             $priorityFee = round((float) $priorityPricing['priority_fee'], 2);
+
+            $deliveryMethod = is_string($data['delivery_method'] ?? null)
+                && in_array($data['delivery_method'], ['pickup', 'delivery'], true)
+                ? $data['delivery_method']
+                : 'pickup';
+
+            if ($deliveryMethod === 'pickup') {
+                $deliveryFee = 0.0;
+                $deliveryAddress = null;
+                $deliveryCourier = null;
+                $deliveryTracking = null;
+            } else {
+                $deliveryFee = round(max(0.0, (float) ($data['delivery_fee'] ?? 0)), 2);
+                $deliveryAddress = $this->normalizeOptionalText($data['delivery_address'] ?? null);
+                $deliveryCourier = $this->normalizeOptionalText($data['delivery_courier'] ?? null);
+                $deliveryTracking = $this->normalizeOptionalText($data['delivery_tracking_number'] ?? null);
+            }
+
             $grossTotal = round($itemsSubtotal + $priorityFee, 2);
 
             $discount = round((float) ($data['discount'] ?? 0), 2);
@@ -256,7 +276,7 @@ final class CreateInvoice
                 ]);
             }
 
-            $grandTotal = round(max(0, $grossTotal - $discount), 2);
+            $grandTotal = round($grossTotal + $deliveryFee - $discount, 2);
             $totalProfit = round($grandTotal - $totalCost, 2);
             $cleanedCode = $branch?->code !== null
                 ? strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $branch->code) ?? '')
@@ -289,6 +309,11 @@ final class CreateInvoice
                 'priority_fee_type' => $priorityPricing['priority_fee_type'],
                 'priority_fee_value' => $priorityPricing['priority_fee_value'],
                 'priority_fee' => $priorityPricing['priority_fee'],
+                'delivery_method' => $deliveryMethod,
+                'delivery_fee' => Decimal::money($deliveryFee),
+                'delivery_address' => $deliveryAddress,
+                'delivery_courier' => $deliveryCourier,
+                'delivery_tracking_number' => $deliveryTracking,
             ]);
 
             foreach ($lines as $line) {
@@ -329,6 +354,7 @@ final class CreateInvoice
                     'design_status' => $line['design_status'],
                     'design_approved_at' => $line['design_approved_at'],
                     'priority' => $priority,
+                    'deadline' => $line['deadline'],
                 ]);
 
                 $orderIds[] = $order->id;
@@ -391,6 +417,11 @@ final class CreateInvoice
                     'discount' => Decimal::money($discount),
                     'priority' => $priority,
                     'priority_fee' => $priorityPricing['priority_fee'],
+                    'delivery_method' => $deliveryMethod,
+                    'delivery_fee' => Decimal::money($deliveryFee),
+                    'delivery_address' => $deliveryAddress,
+                    'delivery_courier' => $deliveryCourier,
+                    'delivery_tracking_number' => $deliveryTracking,
                     'order_ids' => $orderIds,
                 ],
                 $branchId,
@@ -450,5 +481,27 @@ final class CreateInvoice
         $trimmed = trim($value);
 
         return $trimmed === '' ? null : $trimmed;
+    }
+
+    /**
+     * Merapikan tenggat item opsional menjadi tanggal YYYY-MM-DD.
+     */
+    private function normalizeOptionalDate(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('Y-m-d');
+        }
+
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $trimmed = trim($value);
+
+        return $trimmed === '' ? null : Carbon::parse($trimmed)->toDateString();
     }
 }

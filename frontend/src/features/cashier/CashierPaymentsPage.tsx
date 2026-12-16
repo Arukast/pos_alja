@@ -5,6 +5,7 @@ import { api } from '../../api/queries';
 import type { Invoice } from '../../api/types';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { InvoiceStatusBadge } from '../../components/StatusBadge';
+import { WhatsAppButton } from '../../components/WhatsAppButton';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
@@ -14,6 +15,8 @@ import { StatCard } from '../../components/ui/StatCard';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
 import { formatDate } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
+import { resolveReceiptSettings } from '../../lib/receiptSettings';
+import { waPaymentReminderMessage } from '../../lib/whatsapp';
 import { CheckoutDialog } from './CheckoutDialog';
 
 // The server totals expenses for Asia/Jakarta today, so the row filter must use the same calendar day.
@@ -115,11 +118,33 @@ export function CashierPaymentsPage() {
                     api.invoices({ page, sort, direction, ...paymentInvoiceFilters })
                 }
                 columns={columns}
-                actions={(invoice) => (
-                    <Button size="sm" onClick={() => setSelected(invoice)}>
-                        Bayar
-                    </Button>
-                )}
+                actions={(invoice) => {
+                    const canRemind =
+                        Number(invoice.accounts_receivable) > 0 && invoice.status !== 3;
+                    const phone = invoice.customer?.phone ?? null;
+
+                    return (
+                        <>
+                            <Button size="sm" onClick={() => setSelected(invoice)}>
+                                Bayar
+                            </Button>
+                            {canRemind && phone ? (
+                                <WhatsAppButton
+                                    phone={phone}
+                                    label="Pengingat Pembayaran"
+                                    message={waPaymentReminderMessage({
+                                        invoiceNumber: invoice.invoice_number,
+                                        customerName: invoice.customer?.name ?? '',
+                                        accountsReceivable: invoice.accounts_receivable,
+                                        paymentInfo: resolveReceiptSettings(
+                                            invoice.branch?.receipt_settings
+                                        ).payment_info,
+                                    })}
+                                />
+                            ) : null}
+                        </>
+                    );
+                }}
                 showSummary={false}
                 cardActions={data ? (
                     <div className="grid w-full gap-4 sm:grid-cols-2 xl:grid-cols-4">

@@ -8,6 +8,7 @@ use App\Models\Attribute;
 use App\Models\AttributeType;
 use App\Models\Backup;
 use App\Models\BackupSetting;
+use App\Models\CashierShift;
 use App\Models\Material;
 use App\Models\Product;
 use App\Models\ProductCategory;
@@ -22,6 +23,7 @@ use App\Policies\AttributeTypePolicy;
 use App\Policies\AuditPolicy;
 use App\Policies\BackupPolicy;
 use App\Policies\BackupSettingPolicy;
+use App\Policies\CashierShiftPolicy;
 use App\Policies\CatalogPolicy;
 use App\Policies\MaterialPolicy;
 use App\Policies\PurchasePolicy;
@@ -82,6 +84,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(ActivityLog::class, AuditPolicy::class);
         Gate::policy(Backup::class, BackupPolicy::class);
         Gate::policy(BackupSetting::class, BackupSettingPolicy::class);
+        Gate::policy(CashierShift::class, CashierShiftPolicy::class);
 
         Event::listen(Login::class, SyncAuthSessionVersionOnLogin::class);
 

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
@@ -36,6 +38,14 @@ class Invoice extends Model
         'cancelled_at',
         'cancelled_by',
         'cancel_reason',
+        'cancel_fault',
+        'forfeited_amount',
+        'refunded_amount',
+        'delivery_method',
+        'delivery_fee',
+        'delivery_address',
+        'delivery_courier',
+        'delivery_tracking_number',
         'follow_up',
         'follow_up_note',
         'min_dp_override_percent',
@@ -57,6 +67,14 @@ class Invoice extends Model
         'priority' => 'integer',
         'priority_fee_value' => 'decimal:2',
         'priority_fee' => 'decimal:2',
+        'cancel_fault' => 'string',
+        'forfeited_amount' => 'decimal:2',
+        'refunded_amount' => 'decimal:2',
+        'delivery_method' => 'string',
+        'delivery_fee' => 'decimal:2',
+        'delivery_address' => 'string',
+        'delivery_courier' => 'string',
+        'delivery_tracking_number' => 'string',
     ];
 
     /**
@@ -97,6 +115,14 @@ class Invoice extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    /**
+     * @return HasMany<InvoiceRefund, $this>
+     */
+    public function refunds(): HasMany
+    {
+        return $this->hasMany(InvoiceRefund::class);
     }
 
     /**

@@ -92,4 +92,10 @@ describe('lockedItemSubmission', () => {
         expect(payload.width).toBeNull();
         expect(payload.length).toBeNull();
     });
+
+    it('preserves the stored per-item deadline and keeps null when absent', () => {
+        expect(lockedItemSubmission({ ...baseOrder, deadline: '2026-12-20' }).deadline)
+            .toBe('2026-12-20');
+        expect(lockedItemSubmission({ ...baseOrder, deadline: null }).deadline).toBeNull();
+    });
 });

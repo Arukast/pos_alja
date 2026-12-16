@@ -794,6 +794,8 @@ is unchanged by these print and payment changes.
 
 ### 4.3 Pickup With Order Propagation
 
+The full Batch 5 partial-pickup flow is in 8A.1. The high-level rules are:
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -804,28 +806,32 @@ sequenceDiagram
     participant DB
     participant R as Reverb
 
-    C->>SPA: Mark invoice as picked up, optionally choose the pickup moment
-    SPA->>API: POST /api/v1/invoices/{id}/pickup (optional pickup_date datetime)
+    C->>SPA: Mark invoice/items as picked up, optionally choose the pickup moment
+    SPA->>API: POST /api/v1/invoices/{id}/pickup (optional pickup_date, optional order_ids)
     API->>Policy: Authorize cashier, same branch
-    API->>DB: BEGIN, lock invoice
+    API->>DB: BEGIN, lock invoice and its orders
     alt pickup_date is in the future
         API-->>SPA: 422
-    else Invoice cancelled, not paid, or already picked up
-        API-->>SPA: 422
-    else Any order is not completed (status 2) or there are no orders
+    else Invoice cancelled, not Paid, already fully picked, or has no orders
+        API-->>SPA: 422 exact message
+    else order_ids supplied and an item is foreign, already picked, or not completed
+        API-->>SPA: 422 item message
+    else Omitted order_ids and any remaining item is not completed
         API-->>SPA: 422 Semua pesanan pada invoice harus selesai diproduksi sebelum diambil.
-    else Valid
-        API->>DB: Lock every order; set invoice pickup_status = 1 and pickup_date (custom value or now)
-        API->>DB: Set the same pickup_status/pickup_date on every related order
-        API->>DB: Insert PICKUP audit row with before/after and order ids, COMMIT
+    else Valid full or partial pickup
+        API->>DB: Mark selected/remaining orders pickup_status=1 + pickup_date
+        API->>DB: Invoice pickup_status=1 when all items picked, else 2 with null pickup_date
+        API->>DB: Insert PICKUP audit row (partial, before/after, order_ids), COMMIT
         API-->>SPA: Invoice
         API->>R: OrderUpdated
     end
 ```
 
-The stored value is a full timestamp, not a date only. Pickup is invoice-level: the invoice must be `status = 2` and every order must be `status = 2`, so a 0% DP order can be produced but not picked up before settlement. The cashier page disables the button and shows `Menunggu produksi selesai` until every order completes.
+The stored value is a full timestamp, not a date only. Pickup is Paid-only (`status = 2`); a DP order can be produced but not picked up before settlement. `order_ids` selects a subset of completed unpicked items and leaves the invoice at `pickup_status = 2` until the final item is picked. The cashier page disables the action and shows `Menunggu produksi selesai` until at least one item is ready.
 
-### 4.4 Cancel Invoice (Phase 1)
+### 4.4 Cancel Invoice (Post-DP Forfeit Or Refund)
+
+The full Batch 5 flow is in 8A.2. The high-level rules are:
 
 ```mermaid
 sequenceDiagram
@@ -838,23 +844,31 @@ sequenceDiagram
     participant R as Reverb
 
     O->>SPA: Cancel an invoice and enter a reason
-    SPA->>API: POST /api/v1/invoices/{id}/cancel (reason 3-255)
-    API->>Policy: cancel: owner any branch, manager own branch, designer own-branch own draft
+    SPA->>API: POST /api/v1/invoices/{id}/cancel (reason 3-255, optional fault/refund fields)
+    API->>Policy: cancel: owner any branch, manager own branch, designer own-branch unpaid-only draft
     API->>DB: BEGIN, lock invoice and its orders
-    alt Already cancelled, invoice status not 0, a payment exists, or any order status not 0
-        API-->>SPA: 422
-    else Designer and any line is approved, at design status 2, or claimed by another designer
-        API-->>SPA: 422 Desainer tidak dapat membatalkan invoice yang desainnya sudah disetujui atau sedang dikerjakan desainer lain.
-    else Valid
-        API->>DB: Invoice status = 3, cancelled_at, cancelled_by, cancel_reason
-        API->>DB: Every order status = 4
-        API->>DB: Insert CANCEL_INVOICE audit row with before/after, COMMIT
+    alt Already cancelled or any item picked up
+        API-->>SPA: 422 already cancelled / picked-items block
+    else Designer on a paid or non-zero invoice
+        API-->>SPA: 422 Desainer hanya dapat membatalkan invoice yang belum dibayar.
+    else Paid/DP without fault
+        API-->>SPA: 422 Pilih pihak penyebab pembatalan untuk invoice yang sudah dibayar.
+    else customer_fault
+        API->>DB: forfeited_amount = totalPaid; refunded_amount = 0.00
+        API->>DB: Invoice status = 3, receivable = 0.00, cancel fields; Orders status = 4
+        API->>DB: CANCEL_INVOICE audit (with cancel/refund fields), COMMIT
+        API-->>SPA: Invoice
+        API->>R: OrderUpdated
+    else shop_fault
+        API->>DB: Create invoice_refunds; refunded_amount/forfeited_amount split
+        API->>DB: Invoice status = 3, receivable = 0.00, cancel fields; Orders status = 4
+        API->>DB: CANCEL_INVOICE audit (refund_id), COMMIT
         API-->>SPA: Invoice
         API->>R: OrderUpdated
     end
 ```
 
-A cancelled invoice rejects down payments, settlements, pickup, and item edits with 422, disappears from the production and design queues, and is excluded from revenue, receivable, dashboard, and report aggregations. A designer can cancel only their own unpaid, unstarted submission with no approved or foreign-claimed line; owner and manager keep the broader right. Refunds for a down-paid or paid invoice are Phase 2 and are not implemented; a customer who cannot be reached is flagged instead (4.5), not cancelled.
+A cancelled invoice rejects down payments, settlements, pickup, and item edits with 422, disappears from the production and design queues, and is excluded from revenue, receivable, dashboard, and report aggregations. Consumed stock and ledgers are never reversed. A designer can cancel only their own unpaid submission with no payment, started/outsourced/approved line, or foreign claim; owner and manager may cancel paid/DP invoices while no item is picked up. A customer who cannot be reached is flagged instead (4.5), not cancelled.
 
 ### 4.5 Follow-Up Flag
 
@@ -2028,6 +2042,207 @@ sequenceDiagram
     Note over Action,DB: No save(), no audit row, no broadcast; inactive products are allowed.
 ```
 
+## 8A. Batch 5 Operational Workflow V2 Flows
+
+### 8A.1 Partial Per-Item Pickup
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as Cashier
+    participant SPA
+    participant API
+    participant DB
+    participant R as Reverb
+
+    C->>SPA: Open pickup queue (pickup_status=pending)
+    SPA->>API: GET /invoices?pickup_status=pending
+    API->>DB: pickup_status IN (0,2), branch-scoped
+    API-->>SPA: Paid invoices with completed/unpicked items
+    C->>SPA: Select completed items, click Ambil Item Terpilih
+    SPA->>API: POST /invoices/{invoice}/pickup {order_ids, pickup_date}
+    API->>DB: BEGIN; lock invoice and orders
+    alt status = 3 / status != 2 / pickup_status = 1 / no orders
+        API-->>SPA: 422 status or cancelled messages
+    else Requested item foreign / already picked / not completed
+        API-->>SPA: 422 item message
+    else Valid partial selection with items remaining
+        API->>DB: Selected orders pickup_status=1 + pickup_date
+        API->>DB: Invoice pickup_status=2, pickup_date=null
+        API->>DB: PICKUP audit (partial=true, before/after, order_ids); COMMIT
+        API->>R: OrderUpdated on invoice branch
+        API-->>SPA: {invoice: InvoiceResource}
+    else Final remaining item picked
+        API->>DB: Selected orders pickup_status=1 + same pickup_date
+        API->>DB: Invoice pickup_status=1 + pickup_date
+        API->>DB: PICKUP audit (partial=true, final); COMMIT
+        API->>R: OrderUpdated
+        API-->>SPA: {invoice: InvoiceResource}
+    end
+```
+
+A request without `order_ids` marks every remaining unpicked order and requires each to be `status = 2`; it is the backward-compatible full pickup.
+
+### 8A.2 Post-DP Cancellation: Forfeit Or Refund
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Owner or Manager
+    participant SPA
+    participant API
+    participant DB
+    participant Reports as Reports/Shift
+    participant R as Reverb
+
+    A->>SPA: Open Batalkan Invoice on paid/DP invoice
+    SPA->>API: POST /invoices/{invoice}/cancel {reason, fault, refund_method, refund_amount, refund_notes}
+    API->>DB: BEGIN; lock invoice and orders
+    alt Invoice already cancelled or any item picked
+        API-->>SPA: 422 Invoice sudah dibatalkan / picked items block
+    else Designer actor on a paid or non-zero invoice
+        API-->>SPA: 422 Desainer hanya dapat membatalkan invoice yang belum dibayar.
+    else Paid invoice without fault
+        API-->>SPA: 422 Pilih pihak penyebab pembatalan untuk invoice yang sudah dibayar.
+    else customer_fault with refund fields
+        API-->>SPA: 422 DP tidak dapat dikembalikan jika pembatalan disebabkan oleh pelanggan.
+    else customer_fault
+        API->>DB: forfeited_amount = totalPaid; refunded_amount = 0.00
+        API->>DB: Invoice status=3, receivable=0.00, cancel fields; Orders status=4
+        API->>DB: CANCEL_INVOICE audit; COMMIT
+        Note over Reports: Forfeited cash stays in cash_collected.
+    else shop_fault without method / refund above totalPaid
+        API-->>SPA: 422 Metode pengembalian dana wajib dipilih / Jumlah pengembalian tidak boleh melebihi total pembayaran.
+    else shop_fault
+        API->>DB: Create invoice_refunds (amount, method, reason, notes)
+        API->>DB: refunded_amount = amount; forfeited_amount = totalPaid - amount
+        API->>DB: Invoice status=3, receivable=0.00, cancel fields; Orders status=4
+        API->>DB: CANCEL_INVOICE audit with refund_id; COMMIT
+        Note over Reports: Refund reduces cash reports and Cashier shift cash_refunds_total.
+    end
+    API->>R: OrderUpdated on invoice branch
+    API-->>SPA: {invoice: InvoiceResource}
+```
+
+An unpaid cancellation accepts no refund fields and may store an optional fault; consumed stock and ledgers are never reversed.
+
+### 8A.3 Makloon Assign, Receive, Cancel, And Production Exclusion
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Owner or Manager
+    participant SPA
+    participant API
+    participant DB
+    participant PQ as ProductionQueue
+    participant R as Reverb
+
+    A->>SPA: Kirim ke Makloon (Order modal)
+    SPA->>API: POST /orders/{order}/outsource {supplier_id?, vendor_name?, outsource_cost, notes?}
+    API->>DB: BEGIN; lock invoice and order
+    alt Invoice cancelled, payment not cleared, design not approved, or order not pending
+        API-->>SPA: 422 exact guard message
+    else Valid
+        API->>DB: Snapshot outsource_original_cost; set is_outsourced=true/at_vendor, vendor/cost; order.status=1
+        API->>DB: Recompute order profit and invoice total_cost/total_profit
+        API->>DB: ORDER_OUTSOURCE audit + OrderStatusLog 0->1; COMMIT
+        Note over DB: No stock ledger and no stock deduction.
+        API->>R: OrderUpdated
+        API-->>SPA: 201 {order}
+    end
+    Note over PQ: Every production query adds is_outsourced=false; Production writes reject Makloon with 422.
+    A->>SPA: Terima dari Vendor
+    SPA->>API: POST /orders/{order}/outsource-receive {actual_cost?, notes?}
+    API->>DB: Lock invoice/order; require at_vendor + status 1
+    API->>DB: Optional cost/profit recalc; outsource_status=received; order.status=2
+    API->>DB: ORDER_OUTSOURCE_RECEIVE audit + OrderStatusLog 1->2; COMMIT
+    API->>R: OrderUpdated (Cashier pickup now unlocked)
+    API-->>SPA: {order}
+    A->>SPA: Batalkan Makloon
+    SPA->>API: DELETE /orders/{order}/outsource
+    API->>DB: Lock; require at_vendor + status 1
+    API->>DB: Restore original cost/profit, clear fields, order.status=0
+    API->>DB: ORDER_OUTSOURCE_CANCEL audit + OrderStatusLog 1->0; COMMIT
+    API->>R: OrderUpdated
+    API-->>SPA: {order}
+```
+
+### 8A.4 Cashier Shift Open, Live Summary, And Close
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as Cashier
+    actor A as Owner or Manager
+    participant SPA
+    participant API
+    participant DB
+
+    C->>SPA: Buka Kasir {opening_cash}
+    SPA->>API: POST /cashier-shifts/open
+    API->>DB: BEGIN; lock branch row and any open shift
+    alt Branch already has an open shift
+        API-->>SPA: 409 Shift kasir untuk cabang ini sudah dibuka.
+    else Valid
+        API->>DB: Create open shift, expected_cash=opening_cash
+        API->>DB: CASHIER_SHIFT_OPEN audit; COMMIT
+        API->>API: Broadcast OrderUpdated
+        API-->>SPA: 201 {shift}
+    end
+    C->>SPA: View live shift status
+    SPA->>API: GET /cashier-shifts/current
+    API->>DB: Payments (Cash/Transfer/QRIS created_at), non-voided Cash expenses, Cash refunds
+    API-->>SPA: Live totals + expected_cash = opening + cash payments - cash expenses - cash refunds
+    C->>SPA: Tutup Kasir {counted_cash, notes?}
+    SPA->>API: POST /cashier-shifts/{shift}/close
+    API->>DB: BEGIN; lock shift; require status=open
+    alt Shift already closed
+        API-->>SPA: 422 Shift kasir sudah ditutup.
+    else Valid
+        API->>DB: Snapshot totals, expected_cash, counted_cash, variance; status=closed, closed_at, closed_by
+        API->>DB: CASHIER_SHIFT_CLOSE audit; COMMIT
+        API->>API: Broadcast OrderUpdated
+        API-->>SPA: {shift}
+    end
+    A->>SPA: Open Rekap Shift Kasir
+    SPA->>API: GET /cashier-shifts?branch_id=...&status=...
+    API->>DB: Branch-scoped, opened_at DESC
+    API-->>SPA: Shift history (owner all-branch requires status=open in the SPA)
+```
+
+### 8A.5 Delivery Patch And Invoice Pricing
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Designer
+    participant SPA
+    participant API
+    participant DB
+    actor A as Owner/Manager/Cashier
+    participant R as Reverb
+
+    Designer->>SPA: Create invoice with delivery_method=delivery and delivery_fee
+    SPA->>API: POST /invoices {delivery_method, delivery_fee, delivery_address, delivery_courier, delivery_tracking_number, items}
+    API->>DB: BEGIN; compute grand_total = itemsSubtotal + priority_fee + delivery_fee - discount
+    API->>DB: Persist invoice delivery fields, totals, orders; audit CREATE; COMMIT
+    API-->>SPA: 201 {invoice}
+    Note over API: pickup forces delivery_fee=0.00 and clears logistics. The manual discount cap excludes the delivery fee.
+    A->>SPA: Edit delivery logistics after payment
+    SPA->>API: PATCH /invoices/{invoice}/delivery {delivery_method, address, courier, tracking}
+    API->>DB: BEGIN; lock invoice; reject cancelled invoice
+    alt Effective pickup with non-empty courier/tracking
+        API-->>SPA: 422 Kurir dan nomor resi tidak dapat diisi untuk metode pengambilan.
+    else Valid
+        API->>DB: Update logistics only; delivery_fee/totals unchanged; INVOICE_DELIVERY audit; COMMIT
+        API->>R: OrderUpdated
+        API-->>SPA: {invoice}
+    end
+    SPA->>API: GET /invoices/{invoice}/receipt
+    API-->>SPA: Biaya kirim + Pengiriman/Resi + Harga Jual excluding priority_fee and delivery_fee
+```
+
 ## 9. Authorization Rules
 
 Every request shown above:
@@ -2044,3 +2259,4 @@ Every request shown above:
 10. Batch 3 locks `material_branch_stock` rows in ascending `material_id` order through `InventoryService::lockStockRows()` for purchases, voids, returns, transfer creation/receipt/cancellation, and opname finalization; purchase payments lock the purchase row. `DocumentNumber::next()` remains a read-then-insert sequence and can race on the unique transfer/opname number under concurrency.
 11. Batch 4: `POST /products/{id}/simulate` is owner any branch or manager own branch; `POST /catalog/bulk-price` is owner any selected branch or manager own branch (manager material writes are branch overrides only, never the global master); both copy-multi routes are Owner-only; designer `/quotes/options` and quote responses stay sell-side only, and every production response stays money-free.
 12. Batch 2 admin ops: Managers read only their own branch's audit list/detail/export (never global `branch_id = null` or foreign branches); backup endpoints and dashboard `backup_alert` are owner-only; production branch payloads omit raw `settings` and `receipt_settings`; staff reset/revoke are owner-any-non-self or manager own-branch-staff only; and `must_change_password` allows only the four auth endpoints until changed.
+13. Batch 5: pickup is Cashier own-branch and Paid-only, with `order_ids` optionally selecting a subset; cancellation is Owner any/Manager own with no picked items (paid/DP faults and audited refunds), Designer unpaid-only, and Cashier/Production denied. Makloon queue and assign/receive/cancel are Owner any/Manager own-branch only, with branchless Manager and all other roles denied; Production writes reject Makloon orders and production responses expose only `is_outsourced`/`delivery_method`. Shift list/current are Owner any or Manager/Cashier own branch, `open` is Cashier own branch, and `close` is Owner any or Manager/Cashier own branch. `PATCH /invoices/{invoice}/delivery` is Owner any or Manager/Cashier own branch. Refund/Makloon money stays out of Designer, Production, and branchless payloads as documented in `docs/requirements/access-matrix.md`; WhatsApp links are client-only and carry no permission.

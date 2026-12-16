@@ -33,6 +33,20 @@ final class CancelInvoiceRequest extends FormRequest
     {
         return [
             'reason' => ['required', 'string', 'min:3', 'max:255'],
+            'fault' => ['nullable', 'string', 'in:customer_fault,shop_fault'],
+            'refund_method' => ['nullable', 'string', 'in:Cash,Transfer,QRIS'],
+            'refund_amount' => ['nullable', 'numeric', 'gt:0', 'max:9999999999999.99'],
+            'refund_notes' => ['nullable', 'string', 'max:500'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'refund_amount.gt' => 'Jumlah pengembalian tidak boleh melebihi total pembayaran.',
         ];
     }
 }

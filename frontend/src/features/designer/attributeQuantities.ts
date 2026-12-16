@@ -26,6 +26,7 @@ export interface CartLine {
     quantity: number;
     design_mode: DesignMode;
     design_fee: number;
+    deadline: string;
 }
 
 /** State formulir draf item sebelum ditambahkan ke keranjang. */
@@ -44,6 +45,7 @@ export interface DraftItemState {
     notes: string;
     design_mode: DesignMode;
     design_fee: number;
+    deadline: string;
 }
 
 export const PRIORITY_OPTIONS = [1, 2, 3];
@@ -66,6 +68,7 @@ export const emptyItem: DraftItemState = {
     notes: '',
     design_mode: 'design_service',
     design_fee: 0,
+    deadline: '',
 };
 
 type PrioritySurcharges = QuoteOptions['priority_surcharges'];
@@ -301,6 +304,7 @@ export function invoiceItemRequestBody(line: CartLine) {
         page_count: line.page_count,
         file_name: line.file_name.trim() || null,
         notes: line.notes.trim() || null,
+        deadline: line.deadline.trim() || null,
         quantity: line.quantity,
         width: line.width > 0 ? line.width : undefined,
         length: line.length > 0 ? line.length : undefined,

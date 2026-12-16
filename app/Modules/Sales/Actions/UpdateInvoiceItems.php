@@ -21,6 +21,7 @@ use App\Support\AttributeQuantities;
 use App\Support\Decimal;
 use App\Support\PriorityPricing;
 use App\Support\SafeBroadcast;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -39,7 +40,7 @@ final class UpdateInvoiceItems
     /**
      * Reprices all submitted items, preserves payment rows, and records the change atomically.
      *
-     * @param  array{deadline?: string|null, priority?: int|string, items: array<int, array<string, mixed>>}  $data
+     * @param  array{deadline?: string|null, priority?: int|string, delivery_method?: string|null, delivery_fee?: numeric|null, delivery_address?: string|null, delivery_courier?: string|null, delivery_tracking_number?: string|null, items: array<int, array<string, mixed>>}  $data
      *
      * @throws ValidationException
      * @throws HttpException
@@ -96,6 +97,33 @@ final class UpdateInvoiceItems
                 static fn (Order $order): bool => (bool) $order->is_manual_price
             )) {
                 throw new HttpException(409, 'Invoice dengan harga manual tidak dapat diubah.');
+            }
+
+            $storedDeliveryMethod = (string) ($lockedInvoice->delivery_method ?: 'pickup');
+            $submittedDeliveryMethod = $data['delivery_method'] ?? null;
+            $deliveryMethod = is_string($submittedDeliveryMethod)
+                && in_array($submittedDeliveryMethod, ['pickup', 'delivery'], true)
+                ? $submittedDeliveryMethod
+                : $storedDeliveryMethod;
+
+            if ($deliveryMethod === 'pickup') {
+                $deliveryFee = 0.0;
+                $deliveryAddress = null;
+                $deliveryCourier = null;
+                $deliveryTracking = null;
+            } else {
+                $deliveryFee = array_key_exists('delivery_fee', $data)
+                    ? round(max(0.0, (float) ($data['delivery_fee'] ?? 0)), 2)
+                    : round((float) ($lockedInvoice->delivery_fee ?? 0), 2);
+                $deliveryAddress = array_key_exists('delivery_address', $data)
+                    ? $this->normalizeText($data['delivery_address'])
+                    : $lockedInvoice->delivery_address;
+                $deliveryCourier = array_key_exists('delivery_courier', $data)
+                    ? $this->normalizeText($data['delivery_courier'])
+                    : $lockedInvoice->delivery_courier;
+                $deliveryTracking = array_key_exists('delivery_tracking_number', $data)
+                    ? $this->normalizeText($data['delivery_tracking_number'])
+                    : $lockedInvoice->delivery_tracking_number;
             }
 
             $lockedOrders = $existingOrders->filter($this->isLocked(...));
@@ -191,6 +219,7 @@ final class UpdateInvoiceItems
                     && $this->sameNullableNumber($existingOrder->length, $item['length'] ?? null)
                     && $this->normalizeText($existingOrder->file_name) === $this->normalizeText($item['file_name'] ?? null)
                     && $this->normalizeText($existingOrder->notes) === $this->normalizeText($item['notes'] ?? null)
+                    && $this->sameNullableDate($existingOrder->getAttribute('deadline'), $item['deadline'] ?? null)
                     && $suppliedDesignMode === $storedDesignMode
                     && $suppliedDesignFee === $storedDesignFee;
 
@@ -329,6 +358,7 @@ final class UpdateInvoiceItems
                     'discount_amount' => $quote['discount_amount'],
                     'file_name' => $this->normalizeText($item['file_name'] ?? null),
                     'notes' => $this->normalizeText($item['notes'] ?? null),
+                    'deadline' => $this->normalizeOptionalDate($item['deadline'] ?? null),
                     'area' => $quote['area'],
                     'width' => $item['width'] ?? null,
                     'length' => $item['length'] ?? null,
@@ -383,16 +413,16 @@ final class UpdateInvoiceItems
             }
 
             $priorityFee = round((float) $priorityPricing['priority_fee'], 2);
-            $grossTotal = round($itemsSubtotal + $priorityFee, 2);
+            $discountCap = round($itemsSubtotal + $priorityFee, 2);
             $discount = round((float) $lockedInvoice->discount, 2);
 
-            if ($discount > $grossTotal) {
+            if ($discount > $discountCap) {
                 throw ValidationException::withMessages([
                     'discount' => 'Diskon invoice melebihi subtotal item yang baru.',
                 ]);
             }
 
-            $grandTotal = round($grossTotal - $discount, 2);
+            $grandTotal = round($discountCap + $deliveryFee - $discount, 2);
             $totalPaid = round((float) $lockedInvoice->payments()->sum('amount'), 2);
 
             if ($totalPaid > $grandTotal) {
@@ -406,6 +436,11 @@ final class UpdateInvoiceItems
                 'accounts_receivable' => Decimal::money($lockedInvoice->accounts_receivable),
                 'priority' => $storedPriority,
                 'priority_fee' => Decimal::money($lockedInvoice->priority_fee),
+                'delivery_method' => $storedDeliveryMethod,
+                'delivery_fee' => Decimal::money($lockedInvoice->delivery_fee ?? 0),
+                'delivery_address' => $lockedInvoice->delivery_address,
+                'delivery_courier' => $lockedInvoice->delivery_courier,
+                'delivery_tracking_number' => $lockedInvoice->delivery_tracking_number,
                 'orders' => $existingOrders->map(static fn (Order $order): array => [
                     'id' => $order->id,
                     'product_id' => $order->product_id,
@@ -416,6 +451,7 @@ final class UpdateInvoiceItems
                     'page_count' => (int) ($order->page_count ?? 1),
                     'file_name' => $order->file_name,
                     'notes' => $order->notes,
+                    'deadline' => $order->getAttribute('deadline'),
                     'quantity' => (string) $order->quantity,
                     'width' => $order->width,
                     'length' => $order->length,
@@ -489,6 +525,11 @@ final class UpdateInvoiceItems
             $lockedInvoice->priority_fee_type = $priorityPricing['priority_fee_type'];
             $lockedInvoice->priority_fee_value = $priorityPricing['priority_fee_value'];
             $lockedInvoice->priority_fee = $priorityPricing['priority_fee'];
+            $lockedInvoice->delivery_method = $deliveryMethod;
+            $lockedInvoice->delivery_fee = Decimal::money($deliveryFee);
+            $lockedInvoice->delivery_address = $deliveryAddress;
+            $lockedInvoice->delivery_courier = $deliveryCourier;
+            $lockedInvoice->delivery_tracking_number = $deliveryTracking;
             $lockedInvoice->dp_amount = round((float) $lockedInvoice->payments()
                 ->where('type', 'down_payment')->sum('amount'), 2);
             $lockedInvoice->status = $receivable === 0.0 ? 2 : ($totalPaid > 0 ? 1 : 0);
@@ -509,6 +550,11 @@ final class UpdateInvoiceItems
                         'accounts_receivable' => Decimal::money($receivable),
                         'priority' => $newPriority,
                         'priority_fee' => $priorityPricing['priority_fee'],
+                        'delivery_method' => $deliveryMethod,
+                        'delivery_fee' => Decimal::money($deliveryFee),
+                        'delivery_address' => $deliveryAddress,
+                        'delivery_courier' => $deliveryCourier,
+                        'delivery_tracking_number' => $deliveryTracking,
                         'orders' => $lockedInvoice->orders()->get()->map(static fn (Order $order): array => [
                             'id' => $order->id,
                             'product_id' => $order->product_id,
@@ -519,6 +565,7 @@ final class UpdateInvoiceItems
                             'page_count' => (int) ($order->page_count ?? 1),
                             'file_name' => $order->file_name,
                             'notes' => $order->notes,
+                            'deadline' => $order->getAttribute('deadline'),
                             'quantity' => (string) $order->quantity,
                             'width' => $order->width,
                             'length' => $order->length,
@@ -547,7 +594,8 @@ final class UpdateInvoiceItems
     {
         return (int) $order->status !== 0
             || $order->design_approved_at !== null
-            || ((bool) $order->requires_design && (int) $order->design_status === 2);
+            || ((bool) $order->requires_design && (int) $order->design_status === 2)
+            || (bool) $order->is_outsourced;
     }
 
     /** Compares nullable dimensions so an omitted value only matches a stored null. */
@@ -609,5 +657,31 @@ final class UpdateInvoiceItems
         $trimmed = trim($value);
 
         return $trimmed === '' ? null : $trimmed;
+    }
+
+    /** Compares optional dates after normalizing both sides to YYYY-MM-DD. */
+    private function sameNullableDate(mixed $stored, mixed $submitted): bool
+    {
+        return $this->normalizeOptionalDate($stored) === $this->normalizeOptionalDate($submitted);
+    }
+
+    /** Normalizes an optional date value to a YYYY-MM-DD string. */
+    private function normalizeOptionalDate(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('Y-m-d');
+        }
+
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $trimmed = trim($value);
+
+        return $trimmed === '' ? null : Carbon::parse($trimmed)->toDateString();
     }
 }

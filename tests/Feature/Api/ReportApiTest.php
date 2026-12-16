@@ -281,6 +281,7 @@ class ReportApiTest extends TestCase
                 'processing' => 1,
                 'completed' => 1,
                 'failed' => 1,
+                'outsourced_active' => 0,
             ]);
 
         $this->actingAs($this->owner)
@@ -293,6 +294,7 @@ class ReportApiTest extends TestCase
                 'processing' => 1,
                 'completed' => 1,
                 'failed' => 1,
+                'outsourced_active' => 0,
             ]);
 
         $this->actingAs($this->manager)
@@ -309,6 +311,7 @@ class ReportApiTest extends TestCase
                 'processing' => 1,
                 'completed' => 1,
                 'failed' => 1,
+                'outsourced_active' => 0,
             ]);
 
         $this->actingAs($this->manager)
@@ -338,6 +341,7 @@ class ReportApiTest extends TestCase
                 'processing' => 1,
                 'completed' => 1,
                 'failed' => 1,
+                'outsourced_active' => 0,
             ]);
     }
 

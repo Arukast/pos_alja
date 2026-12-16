@@ -27,11 +27,13 @@ use App\Modules\Production\Http\Controllers\WasteController;
 use App\Modules\Reporting\Http\Controllers\AuditController;
 use App\Modules\Reporting\Http\Controllers\DashboardController;
 use App\Modules\Reporting\Http\Controllers\ReportController;
+use App\Modules\Sales\Http\Controllers\CashierShiftController;
 use App\Modules\Sales\Http\Controllers\CustomerController;
 use App\Modules\Sales\Http\Controllers\DesignController;
 use App\Modules\Sales\Http\Controllers\ExpenseController;
 use App\Modules\Sales\Http\Controllers\InvoiceController;
 use App\Modules\Sales\Http\Controllers\OrderController;
+use App\Modules\Sales\Http\Controllers\OutsourceController;
 use App\Modules\Sales\Http\Controllers\PaymentController;
 use App\Modules\Sales\Http\Controllers\QuoteController;
 use App\Modules\Sales\Http\Controllers\QuoteOptionsController;
@@ -174,14 +176,27 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::patch('/invoices/{invoice}/follow-up', [InvoiceController::class, 'followUp']);
         Route::patch('/invoices/{invoice}/dp-override', [InvoiceController::class, 'overrideDp']);
         Route::patch('/invoices/{invoice}/discount', [InvoiceController::class, 'applyDiscount']);
+        Route::patch('/invoices/{invoice}/delivery', [InvoiceController::class, 'updateDelivery']);
         Route::patch('/orders/{order}/design-status', [DesignController::class, 'updateStatus']);
         Route::post('/orders/{order}/design-claim', [DesignController::class, 'claim']);
         Route::delete('/orders/{order}/design-claim', [DesignController::class, 'release']);
         Route::patch('/orders/{order}/priority', [OrderController::class, 'updatePriority']);
+        Route::get('/outsource/queue', [OutsourceController::class, 'queue']);
+        Route::post('/orders/{order}/outsource', [OutsourceController::class, 'assign'])
+            ->whereUuid('order');
+        Route::post('/orders/{order}/outsource-receive', [OutsourceController::class, 'receive'])
+            ->whereUuid('order');
+        Route::delete('/orders/{order}/outsource', [OutsourceController::class, 'cancel'])
+            ->whereUuid('order');
         Route::get('/design/queue', [DesignController::class, 'queue']);
         Route::get('/expenses', [ExpenseController::class, 'index']);
         Route::post('/expenses', [ExpenseController::class, 'store']);
         Route::post('/expenses/{expense}/void', [ExpenseController::class, 'void']);
+        Route::get('/cashier-shifts', [CashierShiftController::class, 'index']);
+        Route::get('/cashier-shifts/current', [CashierShiftController::class, 'current']);
+        Route::post('/cashier-shifts/open', [CashierShiftController::class, 'open']);
+        Route::post('/cashier-shifts/{shift}/close', [CashierShiftController::class, 'close'])
+            ->whereUuid('shift');
 
         Route::get('/production/queue', [ProductionController::class, 'queue']);
         Route::get('/production/summary', [ProductionController::class, 'summary']);

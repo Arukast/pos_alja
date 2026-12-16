@@ -44,6 +44,7 @@ interface EditableOrderItem {
     selected_attributes: string[];
     design_mode: 'file_ready' | 'design_service';
     design_fee: string;
+    deadline: string;
 }
 
 /** Creates a safe draft from a persisted order, preserving dimensions and selected attributes. */
@@ -70,6 +71,7 @@ function editableItem(order: Order): EditableOrderItem {
         selected_attributes: order.selected_attributes ?? [],
         design_mode: order.design_mode ?? (order.requires_design ? 'design_service' : 'file_ready'),
         design_fee: String(order.design_fee ?? '0'),
+        deadline: toInputDate(order.deadline),
     };
 }
 
@@ -173,6 +175,7 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                     length: Number(item.length) > 0 ? Number(item.length) : undefined,
                     design_mode: item.design_mode,
                     design_fee: item.design_mode === 'file_ready' ? 0 : Number(item.design_fee) || 0,
+                    deadline: item.deadline || null,
                 };
             }),
         }),
@@ -522,6 +525,7 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                                         );
                                     })}
                                     <Input label="Catatan" value={item.notes} error={errors[`items.${index}.notes`]} onChange={(event) => handleItemChange(index, { notes: event.target.value })} />
+                                    <Input label="Tenggat item (opsional)" type="date" value={item.deadline} error={errors[`items.${index}.deadline`]} onChange={(event) => handleItemChange(index, { deadline: event.target.value })} />
                                 </div>
                             </section>
                         );

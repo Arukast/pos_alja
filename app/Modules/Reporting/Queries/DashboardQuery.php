@@ -66,6 +66,7 @@ final class DashboardQuery
             'finance' => [
                 'revenue' => Decimal::money($finance['revenue']),
                 'cash_collected' => Decimal::money($finance['cash_collected']),
+                'refunds_total' => Decimal::money($finance['refunds_total']),
                 'total_cost' => Decimal::money($finance['total_hpp']),
                 'net_profit' => Decimal::money($finance['net_profit']),
                 'expenses' => Decimal::money($finance['expenses_total']),
@@ -147,7 +148,7 @@ final class DashboardQuery
         $range = $this->range($period);
 
         $finance = $branchId === null
-            ? ['revenue' => 0.0, 'cash_collected' => 0.0, 'expenses_total' => 0.0]
+            ? ['revenue' => 0.0, 'cash_collected' => 0.0, 'refunds_total' => 0.0, 'expenses_total' => 0.0]
             : $this->netProfit->get($branchId, $range['start'], $range['end']);
 
         $orders = $branchId === null
@@ -158,6 +159,7 @@ final class DashboardQuery
                     'processing' => 0,
                     'completed' => 0,
                     'failed' => 0,
+                    'outsourced_active' => 0,
                 ],
             ]
             : $this->orderSummary($branchId, $range['start'], $range['end']);
@@ -203,6 +205,7 @@ final class DashboardQuery
             'finance' => [
                 'revenue' => Decimal::money($finance['revenue']),
                 'cash_collected' => Decimal::money($finance['cash_collected']),
+                'refunds_total' => Decimal::money($finance['refunds_total']),
                 'expenses' => Decimal::money($finance['expenses_total']),
                 'receivables' => $branchId === null ? '0.00' : $this->receivables($branchId),
             ],
@@ -329,10 +332,12 @@ final class DashboardQuery
     {
         $branchId = $actor->branch_id;
 
-        $orders = Order::query()->whereHas(
-            'invoice',
-            fn ($query) => $query->where('status', '!=', 3)
-        );
+        $orders = Order::query()
+            ->where('orders.is_outsourced', false)
+            ->whereHas(
+                'invoice',
+                fn ($query) => $query->where('status', '!=', 3)
+            );
 
         if ($branchId === null) {
             $orders->whereRaw('1 = 0');
@@ -489,7 +494,7 @@ final class DashboardQuery
     }
 
     /**
-     * @return array{order_count: int, production: array{queued: int, processing: int, completed: int, failed: int}}
+     * @return array{order_count: int, production: array{queued: int, processing: int, completed: int, failed: int, outsourced_active: int}}
      */
     private function orderSummary(?string $branchId, string $startDate, string $endDate): array
     {
@@ -503,14 +508,23 @@ final class DashboardQuery
             }
         };
 
-        $rows = Order::query()
+        $allRows = Order::query()
             ->selectRaw('status, count(*) as total')
             ->whereHas('invoice', $onClearedInvoicesInRange)
             ->groupBy('status')
             ->pluck('total', 'status')
             ->all();
 
+        $rows = Order::query()
+            ->selectRaw('status, count(*) as total')
+            ->where('orders.is_outsourced', false)
+            ->whereHas('invoice', $onClearedInvoicesInRange)
+            ->groupBy('status')
+            ->pluck('total', 'status')
+            ->all();
+
         $queued = Order::query()
+            ->where('orders.is_outsourced', false)
             ->where('status', 0)
             ->where(function ($query): void {
                 $query->where('requires_design', false)->orWhere('design_status', 2);
@@ -518,17 +532,36 @@ final class DashboardQuery
             ->whereHas('invoice', $onClearedInvoicesInRange)
             ->count();
 
+        $outsourcedActive = Order::query()
+            ->where('orders.is_outsourced', true)
+            ->where('orders.outsource_status', 'at_vendor')
+            ->where('orders.status', '!=', 4)
+            ->whereHas('invoice', function ($query) use ($branchId, $startDate, $endDate): void {
+                $query->whereBetween('created_date', [$startDate, $endDate]);
+                $query->where('status', '!=', 3);
+
+                if ($branchId !== null && $branchId !== '' && $branchId !== 'all') {
+                    $query->where('branch_id', $branchId);
+                }
+            })
+            ->count();
+
         $processing = (int) ($rows[1] ?? 0);
         $completed = (int) ($rows[2] ?? 0);
         $failed = (int) ($rows[3] ?? 0);
+        $orderCount = (int) ($allRows[0] ?? 0)
+            + (int) ($allRows[1] ?? 0)
+            + (int) ($allRows[2] ?? 0)
+            + (int) ($allRows[3] ?? 0);
 
         return [
-            'order_count' => (int) ($rows[0] ?? 0) + $processing + $completed + $failed,
+            'order_count' => $orderCount,
             'production' => [
                 'queued' => $queued,
                 'processing' => $processing,
                 'completed' => $completed,
                 'failed' => $failed,
+                'outsourced_active' => $outsourcedActive,
             ],
         ];
     }

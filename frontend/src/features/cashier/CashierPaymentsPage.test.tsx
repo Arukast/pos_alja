@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CashierDashboard, Invoice } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
+import { buildWhatsAppUrl, waPaymentReminderMessage } from '../../lib/whatsapp';
 import { CashierPaymentsPage, paymentInvoiceFilters } from './CashierPaymentsPage';
 
 const invoice = (overrides: Partial<Invoice>): Invoice => ({
@@ -108,5 +109,77 @@ describe('CashierPaymentsPage payment queue', () => {
         expect(html).toContain('>70%</td>');
         expect(html).toContain('25%');
         expect(html).toContain('Diatur khusus');
+    });
+
+    it('shows a payment reminder WhatsApp action only for active receivables with a phone', () => {
+        const paymentInfo = 'Transfer BCA 123 a.n. Alja Digital';
+        const remindable = invoice({
+            id: 'inv-remind',
+            invoice_number: 'INV-REMIND',
+            status: 1,
+            accounts_receivable: '75000.00',
+            customer: { id: 'cust-1', name: 'Toko Sinar', phone: '081234567890' },
+            branch: {
+                id: 'branch-1',
+                name: 'Cabang Alja',
+                receipt_settings: {
+                    paper_width: '80mm',
+                    header_note: null,
+                    payment_info: paymentInfo,
+                    terms: [],
+                    footer: 'Terima kasih',
+                },
+            },
+        });
+        const html = renderPage([remindable]);
+        const expected = buildWhatsAppUrl(
+            '081234567890',
+            waPaymentReminderMessage({
+                invoiceNumber: 'INV-REMIND',
+                customerName: 'Toko Sinar',
+                accountsReceivable: '75000.00',
+                paymentInfo,
+            })
+        );
+
+        expect(expected).not.toBeNull();
+        expect(html).toContain('Pengingat Pembayaran');
+        expect(html).toContain(expected!);
+
+        expect(
+            renderPage([
+                invoice({
+                    id: 'inv-settled',
+                    invoice_number: 'INV-SETTLED',
+                    status: 1,
+                    accounts_receivable: '0.00',
+                    customer: { id: 'cust-2', name: 'Toko Lunas', phone: '081234567891' },
+                }),
+            ])
+        ).not.toContain('Pengingat Pembayaran');
+
+        expect(
+            renderPage([
+                invoice({
+                    id: 'inv-cancelled',
+                    invoice_number: 'INV-CANCELLED',
+                    status: 3,
+                    accounts_receivable: '50000.00',
+                    customer: { id: 'cust-3', name: 'Toko Batal', phone: '081234567892' },
+                }),
+            ])
+        ).not.toContain('Pengingat Pembayaran');
+
+        expect(
+            renderPage([
+                invoice({
+                    id: 'inv-no-phone',
+                    invoice_number: 'INV-NOPHONE',
+                    status: 1,
+                    accounts_receivable: '50000.00',
+                    customer: { id: 'cust-4', name: 'Toko Tanpa HP', phone: null },
+                }),
+            ])
+        ).not.toContain('Pengingat Pembayaran');
     });
 });

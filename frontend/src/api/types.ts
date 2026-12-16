@@ -617,6 +617,48 @@ export interface Order {
     design_approved_at: string | null;
     priority: number;
     is_manual_price: boolean;
+    deadline?: string | null;
+    effective_deadline?: string | null;
+    is_outsourced?: boolean;
+    outsource_status?: 'at_vendor' | 'received' | 'cancelled' | null;
+    outsource_vendor_name?: string | null;
+    outsource_sent_at?: string | null;
+    outsource_received_at?: string | null;
+    outsource_notes?: string | null;
+    outsource_cost?: string;
+    outsource_supplier_id?: string | null;
+}
+
+export interface InvoiceRefund {
+    id: string;
+    amount: string;
+    refund_method: string;
+    refunded_at: string;
+    reason: string;
+    notes: string | null;
+}
+
+export interface OutsourceQueueItem {
+    id: string;
+    order_id: string;
+    invoice_id: string;
+    invoice_number: string | null;
+    branch: { id: string; name: string } | null;
+    customer: { id: string; name: string; phone: string | null } | null;
+    product: string | null;
+    file_name: string | null;
+    notes: string | null;
+    quantity: string;
+    order_status: number;
+    outsource_status: 'at_vendor' | 'received' | 'cancelled' | null;
+    outsource_vendor_name: string | null;
+    outsource_supplier_id: string | null;
+    outsource_cost: string | null;
+    outsource_sent_at: string | null;
+    outsource_received_at: string | null;
+    outsource_notes: string | null;
+    ordered_at: string;
+    effective_deadline: string | null;
 }
 
 export interface Payment {
@@ -660,11 +702,20 @@ export interface Invoice {
     follow_up_note: string | null;
     cancelled_at: string | null;
     cancel_reason: string | null;
+    cancel_fault?: 'customer_fault' | 'shop_fault' | null;
+    forfeited_amount?: string;
+    refunded_amount?: string;
+    refunds?: InvoiceRefund[];
     source: number;
     priority: number;
     priority_fee_type: 'percent' | 'flat' | null;
     priority_fee_value: string;
     priority_fee: string;
+    delivery_method?: 'pickup' | 'delivery';
+    delivery_fee?: string;
+    delivery_address?: string | null;
+    delivery_courier?: string | null;
+    delivery_tracking_number?: string | null;
     discount: string;
     dp_amount: string;
     accounts_receivable: string;
@@ -693,6 +744,29 @@ export interface Expense {
     void_reason: string | null;
 }
 
+export interface CashierShiftSummary {
+    cash_payments_total: string;
+    transfer_payments_total: string;
+    qris_payments_total: string;
+    cash_expenses_total: string;
+    cash_refunds_total: string;
+    expected_cash: string;
+}
+
+export interface CashierShift extends CashierShiftSummary {
+    id: string;
+    branch: { id: string; name: string } | null;
+    cashier: { id: string; name: string } | null;
+    closed_by: { id: string; name: string } | null;
+    status: 'open' | 'closed';
+    opened_at: string;
+    closed_at: string | null;
+    opening_cash: string;
+    counted_cash: string | null;
+    variance: string | null;
+    notes: string | null;
+}
+
 export interface ProductionQueueItem {
     id: string;
     file_name: string | null;
@@ -702,6 +776,9 @@ export interface ProductionQueueItem {
     material_id: string | null;
     material?: string | null;
     ordered_at: string;
+    deadline?: string | null;
+    effective_deadline?: string | null;
+    is_outsourced?: boolean;
     status: number;
     pickup_status: number;
     priority: number;
@@ -725,6 +802,7 @@ export interface DesignQueueItem {
     id: string;
     invoice_number: string | null;
     customer_name: string | null;
+    customer_phone?: string | null;
     product_name: string | null;
     file_name: string | null;
     notes: string | null;
@@ -732,6 +810,8 @@ export interface DesignQueueItem {
     quantity: string;
     ordered_at: string;
     deadline: string | null;
+    effective_deadline?: string | null;
+    is_outsourced?: boolean;
     priority: number;
     status: number;
     invoice_status: number | null;
@@ -854,6 +934,7 @@ export interface ProductionStatusCounts {
     processing: number;
     completed: number;
     failed: number;
+    outsourced_active?: number;
 }
 
 export interface LowStockItem {
@@ -872,6 +953,7 @@ export interface OwnerDashboard {
     finance: {
         revenue: string;
         cash_collected: string;
+        refunds_total?: string;
         total_cost: string;
         net_profit: string;
         expenses: string;
@@ -891,6 +973,7 @@ export interface ManagerDashboard {
     finance: {
         revenue: string;
         cash_collected: string;
+        refunds_total?: string;
         expenses: string;
         receivables: string;
     };
@@ -956,6 +1039,7 @@ export interface GrossRevenueReport {
     cash_total: string;
     transfer_total: string;
     qris_total: string;
+    refunds_total?: string;
     payments: Array<{
         id: string;
         invoice_number: string | null;
@@ -964,6 +1048,16 @@ export interface GrossRevenueReport {
         payment_method: string;
         amount: string;
         created_at: string;
+    }>;
+    refunds?: Array<{
+        id: string;
+        invoice_number: string | null;
+        customer_name: string | null;
+        branch_name: string | null;
+        refund_method: string;
+        amount: string;
+        reason: string;
+        refunded_at: string;
     }>;
 }
 
@@ -986,6 +1080,7 @@ export interface NetProfitReport {
     net_profit: string;
     revenue: string;
     cash_collected: string;
+    refunds_total?: string;
     total_hpp: string;
     expenses_total: string;
     margin_rate: number;

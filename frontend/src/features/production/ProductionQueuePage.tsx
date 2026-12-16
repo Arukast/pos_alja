@@ -30,6 +30,10 @@ interface ProductionSummary {
 
 export type ProductionQueueTab = 'ready' | 'waiting';
 
+function orderDeadline(order: ProductionQueueItem): string {
+    return order.effective_deadline ?? order.invoice?.deadline ?? '-';
+}
+
 export function productionQueueFilters(
     tab: ProductionQueueTab,
     status: string,
@@ -215,8 +219,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                         <PriorityBadge priority={order.priority} />
                     </span>
                     <span className="text-light-muted mt-1 block text-xs whitespace-nowrap lg:hidden">
-                        Tenggat:{' '}
-                        {order.invoice?.deadline ? formatDate(order.invoice.deadline) : '-'}
+                        Tenggat: {formatDate(orderDeadline(order))}
                     </span>
                 </>
             ),
@@ -271,7 +274,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
         {
             header: 'Tenggat',
             className: 'hidden whitespace-nowrap lg:table-cell',
-            cell: (order) => (order.invoice?.deadline ? formatDate(order.invoice.deadline) : '-'),
+            cell: (order) => formatDate(orderDeadline(order)),
         },
         {
             header: 'Status',

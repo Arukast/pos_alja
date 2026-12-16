@@ -9,6 +9,15 @@ use Illuminate\Validation\ValidationException;
 
 final class ProductionEligibility
 {
+    public function assertNotOutsourced(Order $order): void
+    {
+        if ((bool) $order->is_outsourced) {
+            throw ValidationException::withMessages([
+                'order' => 'Pesanan makloon dikelola oleh pemilik atau manajer.',
+            ]);
+        }
+    }
+
     public function assertInvoiceAllowsWrite(Order $order): void
     {
         $invoice = $order->invoice;

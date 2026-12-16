@@ -144,6 +144,7 @@ class ReportCancelledInvoiceApiTest extends TestCase
                 'processing' => 0,
                 'completed' => 0,
                 'failed' => 0,
+                'outsourced_active' => 0,
             ]);
 
         $this->assertNotNull($unpaid);

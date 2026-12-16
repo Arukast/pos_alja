@@ -9,6 +9,7 @@ import { StatCard } from '../../components/ui/StatCard';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
 import { formatDate } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
+import { CashierShiftPanel } from './CashierShiftPanel';
 
 export function CashierDashboardPage() {
     const query = useQuery({
@@ -24,6 +25,8 @@ export function CashierDashboardPage() {
                 title="Dasbor Kasir"
                 description="Antrean pembayaran, pengambilan, dan pengeluaran harian."
             />
+
+            <CashierShiftPanel />
 
             {query.isLoading ? (
                 <div className="flex justify-center py-16">

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../api/queries';
 import type { DesignQueueItem, Order } from '../../api/types';
 import type { AuthUser } from '../../auth/types';
+import { formatDate } from '../../lib/dates';
 import { releaseDescription } from './designQueueCopy';
 import { DesignQueuePage } from './DesignQueuePage';
 
@@ -593,5 +594,80 @@ describe('DesignQueuePage', () => {
         const html = renderQueue();
 
         expect(html).toContain('Antrean desain diurutkan berdasarkan prioritas dan tenggat.');
+    });
+});
+
+describe('DesignQueuePage effective deadline and WhatsApp ACC', () => {
+    it('renders the effective deadline override instead of the stored item deadline', () => {
+        const html = renderQueue([
+            { ...baseItem, deadline: '2026-12-02', effective_deadline: '2026-11-28' },
+        ]);
+
+        expect(html).toContain(formatDate('2026-11-28'));
+        expect(html).not.toContain(formatDate('2026-12-02'));
+    });
+
+    it('falls back to the stored deadline when effective_deadline is absent or null', () => {
+        const html = renderQueue([
+            { ...baseItem, deadline: '2026-12-02', effective_deadline: null },
+        ]);
+
+        expect(html).toContain(formatDate('2026-12-02'));
+    });
+
+    it('renders a WhatsApp ACC link for in-progress designs when the customer has a phone', () => {
+        const html = renderQueue([
+            {
+                ...baseItem,
+                design_status: 1,
+                customer_phone: '081234567890',
+            },
+        ]);
+        const match = /https:\/\/wa\.me\/6281234567890\?text=([^"]+)/.exec(html);
+
+        expect(html).toContain('target="_blank"');
+        expect(html).toContain('rel="noopener noreferrer"');
+        expect(html).toContain('ACC Desain');
+        expect(match).not.toBeNull();
+        const message = decodeURIComponent(match![1]);
+
+        expect(message).toContain('INV-001');
+        expect(message).toContain('Toko Sinar');
+        expect(message).toContain('Spanduk Flexy');
+    });
+
+    it('uses the file name in the ACC message when there is no product name', () => {
+        const html = renderQueue([
+            {
+                ...baseItem,
+                product_name: null,
+                design_status: 1,
+                customer_phone: '081234567890',
+            },
+        ]);
+        const match = /https:\/\/wa\.me\/6281234567890\?text=([^"]+)/.exec(html);
+
+        expect(match).not.toBeNull();
+        expect(decodeURIComponent(match![1])).toContain('spanduk_toko.pdf');
+    });
+
+    it('hides the WhatsApp ACC link when the design is not in progress', () => {
+        for (const designStatus of [0, 2]) {
+            const html = renderQueue([
+                { ...baseItem, design_status: designStatus, customer_phone: '081234567890' },
+            ]);
+
+            expect(html).not.toContain('https://wa.me/');
+            expect(html).not.toContain('ACC Desain');
+        }
+    });
+
+    it('hides the WhatsApp ACC link when the customer has no phone', () => {
+        const html = renderQueue([
+            { ...baseItem, design_status: 1, customer_phone: null },
+        ]);
+
+        expect(html).not.toContain('https://wa.me/');
+        expect(html).not.toContain('ACC Desain');
     });
 });

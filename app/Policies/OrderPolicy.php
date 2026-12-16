@@ -102,6 +102,28 @@ final class OrderPolicy
             && $user->branch_id !== null;
     }
 
+    public function viewOutsourceQueue(User $user): bool
+    {
+        if ($user->role === 'owner') {
+            return true;
+        }
+
+        return $user->role === 'manager' && $user->branch_id !== null;
+    }
+
+    public function manageOutsource(User $user, Order $order): bool
+    {
+        if ($user->role === 'owner') {
+            return true;
+        }
+
+        if ($user->role !== 'manager' || $user->branch_id === null) {
+            return false;
+        }
+
+        return $this->sameBranch($user, $order);
+    }
+
     private function hasBranchAccess(User $user): bool
     {
         return $user->role === 'owner' || filled($user->branch_id);

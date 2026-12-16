@@ -4,12 +4,13 @@
 - **Keys:** All primary keys are UUID strings. Foreign keys are UUID strings.
 - **Table naming:** Eloquent default pluralization, except `material_branch_stock`, which uses a singular table name.
 - **Soft deletes:** Present on `branches`, `users`, `customers`, `products`, `materials`, `attributes`, and `suppliers`.
-- **Target schema:** This diagram shows the as-built schema after Batch 3 and Batch 4. PB-05/PB-07 inventory purchasing, stock-ledger traceability, material units, production failure, the Unit A catalog cleanup, the B1a material retirement flags, the B1b attribute types, the B2 product flags/pivots, B3 selling units, the B4 pricing redesign, the 2026-12-15 pricing v2 catalog schema, and the Batch 3 inventory/purchases upgrade (suppliers, purchase conversion/WAC, Tempo payments/returns/void, stock transfers, stock opnames) are implemented; remaining target changes are tracked in `docs/requirements/implementation-gaps.md`.
+- **Target schema:** This diagram shows the as-built schema after Batch 5. PB-05/PB-07 inventory purchasing, stock-ledger traceability, material units, production failure, the Unit A catalog cleanup, the B1a material retirement flags, the B1b attribute types, the B2 product flags/pivots, B3 selling units, the B4 pricing redesign, the 2026-12-15 pricing v2 catalog schema, the Batch 3 inventory/purchases upgrade (suppliers, purchase conversion/WAC, Tempo payments/returns/void, stock transfers, stock opnames), and the Batch 5 operational workflow (partial pickup/deadline, refunds/delivery, Makloon, cashier shifts) are implemented; remaining target changes are tracked in `docs/requirements/implementation-gaps.md`.
 - **Inventory and purchases (2026-12-15):** Six portable migrations implement Batch 3: `2026_12_15_000001_create_suppliers_table.php`; `2026_12_15_000002_add_purchase_conversion_to_materials_table.php` (`materials.purchase_unit` nullable and `materials.conversion_factor` `decimal(12,4)` default `1.0000`); `2026_12_15_000003_upgrade_purchases_and_purchase_items_tables.php` (additive purchase/line columns plus a portable backfill setting existing purchases to `paid_amount = total_amount`, `payment_method = Cash`, `payment_status = paid`); `2026_12_15_000004_create_purchase_payments_and_returns_tables.php`; `2026_12_15_000005_create_stock_transfers_tables.php`; and `2026_12_15_000006_create_stock_opnames_tables.php` (notes 54-59).
 - **Operations completion (2026-11-30):** `products.requires_design`, `orders.requires_design`/`design_status`/`design_approved_at`/`priority`, and `invoices.cancelled_at`/`cancelled_by`/`cancel_reason`/`follow_up`/`follow_up_note` are implemented by `2026_11_30_000001_add_requires_design_to_products_table.php`, `2026_11_30_000002_add_design_and_priority_to_orders_table.php`, and `2026_11_30_000003_add_cancellation_and_follow_up_to_invoices_table.php`. Invoice status `3` and order status `4` are live values (notes 16, 17, and 36). **Priority scale (2026-12-01):** `2026_12_01_000001_normalize_order_priority_scale.php` supersedes the original default and range: legacy zero rows are remapped to `1`, the schema default becomes `1`, and the composite index `(invoice_id, priority)` is added; `down()` restores only that default. `2026_12_01_000002_compress_order_priority_scale.php` then compresses the data to a non-null `1`-`3` value (`1 Normal`, `2 Tinggi`, `3 Urgent`, default `1`) with no schema change; its `down()` is a lossy `3`/`4`/`5` spread (note 16). **Cash received (2026-12-01):** `2026_12_01_000003_add_cash_received_to_payments.php` adds nullable `payments.cash_received` (`decimal(15,2)`); `change_amount` is derived on read, not a column (note 8). **Invoice priority pricing (2026-12-14):** `2026_12_14_000002_add_priority_pricing_and_branch_priority_surcharges.php` adds the branch priority surcharge columns and the invoice `priority`/`priority_fee_type`/`priority_fee_value`/`priority_fee` snapshot, backfilling `invoices.priority` from the maximum order priority (note 45).
 - **Expense accounting fixes (2026-12-01):** `expenses.type` is dropped and replaced by `payment_method`; `voided_at`/`voided_by`/`void_reason` are added and legacy `category` values are normalized by three new migrations. There is no `expenses.user_id` column (note 9).
 - **Printing catalog and pricing (2026-12-04):** six migrations add `attributes.pricing_unit`/`material_usage_per_unit`, `attribute_product.pricing_unit`/`material_usage_per_unit`, `material_product.yield_quantity`, and `orders.design_mode`/`design_fee`; repair legacy global and duplicate attributes; make `attributes.branch_id` NOT NULL with partial `(branch_id, name)` unique indexes; and normalize the `Nota` category (notes 4, 11, 28, 32, 33, 35, 38-41).
 - **Batch 4 pricing v2 (2026-12-15):** five portable migrations add `attribute_types.allow_multiple`, `attribute_type_product.is_required`, the products pricing v2 columns and partial SKU index, `product_bom_items` and `product_variants`, the tier fields `tier_basis`/`pricing_mode`/`unit_price`, and `orders.variant_id`/`variant_name`/`sides`/`page_count`/`setup_fee` (notes 46-50).
+- **Batch 5 operational workflow v2 (2026-12-15):** four portable migrations add `orders.deadline` plus the `is_outsourced`/`outsource_*` columns (note 65), the `invoices.cancel_fault`/`forfeited_amount`/`refunded_amount` and `delivery_*` columns (note 66), the `invoice_refunds` table (note 67), and the `cashier_shifts` table (note 68). `invoices.pickup_status` also gains the value `2` (`Diambil Sebagian`) at the application layer; no new status column is added.
 - **Pricing matrix removed:** `pricing`, `attribute_pricing`, and `orders.pricing_id` were dropped by `2026_11_27_000013` and `2026_11_27_000014`; their rows are unrecoverable and require a verified backup before deploy. Prices now compute from material and attribute rows plus global product quantity tiers, with six snapshots on each order (note 4). **B4 reversal:** branch pricing was deliberately not restored to those dropped tables. It is reintroduced through `products.branch_id` and per-branch `material_branch_stock.price`/`cost` overrides with global fallback (notes 4, 31, and 35).
 - **Machine tables:** `machines` and `machine_pricing` are dropped by `2026_11_25_000002_drop_machines_tables.php`; their rows are unrecoverable.
 - **API-first status:** The React refactor did not add domain tables. Sanctum adds `personal_access_tokens`; the purchase and stock-ledger tables and columns are implemented as described here, while the remaining business tables follow this target.
@@ -34,6 +35,8 @@ erDiagram
     BRANCHES ||--o{ STOCK_TRANSFERS : "sources"
     BRANCHES ||--o{ STOCK_TRANSFERS : "destinations"
     BRANCHES ||--o{ STOCK_OPNAMES : "counts"
+    BRANCHES ||--o{ INVOICE_REFUNDS : "records"
+    BRANCHES ||--o{ CASHIER_SHIFTS : "hosts"
 
     CUSTOMERS ||--o{ INVOICES : "places"
 
@@ -68,6 +71,7 @@ erDiagram
 
     INVOICES ||--o{ ORDERS : "contains"
     INVOICES ||--o{ PAYMENTS : "settled by"
+    INVOICES ||--o{ INVOICE_REFUNDS : "refunds"
     ORDERS ||--o{ ORDER_ATTRIBUTES : "has"
     ORDERS ||--o{ ORDER_STATUS_LOGS : "status history"
     ORDERS |o--o{ WASTED_MATERIALS : "optional link"
@@ -78,6 +82,7 @@ erDiagram
     PURCHASE_RETURNS ||--o{ PURCHASE_RETURN_ITEMS : "contains"
     PURCHASE_ITEMS ||--o{ PURCHASE_RETURN_ITEMS : "returned as"
     SUPPLIERS |o--o{ PURCHASES : "supplier reference"
+    SUPPLIERS |o--o{ ORDERS : "outsource vendor"
     STOCK_TRANSFERS ||--o{ STOCK_TRANSFER_ITEMS : "contains"
     STOCK_OPNAMES ||--o{ STOCK_OPNAME_ITEMS : "contains"
 
@@ -86,6 +91,9 @@ erDiagram
     USERS |o--o{ INVOICES : "authorizes DP override"
     USERS |o--o{ ORDERS : "operator"
     USERS |o--o{ ORDERS : "design claimant"
+    USERS |o--o{ INVOICE_REFUNDS : "records"
+    USERS ||--o{ CASHIER_SHIFTS : "opens"
+    USERS |o--o{ CASHIER_SHIFTS : "closes"
     USERS |o--o{ PAYMENTS : "cashier"
     USERS |o--o{ ORDER_STATUS_LOGS : "actor"
     USERS |o--o{ STOCK_LEDGERS : "records"
@@ -331,6 +339,14 @@ erDiagram
         string priority_fee_type "percent | flat, nullable"
         decimal priority_fee_value "default 0.00"
         decimal priority_fee "default 0.00"
+        string cancel_fault "customer_fault | shop_fault, nullable"
+        decimal forfeited_amount "default 0.00"
+        decimal refunded_amount "default 0.00"
+        string delivery_method "pickup | delivery, default pickup"
+        decimal delivery_fee "default 0.00"
+        string delivery_address "nullable, 500"
+        string delivery_courier "nullable, 100"
+        string delivery_tracking_number "nullable, 100"
     }
 
     ORDERS {
@@ -371,6 +387,16 @@ erDiagram
         integer pickup_status
         timestamp pickup_date
         boolean is_manual_price
+        date deadline "nullable; per-item override"
+        boolean is_outsourced "default false, indexed"
+        string outsource_status "at_vendor | received | cancelled, nullable"
+        uuid outsource_supplier_id FK "nullable, nullOnDelete"
+        string outsource_vendor_name "nullable, 255"
+        decimal outsource_cost "nullable, 12,2"
+        decimal outsource_original_cost "nullable, 12,2"
+        timestamp outsource_sent_at "nullable"
+        timestamp outsource_received_at "nullable"
+        string outsource_notes "nullable, 500"
     }
 
     ORDER_ATTRIBUTES {
@@ -392,6 +418,42 @@ erDiagram
         string payment_method
         string type
         string cashier_name
+    }
+
+    INVOICE_REFUNDS {
+        uuid id PK
+        uuid invoice_id FK
+        uuid branch_id FK
+        uuid user_id FK "nullable, nullOnDelete"
+        decimal amount "15,2"
+        string refund_method "Cash | Transfer | QRIS"
+        timestamp refunded_at
+        string reason "255"
+        string notes "nullable, 500"
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    CASHIER_SHIFTS {
+        uuid id PK
+        uuid branch_id FK
+        uuid cashier_id FK
+        uuid closed_by FK "nullable, nullOnDelete"
+        string status "open | closed, default open"
+        timestamp opened_at
+        timestamp closed_at "nullable"
+        decimal opening_cash "15,2"
+        decimal cash_payments_total "default 0.00"
+        decimal transfer_payments_total "default 0.00"
+        decimal qris_payments_total "default 0.00"
+        decimal cash_expenses_total "default 0.00"
+        decimal cash_refunds_total "default 0.00"
+        decimal expected_cash "default 0.00"
+        decimal counted_cash "nullable"
+        decimal variance "nullable"
+        text notes "nullable"
+        timestamp created_at
+        timestamp updated_at
     }
 
     EXPENSES {
@@ -702,7 +764,7 @@ erDiagram
 33. **`orders.attribute_quantities` is a JSON count map.** Added by the portable `2026_11_28_000002_add_attribute_quantities_to_orders_table.php` as a nullable JSON column cast to `array`, with no backfill (existing orders read as an empty map, so counts default to `1`). Keys are selected attribute UUIDs lowercased by `prepareForValidation()` in the quote and invoice FormRequests and re-canonicalized by `AttributeQuantities::normalize()`; values are strict integers `1..1000`, with 422 on a non-UUID key, a key outside `selected_attributes`, a numeric string, or an out-of-range value. A count scales the attribute's `price`/`cost` by `countFactor` (1 for `flat`) and, when the attribute links a material, the linked material's cost through `effectiveUsage`; production stock consumption follows the usage-based rules in note 32, with a legacy null usage treated as `1.0`. The map is persisted on invoice create and item update, participates in the whole-unchanged-line grandfather signature, and is exposed by `OrderResource`.
 34. **`material_branch_stock.cost` is fed by purchase creation and transfer receipt with moving weighted-average cost (WAC).** On a fresh `POST /purchases`, each line's base quantity and base unit cost are blended through `WeightedAverageCost::blend(oldStock, oldCost, addedQty, incomingUnitCost)` before the stock increment, writing the result to the purchasing branch's `material_branch_stock.cost` override inside the same `DB::transaction()`. Positive old stock and cost blend by quantity; zero/non-positive old stock or cost falls back to the incoming unit cost; a non-positive incoming cost or quantity returns null and leaves the branch cost unchanged. Lines are processed in order with a running stock/cost per material, stock rows are locked in ascending `material_id` order, and each `purchase_items.previous_branch_cost` snapshots the branch override before the purchase (null when absent). An idempotent replay performs no cost write, and a failed purchase rolls the write back. `ReceiveStockTransfer` blends the destination branch cost the same way using the transfer item's snapshotted source `unit_cost`. The global `materials.cost` master is untouched by purchases: pricing, reporting, and exports resolve the branch override first and fall back per field to the global master when the override is null or no stock row exists (note 4). Purchase void does not recalculate WAC retroactively; subsequent corrections use `PATCH /materials/{material}/branch-price`, and that endpoint clears overrides to the global fallback when both price and cost are sent as null.
 35. **Branch-scoped catalog and branch money overrides.** `products.branch_id` is a non-null foreign key added by the portable `2026_11_28_000001_add_branch_id_to_products.php` migration: active branch ids are collected, each existing product is copied once per active branch with its pivots, tiers, and `deleted_at` preserved, originals are deleted, and orders are repointed to the copy in their invoice's branch (falling back to `$branchIds[0]` when absent). The original global products cannot be reconstructed by `down()`; soft-deleted branches are not excluded and orders are not chunked. `material_branch_stock.price` and `cost` are nullable `decimal(12,2)` columns added by the portable `2026_11_28_000002_add_branch_price_to_material_branch_stock.php` migration with no backfill: null means "use the global `materials.price`/`cost`", and the override is honored even when `is_active = false`. A purchase writes this branch `cost` override rather than the global master (note 34). `PATCH /materials/{material}/branch-price` uses `updateOrCreate`, so a branch with no stock row gains one with zero stock and `is_active = true`. Owner and Manager writes force or validate `branch_id` through `BranchScope`; copies are Owner-only (`POST /products/{product}/copy`, `/attributes/{attribute}/copy`, and `/materials/{material}/copy` with `{branch_id, source_branch_id}`). `products.branch_id` may be changed by an Owner only while the product has no orders (`422 Produk yang sudah memiliki pesanan tidak dapat dipindah cabang.` otherwise; a Manager branch change is 403). Since 2026-12-04 the partial unique indexes `products_branch_id_name_unique` and `attributes_branch_id_name_unique` (`WHERE deleted_at IS NULL`) reject a same-branch duplicate name, and create/update/copy map the violation to 422 (note 39). All new writes are audited. Both 2026-11-28 migrations reuse timestamp prefixes `000001`/`000002` already used by the attribute-material migrations; SQLite exercises them and PostgreSQL DDL/rollback remains unverified.
-36. **Cancellation and follow-up are invoice-level flags, not new tables.** Phase 1 cancellation is allowed only on an invoice with `status = 0`, no `payments` row, and every order at `status = 0`. Owner and Manager may cancel any such invoice; a Designer may cancel only their own submission (`invoices.designer_id`), and only when no line has an approved design or another designer's claim. In one transaction it writes invoice `status = 3`, `cancelled_at`, `cancelled_by` (the actor, `nullOnDelete`), and `cancel_reason`, and sets every order to `status = 4`; it is audited as `CANCEL_INVOICE` and broadcasts. A cancelled invoice rejects payments, settlement, pickup, and item edits with 422 and is excluded from reporting aggregations. Refunds for a down-paid or paid cancellation are Phase 2 and not implemented. `invoices.follow_up`/`follow_up_note` are a manual owner/manager flag audited as `FOLLOW_UP`; they do not change money, order status, or production.
+36. **Cancellation and follow-up are invoice-level flags, not new tables.** Batch 5 cancellation is allowed for Owner/Manager on any invoice with no picked-up item, including paid/DP invoices. A Designer may cancel only their own unpaid submission (`invoices.designer_id`), and only when no payment exists, no line is started/outsourced/approved, and no other designer claims a line. Paid/DP invoices require `fault`: `customer_fault` forfeits the total paid (`forfeited_amount`, zero refund); `shop_fault` creates one `invoice_refunds` row and sets `refunded_amount`/`forfeited_amount` for a full or partial refund. In one transaction it writes invoice `status = 3`, `accounts_receivable = 0.00`, `cancelled_at`, `cancelled_by` (the actor, `nullOnDelete`), `cancel_reason`, `cancel_fault`, `forfeited_amount`, and `refunded_amount`, and sets every order to `status = 4`; an outsourced order at `at_vendor` becomes `outsource_status = cancelled` while preserving vendor/cost history. It is audited as `CANCEL_INVOICE` (with refund fields) and broadcasts. A cancelled invoice rejects payments, settlement, pickup, and item edits with 422 and is excluded from reporting aggregations; consumed stock and ledgers stay intact. `invoices.follow_up`/`follow_up_note` are a manual owner/manager flag audited as `FOLLOW_UP`; they do not change money, order status, or production.
 37. **Expense void and category normalization.** The only expense state change is create -> void: `expenses.voided_at` marks the row void, `voided_by` records the actor (null on user deletion), and `void_reason` is required by the request but not by a database constraint. The void action locks the row with `lockForUpdate()`, rejects a second void with 422 `Pengeluaran sudah dibatalkan.`, writes `VOID_EXPENSE` before/after, and broadcasts `OrderUpdated` after commit. `POST /expenses/{expense}/void` is Owner any branch or Manager own branch. `Expense::notVoided()` filters every aggregate but not the history list. The category migration normalizes `Bahan Baku -> Supplies`, `Gaji -> Salary`, `Sewa -> Rent`, `Listrik & Air -> Utilities`, `Maintenance`, `Transport`, and `Marketing` to themselves, `Operasional -> Office`, and `Lain-lain`, `Petty Cash`, unknown, empty, or null -> `Other`; it is idempotent, its `down()` is a no-op, and only the `Petty Cash`/`Lain-lain`/unknown mappings are lossy. Dropping `type` is irreversible: `down()` restores the column with default `laba` but not the original values. Expenses use cash-basis recognition at `incurred_at` with no accrual, payable, prepaid, or period close.
 38. **Design mode and fee are order-line snapshots.** `2026_12_04_000003_add_design_mode_and_fee_to_orders.php` adds `orders.design_mode` (`string(20)`, NOT NULL, default `design_service`) and `orders.design_fee` (`decimal(15,2)`, NOT NULL, default `0.00`), then sets `file_ready` for rows with `requires_design = false` and zeroes every fee. `design_fee` is a sell add-on: `CreateInvoice` adds it once per line to `orders.subtotal` after reseller and tier discounts, forces it to `0.00` for `file_ready`, and leaves `orders.cost` unchanged, so `orders.profit` rises by the fee. `design_mode = design_service` sets `requires_design = true` and `design_status = 0`; `file_ready` sets `requires_design = false` and `design_status = 2`, so only service lines enter `GET /design/queue`. `unit_price` and `discount_amount` exclude the fee; `OrderResource` and `DesignOrderResource` expose `design_mode` and, where the role may see sell money, `design_fee`. `down()` drops both columns and loses the stored modes and fees.
 39. **Attributes are branch-required, and catalog names are unique per branch.** `2026_12_04_000004_backfill_and_dedupe_attributes.php` copies every legacy global attribute into each branch that used it (from linked products and from invoices/orders in that branch), rewires `attribute_product` and the order JSON in chunks, merges same-`(branch_id, name)` duplicates into the oldest active row (logging price/cost/type/is_active/material_id/pricing_unit disagreements), deletes the globals, and is idempotent and irreversible (its `down()` is empty). `2026_12_04_000005_require_attribute_branch_and_add_catalog_unique_indexes.php` snapshots/restores `attribute_product` around the SQLite NOT NULL rebuild, sets `attributes.branch_id` NOT NULL, and creates `CREATE UNIQUE INDEX products_branch_id_name_unique ON products (branch_id, name) WHERE deleted_at IS NULL` plus the attributes equivalent. The migration first calls `CatalogBranchRepair::assertNoProductDuplicates()` and aborts with the `(branch_id, name)` pairs when active duplicate product names exist; product duplicates are not auto-merged. A soft-deleted row is outside the index, so its name can be reused.
@@ -727,6 +789,12 @@ erDiagram
 52. **`branches.settings` receipt keys.** The existing JSON column stores the five whitelisted flat keys `receipt_paper_width` (`80mm` default or `58mm`, not nullable), `receipt_header_note` (nullable trimmed string max 255), `receipt_payment_info` (nullable trimmed string max 500), `receipt_terms` (nullable list max 10, each non-empty trimmed string max 200; unset/empty resolves to the six defaults), and `receipt_footer` (nullable trimmed string max 255; unset resolves to `Terima kasih atas pesanan Anda.`). No migration changes `branches.settings`; `App\Support\BranchReceiptSettings` owns validation, merge, and presentation. Partial updates preserve unsubmitted receipt keys and explicit `null`/`''`/`[]` removes an override. `BranchResource` exposes normalized `receipt_settings` and raw `settings` to every role except production; `InvoiceResource.branch` exposes the resolved receipt settings; `ProductionInvoiceResource` is unchanged.
 53. **Backup verification columns.** `2026_12_15_000003_add_verification_columns_to_backups_table.php` adds `sha256` (`string(64)`, nullable) and `verified_at` (nullable timestamp), both cleared on failure and reaped runs, with a reversible `down()`. `BackupService` verifies the dump through `DatabaseDumper::verify()` (`pg_restore --list` when `BACKUP_VERIFY_DUMP` is enabled, binary from `BACKUP_PG_RESTORE`, timeout `BACKUP_TIMEOUT`) and hashes the file before finalizing. `verified_at` is stamped at the verification/checksum step; `BACKUP_VERIFY_DUMP` is read through Laravel's `env()` casting, so operators should set `true`/`false` explicitly.
 
+65. **Order deadlines and Makloon columns.** `2026_12_15_000007_add_deadline_and_outsource_columns_to_orders_table.php` adds nullable `orders.deadline` (date; a null value falls back to `invoices.deadline`), `orders.is_outsourced` (`boolean`, default `false`, not null, indexed as `orders_is_outsourced_index`), nullable `orders.outsource_status` (`at_vendor | received | cancelled`), nullable `orders.outsource_supplier_id` (UUID FK to `suppliers`, `nullOnDelete`), nullable `outsource_vendor_name` (`255`), nullable `outsource_cost`/`outsource_original_cost` (`decimal(12,2)`), nullable `outsource_sent_at`/`outsource_received_at` timestamps, and nullable `outsource_notes` (`500`). Assignment snapshots the pre-outsource `orders.cost` into `outsource_original_cost`, sets `status = 1`/`at_vendor`, writes `cost/profit` and invoice `total_cost`/`total_profit`, and deducts no stock. Receive optionally rewrites `outsource_cost`/`cost`/`profit`, sets `status = 2`/`received`, and unlocks pickup. Cancel restores `outsource_original_cost ?? current cost`, returns to `status = 0`, and clears every outsource field. `down()` drops the index, the FK, and every column.
+66. **Invoice cancellation and delivery columns.** `2026_12_15_000008_add_cancel_refund_and_delivery_columns_to_invoices_table.php` adds nullable `invoices.cancel_fault` (`customer_fault | shop_fault`), non-null `forfeited_amount`/`refunded_amount` (`decimal(15,2)`, default `0.00`), non-null `delivery_method` (`pickup | delivery`, default `pickup`), non-null `delivery_fee` (`decimal(12,2)`, default `0.00`), and nullable `delivery_address` (`500`), `delivery_courier` (`100`), and `delivery_tracking_number` (`100`). `grand_total = itemsSubtotal + priority_fee + delivery_fee - discount`; a pickup invoice forces `delivery_fee = 0.00` and clears logistics. `PATCH /invoices/{invoice}/delivery` changes only the four non-money logistics fields; the fee is changed through invoice create/item edit before payment. `down()` drops all eight columns.
+67. **`invoice_refunds` is an audited refund child.** `2026_12_15_000009_create_invoice_refunds_table.php` creates a UUID PK, `invoice_id`/`branch_id` foreign keys, nullable `user_id` (`nullOnDelete`), `amount` (`decimal(15,2)`), `refund_method` (`Cash | Transfer | QRIS`), `refunded_at`, `reason` (`255`), nullable `notes` (`500`), and timestamps, with indexes `invoice_refunds_branch_id_refunded_at_index` and `invoice_refunds_invoice_id_index`. A `shop_fault` cancellation creates exactly one row; `customer_fault` and unpaid cancellations create none. The table is the source for gross-revenue refund rows, net-profit `refunds_total`, dashboard `finance.refunds_total`, and Cashier shift `cash_refunds_total` (Cash refunds only). `down()` drops the table.
+68. **`cashier_shifts` is one drawer session per branch at a time.** `2026_12_15_000010_create_cashier_shifts_table.php` creates a UUID PK, `branch_id`/`cashier_id` foreign keys, nullable `closed_by` (`nullOnDelete`), `status` (`open | closed`, default `open`), `opened_at`, nullable `closed_at`, `opening_cash` (`decimal(15,2)`), defaulted `cash_payments_total`/`transfer_payments_total`/`qris_payments_total`/`cash_expenses_total`/`cash_refunds_total`/`expected_cash` (`decimal(15,2)`, `0.00`), nullable `counted_cash`/`variance` (`decimal(15,2)`), nullable `notes` (text), and timestamps, with index `cashier_shifts_branch_id_status_opened_at_index`. The one-open-shift rule is enforced by `OpenCashierShift` locking the branch row and any existing open shift and returning 409, not by a database unique index. Live totals are computed by `CashierShiftSummary`; closing snapshots them. `down()` drops the table.
+69. **Batch 5 status values and no stock reversal.** `invoices.pickup_status`: `0` Belum Diambil, `1` Sudah Diambil, `2` Diambil Sebagian. `orders.outsource_status`: `at_vendor` (sent to vendor, `orders.status = 1`), `received` (back from vendor, `orders.status = 2`), `cancelled` (invoice cancelled while at vendor; vendor/cost history preserved, `orders.status = 4`). `invoices.cancel_fault`: `customer_fault` (DP forfeited, zero refund) or `shop_fault` (audited refund). `invoices.delivery_method`: `pickup` or `delivery`; a pickup invoice has `delivery_fee = 0.00`. `cashier_shifts.status`: `open` or `closed`. Cancellation never reverses stock already consumed by production; the stock ledgers and waste rows remain the historical record. An invoice with any picked item cannot be cancelled.
+
 ---
 
 ## Status Code Reference
@@ -736,9 +804,10 @@ erDiagram
 | `invoices.status` | 0 | Unpaid / pending down payment |
 | `invoices.status` | 1 | Down payment paid |
 | `invoices.status` | 2 | Fully paid |
-| `invoices.status` | 3 | Cancelled (Phase 1, no refund); excluded from revenue, receivable, and counts |
+| `invoices.status` | 3 | Cancelled (post-DP forfeit/refund supported); excluded from revenue, receivable, and counts |
 | `invoices.pickup_status` | 0 | Not picked up |
-| `invoices.pickup_status` | 1 | Picked up |
+| `invoices.pickup_status` | 1 | Picked up (all items) |
+| `invoices.pickup_status` | 2 | Partially picked up (at least one item remains) |
 | `orders.status` | 0 | Queued / not processed (Antre Produksi) |
 | `orders.status` | 1 | Processing / printing (Diproses) |
 | `orders.status` | 2 | Completed (Selesai) |
@@ -747,6 +816,15 @@ erDiagram
 | `orders.design_status` | 0 | Pending |
 | `orders.design_status` | 1 | In design (Proses Desain) |
 | `orders.design_status` | 2 | Design approved (Disetujui) |
+| `orders.outsource_status` | `at_vendor` | Sent to Makloon; `orders.status = 1`, cost set from `outsource_cost` |
+| `orders.outsource_status` | `received` | Received from vendor; `orders.status = 2`, pickup unlocked |
+| `orders.outsource_status` | `cancelled` | Invoice cancelled while at vendor; history preserved, `orders.status = 4` |
+| `invoices.cancel_fault` | `customer_fault` | Customer fault; DP forfeited, zero refund |
+| `invoices.cancel_fault` | `shop_fault` | Print-shop fault; one audited `invoice_refunds` row |
+| `invoices.delivery_method` | `pickup` | Walk-in pickup; `delivery_fee = 0.00`, logistics cleared |
+| `invoices.delivery_method` | `delivery` | Courier delivery; `delivery_fee` included in `grand_total` |
+| `cashier_shifts.status` | `open` | One open drawer session per branch |
+| `cashier_shifts.status` | `closed` | Snapshotted totals, counted cash, and variance |
 | `customers.type` | `Reguler` | Regular customer; no reseller discount |
 | `customers.type` | `Reseller` | Reseller customer; branch reseller discount applies |
 | `orders.customer_type` | `Reguler` / `Reseller` | Snapshot of the customer type used for the quote |
@@ -829,9 +907,12 @@ Every non-voided expense row is summed into `expenses_total` and subtracted from
 | `purchase_payments` / `purchase_returns` / `purchase_return_items` | Payments/returns cascade from `purchases`; `branch_id` restricts; actor `user_id` is nullable `nullOnDelete`; return items `purchase_item_id`/`material_id` restrict; index `(purchase_id, paid_at)` |
 | `stock_transfers` / `stock_transfer_items` | `transfer_number` unique; source/destination branches restrict; item `stock_transfer_id` cascades and `material_id` restricts; indexes on source, destination, status |
 | `stock_opnames` / `stock_opname_items` | `opname_number` unique; branch restricts; `stock_opname_id` cascades; item unique `(stock_opname_id, material_id)`; `material_id` restricts; indexes on branch and status |
+| `invoice_refunds` | `invoice_id` and `branch_id` restrict; nullable `user_id` is `nullOnDelete`; index `(branch_id, refunded_at)` and `invoice_id` |
+| `cashier_shifts` | `branch_id`/`cashier_id` restrict; nullable `closed_by` is `nullOnDelete`; index `(branch_id, status, opened_at)`; at most one `open` row per branch enforced in the action |
+| `orders.outsource_supplier_id` | Nullable FK to `suppliers`, `nullOnDelete`; `orders.is_outsourced` indexed |
 | `backups` | `user_id` is `nullOnDelete`; indexes on `created_at`, `status`, and `is_pinned`; `sha256` (64) and `verified_at` nullable (note 53) |
 | `backup_settings` | One row with the fixed singleton UUID `00000000-0000-4000-8000-000000000001` |
-| Foreign keys | `cascadeOnDelete` on most owned children, including `product_bom_items.product_id` and `product_variants.product_id`; `nullOnDelete` on actor references, `orders.operator_id`, `orders.designer_id`, `orders.variant_id`, `product_variants.material_id`, `invoices.cancelled_by`, `wasted_materials.order_id`, `backups.user_id`, and `activity_logs.branch_id`; NO ACTION/RESTRICT on `invoices.customer_id`, `product_bom_items.material_id`, `wasted_materials.material_id`, `stock_ledgers.material_id`, `orders.product_id`/`material_id`, `purchases.branch_id`/`user_id`, and `purchase_items.material_id` |
+| Foreign keys | `cascadeOnDelete` on most owned children, including `product_bom_items.product_id` and `product_variants.product_id`; `nullOnDelete` on actor references, `orders.operator_id`, `orders.designer_id`, `orders.variant_id`, `orders.outsource_supplier_id`, `product_variants.material_id`, `invoices.cancelled_by`, `invoice_refunds.user_id`, `cashier_shifts.closed_by`, `wasted_materials.order_id`, `backups.user_id`, and `activity_logs.branch_id`; NO ACTION/RESTRICT on `invoices.customer_id`, `invoice_refunds.invoice_id`/`branch_id`, `cashier_shifts.branch_id`/`cashier_id`, `product_bom_items.material_id`, `wasted_materials.material_id`, `stock_ledgers.material_id`, `orders.product_id`/`material_id`, `purchases.branch_id`/`user_id`, and `purchase_items.material_id` |
 
 ---
 

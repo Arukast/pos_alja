@@ -7,6 +7,7 @@ namespace App\Modules\Reporting\Actions;
 use App\Models\Branch;
 use App\Models\Expense;
 use App\Models\Invoice;
+use App\Models\InvoiceRefund;
 use App\Models\Payment;
 use App\Models\User;
 use App\Models\WastedMaterial;
@@ -158,18 +159,36 @@ final class ExportReport
             Decimal::money($payment->amount),
         ])->values()->all();
 
+        $refundRows = $data['refunds']->map(fn (InvoiceRefund $refund): array => [
+            $this->formatDate($refund->refunded_at),
+            $refund->invoice->invoice_number ?? '-',
+            $refund->invoice->customer->name ?? '-',
+            $refund->branch->name ?? '-',
+            (string) $refund->refund_method,
+            Decimal::money($refund->amount),
+            (string) $refund->reason,
+        ])->values()->all();
+
         return [
             'summary' => [
                 ['Total Diterima', Decimal::money($data['grand_total'])],
                 ['Tunai', Decimal::money($data['cash_total'])],
                 ['Transfer', Decimal::money($data['transfer_total'])],
                 ['QRIS', Decimal::money($data['qris_total'])],
+                ['Pengembalian Dana', Decimal::money($data['refunds_total'])],
             ],
-            'sections' => [[
-                'title' => 'Catatan Pembayaran',
-                'headers' => ['Tanggal', 'Invoice', 'Pelanggan', 'Cabang', 'Metode', 'Jumlah'],
-                'rows' => $rows,
-            ]],
+            'sections' => [
+                [
+                    'title' => 'Catatan Pembayaran',
+                    'headers' => ['Tanggal', 'Invoice', 'Pelanggan', 'Cabang', 'Metode', 'Jumlah'],
+                    'rows' => $rows,
+                ],
+                [
+                    'title' => 'Catatan Pengembalian Dana',
+                    'headers' => ['Tanggal', 'Invoice', 'Pelanggan', 'Cabang', 'Metode', 'Jumlah', 'Alasan'],
+                    'rows' => $refundRows,
+                ],
+            ],
         ];
     }
 
@@ -263,6 +282,7 @@ final class ExportReport
                 ['Margin Laba', number_format($data['margin_rate'], 2, '.', '').'%'],
                 ['Pendapatan Akrual', Decimal::money($data['revenue'])],
                 ['Kas Diterima', Decimal::money($data['cash_collected'])],
+                ['Pengembalian Dana', Decimal::money($data['refunds_total'])],
                 ['Total HPP', Decimal::money($data['total_hpp'])],
                 ['Pengeluaran', Decimal::money($data['expenses_total'])],
             ],

@@ -44,6 +44,9 @@ export function GrossRevenuePage() {
         queryFn: () => api.report.grossRevenue(reportParams),
     });
 
+    const refundsTotal = query.data?.refunds_total;
+    const refunds = query.data?.refunds ?? [];
+
     return (
         <div className="space-y-6">
             <PageBanner
@@ -84,11 +87,20 @@ export function GrossRevenuePage() {
 
             {query.data ? (
                 <>
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    <div
+                        className={`grid gap-4 sm:grid-cols-2 ${refundsTotal !== undefined ? 'xl:grid-cols-5' : 'xl:grid-cols-4'}`}
+                    >
                         <StatCard label="Total Diterima" value={formatMoney(query.data.grand_total)} />
                         <StatCard label="Tunai" value={formatMoney(query.data.cash_total)} />
                         <StatCard label="Transfer" value={formatMoney(query.data.transfer_total)} />
                         <StatCard label="QRIS" value={formatMoney(query.data.qris_total)} />
+                        {refundsTotal !== undefined ? (
+                            <StatCard
+                                label="Pengembalian Dana"
+                                value={formatMoney(refundsTotal)}
+                                hint="Total dana dikembalikan pada periode ini"
+                            />
+                        ) : null}
                     </div>
 
                     <Card>
@@ -128,6 +140,46 @@ export function GrossRevenuePage() {
                             </Table>
                         </CardBody>
                     </Card>
+
+                    {refunds.length > 0 ? (
+                        <Card>
+                            <CardHeader>
+                                <h2 className="font-semibold">Catatan Pengembalian Dana</h2>
+                            </CardHeader>
+                            <CardBody>
+                                <Table ariaLabel="Catatan Pengembalian Dana">
+                                    <TableHead>
+                                        <TableRow>
+                                            <TableHeaderCell>Tanggal</TableHeaderCell>
+                                            <TableHeaderCell>Invoice</TableHeaderCell>
+                                            <TableHeaderCell>Pelanggan</TableHeaderCell>
+                                            <TableHeaderCell>Cabang</TableHeaderCell>
+                                            <TableHeaderCell>Metode</TableHeaderCell>
+                                            <TableHeaderCell className="text-right">Jumlah</TableHeaderCell>
+                                            <TableHeaderCell>Alasan</TableHeaderCell>
+                                        </TableRow>
+                                    </TableHead>
+                                    <TableBody>
+                                        {refunds.map((refund) => (
+                                            <TableRow key={refund.id}>
+                                                <TableCell className="whitespace-nowrap">
+                                                    {formatDate(refund.refunded_at)}
+                                                </TableCell>
+                                                <TableCell>{refund.invoice_number ?? '-'}</TableCell>
+                                                <TableCell>{refund.customer_name ?? '-'}</TableCell>
+                                                <TableCell>{refund.branch_name ?? '-'}</TableCell>
+                                                <TableCell>{paymentMethodLabel(refund.refund_method)}</TableCell>
+                                                <TableCell className="text-right tabular-nums whitespace-nowrap">
+                                                    {formatMoney(refund.amount)}
+                                                </TableCell>
+                                                <TableCell>{refund.reason || '-'}</TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            </CardBody>
+                        </Card>
+                    ) : null}
                 </>
             ) : null}
 

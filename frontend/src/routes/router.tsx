@@ -6,6 +6,7 @@ import { CashierDashboardPage } from '../features/cashier/CashierDashboardPage';
 import { CashierExpensesPage } from '../features/cashier/CashierExpensesPage';
 import { CashierPaymentsPage } from '../features/cashier/CashierPaymentsPage';
 import { CashierPickupPage } from '../features/cashier/CashierPickupPage';
+import { CashierShiftPage } from '../features/cashier/CashierShiftPage';
 import { DesignerDashboardPage } from '../features/designer/DesignerDashboardPage';
 import { DesignerEditOrderPage } from '../features/designer/DesignerEditOrderPage';
 import { DesignQueuePage } from '../features/designer/DesignQueuePage';
@@ -14,6 +15,7 @@ import { DesignerNewOrderPage } from '../features/designer/DesignerNewOrderPage'
 import { DesignerOrdersPage } from '../features/designer/DesignerOrdersPage';
 import { NotFoundPage } from '../features/errors/NotFoundPage';
 import { OrdersPage } from '../features/orders/OrdersPage';
+import { OutsourceQueuePage } from '../features/outsource/OutsourceQueuePage';
 import { InventoryValuationPage } from '../features/inventory/InventoryValuationPage';
 import { StockOpnameDetailPage } from '../features/opnames/StockOpnameDetailPage';
 import { StockOpnamesPage } from '../features/opnames/StockOpnamesPage';
@@ -53,6 +55,7 @@ import { ProductionWastePage } from '../features/production/ProductionWastePage'
 import { PurchasesPage } from '../features/purchases/PurchasesPage';
 import { ReceiptPage } from '../features/print/ReceiptPage';
 import { TicketPage } from '../features/print/TicketPage';
+import { ShiftHistoryPage } from '../features/shifts/ShiftHistoryPage';
 import { LoginPage } from '../features/auth/LoginPage';
 import { LegacyDashboardRedirect } from './legacy';
 
@@ -91,6 +94,8 @@ export const router = createBrowserRouter([
                             { path: 'expenses', element: <ExpensesPage /> },
                             { path: 'audit', element: <AuditPage /> },
                             { path: 'orders', element: <OrdersPage /> },
+                            { path: 'outsource', element: <OutsourceQueuePage /> },
+                            { path: 'shifts', element: <ShiftHistoryPage /> },
                             { path: 'backups', element: <BackupPage /> },
                             { path: 'users', element: <OwnerUsersPage /> },
                             { path: 'branches', element: <BranchesPage /> },
@@ -125,6 +130,8 @@ export const router = createBrowserRouter([
                             { path: 'expenses', element: <ExpensesPage /> },
                             { path: 'audit', element: <AuditPage /> },
                             { path: 'orders', element: <OrdersPage /> },
+                            { path: 'outsource', element: <OutsourceQueuePage /> },
+                            { path: 'shifts', element: <ShiftHistoryPage /> },
                             { path: 'materials', element: <ManagerMaterialsPage /> },
                             { path: 'purchases', element: <PurchasesPage /> },
                             { path: 'suppliers', element: <SuppliersPage /> },
@@ -160,6 +167,7 @@ export const router = createBrowserRouter([
                             { path: 'payments', element: <CashierPaymentsPage /> },
                             { path: 'pickup', element: <CashierPickupPage /> },
                             { path: 'expenses', element: <CashierExpensesPage /> },
+                            { path: 'shift', element: <CashierShiftPage /> },
                         ],
                     },
                     {

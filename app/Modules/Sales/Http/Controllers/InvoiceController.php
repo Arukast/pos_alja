@@ -11,12 +11,14 @@ use App\Modules\Sales\Actions\ApplyInvoiceDiscount;
 use App\Modules\Sales\Actions\CancelInvoice;
 use App\Modules\Sales\Actions\CreateInvoice;
 use App\Modules\Sales\Actions\OverrideInvoiceDp;
+use App\Modules\Sales\Actions\UpdateInvoiceDelivery;
 use App\Modules\Sales\Actions\UpdateInvoiceFollowUp;
 use App\Modules\Sales\Actions\UpdateInvoiceItems;
 use App\Modules\Sales\Http\Requests\ApplyInvoiceDiscountRequest;
 use App\Modules\Sales\Http\Requests\CancelInvoiceRequest;
 use App\Modules\Sales\Http\Requests\OverrideInvoiceDpRequest;
 use App\Modules\Sales\Http\Requests\StoreInvoiceRequest;
+use App\Modules\Sales\Http\Requests\UpdateInvoiceDeliveryRequest;
 use App\Modules\Sales\Http\Requests\UpdateInvoiceFollowUpRequest;
 use App\Modules\Sales\Http\Requests\UpdateInvoiceItemsRequest;
 use App\Modules\Sales\Http\Resources\InvoiceResource;
@@ -28,6 +30,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 
 /**
  * Manajemen pemesanan dan pembuatan invoice pelanggan (PB-02 / SCRUM-21).
@@ -55,7 +58,7 @@ final class InvoiceController extends Controller
                 ? ['nullable', 'uuid']
                 : ['nullable', 'string'],
             'status' => ['nullable', 'integer', 'in:0,1,2,3'],
-            'pickup_status' => ['nullable', 'integer', 'in:0,1'],
+            'pickup_status' => ['nullable', Rule::in(['0', '1', '2', 'pending'])],
             'unpaid' => ['nullable', 'boolean'],
             'follow_up' => ['nullable', 'boolean'],
             'search' => ['nullable', 'string', 'max:100'],
@@ -66,9 +69,7 @@ final class InvoiceController extends Controller
         $paginator = $invoices->paginate($actor, [
             'branch_id' => is_string($branchId) ? $branchId : null,
             'status' => isset($validated['status']) ? (int) $validated['status'] : null,
-            'pickup_status' => isset($validated['pickup_status'])
-                ? (int) $validated['pickup_status']
-                : null,
+            'pickup_status' => $validated['pickup_status'] ?? null,
             'unpaid' => isset($validated['unpaid']) ? (bool) $validated['unpaid'] : null,
             'follow_up' => isset($validated['follow_up']) ? (bool) $validated['follow_up'] : null,
             'search' => $search === '' ? null : $search,
@@ -123,7 +124,7 @@ final class InvoiceController extends Controller
         ]);
     }
 
-    /** Cancels an unpaid invoice whose orders have not entered production. */
+    /** Cancels an invoice, forfeiting paid DP or recording an audited refund. */
     public function cancel(
         CancelInvoiceRequest $request,
         Invoice $invoice,
@@ -137,7 +138,7 @@ final class InvoiceController extends Controller
 
         Gate::authorize('cancel', $invoice);
 
-        $cancelled = $action->execute($invoice, (string) $request->validated()['reason'], $actor);
+        $cancelled = $action->execute($invoice, $request->validated(), $actor);
 
         return response()->json([
             'invoice' => new InvoiceResource($cancelled),
@@ -207,6 +208,27 @@ final class InvoiceController extends Controller
         ]);
     }
 
+    /** Updates invoice delivery logistics for Owner, own-branch Manager, and own-branch Cashier. */
+    public function updateDelivery(
+        UpdateInvoiceDeliveryRequest $request,
+        Invoice $invoice,
+        UpdateInvoiceDelivery $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        Gate::authorize('updateDelivery', $invoice);
+
+        $updated = $action->execute($invoice, $request->validated(), $actor);
+
+        return response()->json([
+            'invoice' => new InvoiceResource($updated),
+        ]);
+    }
+
     /**
      * Menampilkan detail invoice sesuai cakupan cabang dan visibilitas nilai uang per peran.
      */
@@ -237,6 +259,7 @@ final class InvoiceController extends Controller
                 'orders.material' => fn ($query) => $query->withTrashed(),
                 'orders.designer',
                 'payments',
+                'refunds',
             ];
 
         $invoice->load($relations);
@@ -304,6 +327,7 @@ final class InvoiceController extends Controller
             'orders.material' => fn ($query) => $query->withTrashed(),
             'orders.designer',
             'payments',
+            'refunds',
         ]);
 
         $selectedAttributes = [];

@@ -68,6 +68,18 @@ final class InvoicePolicy
         return $this->manageOrders($user, $invoice);
     }
 
+    /** Owner, own-branch Manager, and own-branch Cashier may update delivery logistics. */
+    public function updateDelivery(User $user, Invoice $invoice): bool
+    {
+        if ($user->role === 'owner') {
+            return true;
+        }
+
+        return in_array($user->role, ['manager', 'cashier'], true)
+            && $user->branch_id !== null
+            && $invoice->branch_id === $user->branch_id;
+    }
+
     public function createQuote(User $user): bool
     {
         return $this->create($user);

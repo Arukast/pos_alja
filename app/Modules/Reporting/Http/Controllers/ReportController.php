@@ -6,6 +6,7 @@ namespace App\Modules\Reporting\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
+use App\Models\InvoiceRefund;
 use App\Models\Payment;
 use App\Models\User;
 use App\Models\WastedMaterial;
@@ -46,6 +47,7 @@ final class ReportController extends Controller
             'cash_total' => Decimal::money($data['cash_total']),
             'transfer_total' => Decimal::money($data['transfer_total']),
             'qris_total' => Decimal::money($data['qris_total']),
+            'refunds_total' => Decimal::money($data['refunds_total']),
             'payments' => $data['payments']->map(fn (Payment $payment): array => [
                 'id' => $payment->id,
                 'invoice_number' => $payment->invoice?->invoice_number,
@@ -54,6 +56,16 @@ final class ReportController extends Controller
                 'payment_method' => $payment->payment_method,
                 'amount' => Decimal::money($payment->amount),
                 'created_at' => $payment->created_at,
+            ])->values(),
+            'refunds' => $data['refunds']->map(fn (InvoiceRefund $refund): array => [
+                'id' => $refund->id,
+                'invoice_number' => $refund->invoice?->invoice_number,
+                'customer_name' => $refund->invoice?->customer?->name,
+                'branch_name' => $refund->branch?->name,
+                'refund_method' => $refund->refund_method,
+                'amount' => Decimal::money($refund->amount),
+                'reason' => $refund->reason,
+                'refunded_at' => $refund->refunded_at,
             ])->values(),
         ]);
     }
@@ -83,6 +95,7 @@ final class ReportController extends Controller
             'cash_collected' => Decimal::money($data['cash_collected']),
             'total_hpp' => Decimal::money($data['total_hpp']),
             'expenses_total' => Decimal::money($data['expenses_total']),
+            'refunds_total' => Decimal::money($data['refunds_total']),
             'margin_rate' => round($data['margin_rate'], 2),
             'invoices' => InvoiceResource::collection($data['invoices']),
             'wasted_materials' => $this->wastePayload($data['wasted_materials']),
