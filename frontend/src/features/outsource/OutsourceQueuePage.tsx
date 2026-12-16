@@ -394,6 +394,7 @@ export function OutsourceQueuePage() {
     return (
         <div className="min-w-0 space-y-6">
             <ResourceTable
+                density="compact"
                 eyebrow="Manajemen"
                 title="Makloon / Vendor Luar"
                 description="Pesanan yang dikirim ke vendor luar dan status penerimaannya."

@@ -289,6 +289,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
     return (
         <div className="space-y-6">
             <ResourceTable
+                density="compact"
                 eyebrow="Produksi"
                 title="Antrean Cetak"
                 heading="Pekerjaan aktif"

@@ -10,7 +10,7 @@ import { Button } from './ui/Button';
 import { Card, CardBody, CardHeader } from './ui/Card';
 import { EmptyState } from './ui/EmptyState';
 import { Pagination } from './ui/Pagination';
-import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from './ui/Table';
+import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow, type TableDensity } from './ui/Table';
 
 export interface ResourceColumn<T> {
     header: string;
@@ -38,6 +38,7 @@ export function ResourceTable<T extends { id: string }>({
     cardBreakpoint = 'sm',
     panelId,
     panelLabelledBy,
+    density = 'comfortable',
 }: {
     title: string;
     description?: string;
@@ -59,6 +60,7 @@ export function ResourceTable<T extends { id: string }>({
     cardBreakpoint?: 'sm' | 'lg';
     panelId?: string;
     panelLabelledBy?: string;
+    density?: TableDensity;
 }) {
     const [page, setPage] = useState(1);
     const [sort, setSort] = useState<TableSort | null>(initialSort ?? null);
@@ -123,7 +125,7 @@ export function ResourceTable<T extends { id: string }>({
                         />
                     ) : query.data ? (
                         <>
-                            <Table ariaLabel={title}>
+                            <Table ariaLabel={title} density={density}>
                                 <TableHead>
                                     <TableRow>
                                         {columns.map((column) => column.sortKey ? (

@@ -283,6 +283,7 @@ export function CashierPickupPage({
     return (
         <div className="space-y-6">
             <ResourceTable
+                density="compact"
                 eyebrow="Kasir"
                 title="Antrean Pengambilan"
                 description="Pesanan lunas yang menunggu pengambilan atau sudah diambil pelanggan."

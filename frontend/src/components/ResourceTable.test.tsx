@@ -71,6 +71,24 @@ describe('ResourceTable initialSort', () => {
     });
 });
 
+describe('ResourceTable density', () => {
+    it('defaults to comfortable density classes on cells', () => {
+        const { html } = renderTable();
+
+        expect(html).toContain('h-[52px] px-4 py-3');
+        expect(html).toMatch(/<th[^>]*class="[^"]*px-4 py-3/);
+        expect(html).not.toContain('h-10 px-3 py-2');
+    });
+
+    it('forwards compact density to the rendered table cells', () => {
+        const { html } = renderTable(undefined, { density: 'compact' });
+
+        expect(html).toContain('h-10 px-3 py-2');
+        expect(html).toMatch(/<th[^>]*class="[^"]*px-3 py-2/);
+        expect(html).not.toContain('h-[52px]');
+    });
+});
+
 describe('ResourceTable responsive layout', () => {
     it('renders afterBanner content between the banner and the table card', () => {
         const { html } = renderTable(undefined, {

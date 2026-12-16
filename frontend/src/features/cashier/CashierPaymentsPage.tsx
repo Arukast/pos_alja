@@ -109,6 +109,7 @@ export function CashierPaymentsPage() {
     return (
         <div className="space-y-6">
             <ResourceTable
+                density="compact"
                 eyebrow="Kasir"
                 title="Antrean Pembayaran"
                 heading="Antrean tagihan"

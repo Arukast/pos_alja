@@ -383,6 +383,7 @@ export function DesignQueuePage() {
     return (
         <div className="space-y-6">
             <ResourceTable
+                density="compact"
                 eyebrow="Desainer"
                 title="Antrean Desain"
                 heading="Pekerjaan desain"
