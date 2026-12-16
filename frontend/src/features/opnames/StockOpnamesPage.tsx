@@ -119,7 +119,7 @@ export function StockOpnamesPage() {
                 columns={columns}
                 actions={(opname) => (
                     <Link
-                        className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                        className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
                         to={`${rolePath}/stock-opnames/${opname.id}`}
                     >
                         Buka

@@ -140,7 +140,7 @@ export function StockLedgersPage() {
                     >
                         {ledger.material?.name ?? '-'}
                     </span>
-                    <span className="text-light-muted text-xs whitespace-nowrap sm:hidden">
+                    <span className="text-on-surface-variant text-xs whitespace-nowrap sm:hidden">
                         {isOwner
                             ? [formatDate(ledger.logged_at), ledger.branch?.name]
                                   .filter(Boolean)

@@ -143,7 +143,7 @@ export function InventoryValuationPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <Link
                     to={`/${role}/materials`}
-                    className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                    className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
                 >
                     <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                     Kembali ke Bahan &amp; Stok
@@ -264,11 +264,11 @@ export function InventoryValuationPage() {
                             aria-label="Memuat data"
                             className="space-y-2 py-2"
                         >
-                            <div className="bg-light-surface-2 h-9 animate-pulse rounded-lg dark:bg-surface-600" />
+                            <div className="bg-surface-container h-9 animate-pulse rounded-lg" />
                             {Array.from({ length: 5 }).map((_, index) => (
                                 <div
                                     key={index}
-                                    className="bg-light-surface-2 h-10 animate-pulse rounded-lg dark:bg-surface-600"
+                                    className="bg-surface-container h-10 animate-pulse rounded-lg"
                                 />
                             ))}
                         </div>
@@ -339,7 +339,7 @@ export function InventoryValuationPage() {
                                                         <span className="block font-medium break-words">
                                                             {row.material_name}
                                                         </span>
-                                                        <span className="text-light-muted text-xs sm:hidden dark:text-gray-400">
+                                                        <span className="text-on-surface-variant text-xs sm:hidden">
                                                             {[
                                                                 row.category_name || null,
                                                                 isOwner ? row.branch_name : null,

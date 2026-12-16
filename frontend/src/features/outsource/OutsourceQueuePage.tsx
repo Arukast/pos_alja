@@ -196,13 +196,13 @@ function ReceiveOutsourceModal({
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
                 ) : null}
 
-                <p className="text-light-muted-strong text-sm dark:text-gray-400">
+                <p className="text-on-surface-variant text-sm">
                     Tandai pesanan sudah diterima dari vendor dan selesai diproduksi.
                 </p>
 
@@ -274,7 +274,7 @@ function CancelOutsourceDialog({
             {notice ? (
                 <p
                     role="alert"
-                    className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                    className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                 >
                     {notice}
                 </p>
@@ -291,7 +291,7 @@ function queueColumns(isOwner: boolean): Array<ResourceColumn<OutsourceQueueItem
             cell: (item) => (
                 <>
                     <span className="font-medium">{item.invoice_number ?? '-'}</span>
-                    <div className="text-light-muted mt-1 space-y-1 text-xs lg:hidden dark:text-gray-400">
+                    <div className="text-on-surface-variant mt-1 space-y-1 text-xs lg:hidden">
                         <p className="min-w-0 break-words">{item.customer?.name ?? '-'}</p>
                         {isOwner ? (
                             <p className="min-w-0 break-words">Cabang: {item.branch?.name ?? '-'}</p>
@@ -330,7 +330,7 @@ function queueColumns(isOwner: boolean): Array<ResourceColumn<OutsourceQueueItem
                 <>
                     <p>{item.product ?? 'Item'}</p>
                     {item.file_name ? (
-                        <p className="text-light-muted text-xs dark:text-gray-400">{item.file_name}</p>
+                        <p className="text-on-surface-variant text-xs">{item.file_name}</p>
                     ) : null}
                 </>
             ),

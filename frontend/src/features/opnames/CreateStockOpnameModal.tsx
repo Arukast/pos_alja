@@ -125,7 +125,7 @@ export function CreateStockOpnameModal({ onClose }: { onClose: () => void }) {
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
@@ -164,7 +164,7 @@ export function CreateStockOpnameModal({ onClose }: { onClose: () => void }) {
                 )}
 
                 {isOwner && branchesQuery.isError ? (
-                    <p className="text-xs text-red-600 dark:text-red-400">
+                    <p className="text-xs text-error">
                         Cabang gagal dimuat.
                     </p>
                 ) : null}
@@ -187,7 +187,7 @@ export function CreateStockOpnameModal({ onClose }: { onClose: () => void }) {
                 </Select>
 
                 {categoriesQuery.isError ? (
-                    <p className="text-xs text-red-600 dark:text-red-400">
+                    <p className="text-xs text-error">
                         Kategori gagal dimuat.
                     </p>
                 ) : null}

@@ -99,13 +99,13 @@ export function CancelStockTransferDialog({
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
                 ) : null}
 
-                <p className="text-light-muted-strong text-sm break-words dark:text-gray-400">
+                <p className="text-on-surface-variant text-sm break-words">
                     {`Mutasi ${transfer.transfer_number} dari ${transfer.source_branch?.name ?? '-'} ke ${transfer.destination_branch?.name ?? '-'}. Stok sumber akan dikembalikan.`}
                 </p>
 

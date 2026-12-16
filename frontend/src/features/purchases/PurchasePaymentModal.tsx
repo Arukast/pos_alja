@@ -113,20 +113,20 @@ export function PurchasePaymentModal({
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
                 ) : null}
 
                 <div className="space-y-1 text-sm">
-                    <p className="text-light-muted dark:text-gray-400">
+                    <p className="text-on-surface-variant">
                         Sisa hutang:{' '}
-                        <span className="text-light-text font-semibold tabular-nums dark:text-gray-100">
+                        <span className="text-on-surface font-semibold tabular-nums">
                             {formatMoney(remaining)}
                         </span>
                     </p>
-                    <p className="text-light-muted-strong break-words dark:text-gray-400">
+                    <p className="text-on-surface-variant break-words">
                         {`${purchase.supplier ?? '-'} · ${purchase.invoice_number ?? '-'} · Total ${formatMoney(purchase.total_amount)}`}
                     </p>
                 </div>
