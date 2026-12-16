@@ -136,21 +136,21 @@ describe('FailProductionModal', () => {
     });
 
     it('disables Tandai Gagal until the note is long enough', () => {
-        expect(renderModal()).toMatch(/disabled=""[^>]*>Tandai Gagal/);
+        expect(renderModal()).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<[/]button>)[\s\S])*?Tandai Gagal<[/]button>/);
     });
 
     it('keeps Tandai Gagal disabled until a waste mode is chosen explicitly', () => {
         const ready = { [NOTE]: 'Bahan rusak' };
 
-        expect(renderModal(ready)).toMatch(/disabled=""[^>]*>Tandai Gagal/);
-        expect(renderModal({ ...ready, [MODE]: 'none' })).not.toMatch(/disabled=""[^>]*>Tandai Gagal/);
-        expect(renderModal({ ...ready, [MODE]: 'full' })).not.toMatch(/disabled=""[^>]*>Tandai Gagal/);
+        expect(renderModal(ready)).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<[/]button>)[\s\S])*?Tandai Gagal<[/]button>/);
+        expect(renderModal({ ...ready, [MODE]: 'none' })).not.toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<[/]button>)[\s\S])*?Tandai Gagal<[/]button>/);
+        expect(renderModal({ ...ready, [MODE]: 'full' })).not.toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<[/]button>)[\s\S])*?Tandai Gagal<[/]button>/);
         expect(
             renderModal({ ...ready, [MODE]: 'partial', [ROWS]: [{ material_id: 'mat-1', quantity: '2' }] })
-        ).not.toMatch(/disabled=""[^>]*>Tandai Gagal/);
+        ).not.toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<[/]button>)[\s\S])*?Tandai Gagal<[/]button>/);
         expect(
             renderModal({ ...ready, [MODE]: 'partial', [ROWS]: [{ material_id: 'mat-1', quantity: '' }] })
-        ).toMatch(/disabled=""[^>]*>Tandai Gagal/);
+        ).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<[/]button>)[\s\S])*?Tandai Gagal<[/]button>/);
     });
 
     it('sends the note and waste mode to the API', async () => {

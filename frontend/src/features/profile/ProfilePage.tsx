@@ -120,7 +120,7 @@ export function ProfilePage() {
             {forcedPasswordChange ? (
                 <div
                     role="alert"
-                    className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
+                    className="rounded-button border border-warning/20 bg-warning-container px-4 py-3 text-body-sm font-medium text-on-warning-container"
                 >
                     {forcedPasswordNotice}
                 </div>
@@ -131,7 +131,7 @@ export function ProfilePage() {
                     <CardHeader>
                         <div>
                             <h2 className="font-semibold">Informasi profil</h2>
-                            <p className="text-light-muted text-sm dark:text-gray-400">
+                            <p className="text-on-surface-variant text-sm">
                                 Nama pengguna Anda tetap: {user.username}
                             </p>
                         </div>
@@ -172,7 +172,7 @@ export function ProfilePage() {
                     <h2 className="font-semibold">Ubah kata sandi</h2>
                 </CardHeader>
                 <CardBody className="space-y-4">
-                    <p className="text-light-muted text-sm dark:text-gray-400">
+                    <p className="text-on-surface-variant text-sm">
                         Kata sandi baru tidak boleh sama dengan kata sandi saat ini.
                     </p>
                     <Input
@@ -226,10 +226,10 @@ export function ProfilePage() {
                     <Card>
                         <CardHeader>
                             <div>
-                                <h2 className="font-semibold text-red-600 dark:text-red-300">
+                                <h2 className="font-semibold text-error">
                                     Nonaktifkan akun
                                 </h2>
-                                <p className="text-light-muted text-sm dark:text-gray-400">
+                                <p className="text-on-surface-variant text-sm">
                                     Akun akan dinonaktifkan dan dapat diaktifkan kembali oleh pemilik.
                                 </p>
                             </div>
@@ -258,7 +258,7 @@ export function ProfilePage() {
                         }
                     >
                         <div className="space-y-3">
-                            <p className="text-light-muted text-sm dark:text-gray-400">
+                            <p className="text-on-surface-variant text-sm">
                                 Konfirmasi dengan kata sandi Anda saat ini.
                             </p>
                             <Input

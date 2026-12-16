@@ -23,7 +23,7 @@ export function TicketPage() {
     if (query.isLoading) {
         return (
             <div className="flex min-h-screen items-center justify-center">
-                <Spinner className="text-brand-primary h-6 w-6" />
+                <Spinner className="text-print-magenta h-6 w-6" />
             </div>
         );
     }
@@ -59,7 +59,7 @@ export function TicketPage() {
             <div className="mx-auto flex min-h-[297mm] w-full max-w-[210mm] flex-col bg-white text-black shadow-2xl print:min-h-0 print:max-w-none print:shadow-none">
                 <div className="print-brand-stripe-bar print-color-exact" aria-hidden="true" />
                 <div className="flex flex-1 flex-col p-6 sm:p-8 print:p-0">
-                    <header className="flex flex-wrap items-start justify-between gap-6 border-b-2 border-brand-dark pb-4">
+                    <header className="flex flex-wrap items-start justify-between gap-6 border-b-2 border-print-ink pb-4">
                         <div>
                             <PrintHeader />
                             <h1 className="mt-2 text-2xl font-extrabold tracking-tight">

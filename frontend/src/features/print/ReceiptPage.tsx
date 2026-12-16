@@ -53,7 +53,7 @@ export function ReceiptPage() {
     if (query.isLoading) {
         return (
             <div className="flex min-h-screen items-center justify-center">
-                <Spinner className="text-brand-primary h-6 w-6" />
+                <Spinner className="text-print-magenta h-6 w-6" />
             </div>
         );
     }

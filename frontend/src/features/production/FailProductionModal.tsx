@@ -223,7 +223,7 @@ export function FailProductionModal({
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
@@ -237,7 +237,7 @@ export function FailProductionModal({
                     onChange={(event) => setNote(event.target.value)}
                 />
                 <fieldset className="space-y-1">
-                    <legend className="text-light-muted block text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                    <legend className="text-on-surface-variant block text-[10px] font-semibold tracking-wider uppercase">
                         Kondisi bahan
                     </legend>
                     {wasteModes.map((mode) => (
@@ -248,13 +248,13 @@ export function FailProductionModal({
                                 value={mode.value}
                                 checked={wasteMode === mode.value}
                                 onChange={() => selectMode(mode.value)}
-                                className="text-brand-fill focus:ring-brand-fill/40 border-light-muted h-4 w-4 focus:border-brand-fill focus:ring-2 dark:bg-surface-700"
+                                className="h-4 w-4 border-control-border bg-surface text-primary accent-primary focus:border-primary focus:ring-2 focus:ring-primary/40"
                             />
-                            <span className="text-light-text dark:text-gray-200">{mode.label}</span>
+                            <span className="text-on-surface">{mode.label}</span>
                         </label>
                     ))}
                     {errors.waste_items ? (
-                        <p className="text-xs text-red-600 dark:text-red-400">{errors.waste_items}</p>
+                        <p className="text-xs text-error">{errors.waste_items}</p>
                     ) : null}
                 </fieldset>
                 {wasteMode === 'partial' ? (

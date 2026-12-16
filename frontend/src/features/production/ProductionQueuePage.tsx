@@ -204,21 +204,21 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                             <Badge tone="info">Menunggu desain</Badge>
                         </span>
                     ) : null}
-                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
                         {order.invoice?.customer?.name ?? '-'}
                     </span>
                     <span className="mt-1 block lg:hidden">
                         <OrderStatusBadge status={order.status} />
                     </span>
                     {order.file_name ? (
-                        <span className="text-light-muted mt-1 block text-xs break-words lg:hidden">
+                        <span className="text-on-surface-variant mt-1 block text-xs break-words lg:hidden">
                             {order.file_name}
                         </span>
                     ) : null}
                     <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
                         <PriorityBadge priority={order.priority} />
                     </span>
-                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs whitespace-nowrap lg:hidden">
                         Tenggat: {formatDate(orderDeadline(order))}
                     </span>
                 </>
