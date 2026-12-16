@@ -243,6 +243,9 @@ describe('DesignQueuePage', () => {
         expect(html).toContain('text-ellipsis');
         expect(html).toContain('whitespace-nowrap');
         // File renders as a compact.FileProofCard (badge + title) in both lines.
+        // Mobile line wraps the block card in a block div, not a span.
+        expect(html).toContain('<div class="mt-1 block lg:hidden">');
+        expect(html).not.toContain('<span class="mt-1 block lg:hidden"><div');
         expect(html).toContain('>PDF<');
         expect(html).toContain('title="spanduk_toko.pdf"');
         expect(html.match(/spanduk_toko\.pdf/g)).toHaveLength(4);

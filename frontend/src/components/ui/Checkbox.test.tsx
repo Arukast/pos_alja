@@ -41,6 +41,16 @@ describe('Checkbox checked and focus states', () => {
         expect(html).toContain('has-checked:text-on-primary-container');
     });
 
+    it('renders disabled pill container on disabled tokens', () => {
+        const html = renderToStaticMarkup(
+            <Checkbox label="Laminasi" variant="pill" checked disabled readOnly />
+        );
+
+        expect(html).toContain('has-disabled:border-disabled-border');
+        expect(html).toContain('has-disabled:bg-disabled-surface');
+        expect(html).toContain('has-disabled:text-disabled-text');
+    });
+
     it('keeps default variant markup without pill classes', () => {
         const html = renderToStaticMarkup(<Checkbox label="Ingat saya" checked readOnly />);
 

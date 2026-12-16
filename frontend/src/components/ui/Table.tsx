@@ -76,6 +76,28 @@ export function TableHeaderCell({
     );
 }
 
+export function SortableHeaderButton({
+    label,
+    sortKey,
+    current,
+    onSort,
+}: {
+    label: string;
+    sortKey: string;
+    current: TableSort | null;
+    onSort: (key: string) => void;
+}) {
+    const direction = ariaSort(current, sortKey);
+    const Icon = direction === 'ascending' ? ArrowUp : direction === 'descending' ? ArrowDown : ArrowUpDown;
+
+    return (
+        <Button type="button" variant="ghost" size="sm" className="uppercase max-lg:gap-1 max-lg:px-1" aria-label={`Urutkan ${label}`} onClick={() => onSort(sortKey)}>
+            {label}
+            <Icon className="h-3.5 w-3.5 max-sm:hidden" aria-hidden="true" />
+        </Button>
+    );
+}
+
 export function SortableHeader({
     label,
     sortKey,
@@ -89,15 +111,9 @@ export function SortableHeader({
     onSort: (key: string) => void;
     className?: string;
 }) {
-    const direction = ariaSort(current, sortKey);
-    const Icon = direction === 'ascending' ? ArrowUp : direction === 'descending' ? ArrowDown : ArrowUpDown;
-
     return (
-        <TableHeaderCell className={className} aria-sort={direction}>
-            <Button type="button" variant="ghost" size="sm" className="uppercase max-lg:gap-1 max-lg:px-1" aria-label={`Urutkan ${label}`} onClick={() => onSort(sortKey)}>
-                {label}
-                <Icon className="h-3.5 w-3.5 max-sm:hidden" aria-hidden="true" />
-            </Button>
+        <TableHeaderCell className={className} aria-sort={ariaSort(current, sortKey)}>
+            <SortableHeaderButton label={label} sortKey={sortKey} current={current} onSort={onSort} />
         </TableHeaderCell>
     );
 }

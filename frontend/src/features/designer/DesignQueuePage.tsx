@@ -300,9 +300,9 @@ export function DesignQueuePage() {
                         <span className="mt-1 block text-xs lg:hidden">-</span>
                     ) : null}
                     {item.file_name ? (
-                        <span className="mt-1 block lg:hidden">
+                        <div className="mt-1 block lg:hidden">
                             <FileProofCard fileName={item.file_name} compact />
-                        </span>
+                        </div>
                     ) : null}
                     {item.designer?.name && item.designer.id !== item.invoice_designer?.id ? (
                         <span className="text-on-surface-variant mt-1 block text-xs">

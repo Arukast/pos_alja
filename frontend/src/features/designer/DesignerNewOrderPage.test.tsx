@@ -1830,7 +1830,7 @@ describe('DesignerNewOrderPage POS split workspace', () => {
         );
 
         expect(html).toContain('Total Tagihan');
-        expect(html).toContain('shrink-0 border-t border-outline-variant bg-surface px-5 py-4');
+        expect(html).toContain('relative z-10 shrink-0 border-t border-outline-variant bg-surface px-5 py-4');
         expect(html).toContain('Rp 35.000');
         expect(html.match(/Rp 35\.000/g)).toHaveLength(1);
         expect(html).not.toMatch(/>\s*Total\s*<\/td>/);

@@ -216,9 +216,9 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                         <OrderStatusBadge status={order.status} />
                     </span>
                     {order.file_name ? (
-                        <span className="mt-1 block lg:hidden">
+                        <div className="mt-1 block lg:hidden">
                             <FileProofCard fileName={order.file_name} compact />
-                        </span>
+                        </div>
                     ) : null}
                     <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
                         <PriorityBadge priority={order.priority} />
@@ -249,6 +249,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
         {
             header: 'Jml',
             sortKey: 'quantity',
+            subHeader: { label: 'Area', sortKey: 'area' },
             className: 'text-right tabular-nums whitespace-nowrap',
             cell: (order) => (
                 <>
@@ -267,6 +268,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
         },
         {
             header: 'Tenggat',
+            subHeader: { label: 'Diterima', sortKey: 'ordered_at' },
             className: 'hidden whitespace-nowrap lg:table-cell',
             cell: (order) => (
                 <>

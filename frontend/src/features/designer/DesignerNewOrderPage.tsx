@@ -1228,7 +1228,7 @@ export function DesignerNewOrderPage() {
                         </div>
 
                         </div>
-                        <div className="shrink-0 border-t border-outline-variant bg-surface px-5 py-4">
+                        <div className="relative z-10 shrink-0 border-t border-outline-variant bg-surface px-5 py-4">
                             <div className="space-y-3">
                                 <div className="flex items-baseline justify-between gap-3">
                                     <span className="text-body-md font-semibold text-on-surface">

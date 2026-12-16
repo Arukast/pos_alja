@@ -250,7 +250,7 @@ describe('ProductionQueuePage tabs', () => {
         expect(html).toContain('>Rincian<');
     });
 
-    it('relocates Pelanggan and Operator into the wide cells (no wide Pelanggan/Operator columns at 1440)', () => {
+    it('relocates Pelanggan and Operator into the wide cells and restores merged Area/Diterima sort affordances', () => {
         const operatorName = 'QA Production Bandung Yang Sangat Panjang Sekali';
         const html = renderQueue({
             items: [{ ...actionable, operator: { id: 'op-1', name: operatorName } }],
@@ -258,8 +258,22 @@ describe('ProductionQueuePage tabs', () => {
 
         expect(html).not.toContain('>Pelanggan</th>');
         expect(html).not.toContain('>Operator</th>');
-        expect(html).not.toContain('aria-label="Urutkan Area"');
-        expect(html).not.toContain('aria-label="Urutkan Diterima"');
+        // Area/Diterima sorts live as stacked sub-headers inside the merged
+        // Jml/Tenggat columns (Unit 1 sortKeys restored, no extra columns).
+        expect(html).toContain('aria-label="Urutkan Area"');
+        expect(html).toContain('aria-label="Urutkan Diterima"');
+        expect(html).toContain('aria-label="Urutkan Jml"');
+        expect(html).not.toContain('>Area</th>');
+        expect(html).not.toContain('>Diterima</th>');
+        const table = resourceTables.at(-1);
+        const columns = table!.columns as Array<{ header: string; sortKey?: string; subHeader?: { label: string; sortKey: string } }>;
+        expect(columns.find((column) => column.header === 'Jml')).toMatchObject({
+            sortKey: 'quantity',
+            subHeader: { label: 'Area', sortKey: 'area' },
+        });
+        expect(columns.find((column) => column.header === 'Tenggat')).toMatchObject({
+            subHeader: { label: 'Diterima', sortKey: 'ordered_at' },
+        });
         expect(html).toContain('2 m²');
         expect(html).toContain('Diterima:');
         expect(html).toContain('Toko Sinar');
@@ -302,6 +316,9 @@ describe('ProductionQueuePage tabs', () => {
         const html = renderQueue();
 
         expect(html).toContain('>PDF<');
+        // Mobile file line wraps the block FileProofCard in a block div, not a span.
+        expect(html).toContain('<div class="mt-1 block lg:hidden">');
+        expect(html).not.toContain('<span class="mt-1 block lg:hidden"><div');
         // Two cards (title+visible each) plus the file name in both the
         // mobile and desktop copies of each row-action aria-label.
         expect(html.match(/banner_toko\.pdf/g)).toHaveLength(8);

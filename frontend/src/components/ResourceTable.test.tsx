@@ -71,6 +71,31 @@ describe('ResourceTable initialSort', () => {
     });
 });
 
+describe('ResourceTable merged sub-header sorts', () => {
+    const mergedColumns: ResourceColumn<Row>[] = [
+        { header: 'Jml', sortKey: 'quantity', subHeader: { label: 'Area', sortKey: 'area' }, cell: () => null },
+        { header: 'Tenggat', subHeader: { label: 'Diterima', sortKey: 'ordered_at' }, cell: () => null },
+    ];
+
+    it('renders primary and secondary sortable buttons in one header cell with aria-sort for the active sort', () => {
+        const { html } = renderTable({ sort: 'area', direction: 'asc' }, { columns: mergedColumns });
+
+        expect(html).toContain('aria-label="Urutkan Jml"');
+        expect(html).toContain('aria-label="Urutkan Area"');
+        expect(html).toContain('aria-label="Urutkan Diterima"');
+        expect(html).toMatch(/<th[^>]*aria-sort="ascending"[^>]*>(?:(?!<\/th>).)*Urutkan Area/);
+        expect(html).not.toContain('>Area</th>');
+        expect(html).not.toContain('>Diterima</th>');
+    });
+
+    it('reflects a sub-header-only sort on the merged header cell', () => {
+        const { html } = renderTable({ sort: 'ordered_at', direction: 'desc' }, { columns: mergedColumns });
+
+        expect(html).toMatch(/<th[^>]*aria-sort="descending"[^>]*>(?:(?!<\/th>).)*Urutkan Diterima/);
+        expect(html).toContain('>Tenggat<');
+    });
+});
+
 describe('ResourceTable density', () => {
     it('defaults to comfortable density classes on cells', () => {
         const { html } = renderTable();

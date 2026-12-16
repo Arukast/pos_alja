@@ -4,19 +4,21 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 
 import type { Paginated } from '../api/types';
 import { listCardTitle } from '../lib/labels';
-import { nextSort, queryKeySignature, type TableQueryParams, type TableSort } from '../lib/sorting';
+import { ariaSort, nextSort, queryKeySignature, type TableQueryParams, type TableSort } from '../lib/sorting';
 import { PageBanner } from './PageBanner';
 import { Button } from './ui/Button';
 import { Card, CardBody, CardHeader } from './ui/Card';
 import { EmptyState } from './ui/EmptyState';
 import { Pagination } from './ui/Pagination';
-import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow, type TableDensity } from './ui/Table';
+import { SortableHeader, SortableHeaderButton, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow, type TableDensity } from './ui/Table';
 
 export interface ResourceColumn<T> {
     header: string;
     cell: (row: T) => ReactNode;
     className?: string;
     sortKey?: string;
+    /** Stacked secondary sortable header inside the same cell (merged columns). */
+    subHeader?: { label: string; sortKey: string };
 }
 
 export function ResourceTable<T extends { id: string }>({
@@ -132,20 +134,64 @@ export function ResourceTable<T extends { id: string }>({
                             <Table ariaLabel={title} density={density}>
                                 <TableHead>
                                     <TableRow>
-                                        {columns.map((column) => column.sortKey ? (
-                                            <SortableHeader
-                                                key={column.header}
-                                                label={column.header}
-                                                sortKey={column.sortKey}
-                                                current={sort}
-                                                onSort={(key) => setSort((current) => nextSort(current, key))}
-                                                className={column.className}
-                                            />
-                                        ) : (
-                                            <TableHeaderCell key={column.header} className={column.className}>
-                                                {column.header}
-                                            </TableHeaderCell>
-                                        ))}
+                                        {columns.map((column) => {
+                                            if (column.sortKey && !column.subHeader) {
+                                                return (
+                                                    <SortableHeader
+                                                        key={column.header}
+                                                        label={column.header}
+                                                        sortKey={column.sortKey}
+                                                        current={sort}
+                                                        onSort={(key) => setSort((current) => nextSort(current, key))}
+                                                        className={column.className}
+                                                    />
+                                                );
+                                            }
+
+                                            if (!column.sortKey && !column.subHeader) {
+                                                return (
+                                                    <TableHeaderCell key={column.header} className={column.className}>
+                                                        {column.header}
+                                                    </TableHeaderCell>
+                                                );
+                                            }
+
+                                            const activeSortKey =
+                                                column.sortKey && ariaSort(sort, column.sortKey) !== 'none'
+                                                    ? column.sortKey
+                                                    : column.subHeader && ariaSort(sort, column.subHeader.sortKey) !== 'none'
+                                                      ? column.subHeader.sortKey
+                                                      : null;
+
+                                            return (
+                                                <TableHeaderCell
+                                                    key={column.header}
+                                                    className={column.className}
+                                                    aria-sort={activeSortKey ? ariaSort(sort, activeSortKey) : 'none'}
+                                                >
+                                                    <span className="flex flex-col gap-1">
+                                                        {column.sortKey ? (
+                                                            <SortableHeaderButton
+                                                                label={column.header}
+                                                                sortKey={column.sortKey}
+                                                                current={sort}
+                                                                onSort={(key) => setSort((current) => nextSort(current, key))}
+                                                            />
+                                                        ) : (
+                                                            <span>{column.header}</span>
+                                                        )}
+                                                        {column.subHeader ? (
+                                                            <SortableHeaderButton
+                                                                label={column.subHeader.label}
+                                                                sortKey={column.subHeader.sortKey}
+                                                                current={sort}
+                                                                onSort={(key) => setSort((current) => nextSort(current, key))}
+                                                            />
+                                                        ) : null}
+                                                    </span>
+                                                </TableHeaderCell>
+                                            );
+                                        })}
                                         {actions ? (
                                             <TableHeaderCell
                                                 className={`sticky ${actionsStickyOffset} z-20 hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell`}

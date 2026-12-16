@@ -285,7 +285,8 @@ cannot state a design-source pattern truthfully, the pattern is adapted or parke
 - `FileProofCard` (`frontend/src/components/orders/FileProofCard.tsx`) renders only the existing
   `file_name`: an extension-derived neutral type badge (`PDF`, `CDR`, `TIFF`, `AI`, `JPG`, `PNG`,
   `PSD`, `EPS`, `SVG`, `ZIP`, otherwise the uppercased extension capped at 5 chars, fallback `FILE`)
-  and the file name in `font-mono text-mono-sm`, middle-truncated past 44 chars keeping the extension,
+  and the file name in `font-mono text-mono-sm`, middle-truncated past 44 chars (24 chars for
+  `compact`) keeping the extension,
   with `title` and an `sr-only` full name. Empty names are not rendered by callers.
 - No file upload, storage, download, preview, size, mime, resolution, bleed, or `Siap Cetak`/
   `Perlu Revisi` verification state exists in the API, so the card has no actions and invents none of
@@ -305,9 +306,12 @@ cannot state a design-source pattern truthfully, the pattern is adapted or parke
   expanded rows exist) is pinned `sticky` to the scroll-region right edge in `ResourceTable` so
   primary actions stay reachable when a wide table scrolls internally. The designer/production/
   design queues and the owner invoice list merge lower-priority columns (`Ubah Item`, `Diinput
-  oleh`, `Pelanggan`, `Operator`, `Desainer`) into the leading cell so `Total`/status badges and
-  actions fit at 1440px without horizontal scrolling; invoice IDs and numeric columns are never
-  truncated or merged away.
+  oleh`, `Pelanggan`, `Operator`, `Desainer`, `Area`, `Diterima`) into leading cells so
+  `Total`/status badges and actions fit at 1440px without horizontal scrolling; invoice IDs and
+  numeric values are never truncated. On the production queue `Area` is merged under `Jml` and
+  `Diterima` under `Tenggat` as fully visible sub-lines, each with a stacked `ResourceTable`
+  `subHeader` sort button (`Urutkan Area`, `Urutkan Diterima`) in the same header cell, so merging
+  a column away never drops its Unit 1 sort affordance.
 - Screen mapping: `compact` on `CashierPaymentsPage` (`Antrean Pembayaran`), `CashierPickupPage`
   (`Antrean Pengambilan`), `ProductionQueuePage` (`Antrean Cetak`), `DesignQueuePage`
   (`Antrean Desain`), `OutsourceQueuePage` (`Makloon / Vendor Luar`), and the cart item table in the
