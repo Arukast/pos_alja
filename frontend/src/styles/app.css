@@ -486,29 +486,6 @@
     border-radius: 2px;
 }
 
-.login-mesh {
-    background-color: var(--color-light-bg);
-    background-image:
-        linear-gradient(to bottom, rgb(26 26 46 / 0.055) 1px, transparent 1px),
-        linear-gradient(to right, rgb(26 26 46 / 0.055) 1px, transparent 1px),
-        radial-gradient(circle at 15% 10%, rgb(233 30 140 / 0.14), transparent 45%),
-        radial-gradient(circle at 90% 90%, rgb(0 174 239 / 0.14), transparent 45%);
-    background-size:
-        4rem 4rem,
-        4rem 4rem,
-        100% 100%,
-        100% 100%;
-}
-
-.dark .login-mesh {
-    background-color: var(--color-surface-900);
-    background-image:
-        linear-gradient(to bottom, rgb(255 255 255 / 0.045) 1px, transparent 1px),
-        linear-gradient(to right, rgb(255 255 255 / 0.045) 1px, transparent 1px),
-        radial-gradient(circle at 15% 10%, rgb(233 30 140 / 0.24), transparent 45%),
-        radial-gradient(circle at 90% 90%, rgb(0 174 239 / 0.22), transparent 45%);
-}
-
 .print-backdrop {
     background-color: #1A1A2E;
 }
