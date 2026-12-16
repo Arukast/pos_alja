@@ -610,6 +610,7 @@ export interface Order {
     ordered_at: string;
     designer_id: string | null;
     designer?: { id: string; name: string } | null;
+    operator?: { id: string; name: string } | null;
     status: number;
     pickup_status: number;
     requires_design: boolean;
