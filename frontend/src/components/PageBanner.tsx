@@ -15,6 +15,17 @@ const toneClasses: Record<RoleTone, string> = {
     neutral: 'border-outline-variant bg-surface-container text-on-surface-variant',
 };
 
+// Description sits on the tinted container, so it must use that container's
+// on-* text token (not on-surface-variant) to stay above WCAG AA in both themes.
+const descriptionToneClasses: Record<RoleTone, string> = {
+    owner: 'text-on-primary-container',
+    manager: 'text-on-info-container',
+    cashier: 'text-on-info-container',
+    designer: 'text-on-secondary-container',
+    production: 'text-on-info-container',
+    neutral: 'text-on-surface-variant',
+};
+
 function toneForRole(role: string | undefined): RoleTone {
     switch (role) {
         case 'owner':
@@ -62,7 +73,13 @@ export function PageBanner({
                         {title}
                     </h1>
                     {description ? (
-                        <p className="text-body-md text-on-surface-variant mt-1 max-w-3xl">
+                        <p
+                            className={cn(
+                                'text-body-md',
+                                descriptionToneClasses[resolvedTone],
+                                'mt-1 max-w-3xl',
+                            )}
+                        >
                             {description}
                         </p>
                     ) : null}
