@@ -10,6 +10,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { StatCard } from '../../components/ui/StatCard';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
@@ -41,20 +42,32 @@ export function ExpensesPage() {
     const [applied, setApplied] = useState(draft);
     const [voiding, setVoiding] = useState<Expense | null>(null);
     const [voidNotice, setVoidNotice] = useState<string | null>(null);
+    const [category, setCategory] = useState<string | null>(null);
+    const [paymentMethod, setPaymentMethod] = useState<string | null>(null);
 
     const reportParams = {
         period: applied.period,
         ...(isOwner ? { branch_id: applied.branch } : {}),
         start_date: applied.start,
         end_date: applied.end,
+        ...(category ? { category } : {}),
+        ...(paymentMethod ? { payment_method: paymentMethod } : {}),
     };
 
     const query = useQuery({
-        queryKey: ['report', 'expenses', isOwner ? 'owner' : 'manager', applied],
+        queryKey: [
+            'report',
+            'expenses',
+            isOwner ? 'owner' : 'manager',
+            applied,
+            category,
+            paymentMethod,
+        ],
         queryFn: () => api.report.expenses(reportParams),
     });
 
     const categories = Object.entries(query.data?.by_category ?? {});
+    const showBranchColumn = isOwner && applied.branch === 'all';
 
     return (
         <div className="space-y-6">
@@ -72,6 +85,44 @@ export function ExpensesPage() {
                 onChange={setDraft}
                 onApply={(next) => setApplied(next ?? draft)}
                 onExport={(format) => void exportReport(format, reportParams)}
+                extraFilters={
+                    <>
+                        <div className="w-full sm:w-48">
+                            <Select
+                                label="Kategori"
+                                value={category ?? ''}
+                                onChange={(event) =>
+                                    setCategory(event.target.value === '' ? null : event.target.value)
+                                }
+                            >
+                                <option value="">Semua kategori</option>
+                                {EXPENSE_CATEGORIES.map((item) => (
+                                    <option key={item} value={item}>
+                                        {expenseCategoryLabel(item)}
+                                    </option>
+                                ))}
+                            </Select>
+                        </div>
+                        <div className="w-full sm:w-48">
+                            <Select
+                                label="Metode Pembayaran"
+                                value={paymentMethod ?? ''}
+                                onChange={(event) =>
+                                    setPaymentMethod(
+                                        event.target.value === '' ? null : event.target.value
+                                    )
+                                }
+                            >
+                                <option value="">Semua metode</option>
+                                {EXPENSE_PAYMENT_METHODS.map((method) => (
+                                    <option key={method} value={method}>
+                                        {paymentMethodLabel(method)}
+                                    </option>
+                                ))}
+                            </Select>
+                        </div>
+                    </>
+                }
             />
 
             <Card>
@@ -114,10 +165,29 @@ export function ExpensesPage() {
                             label="Total Pengeluaran"
                             value={formatMoney(query.data.expenses_total)}
                         />
-                        {categories.slice(0, 3).map(([category, total]) => (
-                            <StatCard key={category} label={expenseCategoryLabel(category)} value={formatMoney(total)} />
+                        {categories.map(([categoryKey, total]) => (
+                            <StatCard
+                                key={categoryKey}
+                                label={expenseCategoryLabel(categoryKey)}
+                                value={formatMoney(total)}
+                            />
                         ))}
                     </div>
+
+                    <section className="space-y-3">
+                        <h2 className="font-semibold">Rincian Metode Pembayaran</h2>
+                        <div className="grid gap-4 sm:grid-cols-3">
+                            {EXPENSE_PAYMENT_METHODS.map((method) => (
+                                <StatCard
+                                    key={method}
+                                    label={paymentMethodLabel(method)}
+                                    value={formatMoney(
+                                        query.data.by_payment_method[method] ?? '0.00'
+                                    )}
+                                />
+                            ))}
+                        </div>
+                    </section>
 
                     <Card>
                         <CardHeader>
@@ -129,6 +199,9 @@ export function ExpensesPage() {
                                     <TableRow>
                                         <TableHeaderCell>Tanggal</TableHeaderCell>
                                         <TableHeaderCell>Kasir</TableHeaderCell>
+                                        {showBranchColumn ? (
+                                            <TableHeaderCell>Cabang</TableHeaderCell>
+                                        ) : null}
                                         <TableHeaderCell>Kategori</TableHeaderCell>
                                         <TableHeaderCell>Metode</TableHeaderCell>
                                         <TableHeaderCell>Deskripsi</TableHeaderCell>
@@ -138,7 +211,9 @@ export function ExpensesPage() {
                                 </TableHead>
                                 <TableBody>
                                     {query.data.expenses.length === 0 ? (
-                                        <TableEmpty colSpan={7}>Belum ada pengeluaran pada periode ini.</TableEmpty>
+                                        <TableEmpty colSpan={showBranchColumn ? 8 : 7}>
+                                            Belum ada pengeluaran pada periode ini.
+                                        </TableEmpty>
                                     ) : (
                                         query.data.expenses.map((expense) => (
                                             <TableRow key={expense.id}>
@@ -151,6 +226,11 @@ export function ExpensesPage() {
                                                     </div>
                                                 </TableCell>
                                                 <TableCell>{expense.cashier_name ?? '-'}</TableCell>
+                                                {showBranchColumn ? (
+                                                    <TableCell>
+                                                        {expense.branch?.name ?? '-'}
+                                                    </TableCell>
+                                                ) : null}
                                                 <TableCell>{expenseCategoryLabel(expense.category)}</TableCell>
                                                 <TableCell>{paymentMethodLabel(expense.payment_method)}</TableCell>
                                                 <TableCell>

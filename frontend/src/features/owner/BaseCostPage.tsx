@@ -44,6 +44,8 @@ export function BaseCostPage() {
         queryFn: () => api.report.baseCost(reportParams),
     });
 
+    const showBranchColumn = isOwner && applied.branch === 'all';
+
     return (
         <div className="space-y-6">
             <PageBanner
@@ -84,11 +86,19 @@ export function BaseCostPage() {
 
             {query.data ? (
                 <>
-                    <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
                         <StatCard label="Total HPP" value={formatMoney(query.data.total_hpp)} />
                         <StatCard
                             label="Invoice HPP"
                             value={formatMoney(query.data.invoice_cost_total)}
+                        />
+                        <StatCard
+                            label="Biaya Produksi Internal"
+                            value={formatMoney(query.data.inhouse_cost_total)}
+                        />
+                        <StatCard
+                            label="Biaya Makloon / Vendor"
+                            value={formatMoney(query.data.outsource_cost_total)}
                         />
                         <StatCard
                             label="HPP Bahan Terbuang"
@@ -107,17 +117,27 @@ export function BaseCostPage() {
                                         <TableRow>
                                             <TableHeaderCell>Invoice</TableHeaderCell>
                                             <TableHeaderCell>Pelanggan</TableHeaderCell>
+                                            {showBranchColumn ? (
+                                                <TableHeaderCell>Cabang</TableHeaderCell>
+                                            ) : null}
                                             <TableHeaderCell className="text-right">HPP</TableHeaderCell>
                                         </TableRow>
                                     </TableHead>
                                     <TableBody>
                                         {query.data.invoices.length === 0 ? (
-                                            <TableEmpty colSpan={3}>Belum ada invoice pada periode ini.</TableEmpty>
+                                            <TableEmpty colSpan={showBranchColumn ? 4 : 3}>
+                                                Belum ada invoice pada periode ini.
+                                            </TableEmpty>
                                         ) : (
                                             query.data.invoices.map((invoice) => (
                                                 <TableRow key={invoice.id}>
                                                     <TableCell>{invoice.invoice_number}</TableCell>
                                                     <TableCell>{invoice.customer?.name ?? '-'}</TableCell>
+                                                    {showBranchColumn ? (
+                                                        <TableCell>
+                                                            {invoice.branch?.name ?? '-'}
+                                                        </TableCell>
+                                                    ) : null}
                                                     <TableCell className="text-right tabular-nums whitespace-nowrap">
                                                         {formatMoney(invoice.total_cost ?? '0')}
                                                     </TableCell>
@@ -139,18 +159,26 @@ export function BaseCostPage() {
                                         <TableRow>
                                             <TableHeaderCell>Tanggal</TableHeaderCell>
                                             <TableHeaderCell>Bahan</TableHeaderCell>
+                                            {showBranchColumn ? (
+                                                <TableHeaderCell>Cabang</TableHeaderCell>
+                                            ) : null}
                                             <TableHeaderCell>Jml</TableHeaderCell>
                                             <TableHeaderCell className="text-right">Biaya</TableHeaderCell>
                                         </TableRow>
                                     </TableHead>
                                     <TableBody>
                                         {query.data.wasted_materials.length === 0 ? (
-                                            <TableEmpty colSpan={4}>Belum ada bahan terbuang pada periode ini.</TableEmpty>
+                                            <TableEmpty colSpan={showBranchColumn ? 5 : 4}>
+                                                Belum ada bahan terbuang pada periode ini.
+                                            </TableEmpty>
                                         ) : (
                                             query.data.wasted_materials.map((waste) => (
                                                 <TableRow key={waste.id}>
                                                     <TableCell>{formatDate(waste.logged_at)}</TableCell>
                                                     <TableCell>{waste.material?.name ?? '-'}</TableCell>
+                                                    {showBranchColumn ? (
+                                                        <TableCell>{waste.branch_name ?? '-'}</TableCell>
+                                                    ) : null}
                                                     <TableCell>{quantityWithUnit(waste.quantity, waste.material?.unit)}</TableCell>
                                                     <TableCell className="text-right tabular-nums whitespace-nowrap">
                                                         {formatMoney(waste.wasted_cost)}
