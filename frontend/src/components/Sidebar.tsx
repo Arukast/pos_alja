@@ -9,9 +9,11 @@ import { roleLinks } from './navigation/roleLinks';
 
 export function Sidebar({
     collapsed,
+    canToggle,
     onToggleCollapsed,
 }: {
     collapsed: boolean;
+    canToggle: boolean;
     onToggleCollapsed: () => void;
 }) {
     const { user } = useAuth();
@@ -25,7 +27,7 @@ export function Sidebar({
     return (
         <aside
             className={cn(
-                'border-light-border bg-light-surface relative hidden shrink-0 flex-col border-r transition-all duration-200 lg:flex dark:border-surface-300 dark:bg-surface-800',
+                'border-outline-variant bg-surface relative z-20 hidden shrink-0 flex-col border-r md:flex',
                 collapsed ? 'w-16' : 'w-60'
             )}
         >
@@ -37,9 +39,9 @@ export function Sidebar({
                 />
                 {!collapsed ? (
                     <div className="min-w-0">
-                        <p className="truncate text-sm font-bold">Alja POS</p>
+                        <p className="text-title-md truncate">Alja POS</p>
                         {user.branch?.name ? (
-                            <p className="text-light-muted truncate text-xs dark:text-gray-400">
+                            <p className="text-on-surface-variant truncate text-body-sm">
                                 {user.branch.name}
                             </p>
                         ) : null}
@@ -51,7 +53,7 @@ export function Sidebar({
                 {groups.map((group) => (
                     <div key={group.label}>
                         {!collapsed ? (
-                            <p className="text-light-muted px-2 pb-1 text-[10px] font-semibold uppercase tracking-widest dark:text-gray-400">
+                            <p className="text-on-surface-variant px-2 pb-1 text-label-sm uppercase">
                                 {group.label}
                             </p>
                         ) : null}
@@ -67,10 +69,10 @@ export function Sidebar({
                                             title={collapsed ? link.label : undefined}
                                             className={({ isActive }) =>
                                                 cn(
-                                                    'relative flex h-10 items-center gap-3 rounded-xl px-2.5 text-sm font-medium transition',
+                                                    'rounded-button relative flex h-10 items-center gap-3 px-2.5 text-body-md font-medium transition duration-100 ease-state coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none',
                                                     isActive
-                                                        ? "bg-brand-fill text-white shadow-glow-primary before:absolute before:top-1/2 before:left-0 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-white before:content-['']"
-                                                        : 'text-light-muted hover:bg-light-surface-2 hover:text-light-text dark:text-gray-400 dark:hover:bg-surface-600 dark:hover:text-gray-100',
+                                                        ? "bg-primary text-on-primary before:absolute before:top-1/2 before:left-0 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-white before:content-['']"
+                                                        : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface',
                                                     collapsed && 'justify-center px-2'
                                                 )
                                             }
@@ -86,7 +88,7 @@ export function Sidebar({
                 ))}
             </nav>
 
-            <div className="border-light-border flex shrink-0 flex-col gap-1 border-t p-2 dark:border-surface-300">
+            <div className="border-outline-variant flex shrink-0 flex-col gap-1 border-t p-2">
                 <UserPopover compact={collapsed} />
                 <ThemeToggle compact={collapsed} />
             </div>
@@ -94,8 +96,9 @@ export function Sidebar({
             <button
                 type="button"
                 onClick={onToggleCollapsed}
+                disabled={!canToggle}
                 aria-label={collapsed ? 'Perluas bilah sisi' : 'Sempitkan bilah sisi'}
-                className="border-light-border text-light-muted hover:text-brand-primary absolute top-20 -right-3 hidden h-6 w-6 bg-light-surface items-center justify-center rounded-full border shadow-sm transition lg:flex dark:border-surface-300 dark:bg-surface-700 dark:text-gray-400 dark:hover:text-brand-primary-light"
+                className="border-outline-variant bg-surface text-on-surface-variant hover:text-primary absolute top-20 -right-3 hidden h-10 w-10 items-center justify-center rounded-pill border transition duration-100 ease-state md:flex coarse:min-h-11 coarse:min-w-11 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none disabled:cursor-not-allowed disabled:border-disabled-border disabled:bg-disabled-surface disabled:text-disabled-text disabled:hover:text-disabled-text 2xl:hidden"
             >
                 {collapsed ? (
                     <ChevronRight className="h-3.5 w-3.5" />

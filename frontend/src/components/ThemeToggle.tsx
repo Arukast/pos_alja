@@ -24,7 +24,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
             aria-pressed={dark}
             title={dark ? 'Mode Terang' : 'Mode Gelap'}
             onClick={() => setDark((value) => !value)}
-            className="text-light-muted hover:bg-light-surface-2 hover:text-light-text dark:text-gray-400 dark:hover:bg-surface-600 dark:hover:text-gray-100 inline-flex h-9 items-center justify-center gap-2 rounded-xl px-2.5 text-sm transition"
+            className="text-on-surface-variant hover:bg-surface-container hover:text-on-surface inline-flex min-h-10 min-w-10 items-center justify-center gap-2 rounded-button px-2.5 text-body-md transition duration-100 ease-state coarse:min-h-11 coarse:min-w-11 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none"
         >
             {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             {compact ? null : <span>{dark ? 'Terang' : 'Gelap'}</span>}
