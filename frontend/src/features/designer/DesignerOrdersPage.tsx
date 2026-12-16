@@ -12,6 +12,7 @@ import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge, PriorityBadge 
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { Kbd } from '../../components/ui/Kbd';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
@@ -286,9 +287,12 @@ export function DesignerOrdersPage() {
                                 <option value="2">Lunas</option>
                             </Select>
                         </div>
-                        <Button size="sm" onClick={() => navigate('/designer/new-order')}>
-                            Pesanan Baru
-                        </Button>
+                        <span className="inline-flex items-center gap-2">
+                            <Button size="sm" aria-keyshortcuts="F2" onClick={() => navigate('/designer/new-order')}>
+                                Pesanan Baru
+                            </Button>
+                            <Kbd label="Pintasan F2">F2</Kbd>
+                        </span>
                     </>
                 }
                 emptyMessage="Belum ada pesanan yang cocok."

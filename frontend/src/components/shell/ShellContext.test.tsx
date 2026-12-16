@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import {
     clickElement,
+    fireEvent,
     installMiniDom,
     type MiniDom,
     type MiniElement,
@@ -58,6 +59,7 @@ vi.mock('react-router', () => ({
         return Harness ? <Harness /> : <div data-outlet="true" />;
     },
     useNavigate: () => () => undefined,
+    useLocation: () => ({ pathname: '/' }),
 }));
 
 vi.mock('../../auth/useAuth', () => ({
@@ -274,6 +276,25 @@ describe('ShellContext and AppShell sidebar state', () => {
             clickElement(button);
         });
     }
+
+    it('mounts global shortcuts that focus a registered search field on "/"', async () => {
+        await renderShell();
+
+        const input = dom.document.createElement('input');
+        input.setAttribute('data-shortcut-search', 'true');
+        dom.document.body.appendChild(input);
+
+        try {
+            await act(async () => {
+                fireEvent(dom.document.body, 'keydown', { key: '/' });
+            });
+
+            expect(dom.document.activeElement).toBe(input);
+        } finally {
+            input.remove();
+            dom.document.activeElement = dom.document.body;
+        }
+    });
 
     it('throws a clear error when useShell is used outside AppShell', () => {
         const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);

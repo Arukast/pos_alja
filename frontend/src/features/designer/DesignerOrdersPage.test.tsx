@@ -192,6 +192,15 @@ describe('DesignerOrdersPage', () => {
         expect(html).toContain('<h2 class="font-semibold">Pesanan</h2>');
     });
 
+    it('keeps the Pesanan Baru button label and adds the F2 kbd badge', () => {
+        const html = renderOrdersPage();
+
+        expect(html).toContain('>Pesanan Baru</button>');
+        expect(html).toContain('aria-keyshortcuts="F2"');
+        expect(html).toContain('aria-label="Pintasan F2"');
+        expect(html).toContain('>F2</kbd>');
+    });
+
     it('sorts the list by priority descending by default', () => {
         const html = renderOrdersPage();
 

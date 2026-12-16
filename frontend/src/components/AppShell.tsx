@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Outlet } from 'react-router';
 
 import { MobileDrawer } from './MobileDrawer';
+import { GlobalShortcuts } from './shortcuts/GlobalShortcuts';
 import { Sidebar } from './Sidebar';
 import { ThemeToggle } from './ThemeToggle';
 import { resolveSidebarState } from './shell/layout';
@@ -117,6 +118,7 @@ export function AppShell() {
                 </div>
 
                 <MobileDrawer open={mobileOpen} onClose={() => setMobileOpen(false)} />
+                <GlobalShortcuts />
             </ShellProvider>
         </div>
     );

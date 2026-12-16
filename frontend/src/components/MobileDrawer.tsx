@@ -7,6 +7,7 @@ import { UserPopover } from './UserPopover';
 import { useAuth } from '../auth/useAuth';
 import { cn } from '../lib/cn';
 import { roleLinks } from './navigation/roleLinks';
+import { shouldCloseMobileDrawerOnEscape } from './shortcuts/shortcuts';
 
 export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
     const { user } = useAuth();
@@ -17,7 +18,7 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
         }
 
         const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
+            if (event.key === 'Escape' && shouldCloseMobileDrawerOnEscape(document)) {
                 onClose();
             }
         };
