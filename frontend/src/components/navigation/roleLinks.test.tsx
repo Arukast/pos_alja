@@ -156,4 +156,24 @@ describe('roleLinks', () => {
             expect(analitik?.links.some((link) => link.to === `/${otherRole}/cashflow`)).toBe(false);
         }
     });
+
+    it('advertises Aging Piutang under Analitik for owners and managers', () => {
+        for (const role of ['owner', 'manager']) {
+            const html = linksFor(role);
+            const analitik = roleLinks[role]?.find((group) => group.label === 'Analitik');
+            const otherRole = role === 'owner' ? 'manager' : 'owner';
+
+            expect(html).toContain(`href="/${role}/receivables"`);
+            expect(html).toContain('Aging Piutang');
+            expect(analitik?.links).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({
+                        to: `/${role}/receivables`,
+                        label: 'Aging Piutang',
+                    }),
+                ])
+            );
+            expect(analitik?.links.some((link) => link.to === `/${otherRole}/receivables`)).toBe(false);
+        }
+    });
 });
