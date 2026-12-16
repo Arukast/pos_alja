@@ -71,14 +71,11 @@ final class NetProfitQuery
 
         $invoiceCost = (float) $invoices->sum('total_cost');
         $wasteCost = WasteCost::sum($wastedMaterials);
-        $invoiceIds = $invoices->pluck('id')->all();
-        $outsourceCost = $invoiceIds === []
-            ? 0.0
-            : (float) Order::query()
-                ->where('is_outsourced', true)
-                ->where('status', '!=', 4)
-                ->whereIn('invoice_id', $invoiceIds)
-                ->sum('cost');
+        $outsourceCost = (float) Order::query()
+            ->where('is_outsourced', true)
+            ->where('status', '!=', 4)
+            ->whereIn('invoice_id', $this->invoicesInRange($branchId, $start, $end, true)->select('id'))
+            ->sum('cost');
         $inhouseCost = max(0.0, $invoiceCost - $outsourceCost);
 
         return [

@@ -190,9 +190,6 @@ final class ReportController extends Controller
 
         /** @var LengthAwarePaginator $paginator */
         $paginator = $data['invoices'];
-        $paginator->through(
-            static fn (array $row): ReceivablesAgingInvoiceResource => new ReceivablesAgingInvoiceResource($row)
-        );
 
         $summary = $data['summary'];
         $buckets = [];

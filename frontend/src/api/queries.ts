@@ -90,7 +90,7 @@ export interface ReportParams {
 export interface ReceivablesAgingParams {
     branch_id?: string;
     bucket?: ReceivablesAgingBucketKey;
-    overdue_only?: boolean | 1;
+    overdue_only?: 0 | 1;
     customer_id?: string;
     search?: string;
     per_page?: number;
