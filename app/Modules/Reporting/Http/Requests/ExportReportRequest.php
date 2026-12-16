@@ -43,4 +43,12 @@ final class ExportReportRequest extends ReportFilterRequest
 
         return is_string($format) ? $format : 'xlsx';
     }
+
+    /**
+     * @return array{category?: string, payment_method?: string}
+     */
+    public function reportFilters(): array
+    {
+        return $this->reportType() === 'expenses' ? $this->expenseFilters() : [];
+    }
 }

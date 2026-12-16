@@ -37,6 +37,9 @@ final class ExportReport
         private readonly AuditLogger $audit,
     ) {}
 
+    /**
+     * @param  array{category?: string, payment_method?: string}  $filters
+     */
     public function execute(
         User $actor,
         string $type,
@@ -45,6 +48,7 @@ final class ExportReport
         string $branchId,
         string $startDate,
         string $endDate,
+        array $filters = [],
     ): StreamedResponse|Response {
         if ($actor->role !== 'owner') {
             $branchId = (string) $actor->branch_id;
@@ -62,20 +66,35 @@ final class ExportReport
         $scopeSlug = $branchId === 'all' ? 'all' : (Str::slug($rawSlug) ?: 'cabang');
         $auditBranchId = $branchId === 'all' ? null : $branchId;
 
-        $report = $this->buildReport($type, $branchId, $branchLabel, $startDate, $endDate);
+        $report = $this->buildReport($type, $branchId, $branchLabel, $startDate, $endDate, $filters);
         $filename = sprintf('laporan-%s-%s-%s_%s.%s', $type, $scopeSlug, $startDate, $endDate, $format);
+
+        $description = sprintf(
+            'Mengekspor %s (%s) untuk %s periode %s s.d. %s',
+            $report['title'],
+            strtoupper($format),
+            $branchLabel,
+            $startDate,
+            $endDate,
+        );
+        $filterParts = [];
+
+        if (is_string($filters['category'] ?? null) && $filters['category'] !== '') {
+            $filterParts[] = 'kategori '.$filters['category'];
+        }
+
+        if (is_string($filters['payment_method'] ?? null) && $filters['payment_method'] !== '') {
+            $filterParts[] = 'metode '.$filters['payment_method'];
+        }
+
+        if ($filterParts !== []) {
+            $description .= ' filter '.implode(', ', $filterParts);
+        }
 
         $this->audit->record(
             $actor,
             'EXPORT',
-            sprintf(
-                'Mengekspor %s (%s) untuk %s periode %s s.d. %s.',
-                $report['title'],
-                strtoupper($format),
-                $branchLabel,
-                $startDate,
-                $endDate,
-            ),
+            $description.'.',
             null,
             [
                 'report_type' => $type,
@@ -84,6 +103,7 @@ final class ExportReport
                 'branch_id' => $branchId,
                 'start_date' => $startDate,
                 'end_date' => $endDate,
+                'filters' => $filters,
             ],
             $auditBranchId,
         );
@@ -94,6 +114,7 @@ final class ExportReport
     }
 
     /**
+     * @param  array{category?: string, payment_method?: string}  $filters
      * @return array{
      *     title: string,
      *     branch: string,
@@ -109,6 +130,7 @@ final class ExportReport
         string $branchLabel,
         string $startDate,
         string $endDate,
+        array $filters = [],
     ): array {
         $meta = [
             'branch' => $branchLabel,
@@ -135,7 +157,7 @@ final class ExportReport
             default => [
                 'title' => 'Laporan Pengeluaran',
                 ...$meta,
-                ...$this->expensesData($branchId, $startDate, $endDate),
+                ...$this->expensesData($branchId, $startDate, $endDate, $filters),
             ],
         };
     }
@@ -307,14 +329,15 @@ final class ExportReport
     }
 
     /**
+     * @param  array{category?: string, payment_method?: string}  $filters
      * @return array{
      *     summary: list<array{0: string, 1: string|int|float}>,
      *     sections: list<array{title: string, headers: list<string>, rows: list<list<string|int|float>>}>
      * }
      */
-    private function expensesData(string $branchId, string $startDate, string $endDate): array
+    private function expensesData(string $branchId, string $startDate, string $endDate, array $filters = []): array
     {
-        $data = $this->expenses->get($branchId, $startDate, $endDate);
+        $data = $this->expenses->get($branchId, $startDate, $endDate, $filters);
 
         $summary = [
             ['Total Pengeluaran', $this->money($data['expenses_total'])],

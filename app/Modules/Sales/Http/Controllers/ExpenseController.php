@@ -33,6 +33,8 @@ final class ExpenseController extends Controller
         $to = $filters['to'] ?? null;
         $sort = $filters['sort'] ?? null;
         $direction = $filters['direction'] ?? null;
+        $category = $filters['category'] ?? null;
+        $paymentMethod = $filters['payment_method'] ?? null;
 
         return ExpenseResource::collection($expenses->paginate(
             $actor,
@@ -40,6 +42,8 @@ final class ExpenseController extends Controller
                 'branch_id' => is_string($branchId) ? $branchId : null,
                 'from' => is_string($from) ? $from : null,
                 'to' => is_string($to) ? $to : null,
+                'category' => is_string($category) ? $category : null,
+                'payment_method' => is_string($paymentMethod) ? $paymentMethod : null,
                 'sort' => is_string($sort) ? $sort : null,
                 'direction' => is_string($direction) ? $direction : null,
             ],

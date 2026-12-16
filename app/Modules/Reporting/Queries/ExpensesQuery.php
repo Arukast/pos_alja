@@ -10,9 +10,10 @@ use Illuminate\Database\Eloquent\Collection;
 final class ExpensesQuery
 {
     /**
+     * @param  array{category?: string, payment_method?: string}  $filters
      * @return array{expenses_total: float, by_category: array<string, float>, by_payment_method: array<string, float>, expenses: Collection<int, Expense>}
      */
-    public function get(?string $branchId, string $startDate, string $endDate): array
+    public function get(?string $branchId, string $startDate, string $endDate, array $filters = []): array
     {
         $query = Expense::query()
             ->with(['branch', 'voidedByUser'])
@@ -21,6 +22,18 @@ final class ExpensesQuery
 
         if ($branchId !== null && $branchId !== '' && $branchId !== 'all') {
             $query->where('branch_id', $branchId);
+        }
+
+        $category = $filters['category'] ?? null;
+
+        if (is_string($category) && $category !== '') {
+            $query->where('category', $category);
+        }
+
+        $paymentMethod = $filters['payment_method'] ?? null;
+
+        if (is_string($paymentMethod) && $paymentMethod !== '') {
+            $query->where('payment_method', $paymentMethod);
         }
 
         $active = (clone $query)->notVoided()->get();

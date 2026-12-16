@@ -7,7 +7,10 @@ namespace App\Modules\Sales\Http\Requests;
 use App\Models\Expense;
 use App\Models\User;
 use App\Rules\BranchFilter;
+use App\Support\ExpenseCategory;
+use App\Support\PaymentMethod;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 final class ListExpensesRequest extends FormRequest
 {
@@ -37,6 +40,8 @@ final class ListExpensesRequest extends FormRequest
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
             'sort' => ['nullable', 'string', 'max:50'],
             'direction' => ['nullable', 'in:asc,desc'],
+            'category' => ['nullable', 'string', Rule::in(ExpenseCategory::VALUES)],
+            'payment_method' => ['nullable', 'string', Rule::in(PaymentMethod::VALUES)],
         ];
     }
 }

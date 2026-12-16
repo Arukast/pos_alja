@@ -997,6 +997,138 @@ class ReportApiTest extends TestCase
             ->assertJsonValidationErrors('branch_id');
     }
 
+    public function test_expenses_report_filters_by_category_and_payment_method_with_voided_matching_detail(): void
+    {
+        $today = now()->toDateString();
+
+        $suppliesTransfer = Expense::create([
+            'branch_id' => $this->branchOne->id,
+            'incurred_at' => $today,
+            'amount' => 25000,
+            'description' => 'Paper transfer',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Supplies',
+            'payment_method' => 'Transfer',
+        ]);
+        $marketingCash = Expense::create([
+            'branch_id' => $this->branchOne->id,
+            'incurred_at' => $today,
+            'amount' => 5000,
+            'description' => 'Ads cash',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Marketing',
+            'payment_method' => 'Cash',
+        ]);
+        $marketingTransfer = Expense::create([
+            'branch_id' => $this->branchOne->id,
+            'incurred_at' => $today,
+            'amount' => 7000,
+            'description' => 'Ads transfer',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Marketing',
+            'payment_method' => 'Transfer',
+        ]);
+        $voidedMatching = Expense::create([
+            'branch_id' => $this->branchOne->id,
+            'incurred_at' => $today,
+            'amount' => 40000,
+            'description' => 'Voided supplies cash',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Supplies',
+            'payment_method' => 'Cash',
+        ]);
+        $voidedMatching->voided_at = now();
+        $voidedMatching->voided_by = $this->owner->id;
+        $voidedMatching->void_reason = 'Salah input nominal';
+        $voidedMatching->save();
+
+        $response = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/expenses?branch_id={$this->branchOne->id}&start_date={$today}&end_date={$today}&category=Supplies&payment_method=Cash")
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '10000.00')
+            ->assertJsonPath('by_category', ['Supplies' => '10000.00'])
+            ->assertJsonPath('by_payment_method', ['Cash' => '10000.00']);
+
+        $ids = collect($response->json('expenses'))->pluck('id')->all();
+        $paper = Expense::query()->where('description', 'Paper')->firstOrFail();
+
+        $this->assertCount(2, $ids);
+        $this->assertContains($paper->id, $ids);
+        $this->assertContains($voidedMatching->id, $ids);
+        $this->assertNotContains($suppliesTransfer->id, $ids);
+        $this->assertNotContains($marketingCash->id, $ids);
+        $this->assertNotContains($marketingTransfer->id, $ids);
+    }
+
+    public function test_expenses_report_applies_each_filter_independently_and_rejects_invalid_values(): void
+    {
+        $today = now()->toDateString();
+        $range = "branch_id={$this->branchOne->id}&start_date={$today}&end_date={$today}";
+
+        Expense::create([
+            'branch_id' => $this->branchOne->id,
+            'incurred_at' => $today,
+            'amount' => 20000,
+            'description' => 'Ads transfer',
+            'cashier_name' => $this->cashier->name,
+            'category' => 'Marketing',
+            'payment_method' => 'Transfer',
+        ]);
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/expenses?{$range}&category=Marketing")
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '20000.00')
+            ->assertJsonPath('by_category', ['Marketing' => '20000.00'])
+            ->assertJsonPath('by_payment_method', ['Transfer' => '20000.00']);
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/expenses?{$range}&payment_method=Transfer")
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '20000.00')
+            ->assertJsonPath('by_category', ['Marketing' => '20000.00'])
+            ->assertJsonPath('by_payment_method', ['Transfer' => '20000.00']);
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/expenses?{$range}&category=Invalid")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('category');
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/expenses?{$range}&payment_method=Crypto")
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('payment_method');
+    }
+
+    public function test_expenses_report_filters_require_authorized_roles_and_branch_scope(): void
+    {
+        $today = now()->toDateString();
+        $range = "start_date={$today}&end_date={$today}";
+
+        $this->getJson("/api/v1/reports/expenses?{$range}&category=Supplies")
+            ->assertUnauthorized();
+
+        $this->actingAs($this->cashier)
+            ->getJson("/api/v1/reports/expenses?{$range}&category=Supplies")
+            ->assertForbidden();
+
+        $this->actingAs($this->user('manager', null))
+            ->getJson("/api/v1/reports/expenses?{$range}&category=Supplies")
+            ->assertForbidden();
+
+        foreach (['all', $this->branchTwo->id] as $branchId) {
+            $this->actingAs($this->manager)
+                ->getJson("/api/v1/reports/expenses?{$range}&category=Supplies&branch_id={$branchId}")
+                ->assertForbidden();
+        }
+
+        $this->actingAs($this->manager)
+            ->getJson("/api/v1/reports/expenses?{$range}&category=Supplies")
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '10000.00')
+            ->assertJsonPath('by_category', ['Supplies' => '10000.00']);
+    }
+
     private function invoice(
         Branch $branch,
         User $designer,

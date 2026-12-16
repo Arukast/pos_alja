@@ -106,7 +106,7 @@ final class ReportController extends Controller
     public function expenses(ReportFilterRequest $request, ExpensesQuery $query): JsonResponse
     {
         [$startDate, $endDate] = $request->dateRange();
-        $data = $query->get($request->resolvedBranchId(), $startDate, $endDate);
+        $data = $query->get($request->resolvedBranchId(), $startDate, $endDate, $request->expenseFilters());
 
         return response()->json([
             'expenses_total' => Decimal::money($data['expenses_total']),
@@ -180,6 +180,7 @@ final class ReportController extends Controller
             $request->resolvedBranchId(),
             $startDate,
             $endDate,
+            $request->reportFilters(),
         );
     }
 

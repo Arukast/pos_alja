@@ -6,6 +6,8 @@ namespace App\Modules\Reporting\Http\Requests;
 
 use App\Models\User;
 use App\Rules\BranchFilter;
+use App\Support\ExpenseCategory;
+use App\Support\PaymentMethod;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
@@ -44,7 +46,29 @@ class ReportFilterRequest extends FormRequest
             'branch_id' => ['sometimes', 'nullable', 'string', new BranchFilter($this->user())],
             'start_date' => [$usesPreset ? 'nullable' : 'required', 'date'],
             'end_date' => [$usesPreset ? 'nullable' : 'required', 'date', 'after_or_equal:start_date'],
+            'category' => ['sometimes', 'nullable', 'string', Rule::in(ExpenseCategory::VALUES)],
+            'payment_method' => ['sometimes', 'nullable', 'string', Rule::in(PaymentMethod::VALUES)],
         ];
+    }
+
+    /**
+     * @return array{category?: string, payment_method?: string}
+     */
+    public function expenseFilters(): array
+    {
+        $filters = [];
+        $category = $this->validated('category');
+        $paymentMethod = $this->validated('payment_method');
+
+        if (is_string($category) && $category !== '') {
+            $filters['category'] = $category;
+        }
+
+        if (is_string($paymentMethod) && $paymentMethod !== '') {
+            $filters['payment_method'] = $paymentMethod;
+        }
+
+        return $filters;
     }
 
     public function period(): string
