@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Modules\Reporting\Http\Controllers;
 
 use App\Http\Controllers\Controller;
-use App\Models\Branch;
 use App\Models\InvoiceRefund;
 use App\Models\Payment;
 use App\Models\User;
@@ -13,6 +12,7 @@ use App\Models\WastedMaterial;
 use App\Modules\Reporting\Actions\ExportReport;
 use App\Modules\Reporting\Http\Requests\DashboardRequest;
 use App\Modules\Reporting\Http\Requests\ExportReportRequest;
+use App\Modules\Reporting\Http\Requests\LeaderboardRequest;
 use App\Modules\Reporting\Http\Requests\ReceivablesAgingRequest;
 use App\Modules\Reporting\Http\Requests\ReportFilterRequest;
 use App\Modules\Reporting\Http\Requests\WasteReportRequest;
@@ -33,12 +33,9 @@ use App\Modules\Sales\Http\Resources\InvoiceResource;
 use App\Support\Decimal;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class ReportController extends Controller
@@ -271,35 +268,13 @@ final class ReportController extends Controller
         );
     }
 
-    public function leaderboard(Request $request, LeaderboardQuery $query): JsonResponse
+    public function leaderboard(LeaderboardRequest $request, LeaderboardQuery $query): JsonResponse
     {
         Gate::authorize('viewLeaderboard');
 
-        $actor = $request->user();
-
-        if (! $actor instanceof User) {
-            abort(401);
-        }
-
-        $branchId = $request->query('branch_id');
-
-        if ($branchId === 'all') {
-            abort(403);
-        }
-
-        if ($branchId !== null) {
-            if (! is_string($branchId) || ! Str::isUuid($branchId) || ! Branch::query()->whereKey($branchId)->exists()) {
-                throw ValidationException::withMessages([
-                    'branch_id' => 'The selected branch id is invalid.',
-                ]);
-            }
-
-            if ($branchId !== (string) $actor->branch_id) {
-                abort(403);
-            }
-        }
-
-        return response()->json($query->forManager($actor));
+        return response()->json(
+            $query->forScope($request->resolvedBranchId(), ...$request->dateRange())
+        );
     }
 
     public function export(
