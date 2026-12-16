@@ -1,11 +1,33 @@
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { ProductionQueueItem } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
 import { formatDate } from '../../lib/dates';
 import { ProductionQueuePage, productionQueueFilters, type ProductionQueueTab } from './ProductionQueuePage';
+
+type ResourceTableProps = {
+    density?: string;
+    expandedRow?: (row: ProductionQueueItem) => ReactNode;
+    [key: string]: unknown;
+};
+
+const resourceTables: ResourceTableProps[] = [];
+
+vi.mock('../../components/ResourceTable', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../components/ResourceTable')>();
+
+    return {
+        ...actual,
+        ResourceTable: (props: ResourceTableProps) => {
+            resourceTables.push(props);
+
+            return (actual.ResourceTable as unknown as (props: ResourceTableProps) => ReactNode)(props);
+        },
+    };
+});
 
 const invoice: NonNullable<ProductionQueueItem['invoice']> = {
     id: 'inv-1',
@@ -68,6 +90,7 @@ function renderQueue({
     withSummary?: boolean;
     offline?: boolean;
 } = {}): string {
+    resourceTables.length = 0;
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     if (withSummary) {
         queryClient.setQueryData(['production', 'summary'], summary);
@@ -214,5 +237,79 @@ describe('ProductionQueuePage tabs', () => {
         const html = renderQueue();
 
         expect(html).toContain(formatDate('2026-12-02'));
+    });
+
+    it('passes compact density and a rincian toggle for the pipeline stepper', () => {
+        const html = renderQueue({ items: [{ ...actionable, id: 'order-stepper', status: 1 }] });
+        const table = resourceTables.at(-1);
+
+        expect(table).toBeDefined();
+        expect(table!.density).toBe('compact');
+        expect(table!.expandedRow).toBeTypeOf('function');
+        expect(html).toContain('aria-label="Tampilkan rincian"');
+        expect(html).toContain('>Rincian<');
+    });
+
+    it('renders the full money-free pipeline stepper in the expanded row for a processing order', () => {
+        renderQueue({ items: [{ ...actionable, id: 'order-stepper', status: 1 }] });
+        const expandedRow = resourceTables.at(-1)!.expandedRow!;
+
+        expect(expandedRow).toBeTypeOf('function');
+
+        const html = renderToStaticMarkup(
+            <>{expandedRow({ ...actionable, id: 'order-stepper', status: 1 })}</>
+        );
+
+        expect(html).toContain('data-variant="full"');
+        expect(html).toContain('aria-label="Tahap produksi"');
+        expect(html).toContain('Antrean');
+        expect(html).toContain('Desain / Prepress');
+        expect(html).toContain('Cetak &amp; Finishing');
+        expect(html).toContain('Siap Diambil');
+        expect(html).toContain('Tidak diperlukan');
+        expect(html).not.toContain('Rp');
+        expect(html).not.toContain('Harga');
+        expect(html).not.toContain('Biaya');
+        expect(html).not.toContain('Diskon');
+        expect(html).not.toContain('Alasan:');
+        // Only the queue stage carries the ordered_at timestamp; the
+        // processing stage must not gain a fabricated production timestamp.
+        expect(html.match(new RegExp(formatDate(actionable.ordered_at), 'g'))).toHaveLength(1);
+    });
+
+    it('shows the file proof card in the item column and mobile file line', () => {
+        const html = renderQueue();
+
+        expect(html).toContain('>PDF<');
+        // Two cards (title+visible each) plus the file name in both the
+        // mobile and desktop copies of each row-action aria-label.
+        expect(html.match(/banner_toko\.pdf/g)).toHaveLength(8);
+        expect(html).toContain('title="banner_toko.pdf"');
+        // Invoice and numeric columns stay fully visible, never truncated.
+        expect(html).toContain('INV-001');
+        expect(html).not.toContain('title="INV-001"');
+        expect(html).toContain('tabular-nums');
+        expect(html).toContain('whitespace-nowrap');
+    });
+
+    it('middle-truncates a long file name in the proof card while keeping the full title', () => {
+        const longName = 'desain-spanduk-promosi-toko-baru-final-revisi-2.pdf';
+        const html = renderQueue({
+            items: [{ ...actionable, id: 'order-long', file_name: longName }],
+        });
+
+        expect(html).toContain(`title="${longName}"`);
+        expect(html).toContain('…');
+        expect(html).toContain('sr-only');
+    });
+
+    it('falls back to a dash in the item column when there is no file name', () => {
+        const html = renderQueue({
+            items: [{ ...actionable, id: 'order-nofile', file_name: null }],
+        });
+
+        expect(html).not.toContain('>PDF<');
+        expect(html).not.toContain('title="banner_toko.pdf"');
+        expect(html).toContain('aria-label="Mulai INV-001"');
     });
 });

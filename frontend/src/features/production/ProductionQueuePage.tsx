@@ -3,6 +3,8 @@ import { useState, type KeyboardEvent } from 'react';
 
 import { api } from '../../api/queries';
 import type { ProductionQueueItem } from '../../api/types';
+import { FileProofCard } from '../../components/orders/FileProofCard';
+import { PipelineStepper } from '../../components/orders/PipelineStepper';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { OrderStatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { Badge } from '../../components/ui/Badge';
@@ -213,8 +215,8 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                         <OrderStatusBadge status={order.status} />
                     </span>
                     {order.file_name ? (
-                        <span className="text-on-surface-variant mt-1 block text-xs break-words lg:hidden">
-                            {order.file_name}
+                        <span className="mt-1 block lg:hidden">
+                            <FileProofCard fileName={order.file_name} compact />
                         </span>
                     ) : null}
                     <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
@@ -235,14 +237,8 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
             header: 'Item',
             sortKey: 'file_name',
             className: 'hidden xl:table-cell',
-            cell: (order) => (
-                <span
-                    className="block max-w-[8rem] truncate lg:max-w-none"
-                    title={order.file_name ?? undefined}
-                >
-                    {order.file_name ?? '-'}
-                </span>
-            ),
+            cell: (order) =>
+                order.file_name ? <FileProofCard fileName={order.file_name} compact /> : '-',
         },
         {
             header: 'Jml',
@@ -309,6 +305,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                 panelId={panelId}
                 panelLabelledBy={tabIds[tab]}
                 rowClassName={(order) => (order.is_actionable ? undefined : 'opacity-60')}
+                expandedRow={(order) => <PipelineStepper order={order} variant="full" />}
                 cardActions={
                     <>
                         <div className="flex w-full flex-wrap gap-2" role="tablist" aria-label="Antrean produksi">

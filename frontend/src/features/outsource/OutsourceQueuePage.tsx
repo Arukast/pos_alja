@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { api, type ReceiveOutsourcePayload } from '../../api/queries';
 import type { OutsourceQueueItem } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
+import { FileProofCard } from '../../components/orders/FileProofCard';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -331,7 +332,7 @@ function queueColumns(isOwner: boolean): Array<ResourceColumn<OutsourceQueueItem
                 <>
                     <p>{item.product ?? 'Item'}</p>
                     {item.file_name ? (
-                        <p className="text-on-surface-variant text-xs">{item.file_name}</p>
+                        <FileProofCard fileName={item.file_name} compact />
                     ) : null}
                 </>
             ),

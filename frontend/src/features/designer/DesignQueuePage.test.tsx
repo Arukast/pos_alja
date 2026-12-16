@@ -235,6 +235,45 @@ describe('DesignQueuePage', () => {
         expect(html).toContain('Jml: 1');
     });
 
+    it('shows the product as truncated text and the file as a proof card in item and mobile lines', () => {
+        const html = renderQueue();
+
+        // Product stays its own text node, truncated with a full title.
+        expect(html).toContain('title="Spanduk Flexy"');
+        expect(html).toContain('text-ellipsis');
+        expect(html).toContain('whitespace-nowrap');
+        // File renders as a compact.FileProofCard (badge + title) in both lines.
+        expect(html).toContain('>PDF<');
+        expect(html).toContain('title="spanduk_toko.pdf"');
+        expect(html.match(/spanduk_toko\.pdf/g)).toHaveLength(4);
+        // Desktop+mobile truncated titles/text plus both action-label copies.
+        expect(html.match(/Spanduk Flexy/g)).toHaveLength(6);
+        // Product precedes the file in the desktop item cell.
+        expect(html.indexOf('Spanduk Flexy')).toBeLessThan(
+            html.indexOf('spanduk_toko.pdf', html.indexOf('max-w-[10rem]'))
+        );
+        // Invoice and quantity stay fully visible, never wrapped in truncation.
+        expect(html).not.toContain('title="INV-001"');
+        expect(html).toContain('>INV-001<');
+        expect(html).toContain('Jml: 1');
+    });
+
+    it('shows only the file proof card when there is no product name', () => {
+        const html = renderQueue([{ ...baseItem, product_name: null }]);
+
+        expect(html).toContain('>PDF<');
+        expect(html).toContain('title="spanduk_toko.pdf"');
+        // Two cards (title+visible each) plus both action-label copies.
+        expect(html.match(/spanduk_toko\.pdf/g)).toHaveLength(6);
+    });
+
+    it('shows the product without a file badge when no file is attached', () => {
+        const html = renderQueue([{ ...baseItem, file_name: null }]);
+
+        expect(html).toContain('Spanduk Flexy');
+        expect(html).not.toContain('>PDF<');
+    });
+
     it('offers the status filter with the actionable default', () => {
         const html = renderQueue();
 
