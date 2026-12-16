@@ -121,6 +121,28 @@ describe('ResourceTable responsive layout', () => {
         expect(html).not.toContain('blur-2xl');
     });
 
+    it('pins the Aksi column sticky right so primary actions stay reachable when the table scrolls', () => {
+        const { html } = renderTable(undefined, {
+            actions: () => <button type="button">Detail</button>,
+        });
+
+        expect(html).toContain('sticky right-0 z-20');
+        expect(html).toContain('sticky right-0 z-10');
+        expect(html).toContain('>Aksi</th>');
+    });
+
+    it('pins Aksi left of a fixed-width sticky Rincian column when expanded rows exist', () => {
+        const { html } = renderTable(undefined, {
+            actions: () => <button type="button">Mulai</button>,
+            expandedRow: () => <p>Rincian baris</p>,
+        });
+
+        expect(html).toContain('sticky right-16');
+        expect(html).toContain('sticky right-0');
+        expect(html).toContain('w-16');
+        expect(html).toContain('aria-label="Tampilkan rincian"');
+    });
+
     it('lets card header actions fill the available width on phones', () => {
         const { html } = renderTable(undefined, {
             cardActions: <button type="button">Aksi</button>,

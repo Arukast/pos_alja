@@ -400,7 +400,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                         {invoice.customer?.name ?? '-'}
                     </span>
                     {invoice.designer?.name ? (
-                        <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
+                        <span className="text-on-surface-variant mt-1 block text-xs">
                             Diinput oleh: {invoice.designer.name}
                         </span>
                     ) : null}
@@ -424,11 +424,6 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
             header: 'Pelanggan',
             className: 'hidden lg:table-cell',
             cell: (invoice) => invoice.customer?.name ?? '-',
-        },
-        {
-            header: 'Diinput oleh',
-            className: 'hidden lg:table-cell',
-            cell: (invoice) => invoice.designer?.name ?? '-',
         },
         {
             header: 'Status',
@@ -553,7 +548,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
             <Modal
                 open={selectedInvoiceId !== null}
                 onClose={() => setSelectedInvoiceId(null)}
-                size="lg"
+                size="xl"
                 title={detail ? `Detail ${detail.invoice_number}` : 'Detail Pesanan'}
                 description={detail?.customer?.name ?? undefined}
                 footer={
@@ -679,12 +674,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                             </div>
                         ) : null}
 
-                        {detail.status !== 3 ? (
-                            <DeliveryEditForm key={detail.id} invoice={detail} />
-                        ) : null}
-
-                        {/* The shared Table sets min-w-full; the important flag lets the scroll region keep columns readable. */}
-                        <Table ariaLabel="Item pesanan" className="min-w-[40rem]!">
+                        <Table ariaLabel="Item pesanan">
                             <TableHead>
                                 <TableRow>
                                     <TableHeaderCell>Item</TableHeaderCell>
@@ -826,7 +816,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                                 <TableCell>
                                                     <OrderStatusBadge status={order.status} />
                                                 </TableCell>
-                                                <TableCell>
+                                                <TableCell className="min-w-[10rem]">
                                                     <Select
                                                         label="Prioritas"
                                                         value={String(order.priority)}
@@ -863,6 +853,10 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                 )}
                             </TableBody>
                         </Table>
+
+                        {detail.status !== 3 ? (
+                            <DeliveryEditForm key={detail.id} invoice={detail} />
+                        ) : null}
 
                         <div className="border-outline-variant space-y-0.5 border-t pt-3 text-sm">
                             {totals ? (

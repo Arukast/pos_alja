@@ -1018,99 +1018,7 @@ export function DesignerNewOrderPage() {
                             <h2 className="font-semibold">Keranjang</h2>
                         </CardHeader>
                         <div className="min-w-0 flex-1 space-y-4 px-5 py-5 xl:min-h-0 xl:overflow-y-auto">
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <Input
-                                label="Tenggat selesai"
-                                type="date"
-                                value={deadline}
-                                error={submitErrors.deadline}
-                                onChange={(event) => setDeadline(event.target.value)}
-                            />
-                            <Select
-                                label="Sumber pesanan"
-                                value={source}
-                                error={submitErrors.source}
-                                onChange={(event) =>
-                                    setSource(event.target.value === 'Online' ? 'Online' : 'Offline')
-                                }
-                            >
-                                <option value="Offline">Offline</option>
-                                <option value="Online">Online</option>
-                            </Select>
-                            <Select
-                                label="Prioritas"
-                                value={priority}
-                                error={submitErrors.priority}
-                                onChange={(event) => setPriority(Number(event.target.value))}
-                            >
-                                {PRIORITY_OPTIONS.map((option) => (
-                                    <option key={option} value={option}>
-                                        {prioritySurchargeHint(option, options?.priority_surcharges)}
-                                    </option>
-                                ))}
-                            </Select>
-                            <Select
-                                label="Metode Pengiriman"
-                                value={deliveryMethod}
-                                error={submitErrors.delivery_method}
-                                onChange={(event) => {
-                                    const nextMethod = event.target.value === 'delivery'
-                                        ? 'delivery'
-                                        : 'pickup';
-
-                                    setDeliveryMethod(nextMethod);
-
-                                    if (nextMethod === 'pickup') {
-                                        setDeliveryFee('');
-                                    }
-                                }}
-                            >
-                                <option value="pickup">Ambil di Toko</option>
-                                <option value="delivery">Kirim Kurir/Ekspedisi</option>
-                            </Select>
-                            <Input
-                                label="Biaya Kirim"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                inputMode="decimal"
-                                className="text-right tabular-nums disabled:cursor-not-allowed disabled:opacity-60"
-                                disabled={isPickup}
-                                value={deliveryFee}
-                                error={submitErrors.delivery_fee}
-                                onChange={(event) => setDeliveryFee(event.target.value)}
-                            />
-                            <Input
-                                label="Alamat Pengiriman"
-                                type="text"
-                                maxLength={500}
-                                className="disabled:cursor-not-allowed disabled:opacity-60"
-                                disabled={isPickup}
-                                value={deliveryAddress}
-                                error={submitErrors.delivery_address}
-                                onChange={(event) => setDeliveryAddress(event.target.value)}
-                            />
-                            <Input
-                                label="Kurir"
-                                type="text"
-                                maxLength={100}
-                                className="disabled:cursor-not-allowed disabled:opacity-60"
-                                disabled={isPickup}
-                                value={deliveryCourier}
-                                error={submitErrors.delivery_courier}
-                                onChange={(event) => setDeliveryCourier(event.target.value)}
-                            />
-                            <Input
-                                label="No. Resi"
-                                type="text"
-                                maxLength={100}
-                                className="disabled:cursor-not-allowed disabled:opacity-60"
-                                disabled={isPickup}
-                                value={deliveryTrackingNumber}
-                                error={submitErrors.delivery_tracking_number}
-                                onChange={(event) => setDeliveryTrackingNumber(event.target.value)}
-                            />
-                        </div>
+                        {/* Invoice-level fields moved below the cart table (Task 10): new lines stay visible. */}
 
                         <Table density="compact">
                             <TableHead>
@@ -1224,6 +1132,100 @@ export function DesignerNewOrderPage() {
                                 ) : null}
                             </tfoot>
                         </Table>
+
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <Input
+                                label="Tenggat selesai"
+                                type="date"
+                                value={deadline}
+                                error={submitErrors.deadline}
+                                onChange={(event) => setDeadline(event.target.value)}
+                            />
+                            <Select
+                                label="Sumber pesanan"
+                                value={source}
+                                error={submitErrors.source}
+                                onChange={(event) =>
+                                    setSource(event.target.value === 'Online' ? 'Online' : 'Offline')
+                                }
+                            >
+                                <option value="Offline">Offline</option>
+                                <option value="Online">Online</option>
+                            </Select>
+                            <Select
+                                label="Prioritas"
+                                value={priority}
+                                error={submitErrors.priority}
+                                onChange={(event) => setPriority(Number(event.target.value))}
+                            >
+                                {PRIORITY_OPTIONS.map((option) => (
+                                    <option key={option} value={option}>
+                                        {prioritySurchargeHint(option, options?.priority_surcharges)}
+                                    </option>
+                                ))}
+                            </Select>
+                            <Select
+                                label="Metode Pengiriman"
+                                value={deliveryMethod}
+                                error={submitErrors.delivery_method}
+                                onChange={(event) => {
+                                    const nextMethod = event.target.value === 'delivery'
+                                        ? 'delivery'
+                                        : 'pickup';
+
+                                    setDeliveryMethod(nextMethod);
+
+                                    if (nextMethod === 'pickup') {
+                                        setDeliveryFee('');
+                                    }
+                                }}
+                            >
+                                <option value="pickup">Ambil di Toko</option>
+                                <option value="delivery">Kirim Kurir/Ekspedisi</option>
+                            </Select>
+                            <Input
+                                label="Biaya Kirim"
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                inputMode="decimal"
+                                className="text-right tabular-nums disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={isPickup}
+                                value={deliveryFee}
+                                error={submitErrors.delivery_fee}
+                                onChange={(event) => setDeliveryFee(event.target.value)}
+                            />
+                            <Input
+                                label="Alamat Pengiriman"
+                                type="text"
+                                maxLength={500}
+                                className="disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={isPickup}
+                                value={deliveryAddress}
+                                error={submitErrors.delivery_address}
+                                onChange={(event) => setDeliveryAddress(event.target.value)}
+                            />
+                            <Input
+                                label="Kurir"
+                                type="text"
+                                maxLength={100}
+                                className="disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={isPickup}
+                                value={deliveryCourier}
+                                error={submitErrors.delivery_courier}
+                                onChange={(event) => setDeliveryCourier(event.target.value)}
+                            />
+                            <Input
+                                label="No. Resi"
+                                type="text"
+                                maxLength={100}
+                                className="disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={isPickup}
+                                value={deliveryTrackingNumber}
+                                error={submitErrors.delivery_tracking_number}
+                                onChange={(event) => setDeliveryTrackingNumber(event.target.value)}
+                            />
+                        </div>
 
                         </div>
                         <div className="shrink-0 border-t border-outline-variant bg-surface px-5 py-4">

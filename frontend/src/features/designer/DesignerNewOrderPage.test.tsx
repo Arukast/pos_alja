@@ -1795,6 +1795,19 @@ describe('DesignerNewOrderPage POS split workspace', () => {
         expect(html.indexOf('>Item</h2>')).toBeLessThan(html.indexOf('>Keranjang</h2>'));
     });
 
+    it('places the cart item table before invoice-level fields in the scrollable cart middle', () => {
+        const emptyHtml = renderNewOrderPage();
+
+        expect(emptyHtml.indexOf('Tambahkan minimal satu item.')).toBeGreaterThan(-1);
+        // Cart items render above the invoice fields so a newly added line is visible above the fold.
+        expect(emptyHtml.indexOf('Tambahkan minimal satu item.')).toBeLessThan(
+            emptyHtml.indexOf('Tenggat selesai')
+        );
+        expect(emptyHtml.indexOf('>Subtotal</th>')).toBeLessThan(emptyHtml.indexOf('>Prioritas<'));
+        // Pinned footer still present after both.
+        expect(emptyHtml.indexOf('Total Tagihan')).toBeGreaterThan(emptyHtml.indexOf('Prioritas'));
+    });
+
     it('registers Cari pelanggan as a shortcut search target', () => {
         const html = renderNewOrderPage();
 

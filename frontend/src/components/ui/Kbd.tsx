@@ -13,14 +13,20 @@ export function Kbd({
 }) {
     return (
         <kbd
-            aria-label={label}
             title={label}
             className={cn(
                 'inline-flex h-5 min-w-5 items-center justify-center rounded-control border border-outline bg-surface-container px-1.5 font-mono text-mono-sm leading-none text-on-surface-variant',
                 className
             )}
         >
-            {children}
+            {label ? (
+                <>
+                    <span aria-hidden="true">{children}</span>
+                    <span className="sr-only">{label}</span>
+                </>
+            ) : (
+                children
+            )}
         </kbd>
     );
 }

@@ -76,6 +76,10 @@ export function ResourceTable<T extends { id: string }>({
     }, [keySignature]);
 
     const columnCount = columns.length + (expandedRow ? 1 : 0) + (actions ? 1 : 0);
+    // Trailing Aksi/Rincian stay pinned at the scroll-region right edge so primary
+    // actions remain reachable even when a wide table scrolls internally. Rincian
+    // is a fixed w-16 column (px-3! keeps its width density-independent).
+    const actionsStickyOffset = expandedRow ? 'right-16' : 'right-0';
     const cardBreakpointClass = cardBreakpoint === 'lg' ? 'lg' : 'sm';
     const query = useQuery({
         queryKey: [...queryKey, sort?.sort ?? '', sort?.direction ?? '', page],
@@ -144,13 +148,13 @@ export function ResourceTable<T extends { id: string }>({
                                         ))}
                                         {actions ? (
                                             <TableHeaderCell
-                                                className={`hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell`}
+                                                className={`sticky ${actionsStickyOffset} z-20 hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell`}
                                             >
                                                 Aksi
                                             </TableHeaderCell>
                                         ) : null}
                                         {expandedRow ? (
-                                            <TableHeaderCell className="relative text-right">
+                                            <TableHeaderCell className="sticky right-0 z-20 w-16 px-3! border-l border-outline-variant bg-surface text-right">
                                                 <span className="sr-only">Rincian</span>
                                             </TableHeaderCell>
                                         ) : null}
@@ -181,7 +185,7 @@ export function ResourceTable<T extends { id: string }>({
                                                         ))}
                                                         {actions ? (
                                                             <TableCell
-                                                                className={`hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell`}
+                                                                className={`sticky ${actionsStickyOffset} z-10 hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell`}
                                                             >
                                                                 <div className="flex flex-wrap items-center gap-2">
                                                                     {actionNode}
@@ -189,7 +193,7 @@ export function ResourceTable<T extends { id: string }>({
                                                             </TableCell>
                                                         ) : null}
                                                         {expandedRow ? (
-                                                            <TableCell className="text-right">
+                                                            <TableCell className="sticky right-0 z-10 w-16 px-3! border-l border-outline-variant bg-surface text-right">
                                                                 <Button
                                                                     size="sm"
                                                                     variant="ghost"

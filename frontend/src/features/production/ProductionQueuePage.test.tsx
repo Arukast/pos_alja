@@ -250,6 +250,27 @@ describe('ProductionQueuePage tabs', () => {
         expect(html).toContain('>Rincian<');
     });
 
+    it('relocates Pelanggan and Operator into the wide cells (no wide Pelanggan/Operator columns at 1440)', () => {
+        const operatorName = 'QA Production Bandung Yang Sangat Panjang Sekali';
+        const html = renderQueue({
+            items: [{ ...actionable, operator: { id: 'op-1', name: operatorName } }],
+        });
+
+        expect(html).not.toContain('>Pelanggan</th>');
+        expect(html).not.toContain('>Operator</th>');
+        expect(html).not.toContain('aria-label="Urutkan Area"');
+        expect(html).not.toContain('aria-label="Urutkan Diterima"');
+        expect(html).toContain('2 m²');
+        expect(html).toContain('Diterima:');
+        expect(html).toContain('Toko Sinar');
+        // Operator survives as single-line truncated text with the full value in title/DOM.
+        expect(html).toContain(`title="${operatorName}"`);
+        expect(html).toContain(operatorName);
+        expect(html).toMatch(/overflow-hidden[^"]*text-ellipsis[^"]*whitespace-nowrap/);
+        // Essential actions stay present.
+        expect(html).toContain('Mulai');
+    });
+
     it('renders the full money-free pipeline stepper in the expanded row for a processing order', () => {
         renderQueue({ items: [{ ...actionable, id: 'order-stepper', status: 1 }] });
         const expandedRow = resourceTables.at(-1)!.expandedRow!;

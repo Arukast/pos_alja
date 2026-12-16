@@ -339,8 +339,10 @@ describe('CheckoutDialog F8 payment marker', () => {
 
         expect(countOccurrences(html, 'data-shortcut-payment="true"')).toBe(1);
         expect(html).toContain('aria-keyshortcuts="F8"');
-        expect(html).toContain('aria-label="Pintasan F8"');
-        expect(html).toContain('>F8</kbd>');
+        expect(html).not.toContain('aria-label="Pintasan F8"');
+        expect(html).toContain('title="Pintasan F8"');
+        expect(html).toContain('<span class="sr-only">Pintasan F8</span>');
+        expect(html).toContain('aria-hidden="true">F8</span>');
         expect(html).toContain('coarse:min-h-12');
 
         const { label, inputTag } = markedInputLabelText(html);

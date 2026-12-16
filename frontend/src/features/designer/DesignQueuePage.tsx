@@ -288,7 +288,7 @@ export function DesignQueuePage() {
                             Diinput oleh {item.invoice_designer.name}
                         </span>
                     ) : null}
-                    <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs">
                         {item.customer_name ?? '-'}
                     </span>
                     {item.product_name ? (
@@ -305,7 +305,7 @@ export function DesignQueuePage() {
                         </span>
                     ) : null}
                     {item.designer?.name && item.designer.id !== item.invoice_designer?.id ? (
-                        <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
+                        <span className="text-on-surface-variant mt-1 block text-xs">
                             Desainer: {item.designer.name}
                         </span>
                     ) : null}
@@ -331,11 +331,6 @@ export function DesignQueuePage() {
             ),
         },
         {
-            header: 'Pelanggan',
-            className: 'hidden xl:table-cell',
-            cell: (item) => item.customer_name ?? '-',
-        },
-        {
             header: 'Item',
             className: 'hidden xl:table-cell',
             cell: (item) => (
@@ -349,11 +344,6 @@ export function DesignQueuePage() {
                     {!item.product_name && !item.file_name ? '-' : null}
                 </>
             ),
-        },
-        {
-            header: 'Desainer',
-            className: 'hidden xl:table-cell',
-            cell: (item) => item.designer?.name ?? '-',
         },
         {
             header: 'Jml',

@@ -14,12 +14,14 @@ describe('Kbd', () => {
         expect(html).toContain('>/</kbd>');
     });
 
-    it('exposes the label as aria-label and title when provided', () => {
+    it('exposes the label as sr-only text and title, never as aria-label on kbd (axe aria-prohibited-attr)', () => {
         const label = 'Pintasan / atau Ctrl+K untuk fokus ke pencarian';
         const html = renderToStaticMarkup(<Kbd label={label}>/</Kbd>);
 
-        expect(html).toContain(`aria-label="${label}"`);
+        expect(html).not.toContain('aria-label=');
         expect(html).toContain(`title="${label}"`);
+        expect(html).toContain('aria-hidden="true">/</span>');
+        expect(html).toContain(`<span class="sr-only">${label}</span>`);
     });
 
     it('merges a caller className', () => {

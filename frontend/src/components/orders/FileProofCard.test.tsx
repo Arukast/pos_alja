@@ -113,6 +113,21 @@ describe('FileProofCard', () => {
         }
     });
 
+    it('middle-truncates compact names at 24 chars so the extension survives narrow cells', () => {
+        const longName = 'desain-spanduk-promosi-toko-baru-final-revisi-2.pdf';
+        const html = renderToStaticMarkup(<FileProofCard fileName={longName} compact />);
+        const expected = truncateFileName(longName, 24);
+
+        expect(expected.length).toBeLessThanOrEqual(24);
+        expect(expected.endsWith('.pdf')).toBe(true);
+        expect(html).toContain(expected);
+        expect(html).toContain(`title="${longName}"`);
+        // Short QA names stay whole in compact contexts.
+        expect(renderToStaticMarkup(<FileProofCard fileName="qa-QA-BDG-0006.pdf" compact />)).toContain(
+            'qa-QA-BDG-0006.pdf'
+        );
+    });
+
     it('uses gap-3 by default and merges className', () => {
         const html = renderToStaticMarkup(<FileProofCard fileName="a.png" className="extra-card" />);
 

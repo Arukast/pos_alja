@@ -300,8 +300,14 @@ cannot state a design-source pattern truthfully, the pattern is adapted or parke
 - `Table` accepts `density?: 'compact' | 'comfortable'` (default `comfortable`) via a small context
   consumed by header/body cells; `ResourceTable` and `CrudPage` forward the same prop. `compact` is
   `h-10 px-3 py-2` (40px rows, 8px/12px padding); `comfortable` is `h-[52px] px-4 py-3` (52px rows,
-  12px/16px padding). Scroll region, sorting/`aria-sort`, pagination, selection, expanded rows, and
-  action placement are unchanged.
+  12px/16px padding). Scroll region, sorting/`aria-sort`, pagination, selection, and expanded rows
+  are unchanged; the trailing `Aksi` column (and the fixed `w-16` `Rincian` toggle column when
+  expanded rows exist) is pinned `sticky` to the scroll-region right edge in `ResourceTable` so
+  primary actions stay reachable when a wide table scrolls internally. The designer/production/
+  design queues and the owner invoice list merge lower-priority columns (`Ubah Item`, `Diinput
+  oleh`, `Pelanggan`, `Operator`, `Desainer`) into the leading cell so `Total`/status badges and
+  actions fit at 1440px without horizontal scrolling; invoice IDs and numeric columns are never
+  truncated or merged away.
 - Screen mapping: `compact` on `CashierPaymentsPage` (`Antrean Pembayaran`), `CashierPickupPage`
   (`Antrean Pengambilan`), `ProductionQueuePage` (`Antrean Cetak`), `DesignQueuePage`
   (`Antrean Desain`), `OutsourceQueuePage` (`Makloon / Vendor Luar`), and the cart item table in the
@@ -317,7 +323,9 @@ cannot state a design-source pattern truthfully, the pattern is adapted or parke
 
 - `Kbd` (`frontend/src/components/ui/Kbd.tsx`) is a 20px semantic `<kbd>` (`rounded-control`,
   `border-outline`, `bg-surface-container`, `font-mono text-mono-sm`) with optional accessible
-  label/title. `Input` gained a backward-compatible `labelAccessory` rendered in the label row.
+  label/title. The label is never an `aria-label` on the `<kbd>` (axe `aria-prohibited-attr`):
+  the visible key text is `aria-hidden` and the label is exposed as `sr-only` text, with `title`
+  kept for hover. `Input` gained a backward-compatible `labelAccessory` rendered in the label row.
   `SearchInput` (`frontend/src/components/ui/SearchInput.tsx`) wraps `Input` unchanged, adds
   `data-shortcut-search="true"` and `aria-keyshortcuts="/ Control+K"`, and shows a `/` `Kbd` badge
   labelled `Pintasan / atau Ctrl+K untuk fokus ke pencarian`. It replaced the existing visible

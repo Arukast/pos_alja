@@ -20,9 +20,10 @@ describe('SearchInput', () => {
         const html = renderToStaticMarkup(<SearchInput label="Cari pesanan" />);
 
         expect(html).toContain('<kbd');
-        expect(html).toContain('aria-label="Pintasan / atau Ctrl+K untuk fokus ke pencarian"');
+        expect(html).not.toContain('aria-label="Pintasan / atau Ctrl+K untuk fokus ke pencarian"');
         expect(html).toContain('title="Pintasan / atau Ctrl+K untuk fokus ke pencarian"');
-        expect(html).toContain('>/</kbd>');
+        expect(html).toContain('<span class="sr-only">Pintasan / atau Ctrl+K untuk fokus ke pencarian</span>');
+        expect(html).toContain('aria-hidden="true">/</span>');
     });
 
     it('keeps a caller-supplied label accessory alongside the kbd', () => {
@@ -31,7 +32,7 @@ describe('SearchInput', () => {
         );
 
         expect(html).toContain('Opsional');
-        expect(html).toContain('>/</kbd>');
+        expect(html).toContain('aria-hidden="true">/</span>');
         expect(html).toContain('data-shortcut-search="true"');
     });
 });

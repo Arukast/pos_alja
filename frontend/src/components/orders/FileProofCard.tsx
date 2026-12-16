@@ -63,7 +63,9 @@ export function FileProofCard({
         return null;
     }
 
-    const displayName = truncateFileName(fileName);
+    // Compact cells are narrow: middle-truncate earlier so CSS end-truncation
+    // cannot clip the extension (full name stays in title/DOM).
+    const displayName = truncateFileName(fileName, compact ? 24 : 44);
     const truncated = displayName !== fileName;
 
     return (

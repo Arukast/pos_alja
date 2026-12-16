@@ -150,7 +150,7 @@ export function DesignerOrdersPage() {
                     >
                         {invoice.invoice_number}
                     </button>
-                    <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs">
                         {invoice.customer?.name ?? '-'}
                     </span>
                     <span className="text-on-surface-variant mt-1 block text-xs whitespace-nowrap lg:hidden">
@@ -171,14 +171,9 @@ export function DesignerOrdersPage() {
                     <span className="mt-1 block text-xs font-semibold tabular-nums lg:hidden">
                         {formatMoney(invoice.grand_total)}
                     </span>
-                    <span className="mt-1 block text-xs lg:hidden">{renderEdit(invoice)}</span>
+                    <span className="mt-1 block text-xs">{renderEdit(invoice)}</span>
                 </>
             ),
-        },
-        {
-            header: 'Pelanggan',
-            className: 'hidden xl:table-cell',
-            cell: (invoice) => invoice.customer?.name ?? '-',
         },
         {
             header: 'Tenggat',
@@ -206,11 +201,6 @@ export function DesignerOrdersPage() {
 
                 return priority === null ? '-' : <PriorityBadge priority={priority} />;
             },
-        },
-        {
-            header: 'Ubah Item',
-            className: 'hidden lg:table-cell',
-            cell: (invoice) => renderEdit(invoice),
         },
         {
             header: 'Pengambilan',

@@ -402,7 +402,8 @@ describe('DesignQueuePage', () => {
             },
         ]);
 
-        expect(html).toContain('>Desainer<');
+        expect(html).not.toContain('>Desainer</th>');
+        expect(html).toContain('aria-label="Urutkan Status Desain"');
         expect(html).toContain('Diinput oleh Andi');
         expect(html).toContain('Desainer: Dewi');
         expect(html).toContain('Diinput oleh: Andi');

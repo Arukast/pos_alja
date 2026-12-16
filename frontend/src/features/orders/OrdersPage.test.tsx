@@ -321,7 +321,7 @@ describe('OrdersPage submitter and item labels', () => {
             'inv-1'
         );
 
-        expect(html).toContain('>Diinput oleh</th>');
+        expect(html).not.toContain('>Diinput oleh</th>');
         expect(html).toContain('Diinput oleh: Dewi');
         expect(html).toContain('>Diinput oleh</dt>');
         expect(html).not.toContain('>Desainer</th>');
@@ -334,7 +334,7 @@ describe('OrdersPage submitter and item labels', () => {
 
         expect(html).not.toContain('Diinput oleh:');
         expect(html).not.toContain('>Diinput oleh</dt>');
-        expect(html).toContain('>Diinput oleh</th>');
+        expect(html).not.toContain('>Diinput oleh</th>');
     });
 
     it('shows the product first with its own file line, spec, dimensions and claimant', () => {
@@ -392,6 +392,16 @@ describe('OrdersPage submitter and item labels', () => {
         expect(table.indexOf('Spanduk Flexy')).toBeLessThan(table.indexOf('spanduk_toko.pdf'));
         expect(table.indexOf('spanduk_toko.pdf')).toBeLessThan(table.indexOf('>Flexy</p>'));
         expect(table.indexOf('Catatan: Cetak dua sisi')).toBeLessThan(table.indexOf('aria-label="Tahap produksi"'));
+    });
+
+    it('fits the detail item table in the modal: xl dialog, no 40rem min-width, wide Prioritas cell, stepper before Pengiriman', () => {
+        const html = renderOrdersPage(invoice(), 'inv-1');
+
+        expect(html).toContain('max-w-4xl');
+        expect(html).not.toContain('min-w-[40rem]');
+        expect(html).toContain('min-w-[10rem]');
+        expect(html.indexOf('aria-label="Tahap produksi"')).toBeLessThan(html.indexOf('>Pengiriman</h3>'));
+        expect(html.indexOf('>Subtotal</th>')).toBeLessThan(html.indexOf('>Pengiriman</h3>'));
     });
 
     it('passes invoice cancellation context to the stepper and invents no reason otherwise', () => {

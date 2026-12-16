@@ -95,6 +95,15 @@ describe('PipelineStepper', () => {
         expect(html).toContain('text-on-warning-container');
     });
 
+    it('wraps responsively: compact in two columns, full wrapping before five-across', () => {
+        const compact = renderToStaticMarkup(<PipelineStepper order={baseOrder()} variant="compact" />);
+        const full = renderToStaticMarkup(<PipelineStepper order={baseOrder()} variant="full" />);
+
+        expect(compact).toContain('grid-cols-2');
+        expect(full).toContain('lg:grid-cols-3');
+        expect(full).toContain('2xl:grid-cols-5');
+    });
+
     it('compact and full variants both render all five labels', () => {
         const compact = renderToStaticMarkup(<PipelineStepper order={baseOrder()} variant="compact" />);
         const full = renderToStaticMarkup(<PipelineStepper order={baseOrder()} variant="full" />);

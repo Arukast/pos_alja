@@ -119,8 +119,8 @@ export function PipelineStepper({
                 aria-label="Tahap produksi"
                 className={
                     isCompact
-                        ? 'flex flex-col gap-2'
-                        : 'grid gap-3 sm:grid-cols-2 lg:grid-cols-5'
+                        ? 'grid grid-cols-2 gap-x-3 gap-y-2'
+                        : 'grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5'
                 }
             >
                 {result.stages.map((stage) => (

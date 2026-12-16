@@ -26,7 +26,8 @@ describe('DesignerDashboardPage F2 badge', () => {
 
         expect(html).toContain('>Pesanan Baru</button>');
         expect(html).toContain('aria-keyshortcuts="F2"');
-        expect(html).toContain('aria-label="Pintasan F2"');
-        expect(html).toContain('>F2</kbd>');
+        expect(html).not.toContain('aria-label="Pintasan F2"');
+        expect(html).toContain('<span class="sr-only">Pintasan F2</span>');
+        expect(html).toContain('aria-hidden="true">F2</span>');
     });
 });

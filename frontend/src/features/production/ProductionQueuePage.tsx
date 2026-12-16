@@ -13,6 +13,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { Select } from '../../components/ui/Select';
 import { StatCard } from '../../components/ui/StatCard';
+import { TruncatedText } from '../../components/ui/TruncatedText';
 import { Toast } from '../../components/ui/Toast';
 import { apiFetch } from '../../lib/api';
 import { errorMessage } from '../../lib/errors';
@@ -208,7 +209,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                             <Badge tone="info">Menunggu desain</Badge>
                         </span>
                     ) : null}
-                    <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs">
                         {order.invoice?.customer?.name ?? '-'}
                     </span>
                     <span className="mt-1 block lg:hidden">
@@ -229,22 +230,34 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
             ),
         },
         {
-            header: 'Pelanggan',
-            className: 'hidden 2xl:table-cell',
-            cell: (order) => order.invoice?.customer?.name ?? '-',
-        },
-        {
             header: 'Item',
             sortKey: 'file_name',
             className: 'hidden xl:table-cell',
-            cell: (order) =>
-                order.file_name ? <FileProofCard fileName={order.file_name} compact /> : '-',
+            cell: (order) => (
+                <>
+                    {order.file_name ? <FileProofCard fileName={order.file_name} compact /> : null}
+                    {order.operator?.name ? (
+                        <TruncatedText
+                            text={order.operator.name}
+                            className="text-on-surface-variant mt-1 max-w-[10rem] text-xs"
+                        />
+                    ) : null}
+                    {!order.file_name && !order.operator?.name ? '-' : null}
+                </>
+            ),
         },
         {
             header: 'Jml',
             sortKey: 'quantity',
             className: 'text-right tabular-nums whitespace-nowrap',
-            cell: (order) => order.quantity,
+            cell: (order) => (
+                <>
+                    {order.quantity}
+                    <span className="text-on-surface-variant block text-xs whitespace-nowrap">
+                        {Number(order.area) > 0 ? `${formatQuantity(order.area)} m²` : '-'}
+                    </span>
+                </>
+            ),
         },
         {
             header: 'Prioritas',
@@ -253,26 +266,16 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
             cell: (order) => <PriorityBadge priority={order.priority} />,
         },
         {
-            header: 'Area',
-            sortKey: 'area',
-            className: 'hidden tabular-nums whitespace-nowrap 2xl:table-cell',
-            cell: (order) => (Number(order.area) > 0 ? `${formatQuantity(order.area)} m²` : '-'),
-        },
-        {
-            header: 'Operator',
-            className: 'hidden 2xl:table-cell',
-            cell: (order) => order.operator?.name ?? '-',
-        },
-        {
-            header: 'Diterima',
-            sortKey: 'ordered_at',
-            className: 'hidden whitespace-nowrap 2xl:table-cell',
-            cell: (order) => formatDate(order.ordered_at),
-        },
-        {
             header: 'Tenggat',
             className: 'hidden whitespace-nowrap lg:table-cell',
-            cell: (order) => formatDate(orderDeadline(order)),
+            cell: (order) => (
+                <>
+                    {formatDate(orderDeadline(order))}
+                    <span className="text-on-surface-variant block text-xs whitespace-nowrap">
+                        Diterima: {formatDate(order.ordered_at)}
+                    </span>
+                </>
+            ),
         },
         {
             header: 'Status',
