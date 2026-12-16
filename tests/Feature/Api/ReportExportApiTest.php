@@ -256,6 +256,34 @@ class ReportExportApiTest extends TestCase
         $this->assertSame($this->branchOne->id, $managerAudit->payload['branch_id'] ?? null);
     }
 
+    public function test_export_summaries_include_inhouse_and_outsource_hpp_breakdown(): void
+    {
+        $today = now()->toDateString();
+        $range = "format=xlsx&period=daily&branch_id={$this->branchOne->id}&start_date={$today}&end_date={$today}";
+
+        $baseCostResponse = $this->actingAs($this->owner)
+            ->get("/api/v1/reports/base-cost/export?{$range}")
+            ->assertOk();
+        $baseCostSummary = $this->summaryValues($this->readXlsx((string) $baseCostResponse->streamedContent()));
+
+        $this->assertNumericEquals(75000, $baseCostSummary['Total HPP'] ?? null);
+        $this->assertNumericEquals(60000, $baseCostSummary['Invoice HPP'] ?? null);
+        $this->assertNumericEquals(15000, $baseCostSummary['HPP Bahan Terbuang'] ?? null);
+        $this->assertNumericEquals(60000, $baseCostSummary['Biaya Produksi Internal'] ?? null);
+        $this->assertNumericEquals(0, $baseCostSummary['Biaya Makloon / Vendor'] ?? null);
+
+        $netProfitResponse = $this->actingAs($this->owner)
+            ->get("/api/v1/reports/net-profit/export?{$range}")
+            ->assertOk();
+        $netProfitSummary = $this->summaryValues($this->readXlsx((string) $netProfitResponse->streamedContent()));
+
+        $this->assertNumericEquals(75000, $netProfitSummary['Total HPP'] ?? null);
+        $this->assertNumericEquals(60000, $netProfitSummary['Invoice HPP'] ?? null);
+        $this->assertNumericEquals(15000, $netProfitSummary['Biaya Bahan Terbuang'] ?? null);
+        $this->assertNumericEquals(60000, $netProfitSummary['Biaya Produksi Internal'] ?? null);
+        $this->assertNumericEquals(0, $netProfitSummary['Biaya Makloon / Vendor'] ?? null);
+    }
+
     public function test_export_expense_sections_include_payment_method_and_exclude_voided_rows(): void
     {
         $active = Expense::create([

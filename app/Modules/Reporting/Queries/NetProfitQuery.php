@@ -7,6 +7,7 @@ namespace App\Modules\Reporting\Queries;
 use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\InvoiceRefund;
+use App\Models\Order;
 use App\Models\Payment;
 use App\Models\WastedMaterial;
 use App\Modules\Reporting\Support\WasteCost;
@@ -43,7 +44,7 @@ final class NetProfitQuery
     }
 
     /**
-     * @return array{revenue: float, cash_collected: float, total_hpp: float, expenses_total: float, refunds_total: float, net_profit: float, margin_rate: float, invoices: Collection<int, Invoice>, wasted_materials: Collection<int, WastedMaterial>, expenses: Collection<int, Expense>}
+     * @return array{revenue: float, cash_collected: float, total_hpp: float, invoice_cost_total: float, wasted_cost_total: float, outsource_cost_total: float, inhouse_cost_total: float, expenses_total: float, refunds_total: float, net_profit: float, margin_rate: float, invoices: Collection<int, Invoice>, wasted_materials: Collection<int, WastedMaterial>, expenses: Collection<int, Expense>}
      */
     public function get(?string $branchId, string $startDate, string $endDate): array
     {
@@ -68,15 +69,31 @@ final class NetProfitQuery
         $refundsTotal = (float) $this->refundsInRange($branchId, $start, $end)->sum('amount');
         $cashCollected = (float) $this->paymentsInRange($branchId, $start, $end)->sum('amount') - $refundsTotal;
 
+        $invoiceCost = (float) $invoices->sum('total_cost');
+        $wasteCost = WasteCost::sum($wastedMaterials);
+        $invoiceIds = $invoices->pluck('id')->all();
+        $outsourceCost = $invoiceIds === []
+            ? 0.0
+            : (float) Order::query()
+                ->where('is_outsourced', true)
+                ->where('status', '!=', 4)
+                ->whereIn('invoice_id', $invoiceIds)
+                ->sum('cost');
+        $inhouseCost = max(0.0, $invoiceCost - $outsourceCost);
+
         return [
             ...$this->buildTotals(
                 (float) $invoices->sum('grand_total'),
-                (float) $invoices->sum('total_cost'),
-                WasteCost::sum($wastedMaterials),
+                $invoiceCost,
+                $wasteCost,
                 $cashCollected,
                 (float) $expenses->sum('amount'),
                 $refundsTotal,
             ),
+            'invoice_cost_total' => $invoiceCost,
+            'wasted_cost_total' => $wasteCost,
+            'outsource_cost_total' => $outsourceCost,
+            'inhouse_cost_total' => $inhouseCost,
             'invoices' => $invoices,
             'wasted_materials' => $wastedMaterials,
             'expenses' => $expenses,

@@ -326,6 +326,8 @@ final class ExportReport
                 ['Total HPP', $this->money($data['total_hpp'])],
                 ['Invoice HPP', $this->money($data['invoice_cost_total'])],
                 ['HPP Bahan Terbuang', $this->money($data['wasted_cost_total'])],
+                ['Biaya Produksi Internal', $this->money($data['inhouse_cost_total'])],
+                ['Biaya Makloon / Vendor', $this->money($data['outsource_cost_total'])],
             ],
             'sections' => [
                 [
@@ -386,6 +388,10 @@ final class ExportReport
                 ['Kas Diterima', $this->money($data['cash_collected'])],
                 ['Pengembalian Dana', $this->money($data['refunds_total'])],
                 ['Total HPP', $this->money($data['total_hpp'])],
+                ['Invoice HPP', $this->money($data['invoice_cost_total'])],
+                ['Biaya Produksi Internal', $this->money($data['inhouse_cost_total'])],
+                ['Biaya Makloon / Vendor', $this->money($data['outsource_cost_total'])],
+                ['Biaya Bahan Terbuang', $this->money($data['wasted_cost_total'])],
                 ['Pengeluaran', $this->money($data['expenses_total'])],
             ],
             'sections' => [

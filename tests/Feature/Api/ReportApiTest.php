@@ -487,6 +487,10 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('revenue', '100000.00')
             ->assertJsonPath('cash_collected', '100000.00')
             ->assertJsonPath('total_hpp', '80000.00')
+            ->assertJsonPath('invoice_cost_total', '60000.00')
+            ->assertJsonPath('wasted_cost_total', '20000.00')
+            ->assertJsonPath('outsource_cost_total', '0.00')
+            ->assertJsonPath('inhouse_cost_total', '60000.00')
             ->assertJsonPath('expenses_total', '10000.00')
             ->assertJsonPath('net_profit', '10000.00');
 
@@ -564,6 +568,14 @@ class ReportApiTest extends TestCase
 
         $this->assertSame(Decimal::money($revenue), $data['revenue']);
         $this->assertSame(Decimal::money($invoiceCost + $wasteCost), $data['total_hpp']);
+        $this->assertSame(Decimal::money($invoiceCost), $data['invoice_cost_total']);
+        $this->assertSame(Decimal::money($wasteCost), $data['wasted_cost_total']);
+        $this->assertSame(Decimal::money(0.0), $data['outsource_cost_total']);
+        $this->assertSame(Decimal::money($invoiceCost), $data['inhouse_cost_total']);
+        $this->assertSame(
+            Decimal::money((float) $data['inhouse_cost_total'] + (float) $data['outsource_cost_total']),
+            $data['invoice_cost_total']
+        );
         $this->assertSame(Decimal::money($expensesTotal), $data['expenses_total']);
         $this->assertSame(Decimal::money($cashCollected), $data['cash_collected']);
         $this->assertSame(Decimal::money($netProfit), $data['net_profit']);
@@ -582,6 +594,8 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('total_hpp', '80000.00')
             ->assertJsonPath('invoice_cost_total', '60000.00')
             ->assertJsonPath('wasted_cost_total', '20000.00')
+            ->assertJsonPath('outsource_cost_total', '0.00')
+            ->assertJsonPath('inhouse_cost_total', '60000.00')
             ->assertJsonPath('wasted_materials.0.material.unit', 'm2')
             ->assertJsonPath('wasted_materials.0.branch_name', 'Branch One');
 
