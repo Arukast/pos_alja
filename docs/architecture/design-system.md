@@ -1,6 +1,7 @@
 # Design system
 
-Adopted from the root `DESIGN.md` (Unit 1, branch `feat/design-system-unit1-login`). This file describes
+Adopted from the root `DESIGN.md` (Unit 1, branch `feat/design-system-unit1-login`; Unit 2 domain
+patterns on `feat/design-system-unit2-domain`, stacked on Unit 1). This file describes
 the code in `frontend/src`, not the design source. Where the built system deliberately differs from the
 source, both the rule and the reason are recorded. When code and this file disagree, treat it as a defect.
 The previous Google Stitch / Outfit as-built system is retired; no legacy token from it remains in the UI.
@@ -99,7 +100,7 @@ Breakpoints and behavior (implemented in `AppShell`/`Sidebar`/`MobileDrawer` via
 
 - `MobileDrawer` remains a left navigation drawer (`w-[280px] max-w-[85vw]`, `md:hidden`), closed when
   the viewport crosses into `md+`.
-- Right-drawer contract (state plumbing exists; the visual drawer is Unit 2): `ShellContext`
+- Right-drawer contract (state plumbing exists; the visual drawer is parked beyond Unit 2): `ShellContext`
   (`frontend/src/components/shell/ShellContext.tsx`) exposes only `rightDrawerOpen` /
   `setRightDrawerOpen` through `useShell()`; `AppShell` owns the state and provides it around the
   outlet. While a right drawer is open below 1440px the sidebar is forced to the 64px rail (toggle
@@ -107,7 +108,7 @@ Breakpoints and behavior (implemented in `AppShell`/`Sidebar`/`MobileDrawer` via
   sidebar stays 240px. The future right drawer is capped at 440px below 1440px and 540px at `>=1440px`
   (`width = min(viewport, cap)`), at `z-40` (sidebar `z-20`, modal `z-50`, toast `z-60`), with flat
   scrim, focus trap/return, Escape close, and 200ms/150ms motion. No visual right drawer ships in
-  Unit 1. `useMediaQuery` (`frontend/src/hooks/useMediaQuery.ts`) supplies the 768/1280/1440 viewport
+  Unit 1 or Unit 2; order detail stays a `Modal` (see Domain patterns below). `useMediaQuery` (`frontend/src/hooks/useMediaQuery.ts`) supplies the 768/1280/1440 viewport
   signals to the resolver.
 - Coarse pointers: every control is at least 44px (`coarse:min-h-11`); primary checkout submit and
   print-floor primary status triggers are 48px (`coarse:min-h-12`). Fine-pointer desktop minimum stays
@@ -116,8 +117,14 @@ Breakpoints and behavior (implemented in `AppShell`/`Sidebar`/`MobileDrawer` via
 ## Components
 
 Shared primitives (`frontend/src/components/ui/`): Button, Input (with optional `endAdornment` for the
-password toggle), Select, Textarea, Checkbox, Card/CardHeader/CardBody/CardFooter, Modal (native
-`<dialog>`, flat scrim), ConfirmDialog, EmptyState, Pagination, Spinner, StatCard, Table, Toast, Badge.
+password toggle and optional `labelAccessory` in the label row), Select, Textarea, Checkbox (optional
+`variant="pill"`), Card/CardHeader/CardBody/CardFooter, Modal (native
+`<dialog>`, flat scrim), ConfirmDialog, EmptyState, Pagination, Spinner, StatCard, Table (optional
+`density`), Toast, Badge, Kbd, SearchInput, TruncatedText, PosSplitWorkspace. Domain display components
+live in `frontend/src/components/orders/` (`PipelineStepper` + pure `pipelineState`, `FileProofCard`);
+global shortcuts live in `frontend/src/components/shortcuts/` (`GlobalShortcuts` + pure `shortcuts`);
+designer-only calculator pieces live in `frontend/src/features/designer/` (`DimensionCalculator`,
+`AreaBadge`/`formatArea`). See Domain patterns (Unit 2) below.
 Rules that hold across them:
 
 - Heights: 40px fine / 44px coarse (`coarse:min-h-11`); no undersized 32px controls remain. Labels use
@@ -146,7 +153,8 @@ Rules that hold across them:
   inline in the first cell below the card breakpoint). Parked sticky observations, unchanged in Unit 1:
   `CategoriesPage` keeps a hand-rolled `sticky right-0` Aksi column at every width and `PurchasesPage`
   keeps its Total column sticky only below `lg:` (`max-lg:sticky`); both still need the same clipping
-  check that removed the CrudPage sticky column. No density modes in Unit 1.
+  check that removed the CrudPage sticky column. Density modes (`compact`/`comfortable`) were added in
+  Unit 2; see Domain patterns below.
 - PageBanner: role-tinted panel (`owner` → `primary-container`; manager/cashier/production →
   `info-container`; designer → `secondary-container`; neutral → `surface-container`), four 8px CMYK
   registration squares in `brand-reference-*`, `label-sm` uppercase eyebrow, `headline-lg` title,
@@ -192,6 +200,170 @@ Rebuilt per spec §8 (`frontend/src/features/auth/LoginPage.tsx`), real `/auth` 
   their role home. Footer stacks at 390px and sits side-by-side from `sm`.
 - Seven unit tests pin static copy/no-external-URL, empty validation, toggle, remember + payload,
   loading double-submit guard, error path, and the authenticated redirect.
+
+## Domain patterns (Unit 2)
+
+Unit 2 (branch `feat/design-system-unit2-domain`, stacked on Unit 1) implements the six `DESIGN.md` §6
+POS domain patterns frontend-only, composing only from fields the existing API already returns. No
+backend, API, route, role, money-visibility, print, or dependency change ships with it. Where the API
+cannot state a design-source pattern truthfully, the pattern is adapted or parked below — never faked.
+
+### Split-pane new-order workspace (`PosSplitWorkspace`)
+
+- `PosSplitWorkspace` (`frontend/src/components/ui/PosSplitWorkspace.tsx`) is presentational and
+  stateless: `customer`, `catalog`, and `cart` slots with region labels `Pelanggan`,
+  `Katalog dan kalkulator`, and `Keranjang`. It wires only into `/designer/new-order`
+  (`DesignerNewOrderPage`); all quote, cart, customer, delivery, priority, and submit behaviour,
+  payloads, and page state order are unchanged.
+- Below `xl` the workspace is a single column in DOM order `customer -> catalog -> cart` with normal
+  page scroll and the checkout footer at the end of the cart card in normal flow (no height lock).
+- At `xl` (1280px+) it becomes a two-column grid (`minmax(0,1fr)_400px`, `440px` at `2xl`) with the
+  customer selector fixed at top-right row 1, the catalog pane left spanning both rows with internal
+  scroll, and the cart at right row 2 whose middle scrolls while the footer stays pinned. The page
+  root is height-locked at `xl`/`2xl` with `calc(100dvh-44px)` / `calc(100dvh-52px)`: the offsets are
+  the 4px brand stripe plus the 20px (`p-5`) / 24px (`2xl:p-6`) main padding. There is deliberately no
+  desktop `100vh - 56px` assumption — the 56px topbar renders only below `md`.
+- The pinned footer shows the `Total Tagihan` label and the existing display total, then the unchanged
+  `Buat invoice` submit (48px on coarse pointers). The duplicate `Total` row is removed from the cart
+  table footer; `Subtotal`, `Biaya prioritas`, and `Biaya kirim` rows stay there. Long customer-search
+  results scroll inside the fixed customer section (`xl:max-h-48`) instead of pushing the footer
+  off-screen at 1366x768. `Kategori Produk`/`Produk` stay `Select` controls; no category tabs or
+  product search box were invented, and `/designer/orders/:id/edit` keeps its current layout.
+
+### Dimension calculator, area badge, and attribute pills
+
+- `DimensionCalculator` (`frontend/src/features/designer/DimensionCalculator.tsx`) is presentational:
+  the page keeps owning state and conversions (`dimensionToMeters`/`dimensionDisplay` unchanged). For
+  area products it groups `Panjang × Lebar × Jml` with `×` separators on `sm+` (stacked below `sm`)
+  plus the `Satuan dimensi` `m`/`cm` select; for `meter_lari` it groups `Panjang`, read-only
+  `Lebar roll`, and `Jml`; products without dimensions keep only the existing `Jml` input. No new
+  quantity stepper was added.
+- `AreaBadge` (`frontend/src/features/designer/AreaBadge.tsx`, also exporting `formatArea`) shows the
+  authoritative server `quote.area` only while the current quote belongs to the current draft
+  (`data-area-source="server"`); otherwise it shows the local geometric area explicitly as a preview
+  (`data-area-source="local"`, dashed border, `Pratinjau luas lokal` title and perkiraan-lokal aria
+  label). `formatArea` uses `id-ID` formatting with at most 3 fraction digits (`0,96 m²`, `6 m²`, `-`
+  when unavailable). The server value always wins over geometry when current.
+- Truthfulness limits, park them: `/quotes` returns no per-finishing add-on prices, so no
+  `+Rp .../m²` finishing price labels are shown, and it exposes no numeric minimum chargeable
+  area/amount, so no numeric minimum is displayed — only the existing `Min. tagihan diterapkan` badge
+  when `min_charge_applied === true`, plus the existing `Biaya setup` row when positive.
+- Attribute pills: `allow_multiple` types render as `Checkbox variant="pill"` (native checkbox kept
+  focusable; checked state via Tailwind `has-checked:` classes, verified in the production build — the
+  wrapper-div fallback was not needed), preserving labels, `Jumlah <name>` quantity inputs, and
+  `attribute_quantities` semantics. Single-select types stay native `Select` controls.
+
+### Pipeline stepper (`PipelineStepper` + `pipelineState`)
+
+- `PipelineStepper` and the pure builder `buildPipelineStages` live in
+  `frontend/src/components/orders/` (`PipelineStepper.tsx`, `pipelineState.ts`). Icons come from the
+  existing `lucide-react` set with no substitution: completed `Check`, failed `TriangleAlert`, blocked
+  `Clock`; the active stage is a `ring-primary`/`primary-container` accent with `aria-current="step"`.
+  Every stage also carries `sr-only` state text (state is never colour/icon alone).
+- Deliberate deviation from the design source: five displayed nodes — `Antrean`,
+  `Desain / Prepress`, `Cetak & Finishing`, `Siap Diambil`, `Selesai`. The API exposes a single
+  processing state (`orders.status = 1`), with no separate printing-to-finishing transition and no
+  finishing timestamp, so `Cetak` and `Finishing` are one combined truthful stage.
+- Timestamps and notes render only from fields the calling context actually has (`ordered_at`,
+  `design_approved_at` where the resource supplies it, invoice `pickup_date` as the pickup timestamp,
+  `cancel_reason`, and outsource sent/received dates in order-detail contexts). There is no production
+  or finishing timestamp and no failure-reason field in any resource, so a failed stage shows only
+  `Gagal` with no reason, and cancelled orders show the terminal `Dibatalkan` note (plus
+  `Alasan: {cancel_reason}` only when the invoice-detail context supplies it) without guessing a
+  stopping stage. Skipped design shows `Tidak diperlukan`; blocked stages show the existing
+  `Menunggu pembayaran`/`Menunggu desain` notes from `blocked_reasons`.
+- Integrations (display only, no actions, no money): compact variant in the owner/manager
+  (`OrdersPage`) and designer (`DesignerOrdersPage`) order-detail modals with invoice context
+  (`pickupAt`, `invoiceStatus`, `cancelReason`), and the full variant in the `ProductionQueuePage`
+  expanded row built only from `ProductionQueueItem` fields (that resource has no
+  `design_approved_at`/`pickup_date`, so none are shown there). Processing outcomes, tabs, action
+  gating, and the 48px coarse `Mulai`/`Selesaikan` triggers are unchanged. Production stepper and
+  expanded row contain no price, cost, profit, discount, receivable, or payment fields.
+
+### File proof card (`FileProofCard`)
+
+- `FileProofCard` (`frontend/src/components/orders/FileProofCard.tsx`) renders only the existing
+  `file_name`: an extension-derived neutral type badge (`PDF`, `CDR`, `TIFF`, `AI`, `JPG`, `PNG`,
+  `PSD`, `EPS`, `SVG`, `ZIP`, otherwise the uppercased extension capped at 5 chars, fallback `FILE`)
+  and the file name in `font-mono text-mono-sm`, middle-truncated past 44 chars keeping the extension,
+  with `title` and an `sr-only` full name. Empty names are not rendered by callers.
+- No file upload, storage, download, preview, size, mime, resolution, bleed, or `Siap Cetak`/
+  `Perlu Revisi` verification state exists in the API, so the card has no actions and invents none of
+  that metadata. Integrated where file names already display in order detail (`OrdersPage`,
+  `DesignerOrdersPage`), the production queue item column/mobile line, `DesignQueuePage`, and
+  `OutsourceQueuePage`. Deferred optional consistency spots: `ProductionDashboardPage` and the
+  read-only stored-order file line on `DesignerEditOrderPage` (recorded follow-up, not silently
+  skipped). Print outputs never use the card.
+
+### Table density modes and truncation
+
+- `Table` accepts `density?: 'compact' | 'comfortable'` (default `comfortable`) via a small context
+  consumed by header/body cells; `ResourceTable` and `CrudPage` forward the same prop. `compact` is
+  `h-10 px-3 py-2` (40px rows, 8px/12px padding); `comfortable` is `h-[52px] px-4 py-3` (52px rows,
+  12px/16px padding). Scroll region, sorting/`aria-sort`, pagination, selection, expanded rows, and
+  action placement are unchanged.
+- Screen mapping: `compact` on `CashierPaymentsPage` (`Antrean Pembayaran`), `CashierPickupPage`
+  (`Antrean Pengambilan`), `ProductionQueuePage` (`Antrean Cetak`), `DesignQueuePage`
+  (`Antrean Desain`), `OutsourceQueuePage` (`Makloon / Vendor Luar`), and the cart item table in the
+  POS right rail. `comfortable` (default) on invoice lists, all `CrudPage` master lists, reports, and
+  standalone tables. No CRUD page switched to compact in Unit 2.
+- `TruncatedText` (`frontend/src/components/ui/TruncatedText.tsx`) keeps the full text in the DOM with
+  single-line ellipsis classes and a supplementary `title`, so assistive tech still receives the full
+  value. It applies to single-line item/file/spec text in queues only; it is never applied to invoice
+  IDs/numbers or numeric columns (`Jml`, `Total`, `DP`, `Subtotal`, `Harga`, `Sisa Tagihan`, `Area`),
+  which stay fully visible, right-aligned, and tabular.
+
+### Keyboard shortcuts (`Kbd`, `SearchInput`, `GlobalShortcuts`)
+
+- `Kbd` (`frontend/src/components/ui/Kbd.tsx`) is a 20px semantic `<kbd>` (`rounded-control`,
+  `border-outline`, `bg-surface-container`, `font-mono text-mono-sm`) with optional accessible
+  label/title. `Input` gained a backward-compatible `labelAccessory` rendered in the label row.
+  `SearchInput` (`frontend/src/components/ui/SearchInput.tsx`) wraps `Input` unchanged, adds
+  `data-shortcut-search="true"` and `aria-keyshortcuts="/ Control+K"`, and shows a `/` `Kbd` badge
+  labelled `Pintasan / atau Ctrl+K untuk fokus ke pencarian`. It replaced the existing visible
+  `Cari...` fields across list/queue/master/report pages, including `Cari pelanggan` on the new-order
+  page; no global search box or command palette exists or was added.
+- `GlobalShortcuts` (`frontend/src/components/shortcuts/GlobalShortcuts.tsx`, pure helpers in
+  `shortcuts.ts`) is mounted once in `AppShell` and renders nothing. Safety guards come first: it
+  ignores repeated/composing/already-handled keys, any key while an editable target
+  (input/textarea/select/contenteditable) is focused, `/` with any modifier, `Ctrl+K` with Meta/Alt,
+  and all global shortcuts while a `<dialog open>` exists.
+  - `/` (no modifiers) and `Ctrl+K` (Ctrl only; no Cmd+K binding) focus the first visible enabled
+    registered search field in document order. With no target they are a no-op and do not call
+    `preventDefault`.
+  - `F2` (designer only, not already on `/designer/new-order`, no dialog/editable target) navigates to
+    `/designer/new-order`. `Kbd` `F2` badges with `aria-keyshortcuts="F2"` sit next to the real
+    `Pesanan Baru` triggers on `DesignerOrdersPage` and `DesignerDashboardPage`; the button children
+    stay the exact string `Pesanan Baru`. Non-designers get a no-op.
+  - `F8` is scoped to the mounted `CheckoutDialog` (Task 8): it focuses the mode's amount field —
+    `Jumlah Pembayaran` in DP mode, `Uang diterima`/`Nominal dibayar` in settlement — marked with
+    `data-shortcut-payment="true"`, `aria-keyshortcuts="F8"`, and a `Kbd` `F8` badge. Outside an open
+    checkout dialog `F8` does nothing. Guards: no Alt/Meta/Ctrl, no repeat/composing/already-handled.
+  - `Esc` precedence is unchanged and modal-first: native `<dialog>` cancel closes modals, and
+    `MobileDrawer` ignores Escape while any modal dialog is open (`shouldCloseMobileDrawerOnEscape`).
+    No right drawer exists in Unit 2, so there is no drawer step. No `Esc` badge is rendered.
+- Parked shortcuts (documented, never stubbed): `F9` (`Simpan & Cetak Struk`) conflicts with role/print
+  policy — the new-order page is designer-only, designers cannot print receipts, and submit creates an
+  invoice and navigates to the designer order list with no receipt step. Queue `↑`/`↓` + `Enter` row
+  navigation is parked because queues have no shared selected-row/focus state or detail/drawer target;
+  existing buttons/links and native tab order remain the keyboard path.
+
+### Unit 2 parked and deferred items
+
+- Visual right slide-over drawer and order-detail drawer conversion: parked. Order detail stays a
+  `Modal`; `ShellContext.rightDrawerOpen` remains plumbing only (440px/540px width contract above).
+- Backend-dependent proof/file features: upload/storage, `file_path`/`preview_path`, download/preview
+  endpoints, file size/mime/resolution/bleed, verification state, and revision workflow.
+- Backend-dependent pricing/dimension features: per-finishing add-on prices and quote price breakdown,
+  numeric minimum chargeable area/amount display, and client-side authoritative estimates from
+  `/quotes/options`.
+- Backend-dependent pipeline data: separate `Cetak`/`Finishing` stages, production/finishing
+  timestamps, failure-reason field/resource, and any `OrderStatusLog` read endpoint.
+- Optional `FileProofCard` spots on `ProductionDashboardPage` and the read-only line of
+  `DesignerEditOrderPage`: deferred follow-up (minimum integration points shipped).
+- Unchanged by Unit 2: backend/API/access matrix, print outputs and CSS, new-order category Selects,
+  the designer edit page layout, and the dependency set (no new package, icon, font, or
+  `tailwind.config.js`).
 
 ## Dark mode
 
@@ -268,11 +440,13 @@ detection lacked Chrome; coarse-pointer variants were verified by CSS/tests, not
 Focused verification: full frontend suite 1356 passing, typecheck/lint/build pass (baseline 1300
 passing); no backend changes.
 
-## Out of scope (deferred to Units 2/3)
+## Out of scope (deferred beyond Unit 2)
 
-Split-pane POS, dimension calculator, pipeline stepper, proof card, table density modes, keyboard/`kbd`
-badges, the visual right-drawer primitive and any domain drawer, and new print layouts (no QR/barcode,
-no A5 SPK, no A4 invoice). The 80 mm/58 mm nota and production ticket stay frozen.
+The six Unit 2 domain patterns above (split-pane POS, dimension calculator, pipeline stepper, proof
+card, table density modes, keyboard/`kbd` badges) shipped in Unit 2. Still deferred: the visual
+right-drawer primitive and any order-detail drawer conversion, the backend-dependent items listed under
+Unit 2 parked and deferred items, and new print layouts (no QR/barcode, no A5 SPK, no A4 invoice). The
+80 mm/58 mm nota and production ticket stay frozen.
 
 ## Rules and bans
 
