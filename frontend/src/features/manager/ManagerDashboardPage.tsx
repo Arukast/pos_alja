@@ -74,7 +74,7 @@ export function ManagerDashboardPage() {
                 </Card>
             ) : null}
 
-            {query.isError ? (
+            {query.isError || (query.isPaused && !data) ? (
                 <EmptyState
                     title="Dasbor gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."

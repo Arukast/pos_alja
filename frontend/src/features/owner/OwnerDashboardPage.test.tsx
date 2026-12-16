@@ -7,6 +7,7 @@ import { formatLocalDateTime } from '../../lib/dates';
 
 const state = vi.hoisted(() => ({
     dashboard: null as OwnerDashboard | null,
+    paused: false,
 }));
 
 vi.mock('react-router', () => ({
@@ -41,6 +42,7 @@ vi.mock('@tanstack/react-query', () => ({
             data: state.dashboard,
             isLoading: false,
             isError: false,
+            isPaused: state.paused,
             refetch: vi.fn(),
         };
     },
@@ -86,6 +88,7 @@ function renderPage(): string {
 
 beforeEach(() => {
     state.dashboard = dashboardWith(null);
+    state.paused = false;
 });
 
 describe('OwnerDashboardPage backup alert', () => {
@@ -183,5 +186,22 @@ describe('OwnerDashboardPage makloon counter', () => {
 
         expect(html).toContain('Makloon Aktif');
         expect(html).toMatch(/Makloon Aktif<\/p><p[^>]*>0<\/p>/);
+    });
+
+    it('renders the error retry state for a paused query without data and keeps cached data', () => {
+        state.paused = true;
+        state.dashboard = null;
+
+        const pausedHtml = renderPage();
+
+        expect(pausedHtml).toContain('Dasbor gagal dimuat');
+        expect(pausedHtml).toContain('Coba lagi');
+        expect(pausedHtml).not.toContain('Pendapatan Akrual');
+
+        state.dashboard = dashboardWith(null);
+        const cachedHtml = renderPage();
+
+        expect(cachedHtml).toContain('Pendapatan Akrual');
+        expect(cachedHtml).not.toContain('Dasbor gagal dimuat');
     });
 });

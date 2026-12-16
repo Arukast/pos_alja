@@ -74,7 +74,7 @@ export function GrossRevenuePage() {
                 </Card>
             ) : null}
 
-            {query.isError ? (
+            {query.isError || (query.isPaused && query.data === undefined) ? (
                 <EmptyState
                     title="Kas diterima gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."

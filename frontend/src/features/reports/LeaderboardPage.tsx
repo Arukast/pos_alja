@@ -65,7 +65,7 @@ export function LeaderboardPage() {
                         <div role="status" className="flex items-center justify-center py-6">
                             <Spinner className="text-primary h-5 w-5" />
                         </div>
-                    ) : query.isError ? (
+                    ) : query.isError || (query.isPaused && query.data === undefined) ? (
                         <EmptyState
                             title="Papan peringkat gagal dimuat"
                             description="Periksa koneksi lalu coba lagi."

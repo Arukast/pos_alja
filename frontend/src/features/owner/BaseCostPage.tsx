@@ -72,7 +72,7 @@ export function BaseCostPage() {
                 </Card>
             ) : null}
 
-            {query.isError ? (
+            {query.isError || (query.isPaused && query.data === undefined) ? (
                 <EmptyState
                     title="Biaya dasar gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."

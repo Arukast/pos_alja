@@ -160,7 +160,7 @@ export function OwnerDashboardPage() {
                 </Card>
             ) : null}
 
-            {dashboardQuery.isError ? (
+            {dashboardQuery.isError || (dashboardQuery.isPaused && !data) ? (
                 <EmptyState
                     title="Dasbor gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."

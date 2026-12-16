@@ -72,7 +72,7 @@ export function NetProfitPage() {
                 </Card>
             ) : null}
 
-            {query.isError ? (
+            {query.isError || (query.isPaused && query.data === undefined) ? (
                 <EmptyState
                     title="Laba bersih gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."

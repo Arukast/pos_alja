@@ -111,7 +111,7 @@ export function CashflowPage() {
                 </Card>
             ) : null}
 
-            {query.isError ? (
+            {query.isError || (query.isPaused && query.data === undefined) ? (
                 <EmptyState
                     title="Arus kas gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."

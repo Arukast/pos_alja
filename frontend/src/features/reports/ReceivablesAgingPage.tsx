@@ -264,7 +264,7 @@ export function ReceivablesAgingPage() {
                 </Card>
             ) : null}
 
-            {query.isError ? (
+            {query.isError || (query.isPaused && !data) ? (
                 <EmptyState
                     title="Aging piutang gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."

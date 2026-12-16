@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
     report: undefined as LeaderboardReport | undefined,
     loading: false,
     error: false,
+    paused: false,
     refetch: vi.fn(),
     branchesEnabled: undefined as boolean | undefined,
     apiLeaderboard: vi.fn(),
@@ -77,6 +78,7 @@ vi.mock('@tanstack/react-query', () => ({
             data: state.report,
             isLoading: state.loading,
             isError: state.error,
+            isPaused: state.paused,
             isFetching: false,
             refetch: state.refetch,
         };
@@ -108,6 +110,7 @@ beforeEach(() => {
     state.report = undefined;
     state.loading = false;
     state.error = false;
+    state.paused = false;
     state.refetch.mockReset();
     state.branchesEnabled = undefined;
     state.apiLeaderboard.mockReset();
@@ -260,5 +263,21 @@ describe('LeaderboardPage', () => {
         expect(errorHtml).toContain('Papan peringkat gagal dimuat');
         expect(errorHtml).toContain('Periksa koneksi lalu coba lagi.');
         expect(errorHtml).toContain('Coba lagi');
+    });
+
+    it('renders the error retry state for a paused query without data and keeps cached data', () => {
+        state.paused = true;
+
+        const pausedHtml = renderPage();
+
+        expect(pausedHtml).toContain('Papan peringkat gagal dimuat');
+        expect(pausedHtml).toContain('Coba lagi');
+        expect(pausedHtml).not.toContain('Dina Desain');
+
+        state.report = { leaders: [leader] };
+        const cachedHtml = renderPage();
+
+        expect(cachedHtml).toContain('Dina Desain');
+        expect(cachedHtml).not.toContain('Papan peringkat gagal dimuat');
     });
 });

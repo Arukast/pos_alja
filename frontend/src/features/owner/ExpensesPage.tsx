@@ -146,7 +146,7 @@ export function ExpensesPage() {
                 </Card>
             ) : null}
 
-            {query.isError ? (
+            {query.isError || (query.isPaused && query.data === undefined) ? (
                 <EmptyState
                     title="Pengeluaran gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."
