@@ -216,6 +216,18 @@ class CashflowReportApiTest extends TestCase
         $this->supplierPayment($tempoPurchase, 10000, 'Cash', $this->today, 'SP-REF-1');
         $this->supplierPayment($tempoPurchase, 9999, 'Cash', now()->subDay()->toDateString(), 'SP-OLD');
 
+        $voidedTempoPurchase = $this->purchase($this->branchOne, [
+            'purchased_at' => $day->copy()->addHours(13),
+            'payment_method' => 'Tempo',
+            'payment_status' => 'unpaid',
+            'paid_amount' => '0.00',
+            'total_amount' => '25000.00',
+            'supplier' => 'Void Tempo Supplier',
+            'invoice_number' => 'PO-VOID-TEMPO',
+            'voided_at' => $day->copy()->addHour(),
+        ]);
+        $this->supplierPayment($voidedTempoPurchase, 7777, 'Cash', $this->today, 'SP-VOID-PARENT');
+
         $foreignPurchase = $this->purchase($this->branchTwo, [
             'purchased_at' => $day->copy()->addHours(13),
             'payment_method' => 'Tempo',
@@ -272,6 +284,8 @@ class CashflowReportApiTest extends TestCase
         $entries = $response->json('entries');
         $this->assertIsArray($entries);
         $this->assertCount(10, $entries);
+        $this->assertNotContains('PO-VOID-TEMPO', array_column($entries, 'reference'));
+        $this->assertNotContains('7777.00', array_column($entries, 'amount'));
 
         $this->assertSame('purchase', $entries[0]['category']);
         $this->assertSame('out', $entries[0]['direction']);
