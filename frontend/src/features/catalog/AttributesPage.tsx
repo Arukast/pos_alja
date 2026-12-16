@@ -131,7 +131,7 @@ export function attributeColumns(
                     <div>
                         <span className="font-medium">{attribute.name}</span>
                         {note ? (
-                            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300 md:hidden">
+                            <p className="mt-1 text-xs text-warning md:hidden">
                                 {note}
                             </p>
                         ) : null}
@@ -192,7 +192,7 @@ export function attributeColumns(
                     <div>
                         {formatMoney(attribute.cost ?? 0)}
                         {note ? (
-                            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                            <p className="mt-1 text-xs text-warning">
                                 {note}
                             </p>
                         ) : null}
@@ -353,11 +353,11 @@ export function CopyAttributeModal({
         >
             <div className="space-y-4">
                 <fieldset className="space-y-2">
-                    <legend className="text-light-muted block text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                    <legend className="text-on-surface-variant block text-[10px] font-semibold uppercase tracking-wider">
                         Cabang tujuan
                     </legend>
                     {branchOptions.length === 0 ? (
-                        <p className="text-light-muted text-sm dark:text-gray-400">
+                        <p className="text-on-surface-variant text-sm">
                             Tidak ada cabang aktif lain.
                         </p>
                     ) : (
@@ -543,7 +543,7 @@ export function AttributesPage({
                 const note = costNote(Number(values.cost), Number(values.price));
 
                 return note ? (
-                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{note}</p>
+                    <p className="mt-1 text-xs text-warning">{note}</p>
                 ) : null;
             },
         },
@@ -602,7 +602,7 @@ export function AttributesPage({
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             {tabs}
             <div className="flex flex-wrap items-center gap-2">
-                <span className="text-light-muted text-xs dark:text-gray-400">
+                <span className="text-on-surface-variant text-xs">
                     {selectedIds.length} dipilih
                 </span>
                 <Button

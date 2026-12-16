@@ -111,15 +111,15 @@ export function AdjustMaterialModal({ material }: { material: Material }) {
                     {notice ? (
                         <p
                             role="alert"
-                            className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                            className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                         >
                             {notice}
                         </p>
                     ) : null}
 
-                    <div className="grid grid-cols-2 gap-3 rounded-xl border border-light-border bg-light-surface-2/60 px-3 py-2 dark:border-surface-300 dark:bg-surface-600/60">
+                    <div className="grid grid-cols-2 gap-3 rounded-xl border border-outline-variant bg-surface-container px-3 py-2">
                         <div>
-                            <p className="text-light-muted text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                            <p className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
                                 Stok saat ini
                             </p>
                             <p className="font-semibold tabular-nums">
@@ -127,7 +127,7 @@ export function AdjustMaterialModal({ material }: { material: Material }) {
                             </p>
                         </div>
                         <div>
-                            <p className="text-light-muted text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                            <p className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
                                 Minimum
                             </p>
                             <p className="font-semibold tabular-nums">
@@ -170,7 +170,7 @@ export function AdjustMaterialModal({ material }: { material: Material }) {
                     ) : null}
 
                     {isOwner && branches.isError ? (
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-red-600 dark:text-red-400">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-error">
                             <span>Cabang gagal dimuat.</span>
                             <Button variant="secondary" size="sm" onClick={() => branches.refetch()}>
                                 Coba lagi

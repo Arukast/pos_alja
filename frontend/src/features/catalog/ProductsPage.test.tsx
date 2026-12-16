@@ -353,7 +353,7 @@ describe('products page', () => {
 
         const nameInput = html.match(/<input[^>]*type="text"[^>]*>/)?.[0];
         expect(nameInput).toBeDefined();
-        expect(nameInput).not.toContain('disabled');
+        expect(nameInput).not.toMatch(/\sdisabled(?=[\s=>])/);
 
         expect(html).toContain('aria-sort="ascending"');
         expect(html).toContain('Rp 125.000');

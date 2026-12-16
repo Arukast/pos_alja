@@ -111,7 +111,7 @@ export function RestockMaterialButton({ material }: { material: Material }) {
                     {notice ? (
                         <p
                             role="alert"
-                            className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                            className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                         >
                             {notice}
                         </p>

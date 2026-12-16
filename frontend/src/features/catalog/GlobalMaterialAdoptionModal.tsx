@@ -74,7 +74,7 @@ export function GlobalMaterialAdoptionModal({
         >
             {query.isLoading ? (
                 <div role="status" className="flex items-center justify-center py-6">
-                    <Spinner className="text-brand-primary h-5 w-5" />
+                    <Spinner className="text-primary h-5 w-5" />
                 </div>
             ) : query.isError ? (
                 <EmptyState
@@ -89,7 +89,7 @@ export function GlobalMaterialAdoptionModal({
             ) : materials.length === 0 ? (
                 <EmptyState title="Semua bahan global sudah tersedia di cabang ini." />
             ) : (
-                <ul className="divide-light-border dark:divide-surface-300 divide-y">
+                <ul className="divide-outline-variant divide-y">
                     {materials.map((material) => (
                         <li
                             key={material.id}
@@ -99,7 +99,7 @@ export function GlobalMaterialAdoptionModal({
                                 <span className="block font-medium break-words">
                                     {material.name}
                                 </span>
-                                <span className="text-light-muted block text-xs dark:text-gray-400">
+                                <span className="text-on-surface-variant block text-xs">
                                     {[material.category?.name, unitLabel(material.unit)]
                                         .filter(Boolean)
                                         .join(' · ')}

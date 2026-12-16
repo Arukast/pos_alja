@@ -75,7 +75,7 @@ export function ProductTiersField({
 
     return (
         <fieldset className="space-y-3">
-            <legend className="text-light-muted block text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+            <legend className="text-on-surface-variant block text-[10px] font-semibold tracking-wider uppercase">
                 Tier Jumlah
             </legend>
             <Select
@@ -93,7 +93,7 @@ export function ProductTiersField({
                 ))}
             </Select>
             {value.length === 0 ? (
-                <p className="text-light-muted text-xs dark:text-gray-400">Belum ada tier.</p>
+                <p className="text-on-surface-variant text-xs">Belum ada tier.</p>
             ) : null}
             {value.map((row, index) => {
                 const mode = row.pricing_mode === 'fixed_unit_price'
@@ -103,7 +103,7 @@ export function ProductTiersField({
                 return (
                     <div
                         key={row.id ?? index}
-                        className="border-light-border grid gap-3 rounded-xl border p-3 sm:grid-cols-2 dark:border-surface-300"
+                        className="border-outline-variant grid gap-3 rounded-xl border p-3 sm:grid-cols-2"
                     >
                         <Input
                             label="Jumlah minimum"

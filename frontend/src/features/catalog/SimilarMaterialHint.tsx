@@ -25,7 +25,7 @@ export function SimilarMaterialHint({ name }: { name: string }) {
     }
 
     return (
-        <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+        <p role="status" className="text-xs text-warning">
             Bahan serupa sudah ada: {names.join(', ')}
         </p>
     );
