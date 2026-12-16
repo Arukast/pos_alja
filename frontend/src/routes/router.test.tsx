@@ -109,4 +109,14 @@ describe('router audit routes', () => {
         expect(owner.children?.find((child) => child.path === 'receivables')).toBeDefined();
         expect(manager.children?.find((child) => child.path === 'receivables')).toBeDefined();
     });
+
+    it('registers /owner/waste and /manager/waste under their role routes', () => {
+        const owner = findRoute('owner');
+        const manager = findRoute('manager');
+
+        expect(owner.element?.props?.roles).toEqual(['owner']);
+        expect(manager.element?.props?.roles).toEqual(['manager']);
+        expect(owner.children?.find((child) => child.path === 'waste')).toBeDefined();
+        expect(manager.children?.find((child) => child.path === 'waste')).toBeDefined();
+    });
 });

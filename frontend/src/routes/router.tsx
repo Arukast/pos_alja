@@ -55,6 +55,7 @@ import { PurchasesPage } from '../features/purchases/PurchasesPage';
 import { CashflowPage } from '../features/reports/CashflowPage';
 import { LeaderboardPage } from '../features/reports/LeaderboardPage';
 import { ReceivablesAgingPage } from '../features/reports/ReceivablesAgingPage';
+import { WasteReportPage } from '../features/reports/WasteReportPage';
 import { ReceiptPage } from '../features/print/ReceiptPage';
 import { TicketPage } from '../features/print/TicketPage';
 import { ShiftHistoryPage } from '../features/shifts/ShiftHistoryPage';
@@ -96,6 +97,7 @@ export const router = createBrowserRouter([
                             { path: 'expenses', element: <ExpensesPage /> },
                             { path: 'cashflow', element: <CashflowPage /> },
                             { path: 'receivables', element: <ReceivablesAgingPage /> },
+                            { path: 'waste', element: <WasteReportPage /> },
                             { path: 'leaderboard', element: <LeaderboardPage /> },
                             { path: 'audit', element: <AuditPage /> },
                             { path: 'orders', element: <OrdersPage /> },
@@ -135,6 +137,7 @@ export const router = createBrowserRouter([
                             { path: 'expenses', element: <ExpensesPage /> },
                             { path: 'cashflow', element: <CashflowPage /> },
                             { path: 'receivables', element: <ReceivablesAgingPage /> },
+                            { path: 'waste', element: <WasteReportPage /> },
                             { path: 'audit', element: <AuditPage /> },
                             { path: 'orders', element: <OrdersPage /> },
                             { path: 'outsource', element: <OutsourceQueuePage /> },
