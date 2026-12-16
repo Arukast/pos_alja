@@ -595,9 +595,9 @@ export interface Order {
     discount_amount?: string;
     file_name: string | null;
     notes: string | null;
-    area: string;
-    width: string | null;
-    length: string | null;
+    area: string | number;
+    width: string | number | null;
+    length: string | number | null;
     quantity: string;
     selected_attributes: string[];
     attribute_names?: string[];

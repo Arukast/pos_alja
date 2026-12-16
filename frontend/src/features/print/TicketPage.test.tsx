@@ -382,6 +382,43 @@ describe('TicketPage preserved checklist, sign-off and empty state', () => {
     });
 });
 
+describe('TicketPage numeric dimensions from the API', () => {
+    it('renders numeric area without crashing when width and length are null', () => {
+        const html = renderTicket({
+            ...baseInvoice,
+            orders: [
+                {
+                    ...baseOrder,
+                    width: null,
+                    length: null,
+                    area: 184.7,
+                },
+            ],
+        });
+
+        expect(html).toContain('Dimensi');
+        expect(html).toContain('184,7 m²');
+    });
+
+    it('renders numeric width and length without crashing', () => {
+        const html = renderTicket({
+            ...baseInvoice,
+            orders: [
+                {
+                    ...baseOrder,
+                    width: 3,
+                    length: 1,
+                    area: 184.7,
+                    quantity: 2 as unknown as string,
+                },
+            ],
+        });
+
+        expect(html).toContain('300 × 100 cm');
+        expect(html).toContain('>2<');
+    });
+});
+
 describe('TicketPage A5 money-free regression', () => {
     it('renders no money strings even when new SPK fields are populated and money-bearing fields exist on the payload', () => {
         const html = renderTicket({

@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { Order } from '../api/types';
 import { ticketDimensions, ticketFinishingLabels } from './ticket';
 
-type DimensionInput = Pick<Order, 'width' | 'length' | 'area'>;
+type DimensionInput = {
+    width?: string | number | null;
+    length?: string | number | null;
+    area?: string | number | null;
+};
 type FinishingInput = Partial<Pick<Order, 'attribute_names' | 'selected_attributes' | 'attribute_quantities'>>;
 
 describe('ticketDimensions', () => {
@@ -76,6 +80,56 @@ describe('ticketDimensions', () => {
         {
             label: 'returns empty when area is not finite',
             input: { width: null, length: null, area: 'Infinity' },
+            expected: '',
+        },
+        {
+            label: 'accepts numeric area from the API when width and length are null',
+            input: { width: null, length: null, area: 184.7 },
+            expected: '184,7 m²',
+        },
+        {
+            label: 'accepts numeric width and length from the API',
+            input: { width: 3, length: 1, area: '3.00' },
+            expected: '300 × 100 cm',
+        },
+        {
+            label: 'accepts mixed numeric and string dimensions',
+            input: { width: 2.5, length: '1.5', area: 999 },
+            expected: '250 × 150 cm',
+        },
+        {
+            label: 'falls through to numeric area when only one dimension is present',
+            input: { width: '3', length: null, area: 2.5 },
+            expected: '2,5 m²',
+        },
+        {
+            label: 'accepts undefined dimensions and numeric area',
+            input: { width: undefined, length: undefined, area: 1.5 },
+            expected: '1,5 m²',
+        },
+        {
+            label: 'returns empty when dimensions and numeric area are missing',
+            input: { width: undefined, length: undefined, area: undefined },
+            expected: '',
+        },
+        {
+            label: 'ignores zero numeric width and numeric area',
+            input: { width: 0, length: 1, area: 0 },
+            expected: '',
+        },
+        {
+            label: 'returns empty when numeric area is negative',
+            input: { width: null, length: null, area: -1.5 },
+            expected: '',
+        },
+        {
+            label: 'returns empty when numeric area is not finite',
+            input: { width: null, length: null, area: Number.POSITIVE_INFINITY },
+            expected: '',
+        },
+        {
+            label: 'returns empty when numeric area is NaN',
+            input: { width: null, length: null, area: Number.NaN },
             expected: '',
         },
     ] satisfies Array<{ label: string; input: DimensionInput; expected: string }>)(

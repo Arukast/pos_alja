@@ -2,17 +2,25 @@ import type { Order } from '../api/types';
 import { formatQuantity } from './money';
 import { attributeLabelsWithCounts } from './receipt';
 
-function positiveDimension(value: string | null | undefined): number | null {
-    if (value === null || value === undefined || value.trim() === '') {
+function positiveDimension(value: string | number | null | undefined): number | null {
+    if (value === null || value === undefined) {
         return null;
     }
 
-    const numeric = Number.parseFloat(value);
+    if (typeof value === 'string' && value.trim() === '') {
+        return null;
+    }
+
+    const numeric = typeof value === 'number' ? value : Number.parseFloat(value);
 
     return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
 }
 
-export function ticketDimensions(order: Pick<Order, 'width' | 'length' | 'area'>): string {
+export function ticketDimensions(order: {
+    width?: string | number | null;
+    length?: string | number | null;
+    area?: string | number | null;
+}): string {
     const width = positiveDimension(order.width);
     const length = positiveDimension(order.length);
 
