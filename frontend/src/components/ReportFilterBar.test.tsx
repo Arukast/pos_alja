@@ -88,6 +88,16 @@ describe('ReportFilterBar', () => {
         expect(html).toContain('Cabang');
     });
 
+    it('wraps date and branch controls at phone width with semantic text', () => {
+        const html = renderBar({ extraFilters: <span>Filter tambahan</span> });
+
+        expect(html).toContain('w-full sm:w-40');
+        expect(html).toContain('w-full sm:w-52');
+        expect(html).toContain('text-on-surface');
+        expect(html).not.toContain('text-light-text');
+        expect(html).not.toContain('dark:text-gray-100');
+    });
+
     it('keeps period and date controls visible by default', () => {
         const html = renderBar();
 

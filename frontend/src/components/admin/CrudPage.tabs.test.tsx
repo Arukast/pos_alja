@@ -313,6 +313,10 @@ describe('CrudPage grouped form tabs', () => {
         expect(panelTag(rendered.html, errorTab['aria-controls']!)).not.toContain('hidden');
         expect(panelTag(rendered.html, generalTab['aria-controls']!)).toContain('hidden');
         expect(rendered.html).toContain('Atribut wajib dipilih.');
+        expect(rendered.html).toContain('bg-error-container');
+        expect(rendered.html).toContain('text-on-error-container');
+        expect(rendered.html).not.toContain('bg-red-600');
+        expect(rendered.html).toContain('bg-surface border-b border-outline-variant');
         expect(inputProps.find((props) => props.label === 'Atribut')?.error).toBe(
             'Atribut wajib dipilih.'
         );

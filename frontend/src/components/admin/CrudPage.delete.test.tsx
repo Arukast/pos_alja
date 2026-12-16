@@ -143,6 +143,13 @@ describe('CrudPage delete confirmation', () => {
         expect(remove).not.toHaveBeenCalled();
     });
 
+    it('test_delete_button_uses_danger_outline_not_solid_danger', () => {
+        const remove = vi.fn().mockResolvedValue(undefined);
+        renderPage({ remove });
+
+        expect(deleteButtonProps().variant).toBe('danger-outline');
+    });
+
     it('test_delete_button_absent_without_remove', () => {
         renderPage();
 

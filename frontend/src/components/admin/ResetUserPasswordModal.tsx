@@ -95,7 +95,7 @@ export function ResetUserPasswordModal({
             }
         >
             <div className="space-y-4">
-                <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                <p className="rounded-button border-warning/20 bg-warning-container text-on-warning-container text-body-sm border px-3 py-2">
                     Pengguna akan dikeluarkan dari semua perangkat dan wajib mengganti kata
                     sandi saat masuk berikutnya.
                 </p>
@@ -118,7 +118,7 @@ export function ResetUserPasswordModal({
                     onChange={(event) => setConfirmation(event.target.value)}
                 />
                 {formError ? (
-                    <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                    <p role="alert" className="text-body-sm text-error">
                         {formError}
                     </p>
                 ) : null}

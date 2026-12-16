@@ -86,7 +86,7 @@ export function ReportFilterBar({
             <div className="flex flex-wrap items-end gap-3">
                 {showPeriod ? (
                     <>
-                        <div className="w-40">
+                        <div className="w-full sm:w-40">
                             <Input
                                 label="Tanggal mulai"
                                 type="date"
@@ -96,7 +96,7 @@ export function ReportFilterBar({
                                 }
                             />
                         </div>
-                        <div className="w-40">
+                        <div className="w-full sm:w-40">
                             <Input
                                 label="Tanggal akhir"
                                 type="date"
@@ -109,7 +109,7 @@ export function ReportFilterBar({
                     </>
                 ) : null}
                 {showBranch ? (
-                    <div className="w-52">
+                    <div className="w-full sm:w-52">
                         <Select
                             label="Cabang"
                             value={draft.branch}
@@ -125,7 +125,7 @@ export function ReportFilterBar({
                     </div>
                 ) : null}
                 {extraFilters ? (
-                    <div className="flex flex-wrap items-end gap-3 text-light-text dark:text-gray-100">
+                    <div className="text-on-surface flex flex-wrap items-end gap-3">
                         {extraFilters}
                     </div>
                 ) : null}

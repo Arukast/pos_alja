@@ -103,11 +103,11 @@ export function ResourceTable<T extends { id: string }>({
                     >
                     {query.isLoading ? (
                         <div role="status" aria-busy="true" aria-label="Memuat data" className="space-y-2 py-2">
-                            <div className="bg-light-surface-2 dark:bg-surface-600 h-9 animate-pulse rounded-lg" />
+                            <div className="bg-surface-container h-9 animate-pulse rounded-panel" />
                             {Array.from({ length: 5 }).map((_, index) => (
                                 <div
                                     key={index}
-                                    className="bg-light-surface-2 dark:bg-surface-600 h-10 animate-pulse rounded-lg"
+                                    className="bg-surface-container h-10 animate-pulse rounded-panel"
                                 />
                             ))}
                         </div>
@@ -142,7 +142,7 @@ export function ResourceTable<T extends { id: string }>({
                                         ))}
                                         {actions ? (
                                             <TableHeaderCell
-                                                className={`hidden border-l border-light-border dark:border-surface-300 ${cardBreakpointClass}:table-cell`}
+                                                className={`hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell`}
                                             >
                                                 Aksi
                                             </TableHeaderCell>
@@ -179,7 +179,7 @@ export function ResourceTable<T extends { id: string }>({
                                                         ))}
                                                         {actions ? (
                                                             <TableCell
-                                                                className={`hidden border-l border-light-border dark:border-surface-300 ${cardBreakpointClass}:table-cell`}
+                                                                className={`hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell`}
                                                             >
                                                                 <div className="flex flex-wrap items-center gap-2">
                                                                     {actionNode}
@@ -211,7 +211,7 @@ export function ResourceTable<T extends { id: string }>({
                                                         ) : null}
                                                     </TableRow>
                                                     {expandedRow && isExpanded ? (
-                                                        <tr className="bg-light-surface-2/40 dark:bg-surface-600/30">
+                                                        <tr className="bg-surface-container/40">
                                                             <TableCell colSpan={columnCount}>
                                                                 {expandedRow ? expandedRow(row) : null}
                                                             </TableCell>

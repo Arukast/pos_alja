@@ -57,7 +57,7 @@ export function TicketPage() {
             </div>
 
             <div className="mx-auto flex min-h-[297mm] w-full max-w-[210mm] flex-col bg-white text-black shadow-2xl print:min-h-0 print:max-w-none print:shadow-none">
-                <div className="brand-stripe-bar print-color-exact" aria-hidden="true" />
+                <div className="print-brand-stripe-bar print-color-exact" aria-hidden="true" />
                 <div className="flex flex-1 flex-col p-6 sm:p-8 print:p-0">
                     <header className="flex flex-wrap items-start justify-between gap-6 border-b-2 border-brand-dark pb-4">
                         <div>

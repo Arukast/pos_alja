@@ -86,6 +86,23 @@ describe('ResourceTable responsive layout', () => {
         expect(cardStart).toBeGreaterThan(summaryIndex);
     });
 
+    it('uses semantic banner, sticky action, and expanded-row tokens without legacy shadows', () => {
+        const { html } = renderTable(undefined, {
+            actions: () => <button type="button">Aksi baris</button>,
+            expandedRow: () => <p>Rincian baris</p>,
+        });
+
+        expect(html).toContain('bg-surface-container');
+        expect(html).toContain('text-on-surface-variant');
+        expect(html).toContain('bg-brand-reference-cyan');
+        expect(html).toContain('border-outline-variant');
+        expect(html).toContain('bg-surface');
+        expect(html).not.toContain('shadow-[');
+        expect(html).not.toContain('bg-tint-');
+        expect(html).not.toContain('dark:');
+        expect(html).not.toContain('blur-2xl');
+    });
+
     it('lets card header actions fill the available width on phones', () => {
         const { html } = renderTable(undefined, {
             cardActions: <button type="button">Aksi</button>,

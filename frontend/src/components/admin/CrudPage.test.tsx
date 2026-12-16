@@ -110,6 +110,18 @@ function renderPage(
 }
 
 describe('CrudPage', () => {
+    it('test_sticky_action_column_uses_semantic_border_without_arbitrary_shadow', () => {
+        const html = renderPage(
+            [{ key: 'name', label: 'Nama' }],
+            { update: () => Promise.resolve({}), remove: () => Promise.resolve({}) }
+        );
+
+        expect(html).toContain('sticky right-0 border-l border-outline-variant bg-surface');
+        expect(html).not.toContain('shadow-[');
+        expect(html).not.toContain('text-brand-primary');
+        expect(html).not.toContain('bg-light-surface');
+    });
+
     it('test_hideWhen_removes_fields_from_the_modal', () => {
         const html = renderPage([
             { key: 'name', label: 'Nama' },

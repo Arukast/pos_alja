@@ -26,7 +26,7 @@ export function WhatsAppButton({
             target="_blank"
             rel="noopener noreferrer"
             className={cn(
-                'border-light-muted bg-light-surface text-light-text hover:bg-light-surface-2 focus-visible:ring-brand-fill focus-visible:ring-offset-light-bg dark:bg-surface-600 dark:hover:bg-surface-500 dark:focus-visible:ring-offset-surface-900 inline-flex h-8 items-center justify-center rounded-xl border px-3 text-xs font-semibold whitespace-nowrap transition focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none dark:text-gray-100',
+                'border-control-border bg-surface text-on-surface hover:bg-surface-container focus-visible:ring-focus-ring focus-visible:ring-offset-surface inline-flex h-10 coarse:min-h-11 items-center justify-center rounded-button border px-3 text-label-md font-semibold whitespace-nowrap transition duration-100 ease-state focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none',
                 className
             )}
         >
