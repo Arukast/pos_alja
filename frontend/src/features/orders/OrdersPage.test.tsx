@@ -952,6 +952,27 @@ describe('OrdersPage detail interactions', () => {
         expect(api.cancelOutsource).toHaveBeenCalledWith('order-1');
     });
 
+    it('disables Kurir and Nomor resi when the delivery method is pickup', async () => {
+        await mount(invoice({ delivery_method: 'pickup' }));
+
+        expect(findField(container, 'Kurir').disabled).toBe(true);
+        expect(findField(container, 'Nomor resi').disabled).toBe(true);
+    });
+
+    it('enables Kurir and Nomor resi for delivery and disables them when switching to pickup', async () => {
+        await mount(invoice({ delivery_method: 'delivery' }));
+
+        expect(findField(container, 'Kurir').disabled).toBe(false);
+        expect(findField(container, 'Nomor resi').disabled).toBe(false);
+
+        await act(async () => {
+            setFieldValue(container, 'Metode pengiriman', 'pickup');
+        });
+
+        expect(findField(container, 'Kurir').disabled).toBe(true);
+        expect(findField(container, 'Nomor resi').disabled).toBe(true);
+    });
+
     it('submits the delivery edit form payload through updateInvoiceDelivery', async () => {
         await mount(
             invoice({

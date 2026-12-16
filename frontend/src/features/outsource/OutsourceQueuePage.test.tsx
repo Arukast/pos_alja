@@ -199,7 +199,7 @@ describe('OutsourceQueuePage rows', () => {
         expect(html).toContain('CV Offset Jaya');
         expect(html).toContain('Rp 75.000');
         expect(html).toContain(formatDateTime(item.outsource_sent_at ?? ''));
-        expect(html).toContain('>Di kirim ke Makloon</span>');
+        expect(html).toContain('>Dikirim ke Makloon</span>');
         expect(html).toContain('>Terima dari Vendor<');
         expect(html).toContain('>Batalkan Makloon<');
     });
@@ -213,7 +213,7 @@ describe('OutsourceQueuePage rows', () => {
 
         expect(html).toContain('>Diterima</span>');
         expect(html).toContain(formatDateTime(item.outsource_received_at ?? ''));
-        expect(html).not.toContain('>Di kirim ke Makloon</span>');
+        expect(html).not.toContain('>Dikirim ke Makloon</span>');
         expect(html).not.toContain('>Terima dari Vendor<');
         expect(html).not.toContain('>Batalkan Makloon<');
     });

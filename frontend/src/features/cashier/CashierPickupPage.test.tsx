@@ -472,7 +472,7 @@ describe('CashierPickupPage filter and partial pickup', () => {
     it('supports the pending, unpicked, partial, and picked filter options', async () => {
         const html = renderPickup({ invoices: [] });
 
-        expect(html).toContain('Belum Diambil (0/2)');
+        expect(html).toContain('Belum Diambil / Diambil Sebagian');
         expect(html).toContain('>Belum Diambil</option>');
         expect(html).toContain('>Diambil Sebagian</option>');
         expect(html).toContain('>Sudah Diambil</option>');

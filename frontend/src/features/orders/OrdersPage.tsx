@@ -216,6 +216,7 @@ export function DeliveryEditForm({ invoice }: { invoice: Invoice }) {
                     value={courier}
                     error={errors.delivery_courier}
                     hint="Untuk metode kirim."
+                    disabled={method === 'pickup'}
                     onChange={(event) => {
                         setCourier(event.target.value);
                         clearError('delivery_courier');
@@ -229,6 +230,7 @@ export function DeliveryEditForm({ invoice }: { invoice: Invoice }) {
                     value={tracking}
                     error={errors.delivery_tracking_number}
                     hint="Untuk metode kirim."
+                    disabled={method === 'pickup'}
                     onChange={(event) => {
                         setTracking(event.target.value);
                         clearError('delivery_tracking_number');

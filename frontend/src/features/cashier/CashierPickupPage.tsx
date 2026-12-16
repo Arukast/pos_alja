@@ -367,7 +367,7 @@ export function CashierPickupPage({
                                 setPickupStatus(next);
                             }}
                         >
-                            <option value="pending">Belum Diambil (0/2)</option>
+                            <option value="pending">Belum Diambil / Diambil Sebagian</option>
                             <option value="0">Belum Diambil</option>
                             <option value="2">Diambil Sebagian</option>
                             <option value="1">Sudah Diambil</option>
