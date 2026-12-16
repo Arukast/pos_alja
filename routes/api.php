@@ -160,7 +160,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
 
         Route::get('/customers', [CustomerController::class, 'index']);
         Route::post('/customers', [CustomerController::class, 'store']);
-        Route::put('/customers/{customer}', [CustomerController::class, 'update']);
+        Route::put('/customers/{customer}', [CustomerController::class, 'update'])->whereUuid('customer');
+        Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->whereUuid('customer');
+        Route::post('/customers/{customer}/restore', [CustomerController::class, 'restore'])->whereUuid('customer');
         Route::get('/quotes/options', [QuoteOptionsController::class, 'index']);
         Route::post('/quotes', [QuoteController::class, 'store']);
         Route::get('/invoices', [InvoiceController::class, 'index']);

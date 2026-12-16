@@ -47,7 +47,7 @@ final class StoreInvoiceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'customer_id' => ['bail', 'required', 'uuid', 'exists:customers,id'],
+            'customer_id' => ['bail', 'required', 'uuid', Rule::exists('customers', 'id')->whereNull('deleted_at')],
             'institution' => ['nullable', 'string', Rule::in(Customer::INSTITUTIONS)],
             'discount' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
             'priority' => ['sometimes', 'integer', 'min:1', 'max:3'],
