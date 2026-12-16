@@ -92,13 +92,13 @@ export function InvoiceDiscountDialog({
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
                 ) : null}
 
-                <p className="text-light-muted-strong text-sm dark:text-gray-400">
+                <p className="text-on-surface-variant text-sm">
                     Diskon manual menggantikan diskon invoice yang tersimpan.
                 </p>
 
@@ -121,7 +121,7 @@ export function InvoiceDiscountDialog({
                 {belowCost ? (
                     <p
                         role="status"
-                        className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
+                        className="rounded-button border border-warning/20 bg-warning-container px-3 py-2 text-body-sm text-on-warning-container"
                     >
                         Total setelah diskon lebih kecil dari biaya dasar
                     </p>

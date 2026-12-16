@@ -30,7 +30,7 @@ export function CashierDashboardPage() {
 
             {query.isLoading ? (
                 <div className="flex justify-center py-16">
-                    <Spinner className="text-brand-primary h-6 w-6" />
+                    <Spinner className="text-primary h-6 w-6" />
                 </div>
             ) : null}
 

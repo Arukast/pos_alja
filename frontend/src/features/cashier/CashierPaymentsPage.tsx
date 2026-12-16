@@ -55,7 +55,7 @@ export function CashierPaymentsPage() {
                     <span className="mt-1 block sm:hidden">
                         <InvoiceStatusBadge status={invoice.status} />
                     </span>
-                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap sm:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs whitespace-nowrap sm:hidden">
                         Sisa: {formatMoney(invoice.accounts_receivable)}
                     </span>
                 </>
@@ -165,7 +165,7 @@ export function CashierPaymentsPage() {
                     <CardBody>
                         {dashboard.isLoading ? (
                             <div role="status" className="flex justify-center py-6">
-                                <Spinner className="text-brand-primary h-5 w-5" />
+                                <Spinner className="text-primary h-5 w-5" />
                             </div>
                         ) : dashboard.isError ? (
                             <EmptyState
@@ -210,10 +210,10 @@ export function CashierPaymentsPage() {
                     <CardHeader>
                         <div className="min-w-0">
                             <h2 className="font-semibold">Pengeluaran hari ini</h2>
-                            <p className="text-light-muted text-xs dark:text-gray-400">Hanya hari ini</p>
+                            <p className="text-on-surface-variant text-xs">Hanya hari ini</p>
                         </div>
                         {data ? (
-                            <p className="text-light-muted text-[10px] font-semibold uppercase tracking-wider tabular-nums dark:text-gray-400">
+                            <p className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider tabular-nums">
                                 Total {formatMoney(data.stats.expenses_today)}
                             </p>
                         ) : null}
@@ -221,7 +221,7 @@ export function CashierPaymentsPage() {
                     <CardBody>
                         {todaysExpenses.isLoading ? (
                             <div role="status" className="flex justify-center py-6">
-                                <Spinner className="text-brand-primary h-5 w-5" />
+                                <Spinner className="text-primary h-5 w-5" />
                             </div>
                         ) : todaysExpenses.isError ? (
                             <EmptyState

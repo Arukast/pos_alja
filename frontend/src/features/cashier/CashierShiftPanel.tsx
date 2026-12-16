@@ -74,12 +74,12 @@ export function varianceTextClass(value: string | number | null | undefined): st
         typeof value === 'number' ? value : Number.parseFloat(String(value ?? ''));
 
     if (!Number.isFinite(numeric) || numeric === 0) {
-        return 'text-light-text dark:text-gray-100';
+        return 'text-on-surface';
     }
 
     return numeric < 0
-        ? 'text-red-600 dark:text-red-400'
-        : 'text-amber-600 dark:text-amber-400';
+        ? 'text-error'
+        : 'text-warning';
 }
 
 export function variancePreview(
@@ -150,10 +150,10 @@ function ShiftSummaryGrid({ shift }: { shift: CashierShift }) {
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3 xl:grid-cols-5">
             {items.map((item) => (
                 <div key={item.label} className="min-w-0">
-                    <dt className="text-light-muted text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                    <dt className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
                         {item.label}
                     </dt>
-                    <dd className="text-light-text mt-0.5 font-semibold tabular-nums dark:text-gray-100">
+                    <dd className="text-on-surface mt-0.5 font-semibold tabular-nums">
                         {item.value}
                     </dd>
                 </div>
@@ -216,7 +216,7 @@ function OpenShiftModal({ onClose }: { onClose: () => void }) {
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
@@ -323,7 +323,7 @@ export function CloseShiftModal({
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
@@ -349,8 +349,8 @@ export function CloseShiftModal({
                     }}
                 />
 
-                <div className="border-light-border bg-light-surface-2/60 rounded-xl border px-3 py-2.5 dark:border-surface-300 dark:bg-surface-600/40">
-                    <p className="text-light-muted text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                <div className="border-outline-variant bg-surface-container rounded-xl border px-3 py-2.5">
+                    <p className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
                         Selisih Kas
                     </p>
                     {preview ? (
@@ -364,7 +364,7 @@ export function CloseShiftModal({
                             <span className="text-xs font-semibold">{preview.label}</span>
                         </p>
                     ) : (
-                        <p className="text-light-muted mt-1 text-sm dark:text-gray-400">
+                        <p className="text-on-surface-variant mt-1 text-sm">
                             Masukkan kas fisik untuk melihat selisih.
                         </p>
                     )}
@@ -400,7 +400,7 @@ export function CashierShiftPanel() {
             <Card>
                 <CardBody>
                     <div role="status" className="flex justify-center py-4">
-                        <Spinner className="text-brand-primary h-5 w-5" />
+                        <Spinner className="text-primary h-5 w-5" />
                     </div>
                 </CardBody>
             </Card>
@@ -411,7 +411,7 @@ export function CashierShiftPanel() {
         return (
             <Card>
                 <CardBody className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+                    <p role="alert" className="text-sm text-error">
                         {errorMessage(query.error)}
                     </p>
                     <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
@@ -431,7 +431,7 @@ export function CashierShiftPanel() {
                             <div className="min-w-0 flex-1 space-y-3">
                                 <div className="flex flex-wrap items-center gap-2">
                                     <Badge tone="success">Shift Aktif</Badge>
-                                    <span className="text-light-muted text-xs dark:text-gray-400">
+                                    <span className="text-on-surface-variant text-xs">
                                         Dibuka {formatDateTime(shift.opened_at)}
                                     </span>
                                 </div>
@@ -448,7 +448,7 @@ export function CashierShiftPanel() {
                         <>
                             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                                 <Badge tone="warning">Shift Belum Dibuka</Badge>
-                                <p className="text-light-muted-strong text-sm dark:text-gray-400">
+                                <p className="text-on-surface-variant text-sm">
                                     Buka shift untuk mencatat saldo awal kasir.
                                 </p>
                             </div>

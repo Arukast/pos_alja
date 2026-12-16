@@ -130,7 +130,7 @@ export function CashierShiftPage() {
                 <CardBody>
                     {query.isLoading ? (
                         <div role="status" className="flex justify-center py-12">
-                            <Spinner className="text-brand-primary h-6 w-6" />
+                            <Spinner className="text-primary h-6 w-6" />
                         </div>
                     ) : null}
 
@@ -184,7 +184,7 @@ export function CashierShiftPage() {
                                                     <span className="font-medium">
                                                         {formatDateTime(shift.opened_at)}
                                                     </span>
-                                                    <div className="text-light-muted mt-1 space-y-1 text-xs lg:hidden dark:text-gray-400">
+                                                    <div className="text-on-surface-variant mt-1 space-y-1 text-xs lg:hidden">
                                                         <p>
                                                             Tutup:{' '}
                                                             {shift.closed_at

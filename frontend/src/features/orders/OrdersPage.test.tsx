@@ -429,8 +429,8 @@ describe('OrdersPage submitter and item labels', () => {
     it('right-aligns priced modal rows', () => {
         const html = renderOrdersPage(invoice({ orders: [pricedOrder] }), 'inv-1');
 
-        expect(html).toMatch(/class="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"><span>Harga dasar \(produk \+ bahan\)<\/span><span class="text-right whitespace-nowrap">Rp 200\.000<\/span>/);
-        expect(html).toMatch(/class="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"><span>Laminating Glossy x 2<\/span><span class="text-right whitespace-nowrap">Rp 930\.000<\/span>/);
+        expect(html).toMatch(/class="text-on-surface-variant flex justify-between gap-2 text-xs tabular-nums"><span>Harga dasar \(produk \+ bahan\)<\/span><span class="text-right whitespace-nowrap">Rp 200\.000<\/span>/);
+        expect(html).toMatch(/class="text-on-surface-variant flex justify-between gap-2 text-xs tabular-nums"><span>Laminating Glossy x 2<\/span><span class="text-right whitespace-nowrap">Rp 930\.000<\/span>/);
     });
 
     it('prints the Jasa desain row after the priced attribute rows', () => {

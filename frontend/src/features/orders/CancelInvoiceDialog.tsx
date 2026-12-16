@@ -173,13 +173,13 @@ export function CancelInvoiceDialog({
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
                 ) : null}
 
-                <p className="text-light-muted-strong text-sm dark:text-gray-400">
+                <p className="text-on-surface-variant text-sm">
                     Invoice dapat dibatalkan selama belum ada item yang diambil. Untuk invoice yang
                     sudah dibayar, pilih penyebab pembatalan untuk menentukan DP hangus atau
                     pengembalian dana.
@@ -187,7 +187,7 @@ export function CancelInvoiceDialog({
 
                 {isPaid ? (
                     <fieldset className="space-y-2">
-                        <legend className="text-light-muted block text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                        <legend className="text-on-surface-variant block text-[10px] font-semibold tracking-wider uppercase">
                             Penyebab pembatalan
                         </legend>
                         <label className="flex min-h-10 items-start gap-3 text-sm">
@@ -205,7 +205,7 @@ export function CancelInvoiceDialog({
                                     }));
                                     setNotice(null);
                                 }}
-                                className="text-brand-fill focus:ring-brand-fill/40 border-light-muted mt-1 h-4 w-4 focus:border-brand-fill focus:ring-2 dark:bg-surface-700"
+                                className="mt-1 h-4 w-4 border-control-border bg-surface text-primary accent-primary focus:border-primary focus:ring-2 focus:ring-primary/40"
                             />
                             <span>Kesalahan Pelanggan (DP Hangus / Tidak Dikembalikan)</span>
                         </label>
@@ -219,7 +219,7 @@ export function CancelInvoiceDialog({
                                     setFault('shop_fault');
                                     setNotice(null);
                                 }}
-                                className="text-brand-fill focus:ring-brand-fill/40 border-light-muted mt-1 h-4 w-4 focus:border-brand-fill focus:ring-2 dark:bg-surface-700"
+                                className="mt-1 h-4 w-4 border-control-border bg-surface text-primary accent-primary focus:border-primary focus:ring-2 focus:ring-primary/40"
                             />
                             <span>Kesalahan Percetakan (Pengembalian Dana / Refund)</span>
                         </label>
