@@ -9,11 +9,13 @@ import type {
     BaseCostReport,
     Branch,
     BulkPriceUpdateResponse,
+    CashflowReport,
     CashierShift,
     Category,
     CopyAttributeMultiResponse,
     CopyProductMultiResponse,
     Customer,
+    CustomerSummaryResponse,
     DashboardPayload,
     DesignQueueItem,
     Expense,
@@ -37,6 +39,8 @@ import type {
     PurchasePage,
     PurchasePayment,
     PurchaseReturn,
+    ReceivablesAgingBucketKey,
+    ReceivablesAgingReport,
     StockLedger,
     StockOpname,
     StockTransfer,
@@ -44,6 +48,7 @@ import type {
     TransferBranchOption,
     UserRecord,
     Waste,
+    WasteReport,
 } from './types';
 
 type QueryValue = string | number | boolean | null | undefined;
@@ -63,7 +68,14 @@ function queryString(params: object = {}): string {
     return query ? `?${query}` : '';
 }
 
-export type ReportType = 'gross-revenue' | 'base-cost' | 'net-profit' | 'expenses';
+export type ReportType =
+    | 'gross-revenue'
+    | 'base-cost'
+    | 'net-profit'
+    | 'expenses'
+    | 'cashflow'
+    | 'receivables-aging'
+    | 'waste';
 export type ReportExportFormat = 'xlsx' | 'pdf';
 
 export interface ReportParams {
@@ -71,7 +83,33 @@ export interface ReportParams {
     branch_id?: string;
     start_date: string;
     end_date: string;
+    category?: string;
+    payment_method?: string;
 }
+
+export interface ReceivablesAgingParams {
+    branch_id?: string;
+    bucket?: ReceivablesAgingBucketKey;
+    overdue_only?: boolean | 1;
+    customer_id?: string;
+    search?: string;
+    per_page?: number;
+    page?: number;
+    sort?: 'created_date' | 'deadline' | 'accounts_receivable' | 'grand_total';
+    direction?: 'asc' | 'desc';
+}
+
+export interface WasteReportParams extends ReportParams {
+    material_id?: string;
+    designer_id?: string;
+    search?: string;
+    per_page?: number;
+    page?: number;
+    sort?: 'logged_at' | 'quantity';
+    direction?: 'asc' | 'desc';
+}
+
+export type ReportExportParams = ReportParams | ReceivablesAgingParams | WasteReportParams;
 
 export interface PageParams {
     page?: number;
@@ -337,21 +375,46 @@ export const api = {
         expenses: (params: ReportParams) =>
             apiFetch<ExpenseReport>(`/reports/expenses${queryString(params)}`),
 
+        cashflow: (params: ReportParams) =>
+            apiFetch<CashflowReport>(`/reports/cashflow${queryString(params)}`),
+
+        receivablesAging: (params: ReceivablesAgingParams = {}) =>
+            apiFetch<ReceivablesAgingReport>(
+                `/reports/receivables-aging${queryString(params)}`
+            ),
+
+        waste: (params: WasteReportParams) =>
+            apiFetch<WasteReport>(`/reports/waste${queryString(params)}`),
+
         sparkline: (params: QueryParams = {}) =>
             apiFetch<{ points: number[]; labels: string[] }>(
                 `/reports/sparkline${queryString(params)}`
             ),
 
-        leaderboard: () => apiFetch<LeaderboardReport>('/reports/designer-leaderboard'),
+        leaderboard: (params: Partial<ReportParams> = {}) =>
+            apiFetch<LeaderboardReport>(
+                `/reports/designer-leaderboard${queryString(params)}`
+            ),
 
         exportReport: (
             type: ReportType,
-            params: ReportParams & { format: ReportExportFormat }
-        ) =>
-            apiDownload(
+            params: ReportExportParams & { format: ReportExportFormat }
+        ) => {
+            const startDate = 'start_date' in params ? params.start_date : '';
+            const endDate = 'end_date' in params ? params.end_date : '';
+            const filename =
+                typeof startDate === 'string'
+                && startDate !== ''
+                && typeof endDate === 'string'
+                && endDate !== ''
+                    ? `laporan-${type}-${startDate}_${endDate}.${params.format}`
+                    : `laporan-${type}.${params.format}`;
+
+            return apiDownload(
                 `/reports/${type}/export${queryString(params)}`,
-                `laporan-${type}-${params.start_date}_${params.end_date}.${params.format}`
-            ),
+                filename
+            );
+        },
     },
 
     quoteOptions: (params: QueryParams = {}) =>
@@ -362,11 +425,19 @@ export const api = {
     customers: (params: QueryParams = {}) =>
         apiFetch<Paginated<Customer>>(`/customers${queryString(params)}`),
 
+    customerSummary: (id: string, params: QueryParams = {}) =>
+        apiFetch<CustomerSummaryResponse>(`/customers/${id}/summary${queryString(params)}`),
+
     createCustomer: (data: MutationBody) =>
         mutate<{ customer: Customer }>('/customers', 'POST', data),
 
     updateCustomer: (id: string, data: MutationBody) =>
         mutate<{ customer: Customer }>(`/customers/${id}`, 'PUT', data),
+
+    archiveCustomer: (id: string) => mutate<void>(`/customers/${id}`, 'DELETE'),
+
+    restoreCustomer: (id: string) =>
+        mutate<{ customer: Customer }>(`/customers/${id}/restore`, 'POST'),
 
     createInvoice: (data: MutationBody) =>
         mutate<{ invoice: Invoice }>('/invoices', 'POST', data),

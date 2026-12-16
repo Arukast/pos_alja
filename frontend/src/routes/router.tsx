@@ -40,7 +40,6 @@ import { OwnerDashboardPage } from '../features/owner/OwnerDashboardPage';
 import {
     ManagerCategoriesPage,
     ManagerFinishingPage,
-    ManagerLeaderboardPage,
     ManagerMaterialsPage,
     ManagerProductsPage,
     ManagerUsersPage,
@@ -53,6 +52,10 @@ import { ProductionMaterialsPage } from '../features/production/ProductionMateri
 import { ProductionQueuePage } from '../features/production/ProductionQueuePage';
 import { ProductionWastePage } from '../features/production/ProductionWastePage';
 import { PurchasesPage } from '../features/purchases/PurchasesPage';
+import { CashflowPage } from '../features/reports/CashflowPage';
+import { LeaderboardPage } from '../features/reports/LeaderboardPage';
+import { ReceivablesAgingPage } from '../features/reports/ReceivablesAgingPage';
+import { WasteReportPage } from '../features/reports/WasteReportPage';
 import { ReceiptPage } from '../features/print/ReceiptPage';
 import { TicketPage } from '../features/print/TicketPage';
 import { ShiftHistoryPage } from '../features/shifts/ShiftHistoryPage';
@@ -92,6 +95,10 @@ export const router = createBrowserRouter([
                             { path: 'base-cost', element: <BaseCostPage /> },
                             { path: 'net-profit', element: <NetProfitPage /> },
                             { path: 'expenses', element: <ExpensesPage /> },
+                            { path: 'cashflow', element: <CashflowPage /> },
+                            { path: 'receivables', element: <ReceivablesAgingPage /> },
+                            { path: 'waste', element: <WasteReportPage /> },
+                            { path: 'leaderboard', element: <LeaderboardPage /> },
                             { path: 'audit', element: <AuditPage /> },
                             { path: 'orders', element: <OrdersPage /> },
                             { path: 'outsource', element: <OutsourceQueuePage /> },
@@ -128,6 +135,9 @@ export const router = createBrowserRouter([
                             { path: 'base-cost', element: <BaseCostPage /> },
                             { path: 'net-profit', element: <NetProfitPage /> },
                             { path: 'expenses', element: <ExpensesPage /> },
+                            { path: 'cashflow', element: <CashflowPage /> },
+                            { path: 'receivables', element: <ReceivablesAgingPage /> },
+                            { path: 'waste', element: <WasteReportPage /> },
                             { path: 'audit', element: <AuditPage /> },
                             { path: 'orders', element: <OrdersPage /> },
                             { path: 'outsource', element: <OutsourceQueuePage /> },
@@ -153,7 +163,7 @@ export const router = createBrowserRouter([
                                 path: 'quantity-tiers',
                                 element: <Navigate to="/manager/products" replace />,
                             },
-                            { path: 'leaderboard', element: <ManagerLeaderboardPage /> },
+                            { path: 'leaderboard', element: <LeaderboardPage /> },
                             { path: 'users', element: <ManagerUsersPage /> },
                             { path: 'categories', element: <ManagerCategoriesPage /> },
                             { path: 'products', element: <ManagerProductsPage /> },

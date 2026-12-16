@@ -100,4 +100,100 @@ describe('roleLinks', () => {
         );
         expect(ownerAnalitik?.links.some((link) => link.to === '/manager/audit')).toBe(false);
     });
+
+    it('labels owner and manager revenue links as Rincian Kas Diterima', () => {
+        for (const role of ['owner', 'manager']) {
+            const html = linksFor(role);
+
+            expect(html).toContain(`href="/${role}/revenue"`);
+            expect(html).toContain('Rincian Kas Diterima');
+            expect(html).not.toContain('Rincian Pendapatan Bruto');
+        }
+    });
+
+    it('advertises the owner leaderboard under Analitik and keeps the manager leaderboard under Ringkasan', () => {
+        const ownerAnalitik = roleLinks.owner.find((group) => group.label === 'Analitik');
+        const managerRingkasan = roleLinks.manager.find((group) => group.label === 'Ringkasan');
+        const managerAnalitik = roleLinks.manager.find((group) => group.label === 'Analitik');
+
+        expect(ownerAnalitik?.links).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    to: '/owner/leaderboard',
+                    label: 'Papan Peringkat Desainer',
+                }),
+            ])
+        );
+        expect(ownerAnalitik?.links.some((link) => link.to === '/manager/leaderboard')).toBe(false);
+
+        expect(managerRingkasan?.links).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    to: '/manager/leaderboard',
+                    label: 'Papan Peringkat Desainer',
+                }),
+            ])
+        );
+        expect(managerAnalitik?.links.some((link) => link.to === '/manager/leaderboard')).toBe(false);
+    });
+
+    it('advertises Laporan Arus Kas under Analitik for owners and managers', () => {
+        for (const role of ['owner', 'manager']) {
+            const html = linksFor(role);
+            const analitik = roleLinks[role]?.find((group) => group.label === 'Analitik');
+            const otherRole = role === 'owner' ? 'manager' : 'owner';
+
+            expect(html).toContain(`href="/${role}/cashflow"`);
+            expect(html).toContain('Laporan Arus Kas');
+            expect(analitik?.links).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({
+                        to: `/${role}/cashflow`,
+                        label: 'Laporan Arus Kas',
+                    }),
+                ])
+            );
+            expect(analitik?.links.some((link) => link.to === `/${otherRole}/cashflow`)).toBe(false);
+        }
+    });
+
+    it('advertises Riwayat Bahan Terbuang under Analitik for owners and managers', () => {
+        for (const role of ['owner', 'manager']) {
+            const html = linksFor(role);
+            const analitik = roleLinks[role]?.find((group) => group.label === 'Analitik');
+            const otherRole = role === 'owner' ? 'manager' : 'owner';
+
+            expect(html).toContain(`href="/${role}/waste"`);
+            expect(html).toContain('Riwayat Bahan Terbuang');
+            expect(analitik?.links).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({
+                        to: `/${role}/waste`,
+                        label: 'Riwayat Bahan Terbuang',
+                    }),
+                ])
+            );
+            expect(analitik?.links.some((link) => link.to === `/${otherRole}/waste`)).toBe(false);
+        }
+    });
+
+    it('advertises Aging Piutang under Analitik for owners and managers', () => {
+        for (const role of ['owner', 'manager']) {
+            const html = linksFor(role);
+            const analitik = roleLinks[role]?.find((group) => group.label === 'Analitik');
+            const otherRole = role === 'owner' ? 'manager' : 'owner';
+
+            expect(html).toContain(`href="/${role}/receivables"`);
+            expect(html).toContain('Aging Piutang');
+            expect(analitik?.links).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({
+                        to: `/${role}/receivables`,
+                        label: 'Aging Piutang',
+                    }),
+                ])
+            );
+            expect(analitik?.links.some((link) => link.to === `/${otherRole}/receivables`)).toBe(false);
+        }
+    });
 });

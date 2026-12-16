@@ -10,10 +10,10 @@ use App\Support\MaterialPricing;
 
 final class WasteCost
 {
-    public static function for(WastedMaterial $waste): float
+    public static function unitCost(WastedMaterial $waste): float
     {
         if ($waste->unit_cost !== null) {
-            return (float) $waste->quantity * (float) $waste->unit_cost;
+            return (float) $waste->unit_cost;
         }
 
         $material = $waste->material;
@@ -24,10 +24,15 @@ final class WasteCost
 
         $branchId = $waste->branch_id;
 
-        return (float) $waste->quantity * MaterialPricing::effectiveForMaterial(
+        return (float) MaterialPricing::effectiveForMaterial(
             $material,
             is_string($branchId) ? $branchId : null,
         )['cost'];
+    }
+
+    public static function for(WastedMaterial $waste): float
+    {
+        return (float) $waste->quantity * self::unitCost($waste);
     }
 
     /**

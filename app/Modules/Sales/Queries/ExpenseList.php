@@ -13,7 +13,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 final class ExpenseList
 {
     /**
-     * @param  array{branch_id?: string|null, from?: string|null, to?: string|null, sort?: string|null, direction?: string|null}  $filters
+     * @param  array{branch_id?: string|null, from?: string|null, to?: string|null, category?: string|null, payment_method?: string|null, sort?: string|null, direction?: string|null}  $filters
      */
     public function paginate(User $actor, array $filters, int $perPage = 20): LengthAwarePaginator
     {
@@ -35,6 +35,18 @@ final class ExpenseList
 
         if ($filters['to'] ?? null) {
             $query->whereDate('incurred_at', '<=', $filters['to']);
+        }
+
+        $category = $filters['category'] ?? null;
+
+        if (is_string($category) && $category !== '') {
+            $query->where('category', $category);
+        }
+
+        $paymentMethod = $filters['payment_method'] ?? null;
+
+        if (is_string($paymentMethod) && $paymentMethod !== '') {
+            $query->where('payment_method', $paymentMethod);
         }
 
         $sort = Sorting::resolve(

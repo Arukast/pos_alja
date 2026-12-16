@@ -12,20 +12,38 @@ use Illuminate\Pagination\LengthAwarePaginator;
 final class CustomerList
 {
     /**
-     * @param  array{sort?: string|null, direction?: string|null}  $filters
+     * @param  array{
+     *     sort?: string|null,
+     *     direction?: string|null,
+     *     type?: string|null,
+     *     include_archived?: mixed,
+     *     per_page?: mixed
+     * }  $filters
      */
     public function paginate(
         ?string $search,
         string $role,
         array $filters = []
     ): LengthAwarePaginator {
+        $searchTerm = $search === null ? '' : trim($search);
+        $type = $filters['type'] ?? null;
+        $perPage = (int) ($filters['per_page'] ?? 20);
+        $includeArchived = $role === 'owner'
+            && $this->toBoolean($filters['include_archived'] ?? null) === true;
+
         $query = Customer::query()
-            ->when($search, function (Builder $query, string $term): void {
-                $query->where(function (Builder $query) use ($term): void {
-                    $query->whereLike('name', "%{$term}%", false)
-                        ->orWhere('phone', 'like', "%{$term}%");
+            ->when($includeArchived, fn (Builder $query) => $query->withTrashed())
+            ->when($searchTerm !== '', function (Builder $query) use ($searchTerm): void {
+                $query->where(function (Builder $query) use ($searchTerm): void {
+                    $query->whereLike('name', "%{$searchTerm}%", false)
+                        ->orWhereLike('phone', "%{$searchTerm}%", false)
+                        ->orWhereLike('email', "%{$searchTerm}%", false);
                 });
-            });
+            })
+            ->when(
+                is_string($type) && $type !== '',
+                fn (Builder $query) => $query->where('type', $type)
+            );
 
         $sort = Sorting::resolve(
             $filters,
@@ -39,6 +57,17 @@ final class CustomerList
             Sorting::apply($query, $sort);
         }
 
-        return $query->paginate(20)->withQueryString();
+        return $query->paginate($perPage)->withQueryString();
+    }
+
+    private function toBoolean(mixed $value): ?bool
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $result = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+
+        return is_bool($result) ? $result : null;
     }
 }

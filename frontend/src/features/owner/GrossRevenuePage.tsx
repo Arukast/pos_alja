@@ -46,6 +46,7 @@ export function GrossRevenuePage() {
 
     const refundsTotal = query.data?.refunds_total;
     const refunds = query.data?.refunds ?? [];
+    const showBranchColumn = isOwner && applied.branch === 'all';
 
     return (
         <div className="space-y-6">
@@ -114,21 +115,27 @@ export function GrossRevenuePage() {
                                         <TableHeaderCell>Tanggal</TableHeaderCell>
                                         <TableHeaderCell>Invoice</TableHeaderCell>
                                         <TableHeaderCell>Pelanggan</TableHeaderCell>
-                                        <TableHeaderCell>Cabang</TableHeaderCell>
+                                        {showBranchColumn ? (
+                                            <TableHeaderCell>Cabang</TableHeaderCell>
+                                        ) : null}
                                         <TableHeaderCell>Metode</TableHeaderCell>
                                         <TableHeaderCell className="text-right">Jumlah</TableHeaderCell>
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
                                     {query.data.payments.length === 0 ? (
-                                        <TableEmpty colSpan={6}>Belum ada pembayaran pada periode ini.</TableEmpty>
+                                        <TableEmpty colSpan={showBranchColumn ? 6 : 5}>
+                                            Belum ada pembayaran pada periode ini.
+                                        </TableEmpty>
                                     ) : (
                                         query.data.payments.map((payment) => (
                                             <TableRow key={payment.id}>
                                                 <TableCell>{formatDate(payment.created_at)}</TableCell>
                                                 <TableCell>{payment.invoice_number ?? '-'}</TableCell>
                                                 <TableCell>{payment.customer_name ?? '-'}</TableCell>
-                                                <TableCell>{payment.branch_name ?? '-'}</TableCell>
+                                                {showBranchColumn ? (
+                                                    <TableCell>{payment.branch_name ?? '-'}</TableCell>
+                                                ) : null}
                                                 <TableCell>{paymentMethodLabel(payment.payment_method)}</TableCell>
                                                 <TableCell className="text-right tabular-nums whitespace-nowrap">
                                                     {formatMoney(payment.amount)}
@@ -153,7 +160,9 @@ export function GrossRevenuePage() {
                                             <TableHeaderCell>Tanggal</TableHeaderCell>
                                             <TableHeaderCell>Invoice</TableHeaderCell>
                                             <TableHeaderCell>Pelanggan</TableHeaderCell>
-                                            <TableHeaderCell>Cabang</TableHeaderCell>
+                                            {showBranchColumn ? (
+                                                <TableHeaderCell>Cabang</TableHeaderCell>
+                                            ) : null}
                                             <TableHeaderCell>Metode</TableHeaderCell>
                                             <TableHeaderCell className="text-right">Jumlah</TableHeaderCell>
                                             <TableHeaderCell>Alasan</TableHeaderCell>
@@ -167,7 +176,9 @@ export function GrossRevenuePage() {
                                                 </TableCell>
                                                 <TableCell>{refund.invoice_number ?? '-'}</TableCell>
                                                 <TableCell>{refund.customer_name ?? '-'}</TableCell>
-                                                <TableCell>{refund.branch_name ?? '-'}</TableCell>
+                                                {showBranchColumn ? (
+                                                    <TableCell>{refund.branch_name ?? '-'}</TableCell>
+                                                ) : null}
                                                 <TableCell>{paymentMethodLabel(refund.refund_method)}</TableCell>
                                                 <TableCell className="text-right tabular-nums whitespace-nowrap">
                                                     {formatMoney(refund.amount)}

@@ -249,7 +249,7 @@ class RefundReportApiTest extends TestCase
 
         $gross = $buildReport->invoke($export, 'gross-revenue', $this->branchOne->id, 'Branch One', $today, $today);
 
-        $this->assertContains(['Pengembalian Dana', '30000.00'], $gross['summary']);
+        $this->assertContains(['Pengembalian Dana', 30000.0], $gross['summary']);
 
         $refundSection = collect($gross['sections'])
             ->first(fn (array $section): bool => $section['title'] === 'Catatan Pengembalian Dana');
@@ -265,14 +265,14 @@ class RefundReportApiTest extends TestCase
             'Jane Customer',
             'Branch One',
             'Cash',
-            '30000.00',
+            30000.0,
             'Kesalahan cetak',
         ]], $refundSection['rows']);
 
         $netProfit = $buildReport->invoke($export, 'net-profit', $this->branchOne->id, 'Branch One', $today, $today);
 
-        $this->assertContains(['Pengembalian Dana', '30000.00'], $netProfit['summary']);
-        $this->assertContains(['Kas Diterima', '70000.00'], $netProfit['summary']);
+        $this->assertContains(['Pengembalian Dana', 30000.0], $netProfit['summary']);
+        $this->assertContains(['Kas Diterima', 70000.0], $netProfit['summary']);
 
         foreach (['gross-revenue', 'net-profit'] as $type) {
             $xlsx = $this->actingAs($this->owner)

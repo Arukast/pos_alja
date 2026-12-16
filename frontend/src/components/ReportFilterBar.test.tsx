@@ -1,0 +1,149 @@
+import type { ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { Branch } from '../api/types';
+import { periodRange } from '../lib/dates';
+import type { ReportDraft } from './ReportFilterBar';
+
+type CapturedButton = {
+    children?: ReactNode;
+    onClick?: () => void;
+    disabled?: boolean;
+    loading?: boolean;
+};
+
+const state = vi.hoisted(() => ({
+    buttons: [] as CapturedButton[],
+}));
+
+vi.mock('./ui/Button', () => ({
+    Button: (props: CapturedButton) => {
+        state.buttons.push(props);
+
+        return (
+            <button
+                type="button"
+                disabled={Boolean(props.disabled) || Boolean(props.loading)}
+                onClick={props.onClick}
+            >
+                {props.children}
+            </button>
+        );
+    },
+}));
+
+import { ReportFilterBar } from './ReportFilterBar';
+
+const branch: Branch = {
+    id: 'b1',
+    name: 'Cabang Satu',
+    code: null,
+    address: null,
+    phone: null,
+    is_active: true,
+    reseller_discount_percent: '0.00',
+    min_dp_percent: '0.00',
+    priority_high_fee_type: 'percent',
+    priority_high_fee_value: '0.00',
+    priority_urgent_fee_type: 'percent',
+    priority_urgent_fee_value: '0.00',
+};
+
+const draft: ReportDraft = {
+    period: 'daily',
+    start: '2026-12-16',
+    end: '2026-12-16',
+    branch: 'all',
+};
+
+function renderBar(
+    overrides: Partial<Parameters<typeof ReportFilterBar>[0]> = {}
+): string {
+    state.buttons = [];
+
+    return renderToStaticMarkup(
+        <ReportFilterBar
+            draft={draft}
+            branches={[branch]}
+            onChange={vi.fn()}
+            onApply={vi.fn()}
+            onExport={vi.fn()}
+            {...overrides}
+        />
+    );
+}
+
+beforeEach(() => {
+    state.buttons = [];
+});
+
+describe('ReportFilterBar', () => {
+    it('renders extra filters in the filter row', () => {
+        const html = renderBar({
+            extraFilters: <span>Filter tambahan</span>,
+        });
+
+        expect(html).toContain('Filter tambahan');
+        expect(html).toContain('Cabang');
+    });
+
+    it('keeps period and date controls visible by default', () => {
+        const html = renderBar();
+
+        expect(html).toContain('aria-label="Preset periode"');
+        expect(html).toContain('Harian');
+        expect(html).toContain('Tanggal mulai');
+        expect(html).toContain('Tanggal akhir');
+    });
+
+    it('hides period and date controls when showPeriod is false', () => {
+        const html = renderBar({
+            showPeriod: false,
+            extraFilters: <span>Filter tambahan</span>,
+        });
+
+        expect(html).not.toContain('aria-label="Preset periode"');
+        expect(html).not.toContain('Harian');
+        expect(html).not.toContain('Tanggal mulai');
+        expect(html).not.toContain('Tanggal akhir');
+        expect(html).toContain('Cabang');
+        expect(html).toContain('Terapkan');
+        expect(html).toContain('Ekspor Excel');
+        expect(html).toContain('Ekspor PDF');
+        expect(html).toContain('Filter tambahan');
+    });
+
+    it('keeps apply and export callbacks working', () => {
+        const onApply = vi.fn();
+        const onExport = vi.fn();
+
+        renderBar({ showPeriod: false, onApply, onExport });
+
+        state.buttons.find((button) => button.children === 'Terapkan')?.onClick?.();
+        state.buttons.find((button) => button.children === 'Ekspor Excel')?.onClick?.();
+        state.buttons.find((button) => button.children === 'Ekspor PDF')?.onClick?.();
+
+        expect(onApply).toHaveBeenCalledTimes(1);
+        expect(onExport).toHaveBeenNthCalledWith(1, 'xlsx');
+        expect(onExport).toHaveBeenNthCalledWith(2, 'pdf');
+    });
+
+    it('applies a period preset with the matching date range', () => {
+        const onChange = vi.fn();
+        const onApply = vi.fn();
+
+        renderBar({ onChange, onApply });
+
+        state.buttons.find((button) => button.children === 'Bulanan')?.onClick?.();
+
+        const expected = {
+            ...draft,
+            period: 'monthly',
+            ...periodRange('monthly'),
+        };
+
+        expect(onChange).toHaveBeenCalledWith(expected);
+        expect(onApply).toHaveBeenCalledWith(expected);
+    });
+});

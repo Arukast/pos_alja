@@ -26,7 +26,8 @@ final class ReportPolicy
 
     public function viewLeaderboard(User $user): bool
     {
-        return $user->role === 'manager' && filled($user->branch_id);
+        return $user->role === 'owner'
+            || ($user->role === 'manager' && filled($user->branch_id));
     }
 
     public function viewInventoryValuation(User $user): bool

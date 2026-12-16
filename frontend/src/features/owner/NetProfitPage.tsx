@@ -44,6 +44,7 @@ export function NetProfitPage() {
     });
 
     const refundsTotal = query.data?.refunds_total;
+    const showBranchColumn = isOwner && applied.branch === 'all';
 
     return (
         <div className="space-y-6">
@@ -126,6 +127,32 @@ export function NetProfitPage() {
                         />
                     </div>
 
+                    <section className="space-y-3">
+                        <h2 className="font-semibold">Rincian HPP</h2>
+                        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                            <StatCard
+                                label="Invoice HPP"
+                                value={formatMoney(query.data.invoice_cost_total)}
+                                hint="HPP seluruh invoice aktif"
+                            />
+                            <StatCard
+                                label="Biaya Produksi Internal"
+                                value={formatMoney(query.data.inhouse_cost_total)}
+                                hint="Produksi dikerjakan sendiri"
+                            />
+                            <StatCard
+                                label="Biaya Makloon / Vendor"
+                                value={formatMoney(query.data.outsource_cost_total)}
+                                hint="Produksi dialihkan ke vendor"
+                            />
+                            <StatCard
+                                label="Biaya Bahan Terbuang"
+                                value={formatMoney(query.data.wasted_cost_total)}
+                                hint="Bahan terbuang pada periode ini"
+                            />
+                        </div>
+                    </section>
+
                     <Card>
                         <CardHeader>
                             <h2 className="font-semibold">Catatan Invoice</h2>
@@ -136,6 +163,9 @@ export function NetProfitPage() {
                                     <TableRow>
                                         <TableHeaderCell>Invoice</TableHeaderCell>
                                         <TableHeaderCell>Pelanggan</TableHeaderCell>
+                                        {showBranchColumn ? (
+                                            <TableHeaderCell>Cabang</TableHeaderCell>
+                                        ) : null}
                                         <TableHeaderCell className="text-right">Total</TableHeaderCell>
                                         <TableHeaderCell className="text-right">HPP</TableHeaderCell>
                                         <TableHeaderCell className="text-right">Laba</TableHeaderCell>
@@ -143,12 +173,17 @@ export function NetProfitPage() {
                                 </TableHead>
                                 <TableBody>
                                     {query.data.invoices.length === 0 ? (
-                                        <TableEmpty colSpan={5}>Belum ada invoice pada periode ini.</TableEmpty>
+                                        <TableEmpty colSpan={showBranchColumn ? 6 : 5}>
+                                            Belum ada invoice pada periode ini.
+                                        </TableEmpty>
                                     ) : (
                                         query.data.invoices.map((invoice) => (
                                             <TableRow key={invoice.id}>
                                                 <TableCell>{invoice.invoice_number}</TableCell>
                                                 <TableCell>{invoice.customer?.name ?? '-'}</TableCell>
+                                                {showBranchColumn ? (
+                                                    <TableCell>{invoice.branch?.name ?? '-'}</TableCell>
+                                                ) : null}
                                                 <TableCell className="text-right tabular-nums whitespace-nowrap">
                                                     {formatMoney(invoice.grand_total)}
                                                 </TableCell>
@@ -177,17 +212,27 @@ export function NetProfitPage() {
                                         <TableRow>
                                             <TableHeaderCell>Tanggal</TableHeaderCell>
                                             <TableHeaderCell>Deskripsi</TableHeaderCell>
+                                            {showBranchColumn ? (
+                                                <TableHeaderCell>Cabang</TableHeaderCell>
+                                            ) : null}
                                             <TableHeaderCell className="text-right">Jumlah</TableHeaderCell>
                                         </TableRow>
                                     </TableHead>
                                     <TableBody>
                                         {query.data.expenses.length === 0 ? (
-                                            <TableEmpty colSpan={3}>Belum ada pengeluaran pada periode ini.</TableEmpty>
+                                            <TableEmpty colSpan={showBranchColumn ? 4 : 3}>
+                                                Belum ada pengeluaran pada periode ini.
+                                            </TableEmpty>
                                         ) : (
                                             query.data.expenses.map((expense) => (
                                                 <TableRow key={expense.id}>
                                                     <TableCell>{formatDate(expense.incurred_at)}</TableCell>
                                                     <TableCell>{expense.description ?? '-'}</TableCell>
+                                                    {showBranchColumn ? (
+                                                        <TableCell>
+                                                            {expense.branch?.name ?? '-'}
+                                                        </TableCell>
+                                                    ) : null}
                                                     <TableCell className="text-right tabular-nums whitespace-nowrap">
                                                         {formatMoney(expense.amount)}
                                                     </TableCell>
@@ -209,17 +254,25 @@ export function NetProfitPage() {
                                         <TableRow>
                                             <TableHeaderCell>Tanggal</TableHeaderCell>
                                             <TableHeaderCell>Bahan</TableHeaderCell>
+                                            {showBranchColumn ? (
+                                                <TableHeaderCell>Cabang</TableHeaderCell>
+                                            ) : null}
                                             <TableHeaderCell className="text-right">Biaya</TableHeaderCell>
                                         </TableRow>
                                     </TableHead>
                                     <TableBody>
                                         {query.data.wasted_materials.length === 0 ? (
-                                            <TableEmpty colSpan={3}>Belum ada bahan terbuang pada periode ini.</TableEmpty>
+                                            <TableEmpty colSpan={showBranchColumn ? 4 : 3}>
+                                                Belum ada bahan terbuang pada periode ini.
+                                            </TableEmpty>
                                         ) : (
                                             query.data.wasted_materials.map((waste) => (
                                                 <TableRow key={waste.id}>
                                                     <TableCell>{formatDate(waste.logged_at)}</TableCell>
                                                     <TableCell>{waste.material?.name ?? '-'}</TableCell>
+                                                    {showBranchColumn ? (
+                                                        <TableCell>{waste.branch_name ?? '-'}</TableCell>
+                                                    ) : null}
                                                     <TableCell className="text-right tabular-nums whitespace-nowrap">
                                                         {formatMoney(waste.wasted_cost)}
                                                     </TableCell>

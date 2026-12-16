@@ -2243,6 +2243,143 @@ sequenceDiagram
     API-->>SPA: Biaya kirim + Pengiriman/Resi + Harga Jual excluding priority_fee and delivery_fee
 ```
 
+## 8B. Batch 6 Reporting & Analytics Flows
+
+### 8B.1 Cashflow Report And Export
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Owner or Branch Manager
+    participant SPA as CashflowPage
+    participant API as ReportController
+    participant Q as CashflowQuery
+    participant DB
+    participant Exp as Excel/PDF Exporter
+
+    A->>SPA: Choose period, branch (owner), format (xlsx|pdf)
+    SPA->>API: GET /reports/cashflow or /reports/cashflow/export
+    API->>Q: Authorize viewFinancialReports + BranchFilter
+    Q->>DB: Payments (in), refunds, non-voided expenses, direct non-voided non-Tempo purchases, non-voided-parent supplier payments (out)
+    Q->>Q: Sum totals/by_method; build entries newest-first
+    Q-->>API: totals, by_method, entries capped 500 (or 50,000 export)
+    API->>DB: AuditLogger EXPORT before streaming (filters in payload/description)
+    API-->>SPA: JSON entries + truncated flag, or numeric XLSX/PDF download
+```
+
+Negative net cashflow is preserved; Voided expenses/purchases and supplier payments whose parent purchase is voided are excluded.
+
+### 8B.2 Receivables Aging Report, WA Reminder, And Export
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Owner or Branch Manager
+    participant SPA as ReceivablesAgingPage
+    participant API as ReportController
+    participant Q as ReceivablesAgingQuery
+    participant DB
+    participant WA as wa.me Link
+
+    A->>SPA: Open Aging Piutang (branch/search/bucket/overdue/debtor filters)
+    SPA->>API: GET /reports/receivables-aging?filters&page
+    API->>Q: Authorize viewFinancialReports + BranchFilter
+    Q->>DB: Invoices status IN (0,1) AND accounts_receivable > 0 (branch/search)
+    Q->>Q: Compute age_days/buckets in PHP; summary ignores bucket; by_customer ignores customer_id/bucket
+    API-->>SPA: as_of, summary, top 20 by_customer, paginated invoices (+branch_payment_info)
+    A->>WA: Click Pengingat Pembayaran (valid phone only)
+    A->>SPA: Export Excel/PDF (no dates; active filters)
+    SPA->>API: GET /reports/receivables-aging/export?format=...&filters
+    API->>DB: AuditLogger EXPORT (as_of + filters, no period/dates) before streaming
+    API-->>SPA: laporan-receivables-aging-{scope}-{as_of}.{format} (all filters applied)
+```
+
+`overdue_only` is serialized as `1` by the SPA; bucket boundaries are inclusive at `0/7`, `8/30`, `31/60`, and `> 60`, and a null deadline is never overdue.
+
+### 8B.3 Customer Archive Guard And Summary
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Owner
+    actor Staff as Manager or Cashier or Designer
+    participant SPA as Customer pages
+    participant API as CustomerController/Actions
+    participant DB
+
+    O->>SPA: Arsipkan customer (ConfirmDialog)
+    SPA->>API: DELETE /customers/{customer}
+    API->>DB: BEGIN; lock customer row
+    alt Any invoice globally status IN (0,1) AND accounts_receivable > 0
+        API-->>SPA: 422 Pelanggan masih memiliki piutang yang belum lunas dan tidak dapat diarsipkan.
+    else Clean
+        API->>DB: Soft-delete customer; DELETE audit (Mengarsipkan pelanggan...); COMMIT
+        API->>API: OrderUpdated after commit (+ middleware post-request broadcast)
+        API-->>SPA: 204 (list invalidated)
+    end
+    O->>SPA: Pulihkan archived customer
+    SPA->>API: POST /customers/{customer}/restore
+    API->>DB: withTrashed lookup; restore; RESTORE audit only if was trashed
+    API-->>SPA: 200 {customer}
+    Staff->>SPA: Detail customer
+    SPA->>API: GET /customers/{customer}/summary?page=&branch_id=all(owner only)
+    API->>DB: Query invoices in resolved branch scope (all for owner, own branch for staff)
+    API->>API: Sum non-cancelled KPIs; paginate recent invoices 10/page (all statuses); redact cost/profit for Designer/Cashier
+    API-->>SPA: {customer, summary, recent_invoices} (no cost/profit for Designer/Cashier)
+```
+
+A non-owner gets 404 for an archived customer; an Owner resolves it with `withTrashed()` and `is_archived = true`. Archived customer ids are rejected 422 on new invoices and 404 on customer updates.
+
+### 8B.4 Waste Report And Export
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Owner or Branch Manager
+    participant SPA as WasteReportPage
+    participant API as ReportController
+    participant Q as WasteReportQuery
+    participant DB
+    participant Exp as Excel/PDF Exporter
+
+    A->>SPA: Choose period, branch (owner), Bahan/Desainer/Cari, format
+    SPA->>API: GET /reports/waste or /reports/waste/export
+    API->>Q: Authorize viewFinancialReports + BranchFilter
+    Q->>DB: WastedMaterial in date/branch with eager material, scoped branchStocks, branch, operator, designer, order.invoice
+    Q->>Q: WasteCost::unitCost frozen or fallback; summarize per unit; top 10 by_material
+    Q-->>API: summary, by_material, paginated items (or all export rows)
+    API->>DB: AuditLogger EXPORT with material_id/designer_id/search filters before streaming
+    API-->>SPA: JSON money strings, or numeric XLSX/PDF (PDF 200-row cap)
+    Note over API: Production GET /api/v1/waste and WasteResource are untouched and money-free.
+```
+
+### 8B.5 Leaderboard Scope And Filters
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Owner
+    actor M as Branch Manager
+    participant SPA as LeaderboardPage
+    participant API as ReportController
+    participant Q as LeaderboardQuery
+    participant DB
+
+    O->>SPA: Open Papan Peringkat Desainer (period default monthly, branch)
+    SPA->>API: GET /reports/designer-leaderboard?period&branch_id=all|<uuid>
+    API->>API: Authorize viewLeaderboard; owner default branch all
+    API->>Q: forScope(branch, start, end)
+    Q->>DB: Designers in scope (incl. inactive), non-cancelled invoices in dates, waste rows with preloaded material/branchStocks
+    Q-->>API: leaders ordered revenue DESC, name ASC, id ASC (branch_name, waste_cost)
+    API-->>SPA: {leaders}
+    M->>SPA: Open own branch leaderboard
+    SPA->>API: GET /reports/designer-leaderboard?period&start_date&end_date
+    API->>API: Manager forced to own branch; all/foreign 403; malformed/unknown 422
+    API-->>SPA: same shape, own branch only
+```
+
+Leaderboard responses now additively include `branch_name` and `waste_cost`; omitted filters default to the current month.
+
 ## 9. Authorization Rules
 
 Every request shown above:
@@ -2260,3 +2397,4 @@ Every request shown above:
 11. Batch 4: `POST /products/{id}/simulate` is owner any branch or manager own branch; `POST /catalog/bulk-price` is owner any selected branch or manager own branch (manager material writes are branch overrides only, never the global master); both copy-multi routes are Owner-only; designer `/quotes/options` and quote responses stay sell-side only, and every production response stays money-free.
 12. Batch 2 admin ops: Managers read only their own branch's audit list/detail/export (never global `branch_id = null` or foreign branches); backup endpoints and dashboard `backup_alert` are owner-only; production branch payloads omit raw `settings` and `receipt_settings`; staff reset/revoke are owner-any-non-self or manager own-branch-staff only; and `must_change_password` allows only the four auth endpoints until changed.
 13. Batch 5: pickup is Cashier own-branch and Paid-only, with `order_ids` optionally selecting a subset; cancellation is Owner any/Manager own with no picked items (paid/DP faults and audited refunds), Designer unpaid-only, and Cashier/Production denied. Makloon queue and assign/receive/cancel are Owner any/Manager own-branch only, with branchless Manager and all other roles denied; Production writes reject Makloon orders and production responses expose only `is_outsourced`/`delivery_method`. Shift list/current are Owner any or Manager/Cashier own branch, `open` is Cashier own branch, and `close` is Owner any or Manager/Cashier own branch. `PATCH /invoices/{invoice}/delivery` is Owner any or Manager/Cashier own branch. Refund/Makloon money stays out of Designer, Production, and branchless payloads as documented in `docs/requirements/access-matrix.md`; WhatsApp links are client-only and carry no permission.
+14. Batch 6: cashflow, receivables-aging, waste-report, and export endpoints are Owner all/single-branch or Manager own-branch only; customer archive/restore are Owner-only with a global unpaid-receivable guard, customer summary is non-owner own-branch scoped and redacts cost/profit from Designer/Cashier, and the Owner-widened leaderboard keeps Manager own-branch scope. Report exports neutralize formula-leading strings and write native numeric cells across all seven types, and production's `/api/v1/waste` stays untouched and money-free.

@@ -447,6 +447,128 @@ class ExpenseApiTest extends TestCase
             ->assertJsonPath('expense.incurred_at', '2026-05-12');
     }
 
+    public function test_expense_list_filters_by_category_and_payment_method_and_combines_both(): void
+    {
+        $this->createExpense($this->branchOne, 'Supplies Transfer', 12000, 'Supplies', 'Transfer');
+        $this->createExpense($this->branchOne, 'Marketing Cash', 13000, 'Marketing', 'Cash');
+        $this->createExpense($this->branchOne, 'Marketing Transfer', 14000, 'Marketing', 'Transfer');
+
+        $categoryDescriptions = collect(
+            $this->actingAs($this->owner)
+                ->getJson('/api/v1/expenses?category=Supplies&branch_id='.$this->branchOne->id)
+                ->assertOk()
+                ->json('data')
+        )->pluck('description')->all();
+
+        $this->assertContains('Paper', $categoryDescriptions);
+        $this->assertContains('Supplies Transfer', $categoryDescriptions);
+        $this->assertNotContains('Marketing Cash', $categoryDescriptions);
+        $this->assertNotContains('Marketing Transfer', $categoryDescriptions);
+
+        $methodDescriptions = collect(
+            $this->actingAs($this->owner)
+                ->getJson('/api/v1/expenses?payment_method=Transfer&branch_id='.$this->branchOne->id)
+                ->assertOk()
+                ->json('data')
+        )->pluck('description')->all();
+
+        $this->assertContains('Supplies Transfer', $methodDescriptions);
+        $this->assertContains('Marketing Transfer', $methodDescriptions);
+        $this->assertNotContains('Paper', $methodDescriptions);
+        $this->assertNotContains('Marketing Cash', $methodDescriptions);
+
+        $combinedDescriptions = collect(
+            $this->actingAs($this->owner)
+                ->getJson('/api/v1/expenses?category=Supplies&payment_method=Transfer&branch_id='.$this->branchOne->id)
+                ->assertOk()
+                ->json('data')
+        )->pluck('description')->all();
+
+        $this->assertSame(['Supplies Transfer'], $combinedDescriptions);
+    }
+
+    public function test_expense_list_filters_respect_branch_scope(): void
+    {
+        $this->createExpense($this->branchOne, 'Branch One Supplies Transfer', 16000, 'Supplies', 'Transfer');
+        $this->createExpense($this->branchTwo, 'Branch Two Supplies Transfer', 15000, 'Supplies', 'Transfer');
+
+        $managerDescriptions = collect(
+            $this->actingAs($this->manager)
+                ->getJson('/api/v1/expenses?category=Supplies&payment_method=Transfer')
+                ->assertOk()
+                ->json('data')
+        )->pluck('description')->all();
+
+        $this->assertSame(['Branch One Supplies Transfer'], $managerDescriptions);
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/expenses?category=Supplies&branch_id='.$this->branchTwo->id)
+            ->assertForbidden();
+
+        $ownerBranchOne = collect(
+            $this->actingAs($this->owner)
+                ->getJson('/api/v1/expenses?category=Supplies&payment_method=Transfer&branch_id='.$this->branchOne->id)
+                ->assertOk()
+                ->json('data')
+        )->pluck('description')->all();
+
+        $this->assertSame(['Branch One Supplies Transfer'], $ownerBranchOne);
+
+        $ownerBranchTwo = collect(
+            $this->actingAs($this->owner)
+                ->getJson('/api/v1/expenses?category=Supplies&payment_method=Transfer&branch_id='.$this->branchTwo->id)
+                ->assertOk()
+                ->json('data')
+        )->pluck('description')->all();
+
+        $this->assertSame(['Branch Two Supplies Transfer'], $ownerBranchTwo);
+    }
+
+    public function test_expense_list_rejects_invalid_category_and_payment_method_filters(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?category=Invalid')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('category');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses?payment_method=Crypto')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('payment_method');
+    }
+
+    public function test_expense_filters_require_authorized_roles_and_valid_branch_scope(): void
+    {
+        $this->getJson('/api/v1/expenses?category=Supplies')
+            ->assertUnauthorized();
+
+        $this->actingAs($this->production)
+            ->getJson('/api/v1/expenses?payment_method=Cash')
+            ->assertForbidden();
+
+        $this->actingAs($this->user('cashier', null))
+            ->getJson('/api/v1/expenses?category=Supplies')
+            ->assertForbidden();
+    }
+
+    private function createExpense(
+        Branch $branch,
+        string $description,
+        int $amount,
+        string $category,
+        string $paymentMethod
+    ): Expense {
+        return Expense::create([
+            'branch_id' => $branch->id,
+            'incurred_at' => now()->toDateString(),
+            'amount' => $amount,
+            'description' => $description,
+            'cashier_name' => 'Cashier Account',
+            'category' => $category,
+            'payment_method' => $paymentMethod,
+        ]);
+    }
+
     private function expense(Branch $branch, string $description, int $amount, string $date): Expense
     {
         return Expense::create([

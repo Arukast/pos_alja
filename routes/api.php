@@ -159,8 +159,11 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::delete('/product-quantity-discounts/{tier}', [ProductQuantityDiscountController::class, 'destroy']);
 
         Route::get('/customers', [CustomerController::class, 'index']);
+        Route::get('/customers/{customer}/summary', [CustomerController::class, 'summary'])->whereUuid('customer');
         Route::post('/customers', [CustomerController::class, 'store']);
-        Route::put('/customers/{customer}', [CustomerController::class, 'update']);
+        Route::put('/customers/{customer}', [CustomerController::class, 'update'])->whereUuid('customer');
+        Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->whereUuid('customer');
+        Route::post('/customers/{customer}/restore', [CustomerController::class, 'restore'])->whereUuid('customer');
         Route::get('/quotes/options', [QuoteOptionsController::class, 'index']);
         Route::post('/quotes', [QuoteController::class, 'store']);
         Route::get('/invoices', [InvoiceController::class, 'index']);
@@ -213,6 +216,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::get('/reports/base-cost', [ReportController::class, 'baseCost']);
         Route::get('/reports/net-profit', [ReportController::class, 'netProfit']);
         Route::get('/reports/expenses', [ReportController::class, 'expenses']);
+        Route::get('/reports/cashflow', [ReportController::class, 'cashflow']);
+        Route::get('/reports/receivables-aging', [ReportController::class, 'receivablesAging']);
+        Route::get('/reports/waste', [ReportController::class, 'waste']);
         Route::get('/reports/{type}/export', [ReportController::class, 'export']);
         Route::get('/reports/sparkline', [ReportController::class, 'sparkline']);
         Route::get('/reports/designer-leaderboard', [ReportController::class, 'leaderboard']);
