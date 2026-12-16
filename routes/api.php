@@ -159,6 +159,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
         Route::delete('/product-quantity-discounts/{tier}', [ProductQuantityDiscountController::class, 'destroy']);
 
         Route::get('/customers', [CustomerController::class, 'index']);
+        Route::get('/customers/{customer}/summary', [CustomerController::class, 'summary'])->whereUuid('customer');
         Route::post('/customers', [CustomerController::class, 'store']);
         Route::put('/customers/{customer}', [CustomerController::class, 'update'])->whereUuid('customer');
         Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->whereUuid('customer');
