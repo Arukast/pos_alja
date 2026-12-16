@@ -474,9 +474,30 @@ are deliberately different and never reach print.
 - Unit-tested in Tasks 1-6: Code-128B encoding/vectors, ticket helpers, global print CSS/shell hooks,
   receipt geometry/`data-columns`/barcode placement, and the A5 grid/money-free ticket (backend +
   frontend suites named in `docs/requirements/implementation-gaps.md`).
-- Still pending at the time of writing: the Task 8 browser/chromium print-media + PDF audit and the
-  Task 9 final full-range verification. No browser-verified print claim is made here until those gates
-  run; their evidence lives under `/tmp/ai-work/pos_alja/unit3/`, never in the repo.
+- Task 8 audit (run): Chromium `ui-design-reviewer` audit at 390/768/1024/1280/1366/1440 light/dark.
+  It found a Critical ticket crash on QA-BDG-0003/0006/0008 (null width/length plus numeric `area`),
+  fixed in `eecc984` (`positiveDimension` in `lib/ticket.ts` now accepts
+  `string | number | null | undefined`; `Order.area` is `string | number` and `Order.width`/`length`
+  are `string | number | null`; behavior-preserving `String(...)` coercion in
+  `DesignerEditOrderPage.tsx` and its test helpers; new numeric-dimension tests). Targeted Chromium
+  recheck PASS: owner/designer tickets 0003/0006/0008 plus regression ticket 0001 and receipt 0006;
+  axe 0 violations / 23 passes with 1 incomplete (checklist contrast). Parked Low items: 390 `FILE`
+  mid-extension `break-all` wrap (cosmetic), checklist tick contrast incomplete on axe (manual
+  black-on-white pass), and the pre-existing login placeholder contrast 2.9:1 (outside Unit 3 scope).
+- Task 9 final verification (run): frontend typecheck PASS, lint PASS exit 0 (58
+  `only-export-components` warnings, 0 errors), tests 1584 passed / 154 files / 0 failed, build PASS;
+  backend `php artisan test` 2357 passed / 31801 assertions, Pint PASS, PHPStan 0 errors, composer
+  audit PASS; print regression 107/107 plus extra 64/64; grep gates zero real legacy/palette hits;
+  `./init.sh` PASS (backend 2357/31801, frontend 1584/1584, typecheck/lint/build); no `@page` in
+  `app.css`. Evidence lives under `/tmp/ai-work/pos_alja/unit3/` (including `EVIDENCE.md`), never in
+  the repo.
+- Not verified: actual print-media/PDF export/print emulation was not captured (tool permission
+  limitations: `agent-browser pdf` permission-denied, `set media` offers no print emulation, and no
+  physical printer/scanner is available), so print claims rest on source/CSS/unit tests plus screen
+  captures only. The 58mm live receipt was not exercised because the seeded branch setting is 80mm
+  (unit tests cover the 58mm classes/`@page`/columns/barcode width); the live positive-numeric-area
+  fallback was not exercised by the seed (unit tests cover it); and cashier/production ticket role
+  rendering was not individually browser-audited (route guards/tests cover all roles).
 - Parked: QR as an alternative symbology (Code-128B shipped instead), deadline time-of-day (the
   contract/UI is date-only), physical thermal printer and barcode scanner validation (unverified —
   no hardware claim), and an A4 customer invoice (still out of scope; A4 is report export only).
