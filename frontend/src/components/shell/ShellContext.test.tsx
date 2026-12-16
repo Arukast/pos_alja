@@ -324,6 +324,13 @@ describe('ShellContext and AppShell sidebar state', () => {
         expect(storage.getItem('sidebarCollapsed')).toBe('false');
     });
 
+    it('clears the sidebar toggle circle above the first nav item', async () => {
+        await renderShell();
+
+        const nav = collectElements(container).find((element) => element.localName === 'nav');
+        expect(nav?.className).toContain('pt-16');
+    });
+
     it('uses transient tablet expansion in the md band without overwriting the stored preference', async () => {
         storage.setItem('sidebarCollapsed', 'true');
         viewportWidth = 1024;

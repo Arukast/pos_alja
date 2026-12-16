@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -110,16 +110,92 @@ function renderPage(
 }
 
 describe('CrudPage', () => {
-    it('test_sticky_action_column_uses_semantic_border_without_arbitrary_shadow', () => {
+    it('test_action_column_is_not_sticky_so_it_never_covers_preceding_values', () => {
         const html = renderPage(
             [{ key: 'name', label: 'Nama' }],
             { update: () => Promise.resolve({}), remove: () => Promise.resolve({}) }
         );
 
-        expect(html).toContain('sticky right-0 border-l border-outline-variant bg-surface');
+        expect(html).not.toContain('sticky right-0');
+        expect(html).toContain('border-l border-outline-variant bg-surface');
         expect(html).not.toContain('shadow-[');
         expect(html).not.toContain('text-brand-primary');
         expect(html).not.toContain('bg-light-surface');
+    });
+
+    it('test_paused_query_without_data_renders_the_error_state_with_retry', () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        onlineManager.setOnline(false);
+
+        const html = renderToStaticMarkup(
+            <QueryClientProvider client={client}>
+                <CrudPage
+                    eyebrow="Admin"
+                    title="Daftar item"
+                    queryKey={['items']}
+                    queryFn={({ page }) => Promise.resolve({ data: [row], links: { first: null, last: null, prev: null, next: null }, meta: { current_page: page, last_page: 1, per_page: 15, total: 1 } })}
+                    columns={[{ header: 'Nama', cell: (item: Row) => item.name }]}
+                    fields={[{ key: 'name', label: 'Nama' }]}
+                    hideBanner
+                />
+            </QueryClientProvider>
+        );
+        onlineManager.setOnline(true);
+
+        expect(html).toContain('Data gagal dimuat');
+        expect(html).toContain('Coba lagi');
+        expect(html).not.toContain('Belum ada data.');
+    });
+
+    it('test_paused_query_with_data_keeps_rendering_the_cached_rows', () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        client.setQueryData(['items', '', '', 1], {
+            data: [row],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 15, total: 1 },
+        });
+        onlineManager.setOnline(false);
+
+        const html = renderToStaticMarkup(
+            <QueryClientProvider client={client}>
+                <CrudPage
+                    eyebrow="Admin"
+                    title="Daftar item"
+                    queryKey={['items']}
+                    queryFn={({ page }) => Promise.resolve({ data: [row], links: { first: null, last: null, prev: null, next: null }, meta: { current_page: page, last_page: 1, per_page: 15, total: 1 } })}
+                    columns={[{ header: 'Nama', cell: (item: Row) => item.name }]}
+                    fields={[{ key: 'name', label: 'Nama' }]}
+                    hideBanner
+                />
+            </QueryClientProvider>
+        );
+        onlineManager.setOnline(true);
+
+        expect(html).toContain('Spanduk');
+        expect(html).not.toContain('Data gagal dimuat');
+    });
+
+    it('test_cancelling_the_form_clears_an_error_notice', () => {
+        const onNoticeChange = vi.fn();
+        buttonProps = [];
+        modalProps.length = 0;
+
+        renderPage(
+            [{ key: 'name', label: 'Nama' }],
+            {
+                notice: { message: 'Nama wajib diisi.', tone: 'error' },
+                onNoticeChange,
+            }
+        );
+
+        const pageModal = modalProps.findLast((props) => props.title === 'Tambah data');
+        renderToStaticMarkup(<div>{pageModal?.footer}</div>);
+        const batal = buttonProps.findLast((props) => props.children === 'Batal');
+        expect(batal).toBeDefined();
+
+        (batal?.onClick as () => void)?.();
+
+        expect(onNoticeChange).toHaveBeenCalledWith(null);
     });
 
     it('test_hideWhen_removes_fields_from_the_modal', () => {

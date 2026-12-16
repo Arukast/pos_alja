@@ -387,6 +387,10 @@ export function CrudPage<T extends { id: string }>({
 
         setOpen(false);
         setEditing(null);
+
+        if (activeNotice?.tone === 'error') {
+            updateNotice(null);
+        }
     };
 
     const renderField = (field: CrudField<T>): ReactNode => {
@@ -585,7 +589,7 @@ export function CrudPage<T extends { id: string }>({
                         <div className="flex justify-center py-10">
                             <Spinner className="text-primary h-6 w-6" />
                         </div>
-                    ) : query.isError ? (
+                    ) : query.isError || (query.isPaused && query.data === undefined) ? (
                         <EmptyState
                             title="Data gagal dimuat"
                             description="Periksa koneksi lalu coba lagi."
@@ -628,7 +632,7 @@ export function CrudPage<T extends { id: string }>({
                                             </TableHeaderCell>
                                         ))}
                                         {hasActions ? (
-                                            <TableHeaderCell className="sticky right-0 border-l border-outline-variant bg-surface">
+                                            <TableHeaderCell className="border-l border-outline-variant bg-surface">
                                                 Aksi
                                             </TableHeaderCell>
                                         ) : null}
@@ -680,7 +684,7 @@ export function CrudPage<T extends { id: string }>({
                                                         </TableCell>
                                                     ))}
                                                     {hasActions ? (
-                                                        <TableCell className="sticky right-0 border-l border-outline-variant bg-surface">
+                                                        <TableCell className="border-l border-outline-variant bg-surface">
                                                             <div className="flex flex-col items-stretch gap-1 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end sm:gap-1.5">
                                                                 {rowActions?.(row)}
                                                                 {readOnly ? (

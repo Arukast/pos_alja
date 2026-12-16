@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -111,6 +111,48 @@ describe('ResourceTable responsive layout', () => {
 
         expect(html).toMatch(/<header[^>]*class="[^"]*flex-col[^"]*sm:flex-row/);
         expect(html).toContain('w-full min-w-0 sm:ml-auto sm:w-auto sm:flex-1');
+    });
+});
+
+describe('ResourceTable paused queries', () => {
+    function renderPausedTable(withData: boolean): string {
+        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+        if (withData) {
+            queryClient.setQueryData(['unit', 'list', '', '', 1], envelope);
+        }
+
+        onlineManager.setOnline(false);
+        const html = renderToStaticMarkup(
+            <QueryClientProvider client={queryClient}>
+                <AuthProvider>
+                    <ResourceTable
+                        title="Unit"
+                        queryKey={['unit', 'list']}
+                        queryFn={async () => envelope}
+                        columns={columns}
+                    />
+                </AuthProvider>
+            </QueryClientProvider>
+        );
+        onlineManager.setOnline(true);
+
+        return html;
+    }
+
+    it('renders the error state with retry for a paused query without data', () => {
+        const html = renderPausedTable(false);
+
+        expect(html).toContain('Data gagal dimuat');
+        expect(html).toContain('Coba lagi');
+        expect(html).not.toContain('Belum ada data.');
+    });
+
+    it('keeps rendering cached rows for a paused query with data', () => {
+        const html = renderPausedTable(true);
+
+        expect(html).toContain('<table');
+        expect(html).not.toContain('Data gagal dimuat');
     });
 });
 

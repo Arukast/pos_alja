@@ -23,7 +23,7 @@ export function Checkbox({ label, error, className, id, ...props }: CheckboxProp
                     aria-invalid={error ? true : undefined}
                     aria-describedby={error ? `${checkboxId}-error` : undefined}
                     className={cn(
-                        'h-4 w-4 shrink-0 rounded-control border-control-border bg-surface text-primary accent-primary transition duration-100 ease-state focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none disabled:cursor-not-allowed disabled:border-disabled-border disabled:bg-disabled-surface disabled:text-disabled-text',
+                        'h-4 w-4 shrink-0 rounded-control border-control-border bg-surface text-primary accent-primary transition duration-100 ease-state checked:border-primary checked:bg-primary checked:text-on-primary indeterminate:border-primary indeterminate:bg-primary indeterminate:text-on-primary focus:ring-2 focus:ring-focus-ring focus:ring-offset-2 focus:ring-offset-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none disabled:cursor-not-allowed disabled:border-disabled-border disabled:bg-disabled-surface disabled:text-disabled-text disabled:checked:border-disabled-border disabled:checked:bg-disabled-surface',
                         className
                     )}
                     {...props}

@@ -697,7 +697,7 @@ export function OwnerUsersPage() {
                     {
                         header: 'Cabang',
                         sortKey: 'branch_id',
-                        className: 'hidden md:table-cell',
+                        className: 'hidden md:table-cell min-w-44',
                         cell: (user) => (
                             <span
                                 className="block max-w-[12rem] truncate"

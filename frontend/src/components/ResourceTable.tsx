@@ -111,7 +111,7 @@ export function ResourceTable<T extends { id: string }>({
                                 />
                             ))}
                         </div>
-                    ) : query.isError ? (
+                    ) : query.isError || (query.isPaused && !query.data) ? (
                         <EmptyState
                             title="Data gagal dimuat"
                             description="Periksa koneksi lalu coba lagi."
