@@ -105,7 +105,7 @@ function RevisionModal({
                 {message ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {message}
                     </p>
@@ -196,7 +196,7 @@ export function DesignQueuePage() {
         return (
             <>
                 {lockedByOther ? (
-                    <span className="text-light-muted dark:text-gray-400 text-xs">
+                    <span className="text-on-surface-variant text-xs">
                         Dikerjakan oleh {item.designer?.name ?? 'desainer ini'}
                     </span>
                 ) : null}
@@ -282,39 +282,39 @@ export function DesignQueuePage() {
                 <>
                     {item.invoice_number ?? '-'}
                     {item.invoice_designer?.name ? (
-                        <span className="text-light-muted dark:text-gray-400 mt-1 hidden text-xs lg:block">
+                        <span className="text-on-surface-variant mt-1 hidden text-xs lg:block">
                             Diinput oleh {item.invoice_designer.name}
                         </span>
                     ) : null}
-                    <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
                         {item.customer_name ?? '-'}
                     </span>
                     <span className="mt-1 block text-xs lg:hidden">
                         {item.product_name ?? item.file_name ?? '-'}
                     </span>
                     {item.product_name && item.file_name ? (
-                        <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs lg:hidden">
+                        <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
                             {item.file_name}
                         </span>
                     ) : null}
                     {item.designer?.name && item.designer.id !== item.invoice_designer?.id ? (
-                        <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs lg:hidden">
+                        <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
                             Desainer: {item.designer.name}
                         </span>
                     ) : null}
                     {item.invoice_designer?.name ? (
-                        <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs lg:hidden">
+                        <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
                             Diinput oleh: {item.invoice_designer.name}
                         </span>
                     ) : null}
-                    <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs tabular-nums lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs tabular-nums lg:hidden">
                         Jml: {formatQuantity(item.quantity)}
                     </span>
                     <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
                         <PriorityBadge priority={item.priority} />
                         <InvoiceStatusBadge status={item.invoice_status ?? 0} />
                     </span>
-                    <span className="text-light-muted dark:text-gray-400 mt-1 block text-xs whitespace-nowrap lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs whitespace-nowrap lg:hidden">
                         Tenggat: {formatDate(item.effective_deadline ?? item.deadline ?? '-')}
                     </span>
                     <span className="mt-1 block lg:hidden">
@@ -340,7 +340,7 @@ export function DesignQueuePage() {
                         {item.product_name ?? item.file_name ?? '-'}
                     </span>
                     {item.product_name && item.file_name ? (
-                        <span className="text-light-muted block text-xs">{item.file_name}</span>
+                        <span className="text-on-surface-variant block text-xs">{item.file_name}</span>
                     ) : null}
                 </>
             ),

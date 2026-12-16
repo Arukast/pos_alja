@@ -753,10 +753,10 @@ describe('DesignerNewOrderPage cart item label', () => {
 
         expect(html).toContain('<p class="font-medium">Kartu Nama</p>');
         expect(html).toContain(
-            '<p class="text-light-muted-strong text-xs dark:text-gray-400">Kertas · Laminasi</p>'
+            '<p class="text-on-surface-variant text-xs">Kertas · Laminasi</p>'
         );
         expect(html).toContain(
-            '<p class="text-light-muted-strong text-xs dark:text-gray-400">desain.cdr</p>'
+            '<p class="text-on-surface-variant text-xs">desain.cdr</p>'
         );
         expect(html).not.toContain('<p class="font-medium">desain.cdr</p>');
     });

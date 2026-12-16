@@ -90,7 +90,7 @@ export function DesignerEditOrderPage() {
     const canEdit = eligibility !== null && eligibility.editable;
 
     if (invoiceQuery.isLoading) {
-        return <div role="status" className="flex min-h-48 items-center justify-center"><Spinner className="text-brand-primary h-6 w-6" /></div>;
+        return <div role="status" className="flex min-h-48 items-center justify-center"><Spinner className="text-primary h-6 w-6" /></div>;
     }
 
     if (invoiceQuery.isError || !invoice) {
@@ -98,7 +98,7 @@ export function DesignerEditOrderPage() {
     }
 
     if (eligibility !== null && !canEdit) {
-        return <EmptyState title="Invoice tidak dapat diubah" description={`Invoice tidak dapat diubah: ${eligibility.reason}.`} action={<Link className="text-brand-fill-hover font-semibold hover:underline" to="/designer/orders">Kembali ke pesanan</Link>} />;
+        return <EmptyState title="Invoice tidak dapat diubah" description={`Invoice tidak dapat diubah: ${eligibility.reason}.`} action={<Link className="text-primary font-semibold hover:underline" to="/designer/orders">Kembali ke pesanan</Link>} />;
     }
 
     return <DesignerEditOrderForm key={invoice.id} invoice={invoice} invoiceId={id} />;
@@ -277,7 +277,7 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
     };
 
     if (optionsQuery.isLoading) {
-        return <div role="status" className="flex min-h-48 items-center justify-center"><Spinner className="text-brand-primary h-6 w-6" /></div>;
+        return <div role="status" className="flex min-h-48 items-center justify-center"><Spinner className="text-primary h-6 w-6" /></div>;
     }
 
     if (optionsQuery.isError) {
@@ -335,7 +335,7 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
 
                         if (lockReason && storedOrder) {
                             return (
-                                <section key={storedOrder.id} className="space-y-2 border-b border-light-border pb-5 last:border-0 dark:border-surface-300">
+                                <section key={storedOrder.id} className="space-y-2 border-b border-outline-variant pb-5 last:border-0">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <h3 className="font-medium">Item {index + 1}</h3>
                                         <Badge tone={lockReason === 'desain disetujui' ? 'secondary' : 'warning'}>
@@ -352,9 +352,9 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                                         {` | ${formatMoney(storedOrder.subtotal ?? '0')}`}
                                     </p>
                                     {storedOrder.file_name ? (
-                                        <p className="text-light-muted text-sm dark:text-gray-400">{storedOrder.file_name}</p>
+                                        <p className="text-on-surface-variant text-sm">{storedOrder.file_name}</p>
                                     ) : null}
-                                    <p className="text-light-muted text-sm dark:text-gray-400">
+                                    <p className="text-on-surface-variant text-sm">
                                         Tenggat: {formatDate(storedOrder.effective_deadline ?? storedOrder.deadline ?? invoice.deadline ?? '-')}
                                     </p>
                                 </section>
@@ -381,7 +381,7 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                         }
 
                         return (
-                            <section key={item.id ?? `new-${index}`} className="space-y-3 border-b border-light-border pb-5 last:border-0 dark:border-surface-300">
+                            <section key={item.id ?? `new-${index}`} className="space-y-3 border-b border-outline-variant pb-5 last:border-0">
                                 <div className="flex items-center justify-between"><h3 className="font-medium">Item {index + 1}</h3><Button variant="ghost" size="sm" disabled={items.length <= 1} onClick={() => handleRemoveItem(index)}>Hapus</Button></div>
                                 <div className="grid gap-3 sm:grid-cols-2">
                                     <Select label="Produk" value={item.product_id} error={errors[`items.${index}.product_id`]} onChange={(event) => {
@@ -483,7 +483,7 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                                         />
                                     ) : null}
                                     {errors[`items.${index}.selected_attributes`] ? (
-                                        <p role="alert" className="text-xs text-red-600 dark:text-red-400 sm:col-span-2">
+                                        <p role="alert" className="text-xs text-error sm:col-span-2">
                                             {errors[`items.${index}.selected_attributes`]}
                                         </p>
                                     ) : null}
@@ -518,7 +518,7 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                                         if (allowMultiple) {
                                             return (
                                                 <div key={type.slug} className="space-y-2 sm:col-span-2">
-                                                    <p className="text-light-muted text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                                                    <p className="text-on-surface-variant text-[10px] font-semibold tracking-wider uppercase">
                                                         {label}
                                                     </p>
                                                     <div className="grid gap-2 sm:grid-cols-2">
@@ -641,24 +641,24 @@ function DesignerEditOrderForm({ invoice, invoiceId }: { invoice: Invoice; invoi
                     </div>
                     <div aria-live="polite" className="space-y-1 text-sm">
                         {previewQuery.isFetching && previewQuery.data === undefined ? (
-                            <p className="text-light-muted-strong dark:text-gray-400">Menunggu penawaran...</p>
+                            <p className="text-on-surface-variant">Menunggu penawaran...</p>
                         ) : previewQuery.isError ? (
-                            <p role="alert" className="text-red-600 dark:text-red-400">{errorMessage(previewQuery.error)}</p>
+                            <p role="alert" className="text-error">{errorMessage(previewQuery.error)}</p>
                         ) : previewTotal !== null ? (
                             <>
-                                <p className="text-light-muted-strong dark:text-gray-400">Subtotal: <strong>{formatMoney(previewTotal)}</strong></p>
+                                <p className="text-on-surface-variant">Subtotal: <strong>{formatMoney(previewTotal)}</strong></p>
                                 {priorityFee > 0 ? (
-                                    <p className="text-light-muted-strong dark:text-gray-400">Biaya prioritas: <strong>{formatMoney(priorityFee)}</strong></p>
+                                    <p className="text-on-surface-variant">Biaya prioritas: <strong>{formatMoney(priorityFee)}</strong></p>
                                 ) : null}
                                 {deliveryFeeValue > 0 ? (
-                                    <p className="text-light-muted-strong dark:text-gray-400">Biaya kirim: <strong>{formatMoney(deliveryFeeValue)}</strong></p>
+                                    <p className="text-on-surface-variant">Biaya kirim: <strong>{formatMoney(deliveryFeeValue)}</strong></p>
                                 ) : null}
-                                <p className="text-light-text dark:text-gray-100">Perkiraan total: <strong>{formatMoney(previewTotal + priorityFee + deliveryFeeValue)}</strong></p>
+                                <p className="text-on-surface">Perkiraan total: <strong>{formatMoney(previewTotal + priorityFee + deliveryFeeValue)}</strong></p>
                             </>
                         ) : null}
                     </div>
-                    {notice ? <p role="alert" className="text-sm text-red-600">{notice}</p> : null}
-                    {errors.items ? <p role="alert" className="text-sm text-red-600">{errors.items}</p> : null}
+                    {notice ? <p role="alert" className="text-sm text-error">{notice}</p> : null}
+                    {errors.items ? <p role="alert" className="text-sm text-error">{errors.items}</p> : null}
                     <div className="flex flex-wrap gap-3"><Button variant="secondary" onClick={() => navigate('/designer/orders')}>Batal</Button><Button loading={update.isPending} onClick={handleSave}>Simpan perubahan</Button></div>
                 </CardBody>
             </Card>
