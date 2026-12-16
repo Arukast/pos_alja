@@ -367,6 +367,59 @@ describe('OrdersPage submitter and item labels', () => {
         expect(table).not.toContain('Dewi');
     });
 
+    it('shows the compact pipeline stepper and file proof card in the detail modal', () => {
+        const html = renderOrdersPage(
+            invoice({
+                orders: [order({
+                    product: 'Spanduk Flexy',
+                    material: 'Flexy',
+                    file_name: 'spanduk_toko.pdf',
+                    notes: 'Cetak dua sisi',
+                })],
+            }),
+            'inv-1'
+        );
+        const table = /<div role="region" aria-label="Item pesanan"[\s\S]*?<\/table>/.exec(html)?.[0] ?? '';
+
+        expect(table).toContain('aria-label="Tahap produksi"');
+        expect(table).toContain('data-variant="compact"');
+        for (const label of ['Antrean', 'Desain / Prepress', 'Cetak &amp; Finishing', 'Siap Diambil', 'Selesai']) {
+            expect(table).toContain(label);
+        }
+        expect(table).toContain('title="spanduk_toko.pdf"');
+        expect(table).toContain('>PDF<');
+        expect(table).not.toContain('<p class="text-on-surface-variant text-xs">spanduk_toko.pdf</p>');
+        expect(table.indexOf('Spanduk Flexy')).toBeLessThan(table.indexOf('spanduk_toko.pdf'));
+        expect(table.indexOf('spanduk_toko.pdf')).toBeLessThan(table.indexOf('>Flexy</p>'));
+        expect(table.indexOf('Catatan: Cetak dua sisi')).toBeLessThan(table.indexOf('aria-label="Tahap produksi"'));
+    });
+
+    it('passes invoice cancellation context to the stepper and invents no reason otherwise', () => {
+        const cancelledTable = /<div role="region" aria-label="Item pesanan"[\s\S]*?<\/table>/.exec(
+            renderOrdersPage(invoice({ status: 3, cancel_reason: 'Pelanggan membatalkan' }), 'inv-1')
+        )?.[0] ?? '';
+
+        expect(cancelledTable).toContain('Dibatalkan');
+        expect(cancelledTable).toContain('Alasan: Pelanggan membatalkan');
+
+        const activeTable = /<div role="region" aria-label="Item pesanan"[\s\S]*?<\/table>/.exec(
+            renderOrdersPage(invoice({ status: 0 }), 'inv-1')
+        )?.[0] ?? '';
+
+        expect(activeTable).not.toContain('Alasan:');
+    });
+
+    it('shows Gagal in the stepper for a failed order with no cancelled note or reason', () => {
+        const table = /<div role="region" aria-label="Item pesanan"[\s\S]*?<\/table>/.exec(
+            renderOrdersPage(invoice({ orders: [order({ status: 3 })] }), 'inv-1')
+        )?.[0] ?? '';
+
+        expect(table).toContain('aria-label="Tahap produksi"');
+        expect(table).toContain('Gagal');
+        expect(table).not.toContain('Dibatalkan');
+        expect(table).not.toContain('Alasan:');
+    });
+
     it('hides Desainer when the order does not require design', () => {
         const html = renderOrdersPage(
             invoice({ orders: [order({ requires_design: false, designer: { id: 'u-2', name: 'Rani' } })] }),
@@ -498,7 +551,8 @@ describe('OrdersPage submitter and item labels', () => {
 
         expect(table).toContain('>Item</p>');
         expect(table).toContain('desain_baru.pdf');
-        expect(table.match(/desain_baru\.pdf/g)).toHaveLength(1);
+        // FileProofCard renders the name in both the title attribute and visible text.
+        expect(table.match(/desain_baru\.pdf/g)).toHaveLength(2);
     });
 });
 

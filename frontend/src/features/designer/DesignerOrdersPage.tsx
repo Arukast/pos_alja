@@ -5,6 +5,8 @@ import { Link, useNavigate } from 'react-router';
 import { api } from '../../api/queries';
 import type { Invoice } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
+import { FileProofCard } from '../../components/orders/FileProofCard';
+import { PipelineStepper } from '../../components/orders/PipelineStepper';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { Badge } from '../../components/ui/Badge';
@@ -406,9 +408,7 @@ export function DesignerOrdersPage() {
                                                         <OrderStatusBadge status={order.status} />
                                                     </div>
                                                     {order.file_name ? (
-                                                        <p className="text-on-surface-variant text-xs">
-                                                            {order.file_name}
-                                                        </p>
+                                                        <FileProofCard fileName={order.file_name} compact />
                                                     ) : null}
                                                     {order.unit_price != null ? (
                                                         <p className="text-on-surface-variant text-xs">
@@ -461,6 +461,11 @@ export function DesignerOrdersPage() {
                                                             Catatan: {order.notes}
                                                         </p>
                                                     ) : null}
+                                                    <PipelineStepper
+                                                        order={order}
+                                                        context={{ pickupAt: detail.pickup_date, invoiceStatus: detail.status, cancelReason: detail.cancel_reason }}
+                                                        variant="compact"
+                                                    />
                                                 </TableCell>
                                                 <TableCell className="text-right whitespace-nowrap tabular-nums">
                                                     {formatQuantity(order.quantity)}

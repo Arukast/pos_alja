@@ -475,6 +475,52 @@ describe('DesignerOrdersPage', () => {
         expect(table.lastIndexOf('Catatan: Cetak dua sisi')).toBeGreaterThan(table.indexOf('Desainer: Rani'));
     });
 
+    it('shows the compact pipeline stepper and file proof card in the detail modal', () => {
+        const html = renderOrdersPage({
+            ...invoice,
+            orders: [{
+                ...(invoice.orders ?? [])[0],
+                notes: 'Cetak dua sisi',
+            }],
+        });
+        const table = itemTable(html);
+
+        expect(table).toContain('aria-label="Tahap produksi"');
+        expect(table).toContain('data-variant="compact"');
+        for (const label of ['Antrean', 'Desain / Prepress', 'Cetak &amp; Finishing', 'Siap Diambil', 'Selesai']) {
+            expect(table).toContain(label);
+        }
+        expect(table).toContain('title="spanduk_toko.pdf"');
+        expect(table).toContain('>PDF<');
+        expect(table).not.toContain('<p class="text-on-surface-variant text-xs">spanduk_toko.pdf</p>');
+        expect(table.indexOf('Spanduk Flexy')).toBeLessThan(table.indexOf('spanduk_toko.pdf'));
+        expect(table.indexOf('spanduk_toko.pdf')).toBeLessThan(table.indexOf('>Flexy</p>'));
+        expect(table.indexOf('Catatan: Cetak dua sisi')).toBeLessThan(table.indexOf('aria-label="Tahap produksi"'));
+    });
+
+    it('passes invoice cancellation context to the stepper and invents no reason otherwise', () => {
+        const cancelledTable = itemTable(renderOrdersPage({ ...invoice, status: 3, cancel_reason: 'Pelanggan membatalkan' }));
+
+        expect(cancelledTable).toContain('Dibatalkan');
+        expect(cancelledTable).toContain('Alasan: Pelanggan membatalkan');
+
+        const activeTable = itemTable(renderOrdersPage());
+
+        expect(activeTable).not.toContain('Alasan:');
+    });
+
+    it('shows Gagal in the stepper for a failed order with no cancelled note or reason', () => {
+        const table = itemTable(renderOrdersPage({
+            ...invoice,
+            orders: [{ ...(invoice.orders ?? [])[0], status: 3 }],
+        }));
+
+        expect(table).toContain('aria-label="Tahap produksi"');
+        expect(table).toContain('Gagal');
+        expect(table).not.toContain('Dibatalkan');
+        expect(table).not.toContain('Alasan:');
+    });
+
     it('prints attribute counts above one in the item spec line', () => {
         const attributes: Attribute[] = [
             {

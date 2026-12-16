@@ -3,6 +3,8 @@ import { useState } from 'react';
 
 import { api, type UpdateInvoiceDeliveryPayload } from '../../api/queries';
 import type { Invoice, Order } from '../../api/types';
+import { FileProofCard } from '../../components/orders/FileProofCard';
+import { PipelineStepper } from '../../components/orders/PipelineStepper';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { WhatsAppButton } from '../../components/WhatsAppButton';
@@ -716,9 +718,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                                         </p>
                                                     ) : null}
                                                     {order.file_name ? (
-                                                        <p className="text-on-surface-variant text-xs">
-                                                            {order.file_name}
-                                                        </p>
+                                                        <FileProofCard fileName={order.file_name} compact />
                                                     ) : null}
                                                     {spec ? (
                                                         <p className="text-on-surface-variant text-xs">
@@ -787,6 +787,11 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                                             Biaya makloon: {formatMoney(order.outsource_cost)}
                                                         </p>
                                                     ) : null}
+                                                    <PipelineStepper
+                                                        order={order}
+                                                        context={{ pickupAt: detail.pickup_date, invoiceStatus: detail.status, cancelReason: detail.cancel_reason }}
+                                                        variant="compact"
+                                                    />
                                                     {order.status === 0 && !order.is_outsourced ? (
                                                         <div className="mt-2 flex flex-wrap gap-2">
                                                             <Button
