@@ -460,11 +460,13 @@ describe('ReceivablesAgingPage', () => {
             branch_id: 'all',
             page: 1,
         });
+        expect(state.apiReceivablesAging.mock.calls[0]?.[0]).not.toHaveProperty('overdue_only');
 
         findButton('Ekspor Excel').onClick?.();
 
         expect(state.exportType).toBe('receivables-aging');
         expect(state.exportReport).toHaveBeenCalledWith('xlsx', { branch_id: 'all' });
+        expect(state.exportReport.mock.calls[0]?.[1]).not.toHaveProperty('overdue_only');
         expect(state.exportReport.mock.calls[0]?.[1]).not.toHaveProperty('start_date');
         expect(state.exportReport.mock.calls[0]?.[1]).not.toHaveProperty('end_date');
     });
@@ -612,7 +614,7 @@ describe('ReceivablesAgingPage', () => {
         const expectedParams = {
             branch_id: 'all',
             bucket: '8_30',
-            overdue_only: true,
+            overdue_only: 1,
             customer_id: 'cust-1',
             search: 'budi',
         };
@@ -656,7 +658,7 @@ describe('ReceivablesAgingPage', () => {
         ).toEqual({
             branch_id: 'b2',
             bucket: '31_60',
-            overdue_only: true,
+            overdue_only: 1,
             customer_id: 'cust-1',
             search: 'Siti',
         });

@@ -73,7 +73,7 @@ export function receivablesAgingFilterParams(
     return {
         ...(isOwner ? { branch_id: filters.branch || 'all' } : {}),
         ...(filters.bucket ? { bucket: filters.bucket } : {}),
-        ...(filters.overdueOnly ? { overdue_only: true } : {}),
+        ...(filters.overdueOnly ? { overdue_only: 1 } : {}),
         ...(filters.customerId ? { customer_id: filters.customerId } : {}),
         ...(search !== '' ? { search } : {}),
     };
