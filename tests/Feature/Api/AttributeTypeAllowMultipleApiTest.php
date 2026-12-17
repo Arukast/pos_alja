@@ -113,6 +113,37 @@ final class AttributeTypeAllowMultipleApiTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_paginated_list_exposes_allow_multiple_on_later_pages(): void
+    {
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/attribute-types', [
+                'name' => 'Paged Multi',
+                'allow_multiple' => true,
+            ])
+            ->assertCreated();
+
+        $pageOne = $this->actingAs($this->manager)
+            ->getJson('/api/v1/attribute-types?per_page=2&page=1')
+            ->assertOk()
+            ->assertJsonPath('meta.per_page', 2)
+            ->assertJsonPath('meta.total', 4)
+            ->assertJsonPath('meta.last_page', 2);
+
+        $pageTwo = $this->actingAs($this->manager)
+            ->getJson('/api/v1/attribute-types?per_page=2&page=2')
+            ->assertOk()
+            ->json('data');
+
+        foreach ([...$pageOne->json('data'), ...$pageTwo] as $row) {
+            $this->assertArrayHasKey('allow_multiple', $row);
+            $this->assertIsBool($row['allow_multiple']);
+        }
+
+        $pagedMulti = collect($pageTwo)->firstWhere('slug', 'paged-multi');
+        $this->assertNotNull($pagedMulti);
+        $this->assertTrue($pagedMulti['allow_multiple']);
+    }
+
     public function test_validation_rejects_non_boolean_allow_multiple(): void
     {
         foreach (['not-a-bool', 2, null, ['yes']] as $value) {

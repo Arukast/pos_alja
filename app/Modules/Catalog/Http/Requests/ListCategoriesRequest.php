@@ -25,6 +25,8 @@ final class ListCategoriesRequest extends FormRequest
             'is_active' => ['nullable', 'boolean'],
             'sort' => ['nullable', 'string'],
             'direction' => ['nullable', Rule::in(['asc', 'desc'])],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ];
     }
 

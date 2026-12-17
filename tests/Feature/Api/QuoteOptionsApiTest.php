@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Api;
 
 use App\Models\Attribute;
+use App\Models\AttributeType;
 use App\Models\Branch;
 use App\Models\Product;
 use App\Models\ProductCategory;
@@ -149,5 +150,82 @@ final class QuoteOptionsApiTest extends TestCase
         $this->assertNotContains($foreign->id, $ids);
         $this->assertSame('per_m2', $rows->firstWhere('id', $own->id)['pricing_unit']);
         $this->assertArrayNotHasKey('material_usage_per_unit', $rows->firstWhere('id', $own->id));
+    }
+
+    public function test_quote_options_returns_all_categories_and_attribute_types_beyond_one_page(): void
+    {
+        $branch = Branch::create([
+            'name' => 'Options Branch',
+            'code' => Str::upper(Str::random(6)),
+        ]);
+
+        $designer = User::factory()->create([
+            'role' => 'designer',
+            'branch_id' => $branch->id,
+        ]);
+
+        $categoryIds = [];
+        $inactiveCategory = null;
+
+        for ($index = 1; $index <= 25; $index++) {
+            $isActive = $index !== 25;
+            $category = ProductCategory::create([
+                'name' => sprintf('Quote Category %02d', $index),
+                'calculation_archetype' => 'per_piece',
+                'is_active' => $isActive,
+            ]);
+
+            if ($isActive) {
+                $categoryIds[] = $category->id;
+            } else {
+                $inactiveCategory = $category;
+            }
+        }
+
+        $typeSlugs = [];
+
+        for ($index = 1; $index <= 25; $index++) {
+            $slug = sprintf('quote-type-%02d', $index);
+            AttributeType::create([
+                'name' => sprintf('Quote Type %02d', $index),
+                'slug' => $slug,
+                'sort_order' => 100 + $index,
+                'is_active' => true,
+            ]);
+            $typeSlugs[] = $slug;
+        }
+
+        $response = $this->actingAs($designer)
+            ->getJson('/api/v1/quotes/options')
+            ->assertOk();
+
+        // Shape unchanged: flat lists under their keys, no paginated envelope.
+        $this->assertArrayNotHasKey('meta', $response->json());
+        $this->assertArrayNotHasKey('links', $response->json());
+        $this->assertArrayNotHasKey('data', $response->json());
+
+        $categories = $response->json('categories');
+        $this->assertIsArray($categories);
+        $this->assertGreaterThan(20, count($categories));
+
+        foreach ($categoryIds as $id) {
+            $this->assertContains($id, collect($categories)->pluck('id')->all());
+        }
+
+        if ($inactiveCategory instanceof ProductCategory) {
+            $this->assertNotContains($inactiveCategory->id, collect($categories)->pluck('id')->all());
+        }
+
+        $attributeTypes = $response->json('attribute_types');
+        $this->assertIsArray($attributeTypes);
+        $this->assertGreaterThan(20, count($attributeTypes));
+
+        foreach ($typeSlugs as $slug) {
+            $this->assertContains($slug, collect($attributeTypes)->pluck('slug')->all());
+        }
+
+        // Rows remain flat resource rows, not envelopes.
+        $this->assertArrayHasKey('slug', $attributeTypes[0]);
+        $this->assertArrayNotHasKey('data', $attributeTypes[0]);
     }
 }

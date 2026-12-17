@@ -990,6 +990,50 @@ class CatalogApiTest extends TestCase
         $this->assertSame(3, $ownerCategory['products_count']);
     }
 
+    public function test_manager_category_product_count_is_branch_scoped_on_every_page(): void
+    {
+        $pagedCategory = ProductCategory::create([
+            'name' => 'AAA Paged',
+            'calculation_archetype' => 'per_piece',
+        ]);
+
+        Product::forceCreate([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Paged Own Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $pagedCategory->id,
+        ]);
+        Product::forceCreate([
+            'branch_id' => $this->branchTwo->id,
+            'name' => 'Paged Foreign Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $pagedCategory->id,
+        ]);
+        Product::forceCreate([
+            'branch_id' => $this->branchTwo->id,
+            'name' => 'Large Foreign Product',
+            'selling_unit' => 'pcs',
+            'product_category_id' => $this->category->id,
+        ]);
+
+        $pageOne = $this->actingAs($this->manager)
+            ->getJson('/api/v1/categories?per_page=1&page=1')
+            ->assertOk()
+            ->assertJsonPath('meta.per_page', 1)
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('data.0.id', $pagedCategory->id)
+            ->assertJsonPath('data.0.products_count', 1);
+
+        $pageTwo = $this->actingAs($this->manager)
+            ->getJson('/api/v1/categories?per_page=1&page=2')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $this->category->id)
+            ->assertJsonPath('data.0.products_count', 2);
+
+        $this->assertSame(1, $pageOne->json('data.0.products_count'));
+        $this->assertSame(2, $pageTwo->json('data.0.products_count'));
+    }
+
     public function test_branchless_manager_is_denied_stock_ledgers(): void
     {
         $this->actingAs($this->user('manager', null))

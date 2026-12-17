@@ -104,7 +104,7 @@ final class QuoteOptionsController extends Controller
             ),
             'materials' => $materials,
             'attributes' => AttributeResource::collection($attributes),
-            'attribute_types' => AttributeTypeResource::collection($queries->attributeTypes()),
+            'attribute_types' => AttributeTypeResource::collection($queries->allAttributeTypes()),
             'priority_surcharges' => [
                 'high' => $this->surcharge($branch->getPrioritySurcharge(2)),
                 'urgent' => $this->surcharge($branch->getPrioritySurcharge(3)),
