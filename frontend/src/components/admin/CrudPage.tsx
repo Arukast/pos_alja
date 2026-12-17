@@ -22,7 +22,7 @@ import { Pagination } from '../ui/Pagination';
 import { Select } from '../ui/Select';
 import { Spinner } from '../ui/Spinner';
 import { Textarea } from '../ui/Textarea';
-import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../ui/Table';
+import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow, type TableDensity } from '../ui/Table';
 import { Toast } from '../ui/Toast';
 import type { ResourceColumn } from '../ResourceTable';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
@@ -116,6 +116,7 @@ export function CrudPage<T extends { id: string }>({
     selectedIds = [],
     onSelectionChange,
     fieldGroups,
+    density = 'comfortable',
 }: {
     eyebrow: string;
     title: string;
@@ -157,6 +158,7 @@ export function CrudPage<T extends { id: string }>({
     selectedIds?: string[];
     onSelectionChange?: (ids: string[]) => void;
     fieldGroups?: CrudFieldGroup[];
+    density?: TableDensity;
 }) {
     const queryClient = useQueryClient();
     const [page, setPage] = useState(1);
@@ -601,7 +603,7 @@ export function CrudPage<T extends { id: string }>({
                         />
                     ) : (
                         <>
-                            <Table ariaLabel={title}>
+                            <Table ariaLabel={title} density={density}>
                                 <TableHead>
                                     <TableRow>
                                         {selectable ? (

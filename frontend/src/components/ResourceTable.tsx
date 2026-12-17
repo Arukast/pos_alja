@@ -4,19 +4,21 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 
 import type { Paginated } from '../api/types';
 import { listCardTitle } from '../lib/labels';
-import { nextSort, queryKeySignature, type TableQueryParams, type TableSort } from '../lib/sorting';
+import { ariaSort, nextSort, queryKeySignature, type TableQueryParams, type TableSort } from '../lib/sorting';
 import { PageBanner } from './PageBanner';
 import { Button } from './ui/Button';
 import { Card, CardBody, CardHeader } from './ui/Card';
 import { EmptyState } from './ui/EmptyState';
 import { Pagination } from './ui/Pagination';
-import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from './ui/Table';
+import { SortableHeader, SortableHeaderButton, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow, type TableDensity } from './ui/Table';
 
 export interface ResourceColumn<T> {
     header: string;
     cell: (row: T) => ReactNode;
     className?: string;
     sortKey?: string;
+    /** Stacked secondary sortable header inside the same cell (merged columns). */
+    subHeader?: { label: string; sortKey: string };
 }
 
 export function ResourceTable<T extends { id: string }>({
@@ -38,6 +40,7 @@ export function ResourceTable<T extends { id: string }>({
     cardBreakpoint = 'sm',
     panelId,
     panelLabelledBy,
+    density = 'comfortable',
 }: {
     title: string;
     description?: string;
@@ -59,6 +62,7 @@ export function ResourceTable<T extends { id: string }>({
     cardBreakpoint?: 'sm' | 'lg';
     panelId?: string;
     panelLabelledBy?: string;
+    density?: TableDensity;
 }) {
     const [page, setPage] = useState(1);
     const [sort, setSort] = useState<TableSort | null>(initialSort ?? null);
@@ -74,6 +78,10 @@ export function ResourceTable<T extends { id: string }>({
     }, [keySignature]);
 
     const columnCount = columns.length + (expandedRow ? 1 : 0) + (actions ? 1 : 0);
+    // Trailing Aksi/Rincian stay pinned at the scroll-region right edge so primary
+    // actions remain reachable even when a wide table scrolls internally. Rincian
+    // is a fixed w-16 column (px-3! keeps its width density-independent).
+    const actionsStickyOffset = expandedRow ? 'right-16' : 'right-0';
     const cardBreakpointClass = cardBreakpoint === 'lg' ? 'lg' : 'sm';
     const query = useQuery({
         queryKey: [...queryKey, sort?.sort ?? '', sort?.direction ?? '', page],
@@ -123,32 +131,76 @@ export function ResourceTable<T extends { id: string }>({
                         />
                     ) : query.data ? (
                         <>
-                            <Table ariaLabel={title}>
+                            <Table ariaLabel={title} density={density}>
                                 <TableHead>
                                     <TableRow>
-                                        {columns.map((column) => column.sortKey ? (
-                                            <SortableHeader
-                                                key={column.header}
-                                                label={column.header}
-                                                sortKey={column.sortKey}
-                                                current={sort}
-                                                onSort={(key) => setSort((current) => nextSort(current, key))}
-                                                className={column.className}
-                                            />
-                                        ) : (
-                                            <TableHeaderCell key={column.header} className={column.className}>
-                                                {column.header}
-                                            </TableHeaderCell>
-                                        ))}
+                                        {columns.map((column) => {
+                                            if (column.sortKey && !column.subHeader) {
+                                                return (
+                                                    <SortableHeader
+                                                        key={column.header}
+                                                        label={column.header}
+                                                        sortKey={column.sortKey}
+                                                        current={sort}
+                                                        onSort={(key) => setSort((current) => nextSort(current, key))}
+                                                        className={column.className}
+                                                    />
+                                                );
+                                            }
+
+                                            if (!column.sortKey && !column.subHeader) {
+                                                return (
+                                                    <TableHeaderCell key={column.header} className={column.className}>
+                                                        {column.header}
+                                                    </TableHeaderCell>
+                                                );
+                                            }
+
+                                            const activeSortKey =
+                                                column.sortKey && ariaSort(sort, column.sortKey) !== 'none'
+                                                    ? column.sortKey
+                                                    : column.subHeader && ariaSort(sort, column.subHeader.sortKey) !== 'none'
+                                                      ? column.subHeader.sortKey
+                                                      : null;
+
+                                            return (
+                                                <TableHeaderCell
+                                                    key={column.header}
+                                                    className={column.className}
+                                                    aria-sort={activeSortKey ? ariaSort(sort, activeSortKey) : 'none'}
+                                                >
+                                                    <span className="flex flex-col gap-1">
+                                                        {column.sortKey ? (
+                                                            <SortableHeaderButton
+                                                                label={column.header}
+                                                                sortKey={column.sortKey}
+                                                                current={sort}
+                                                                onSort={(key) => setSort((current) => nextSort(current, key))}
+                                                            />
+                                                        ) : (
+                                                            <span>{column.header}</span>
+                                                        )}
+                                                        {column.subHeader ? (
+                                                            <SortableHeaderButton
+                                                                label={column.subHeader.label}
+                                                                sortKey={column.subHeader.sortKey}
+                                                                current={sort}
+                                                                onSort={(key) => setSort((current) => nextSort(current, key))}
+                                                            />
+                                                        ) : null}
+                                                    </span>
+                                                </TableHeaderCell>
+                                            );
+                                        })}
                                         {actions ? (
                                             <TableHeaderCell
-                                                className={`hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell`}
+                                                className={`sticky ${actionsStickyOffset} z-20 hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell`}
                                             >
                                                 Aksi
                                             </TableHeaderCell>
                                         ) : null}
                                         {expandedRow ? (
-                                            <TableHeaderCell className="relative text-right">
+                                            <TableHeaderCell className="sticky right-0 z-20 w-16 px-3! border-l border-outline-variant bg-surface text-right">
                                                 <span className="sr-only">Rincian</span>
                                             </TableHeaderCell>
                                         ) : null}
@@ -179,7 +231,7 @@ export function ResourceTable<T extends { id: string }>({
                                                         ))}
                                                         {actions ? (
                                                             <TableCell
-                                                                className={`hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell`}
+                                                                className={`sticky ${actionsStickyOffset} z-10 hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell`}
                                                             >
                                                                 <div className="flex flex-wrap items-center gap-2">
                                                                     {actionNode}
@@ -187,7 +239,7 @@ export function ResourceTable<T extends { id: string }>({
                                                             </TableCell>
                                                         ) : null}
                                                         {expandedRow ? (
-                                                            <TableCell className="text-right">
+                                                            <TableCell className="sticky right-0 z-10 w-16 px-3! border-l border-outline-variant bg-surface text-right">
                                                                 <Button
                                                                     size="sm"
                                                                     variant="ghost"

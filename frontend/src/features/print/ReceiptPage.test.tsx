@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
 import type { Invoice, Order, Payment } from '../../api/types';
+import { encodeCode128B } from '../../lib/code128';
 import { ReceiptPage } from './ReceiptPage';
 import { TicketPage } from './TicketPage';
 
@@ -737,7 +738,16 @@ describe('ReceiptPage', () => {
         expect(html).toContain('w-[80mm]');
         expect(html).toContain('text-[11px]');
         expect(html).toContain('w-[55mm]');
-        expect(html).toContain('@page { size: 80mm auto; margin: 0; }');
+        expect(html).toContain('@page { size: 80mm auto; margin: 2mm; }');
+        expect(html).toContain('receipt-sheet');
+        expect(html).toContain('receipt-thermal-80mm');
+        expect(html).toContain('font-mono');
+        expect(html).toContain('data-columns="44"');
+        expect(html).toContain('print-color-exact');
+        expect(html).toMatch(/<article[^>]*class="[^"]*\bp-2\b/);
+        expect(html).toContain('border-dashed border-black');
+        expect(html).not.toContain('receipt-58mm');
+        expect(html).not.toContain('receipt-thermal-58mm');
         expect(html).toContain('Syarat &amp; Ketentuan:');
         expect(html).toContain('6. Wajib tunjukkan nota saat pengambilan.');
         expect(html).toContain('Terima kasih atas pesanan Anda.');
@@ -760,11 +770,20 @@ describe('ReceiptPage', () => {
         });
 
         expect(html).toContain('w-[58mm]');
-        expect(html).toContain('text-[10px]');
+        expect(html).toContain('text-[11px]');
         expect(html).toContain('w-[40mm]');
-        expect(html).toContain('@page { size: 58mm auto; margin: 0; }');
+        expect(html).toContain('@page { size: 58mm auto; margin: 2mm; }');
+        expect(html).toContain('receipt-sheet');
+        expect(html).toContain('receipt-thermal-58mm');
+        expect(html).toContain('receipt-58mm');
+        expect(html).toContain('font-mono');
+        expect(html).toContain('text-[11px]');
+        expect(html).toContain('data-columns="32"');
+        expect(html).toContain('print-color-exact');
         expect(html).not.toContain('w-[80mm]');
         expect(html).not.toContain('w-[55mm]');
+        expect(html).not.toContain('receipt-thermal-80mm');
+        expect(html).not.toContain('data-columns="44"');
     });
 
     it('renders custom 80mm article and logo classes explicitly', () => {
@@ -785,7 +804,78 @@ describe('ReceiptPage', () => {
         expect(html).toContain('w-[80mm]');
         expect(html).toContain('text-[11px]');
         expect(html).toContain('w-[55mm]');
-        expect(html).toContain('@page { size: 80mm auto; margin: 0; }');
+        expect(html).toContain('@page { size: 80mm auto; margin: 2mm; }');
+        expect(html).toContain('receipt-sheet');
+        expect(html).toContain('receipt-thermal-80mm');
+        expect(html).toContain('data-columns="44"');
+        expect(html).not.toContain('receipt-58mm');
+    });
+
+    it('renders a real Code-128 barcode of the invoice number after the footer terms', () => {
+        const html = renderReceipt();
+        const encoded = encodeCode128B('INV-001');
+
+        expect(encoded).not.toBeNull();
+        expect(html).toContain('receipt-barcode-wrap');
+        expect(html).toContain('border-t border-dashed border-black');
+        expect(html).toContain('data-testid="receipt-barcode"');
+        expect(html.split('data-testid="receipt-barcode"')).toHaveLength(2);
+        expect(html).toContain('aria-label="Barcode INV-001"');
+        expect(html).toContain('h-[10mm]');
+        expect(html).toContain('max-w-[68mm]');
+        expect(html.indexOf('data-testid="receipt-barcode"')).toBeGreaterThan(
+            html.indexOf('Syarat &amp; Ketentuan:')
+        );
+        expect(html.indexOf('data-testid="receipt-barcode"')).toBeGreaterThan(
+            html.indexOf('Terima kasih atas pesanan Anda.')
+        );
+
+        const rects = [...html.matchAll(/<rect[^>]*x="(\d+)"[^>]*width="(\d+)"/g)].map((match) => ({
+            x: Number(match[1]),
+            width: Number(match[2]),
+        }));
+        const expectedRuns: Array<{ x: number; width: number }> = [];
+        let runStart = -1;
+        const modules = encoded?.modules ?? '';
+        for (let index = 0; index < modules.length; index += 1) {
+            if (modules[index] === '1') {
+                if (runStart === -1) {
+                    runStart = index;
+                }
+            } else if (runStart !== -1) {
+                expectedRuns.push({ x: runStart, width: index - runStart });
+                runStart = -1;
+            }
+        }
+        if (runStart !== -1) {
+            expectedRuns.push({ x: runStart, width: modules.length - runStart });
+        }
+        expect(rects).toEqual(expectedRuns);
+    });
+
+    it('renders the compact 58mm barcode width and omits an unencodable barcode', () => {
+        const compact = renderReceipt({
+            branch: {
+                id: 'b-1',
+                name: 'Cabang Utama',
+                receipt_settings: {
+                    paper_width: '58mm',
+                    header_note: null,
+                    payment_info: null,
+                    terms: ['1. Pesanan ACC & DP tidak dapat dibatalkan.'],
+                    footer: 'Terima kasih atas pesanan Anda.',
+                },
+            },
+        });
+
+        expect(compact).toContain('max-w-[48mm]');
+        expect(compact).not.toContain('max-w-[68mm]');
+
+        const unencodable = renderReceipt({ invoice_number: 'INV-€01' });
+
+        expect(unencodable).not.toContain('data-testid="receipt-barcode"');
+        expect(unencodable).not.toContain('<rect');
+        expect(unencodable).toContain('Invoice: INV-€01');
     });
 
     it('renders header_note directly beneath the branch phone and omits it when empty', () => {

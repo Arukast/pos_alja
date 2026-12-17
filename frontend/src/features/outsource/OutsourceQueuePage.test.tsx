@@ -314,6 +314,32 @@ describe('OutsourceQueuePage rows', () => {
         expect(html).toContain('>Batalkan Makloon<');
     });
 
+    it('shows the file name as a compact proof card in the item cell and keeps the file_name sort key', () => {
+        const html = renderPage({ items: [queueItem()] });
+        const table = resourceTables.at(-1);
+        const columns = table!.columns as Array<{ header: string; sortKey?: string }>;
+        const itemColumn = columns.find((column) => column.header === 'Item');
+
+        expect(html).toContain('Buku Offset');
+        expect(html).toContain('>PDF<');
+        expect(html).toContain('title="buku.pdf"');
+        // Desktop card title+visible plus the mobile item label text.
+        expect(html.match(/buku\.pdf/g)).toHaveLength(3);
+        expect(itemColumn?.sortKey).toBe('file_name');
+        expect(table!.density).toBe('compact');
+        // Invoice and cost stay fully visible, never truncated.
+        expect(html).not.toContain('title="INV-001"');
+        expect(html).toContain('Rp 75.000');
+    });
+
+    it('shows the product without a file badge when no file is attached', () => {
+        const html = renderPage({ items: [queueItem({ file_name: null })] });
+
+        expect(html).toContain('Buku Offset');
+        expect(html).not.toContain('>PDF<');
+        expect(html).not.toContain('title="buku.pdf"');
+    });
+
     it('shows the Diterima badge and received time without actions for received items', () => {
         const item = queueItem({
             outsource_status: 'received',

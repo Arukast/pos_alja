@@ -123,6 +123,22 @@ describe('CrudPage', () => {
         expect(html).not.toContain('bg-light-surface');
     });
 
+    it('test_default_density_is_comfortable', () => {
+        const html = renderPage([{ key: 'name', label: 'Nama' }]);
+
+        expect(html).toContain('h-[52px] px-4 py-3');
+        expect(html).toMatch(/<th[^>]*class="[^"]*px-4 py-3/);
+        expect(html).not.toContain('h-10 px-3 py-2');
+    });
+
+    it('test_compact_density_reaches_the_rendered_cells', () => {
+        const html = renderPage([{ key: 'name', label: 'Nama' }], { density: 'compact' });
+
+        expect(html).toContain('h-10 px-3 py-2');
+        expect(html).toMatch(/<th[^>]*class="[^"]*px-3 py-2/);
+        expect(html).not.toContain('h-[52px]');
+    });
+
     it('test_paused_query_without_data_renders_the_error_state_with_retry', () => {
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         onlineManager.setOnline(false);

@@ -27,6 +27,37 @@ describe('Checkbox checked and focus states', () => {
         expect(html).toContain('disabled:checked:border-disabled-border');
     });
 
+    it('renders pill variant label with checked pill classes', () => {
+        const html = renderToStaticMarkup(
+            <Checkbox label="Laminasi" variant="pill" checked readOnly />
+        );
+
+        expect(html).toContain('rounded-control');
+        expect(html).toContain('border-control-border');
+        expect(html).toContain('bg-surface');
+        expect(html).toContain('px-3');
+        expect(html).toContain('has-checked:border-primary');
+        expect(html).toContain('has-checked:bg-primary-container');
+        expect(html).toContain('has-checked:text-on-primary-container');
+    });
+
+    it('renders disabled pill container on disabled tokens', () => {
+        const html = renderToStaticMarkup(
+            <Checkbox label="Laminasi" variant="pill" checked disabled readOnly />
+        );
+
+        expect(html).toContain('has-disabled:border-disabled-border');
+        expect(html).toContain('has-disabled:bg-disabled-surface');
+        expect(html).toContain('has-disabled:text-disabled-text');
+    });
+
+    it('keeps default variant markup without pill classes', () => {
+        const html = renderToStaticMarkup(<Checkbox label="Ingat saya" checked readOnly />);
+
+        expect(html).toContain('flex min-h-10 items-center gap-3 text-body-md text-on-surface coarse:min-h-11');
+        expect(html).not.toContain('has-checked:');
+    });
+
     it('uses the global focus-ring token on plain focus, not the forms plugin blue', () => {
         const html = renderToStaticMarkup(<Checkbox label="Ingat saya" readOnly />);
 

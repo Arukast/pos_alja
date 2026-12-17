@@ -54,8 +54,8 @@ interface EditableOrderItem {
 
 /** Creates a safe draft from a persisted order, preserving dimensions and selected attributes. */
 function editableItem(order: Order): EditableOrderItem {
-    const width = order.width ?? '1';
-    const length = order.length ?? (Number(order.area) > 0 ? order.area : '1');
+    const width = String(order.width ?? '1');
+    const length = String(order.length ?? (Number(order.area) > 0 ? order.area : '1'));
     const storedPageCount = Number(order.page_count ?? 1);
     const pageCount = Number.isInteger(storedPageCount) && storedPageCount >= 1
         ? storedPageCount

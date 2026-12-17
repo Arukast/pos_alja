@@ -7,7 +7,11 @@ import { Spinner } from '../../components/ui/Spinner';
 import { formatDateTime } from '../../lib/dates';
 import { paymentMethodLabel, paymentTypeLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
-import { resolveReceiptSettings, type ReceiptSettings } from '../../lib/receiptSettings';
+import {
+    RECEIPT_COLUMNS,
+    resolveReceiptSettings,
+    type ReceiptSettings,
+} from '../../lib/receiptSettings';
 import {
     attributeLine,
     attributePriceRows,
@@ -28,10 +32,11 @@ import {
     specV2Line,
     tenderedAndChange,
 } from '../../lib/receipt';
+import { Code128Barcode } from './Code128Barcode';
 
 const articleWidthClasses: Record<ReceiptSettings['paper_width'], string> = {
     '80mm': 'w-[80mm] text-[11px]',
-    '58mm': 'w-[58mm] text-[10px]',
+    '58mm': 'w-[58mm] text-[11px]',
 };
 
 const logoWidthClasses: Record<ReceiptSettings['paper_width'], string> = {
@@ -92,9 +97,10 @@ export function ReceiptPage() {
             </div>
 
             <article
-                className={`mx-auto ${articleWidthClasses[settings.paper_width]} break-words bg-white p-4 leading-snug text-black shadow-2xl print:shadow-none`}
+                data-columns={RECEIPT_COLUMNS[settings.paper_width]}
+                className={`receipt-sheet ${settings.paper_width === '58mm' ? 'receipt-thermal-58mm receipt-58mm' : 'receipt-thermal-80mm'} mx-auto ${articleWidthClasses[settings.paper_width]} break-words bg-white p-2 font-mono leading-snug text-black shadow-2xl print-color-exact print:shadow-none`}
             >
-                <style>{`@media print { .no-print { display: none !important; } @page { size: ${settings.paper_width} auto; margin: 0; } }`}</style>
+                <style>{`@media print { @page { size: ${settings.paper_width} auto; margin: 2mm; } }`}</style>
                 <header className="text-center">
                     <img
                         src="/images/logo-alja-print.png"
@@ -305,6 +311,16 @@ export function ReceiptPage() {
                     </div>
                     <p className="mt-1">{settings.footer}</p>
                 </footer>
+                <div className="receipt-barcode-wrap mt-2 border-t border-dashed border-black pt-2 text-center">
+                    <Code128Barcode
+                        value={invoice.invoice_number}
+                        className={
+                            settings.paper_width === '58mm'
+                                ? 'mx-auto h-[10mm] w-full max-w-[48mm]'
+                                : 'mx-auto h-[10mm] w-full max-w-[68mm]'
+                        }
+                    />
+                </div>
             </article>
         </main>
     );

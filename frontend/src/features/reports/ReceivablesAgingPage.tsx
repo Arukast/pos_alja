@@ -14,7 +14,7 @@ import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Pagination } from '../../components/ui/Pagination';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
@@ -199,7 +199,7 @@ export function ReceivablesAgingPage() {
                 extraFilters={
                     <>
                         <div className="w-full min-w-0 sm:w-56">
-                            <Input
+                            <SearchInput
                                 label="Cari"
                                 type="search"
                                 placeholder="Cari invoice atau pelanggan"

@@ -10,6 +10,7 @@ import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
@@ -174,7 +175,7 @@ export function CategoriesPage({
                 <CardBody>
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                         <div className="w-full sm:max-w-xs">
-                            <Input
+                            <SearchInput
                                 label="Cari kategori"
                                 type="search"
                                 placeholder="Nama atau deskripsi"

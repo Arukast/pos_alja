@@ -5,12 +5,15 @@ import { Link, useNavigate } from 'react-router';
 import { api } from '../../api/queries';
 import type { Invoice } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
+import { FileProofCard } from '../../components/orders/FileProofCard';
+import { PipelineStepper } from '../../components/orders/PipelineStepper';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Input } from '../../components/ui/Input';
+import { Kbd } from '../../components/ui/Kbd';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
@@ -147,7 +150,7 @@ export function DesignerOrdersPage() {
                     >
                         {invoice.invoice_number}
                     </button>
-                    <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs">
                         {invoice.customer?.name ?? '-'}
                     </span>
                     <span className="text-on-surface-variant mt-1 block text-xs whitespace-nowrap lg:hidden">
@@ -168,14 +171,9 @@ export function DesignerOrdersPage() {
                     <span className="mt-1 block text-xs font-semibold tabular-nums lg:hidden">
                         {formatMoney(invoice.grand_total)}
                     </span>
-                    <span className="mt-1 block text-xs lg:hidden">{renderEdit(invoice)}</span>
+                    <span className="mt-1 block text-xs">{renderEdit(invoice)}</span>
                 </>
             ),
-        },
-        {
-            header: 'Pelanggan',
-            className: 'hidden xl:table-cell',
-            cell: (invoice) => invoice.customer?.name ?? '-',
         },
         {
             header: 'Tenggat',
@@ -203,11 +201,6 @@ export function DesignerOrdersPage() {
 
                 return priority === null ? '-' : <PriorityBadge priority={priority} />;
             },
-        },
-        {
-            header: 'Ubah Item',
-            className: 'hidden lg:table-cell',
-            cell: (invoice) => renderEdit(invoice),
         },
         {
             header: 'Pengambilan',
@@ -267,7 +260,7 @@ export function DesignerOrdersPage() {
                 cardActions={
                     <>
                         <div className="grid w-full gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
-                            <Input
+                            <SearchInput
                                 label="Cari invoice atau pelanggan"
                                 placeholder="Nomor invoice, nama, atau telepon..."
                                 value={search}
@@ -284,9 +277,12 @@ export function DesignerOrdersPage() {
                                 <option value="2">Lunas</option>
                             </Select>
                         </div>
-                        <Button size="sm" onClick={() => navigate('/designer/new-order')}>
-                            Pesanan Baru
-                        </Button>
+                        <span className="inline-flex items-center gap-2">
+                            <Button size="sm" aria-keyshortcuts="F2" onClick={() => navigate('/designer/new-order')}>
+                                Pesanan Baru
+                            </Button>
+                            <Kbd label="Pintasan F2">F2</Kbd>
+                        </span>
                     </>
                 }
                 emptyMessage="Belum ada pesanan yang cocok."
@@ -406,9 +402,7 @@ export function DesignerOrdersPage() {
                                                         <OrderStatusBadge status={order.status} />
                                                     </div>
                                                     {order.file_name ? (
-                                                        <p className="text-on-surface-variant text-xs">
-                                                            {order.file_name}
-                                                        </p>
+                                                        <FileProofCard fileName={order.file_name} compact />
                                                     ) : null}
                                                     {order.unit_price != null ? (
                                                         <p className="text-on-surface-variant text-xs">
@@ -461,6 +455,11 @@ export function DesignerOrdersPage() {
                                                             Catatan: {order.notes}
                                                         </p>
                                                     ) : null}
+                                                    <PipelineStepper
+                                                        order={order}
+                                                        context={{ pickupAt: detail.pickup_date, invoiceStatus: detail.status, cancelReason: detail.cancel_reason }}
+                                                        variant="compact"
+                                                    />
                                                 </TableCell>
                                                 <TableCell className="text-right whitespace-nowrap tabular-nums">
                                                     {formatQuantity(order.quantity)}

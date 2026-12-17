@@ -3,6 +3,8 @@ import { useState } from 'react';
 
 import { api, type UpdateInvoiceDeliveryPayload } from '../../api/queries';
 import type { Invoice, Order } from '../../api/types';
+import { FileProofCard } from '../../components/orders/FileProofCard';
+import { PipelineStepper } from '../../components/orders/PipelineStepper';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { WhatsAppButton } from '../../components/WhatsAppButton';
@@ -11,6 +13,7 @@ import { Button } from '../../components/ui/Button';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
@@ -397,7 +400,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                         {invoice.customer?.name ?? '-'}
                     </span>
                     {invoice.designer?.name ? (
-                        <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
+                        <span className="text-on-surface-variant mt-1 block text-xs">
                             Diinput oleh: {invoice.designer.name}
                         </span>
                     ) : null}
@@ -421,11 +424,6 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
             header: 'Pelanggan',
             className: 'hidden lg:table-cell',
             cell: (invoice) => invoice.customer?.name ?? '-',
-        },
-        {
-            header: 'Diinput oleh',
-            className: 'hidden lg:table-cell',
-            cell: (invoice) => invoice.designer?.name ?? '-',
         },
         {
             header: 'Status',
@@ -512,7 +510,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                 cardActions={
                     <div className="w-full space-y-3">
                         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
-                            <Input
+                            <SearchInput
                                 label="Cari invoice atau pelanggan"
                                 placeholder="Nomor invoice, nama, atau telepon..."
                                 value={search}
@@ -550,7 +548,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
             <Modal
                 open={selectedInvoiceId !== null}
                 onClose={() => setSelectedInvoiceId(null)}
-                size="lg"
+                size="xl"
                 title={detail ? `Detail ${detail.invoice_number}` : 'Detail Pesanan'}
                 description={detail?.customer?.name ?? undefined}
                 footer={
@@ -676,12 +674,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                             </div>
                         ) : null}
 
-                        {detail.status !== 3 ? (
-                            <DeliveryEditForm key={detail.id} invoice={detail} />
-                        ) : null}
-
-                        {/* The shared Table sets min-w-full; the important flag lets the scroll region keep columns readable. */}
-                        <Table ariaLabel="Item pesanan" className="min-w-[40rem]!">
+                        <Table ariaLabel="Item pesanan">
                             <TableHead>
                                 <TableRow>
                                     <TableHeaderCell>Item</TableHeaderCell>
@@ -715,9 +708,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                                         </p>
                                                     ) : null}
                                                     {order.file_name ? (
-                                                        <p className="text-on-surface-variant text-xs">
-                                                            {order.file_name}
-                                                        </p>
+                                                        <FileProofCard fileName={order.file_name} compact />
                                                     ) : null}
                                                     {spec ? (
                                                         <p className="text-on-surface-variant text-xs">
@@ -786,6 +777,11 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                                             Biaya makloon: {formatMoney(order.outsource_cost)}
                                                         </p>
                                                     ) : null}
+                                                    <PipelineStepper
+                                                        order={order}
+                                                        context={{ pickupAt: detail.pickup_date, invoiceStatus: detail.status, cancelReason: detail.cancel_reason }}
+                                                        variant="compact"
+                                                    />
                                                     {order.status === 0 && !order.is_outsourced ? (
                                                         <div className="mt-2 flex flex-wrap gap-2">
                                                             <Button
@@ -820,7 +816,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                                 <TableCell>
                                                     <OrderStatusBadge status={order.status} />
                                                 </TableCell>
-                                                <TableCell>
+                                                <TableCell className="min-w-[10rem]">
                                                     <Select
                                                         label="Prioritas"
                                                         value={String(order.priority)}
@@ -857,6 +853,10 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                 )}
                             </TableBody>
                         </Table>
+
+                        {detail.status !== 3 ? (
+                            <DeliveryEditForm key={detail.id} invoice={detail} />
+                        ) : null}
 
                         <div className="border-outline-variant space-y-0.5 border-t pt-3 text-sm">
                             {totals ? (

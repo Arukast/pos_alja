@@ -17,7 +17,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
-import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { useBranches } from '../../hooks/useBranches';
@@ -647,7 +647,7 @@ export function AttributesPage({
                             <CardBody>
                                 <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
                                     <div className="w-full sm:max-w-xs">
-                                        <Input
+                                        <SearchInput
                                             label="Cari atribut"
                                             type="search"
                                             placeholder="Nama atribut"

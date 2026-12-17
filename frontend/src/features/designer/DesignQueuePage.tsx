@@ -4,15 +4,17 @@ import { useState } from 'react';
 import { api } from '../../api/queries';
 import type { DesignQueueItem } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
+import { FileProofCard } from '../../components/orders/FileProofCard';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { DesignStatusBadge, InvoiceStatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { WhatsAppButton } from '../../components/WhatsAppButton';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Textarea } from '../../components/ui/Textarea';
+import { TruncatedText } from '../../components/ui/TruncatedText';
 import { Toast, type ToastTone } from '../../components/ui/Toast';
 import { formatDate } from '../../lib/dates';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
@@ -286,19 +288,24 @@ export function DesignQueuePage() {
                             Diinput oleh {item.invoice_designer.name}
                         </span>
                     ) : null}
-                    <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs">
                         {item.customer_name ?? '-'}
                     </span>
-                    <span className="mt-1 block text-xs lg:hidden">
-                        {item.product_name ?? item.file_name ?? '-'}
-                    </span>
-                    {item.product_name && item.file_name ? (
-                        <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
-                            {item.file_name}
-                        </span>
+                    {item.product_name ? (
+                        <TruncatedText
+                            text={item.product_name}
+                            className="mt-1 text-xs lg:hidden"
+                        />
+                    ) : !item.file_name ? (
+                        <span className="mt-1 block text-xs lg:hidden">-</span>
+                    ) : null}
+                    {item.file_name ? (
+                        <div className="mt-1 block lg:hidden">
+                            <FileProofCard fileName={item.file_name} compact />
+                        </div>
                     ) : null}
                     {item.designer?.name && item.designer.id !== item.invoice_designer?.id ? (
-                        <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
+                        <span className="text-on-surface-variant mt-1 block text-xs">
                             Desainer: {item.designer.name}
                         </span>
                     ) : null}
@@ -324,31 +331,19 @@ export function DesignQueuePage() {
             ),
         },
         {
-            header: 'Pelanggan',
-            className: 'hidden xl:table-cell',
-            cell: (item) => item.customer_name ?? '-',
-        },
-        {
             header: 'Item',
             className: 'hidden xl:table-cell',
             cell: (item) => (
                 <>
-                    <span
-                        className="block max-w-[10rem] truncate"
-                        title={item.product_name ?? item.file_name ?? undefined}
-                    >
-                        {item.product_name ?? item.file_name ?? '-'}
-                    </span>
-                    {item.product_name && item.file_name ? (
-                        <span className="text-on-surface-variant block text-xs">{item.file_name}</span>
+                    {item.product_name ? (
+                        <TruncatedText text={item.product_name} className="max-w-[10rem]" />
                     ) : null}
+                    {item.file_name ? (
+                        <FileProofCard fileName={item.file_name} compact />
+                    ) : null}
+                    {!item.product_name && !item.file_name ? '-' : null}
                 </>
             ),
-        },
-        {
-            header: 'Desainer',
-            className: 'hidden xl:table-cell',
-            cell: (item) => item.designer?.name ?? '-',
         },
         {
             header: 'Jml',
@@ -383,6 +378,7 @@ export function DesignQueuePage() {
     return (
         <div className="space-y-6">
             <ResourceTable
+                density="compact"
                 eyebrow="Desainer"
                 title="Antrean Desain"
                 heading="Pekerjaan desain"
@@ -412,7 +408,7 @@ export function DesignQueuePage() {
                             <option value="1">Sedang Desain</option>
                             <option value="2">Disetujui</option>
                         </Select>
-                        <Input
+                        <SearchInput
                             label="Cari invoice, pelanggan, atau file"
                             placeholder="Nomor invoice, nama, atau file..."
                             value={search}

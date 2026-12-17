@@ -373,7 +373,8 @@ describe('ReceivablesAgingPage', () => {
         expect(html).not.toContain('Harian');
         expect(html).toContain('Semua cabang');
         expect(html).toContain('Cabang Dua');
-        expect(html).toContain('>Cari</label>');
+        expect(html).toContain('>Cari<kbd');
+        expect(html).toContain('data-shortcut-search="true"');
         expect(html).toContain('Cari invoice atau pelanggan');
         expect(html).toContain('>Bucket</label>');
         expect(html).toContain('Semua bucket');

@@ -263,9 +263,12 @@ describe('AuditPage filters and formatting', () => {
     it('renders all filter controls with Indonesian labels and options', () => {
         const html = renderPage();
 
-        for (const label of ['Cari', 'Dari', 'Sampai', 'Aksi', 'Peran', 'Cabang']) {
+        for (const label of ['Dari', 'Sampai', 'Aksi', 'Peran', 'Cabang']) {
             expect(html).toContain(`>${label}</label>`);
         }
+
+        expect(html).toContain('>Cari<kbd');
+        expect(html).toContain('data-shortcut-search="true"');
 
         expect(html).toContain('placeholder="Cari pengguna, aksi, deskripsi"');
         expect(html).toContain('>Semua aksi</option>');

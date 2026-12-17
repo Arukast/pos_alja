@@ -7,6 +7,7 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
     error?: string;
     hint?: string;
     endAdornment?: ReactNode;
+    labelAccessory?: ReactNode;
 }
 
 export function Input({
@@ -14,6 +15,7 @@ export function Input({
     error,
     hint,
     endAdornment,
+    labelAccessory,
     className,
     id,
     required,
@@ -26,13 +28,21 @@ export function Input({
     return (
         <div className="min-w-0 space-y-1.5">
             {label ? (
-                <label htmlFor={inputId} className="block text-label-md text-on-surface">
+                <label
+                    htmlFor={inputId}
+                    className={
+                        labelAccessory
+                            ? 'flex items-center gap-2 text-label-md text-on-surface'
+                            : 'block text-label-md text-on-surface'
+                    }
+                >
                     {label}
                     {required ? (
                         <span aria-hidden="true" className="ml-0.5 text-error">
                             *
                         </span>
                     ) : null}
+                    {labelAccessory}
                 </label>
             ) : null}
             <div className="relative">

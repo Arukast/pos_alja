@@ -1,18 +1,34 @@
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
-import type { ReactNode, ThHTMLAttributes } from 'react';
+import { createContext, useContext, type ReactNode, type ThHTMLAttributes } from 'react';
 
 import { cn } from '../../lib/cn';
 import { ariaSort, type TableSort } from '../../lib/sorting';
 import { Button } from './Button';
 
+export type TableDensity = 'compact' | 'comfortable';
+
+const TableDensityContext = createContext<TableDensity>('comfortable');
+
+const headerDensityClasses: Record<TableDensity, string> = {
+    compact: 'px-3 py-2',
+    comfortable: 'px-4 py-3',
+};
+
+const bodyDensityClasses: Record<TableDensity, string> = {
+    compact: 'h-10 px-3 py-2',
+    comfortable: 'h-[52px] px-4 py-3',
+};
+
 export function Table({
     className,
     children,
     ariaLabel,
+    density = 'comfortable',
 }: {
     className?: string;
     children: ReactNode;
     ariaLabel?: string;
+    density?: TableDensity;
 }) {
     return (
         <div
@@ -21,9 +37,11 @@ export function Table({
             tabIndex={0}
             className="overflow-x-auto overscroll-x-contain [scrollbar-width:thin] focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-outline"
         >
-            <table aria-label={ariaLabel} className={cn('w-full min-w-full text-left text-body-md tabular-nums', className)}>
-                {children}
-            </table>
+            <TableDensityContext.Provider value={density}>
+                <table aria-label={ariaLabel} className={cn('w-full min-w-full text-left text-body-md tabular-nums', className)}>
+                    {children}
+                </table>
+            </TableDensityContext.Provider>
         </div>
     );
 }
@@ -49,10 +67,34 @@ export function TableHeaderCell({
     children,
     ...props
 }: ThHTMLAttributes<HTMLTableCellElement> & { children: ReactNode }) {
+    const density = useContext(TableDensityContext);
+
     return (
-        <th scope="col" className={cn('px-2 py-2 whitespace-nowrap sm:px-3', className)} {...props}>
+        <th scope="col" className={cn(headerDensityClasses[density], 'whitespace-nowrap', className)} {...props}>
             {children}
         </th>
+    );
+}
+
+export function SortableHeaderButton({
+    label,
+    sortKey,
+    current,
+    onSort,
+}: {
+    label: string;
+    sortKey: string;
+    current: TableSort | null;
+    onSort: (key: string) => void;
+}) {
+    const direction = ariaSort(current, sortKey);
+    const Icon = direction === 'ascending' ? ArrowUp : direction === 'descending' ? ArrowDown : ArrowUpDown;
+
+    return (
+        <Button type="button" variant="ghost" size="sm" className="uppercase max-lg:gap-1 max-lg:px-1" aria-label={`Urutkan ${label}`} onClick={() => onSort(sortKey)}>
+            {label}
+            <Icon className="h-3.5 w-3.5 max-sm:hidden" aria-hidden="true" />
+        </Button>
     );
 }
 
@@ -69,15 +111,9 @@ export function SortableHeader({
     onSort: (key: string) => void;
     className?: string;
 }) {
-    const direction = ariaSort(current, sortKey);
-    const Icon = direction === 'ascending' ? ArrowUp : direction === 'descending' ? ArrowDown : ArrowUpDown;
-
     return (
-        <TableHeaderCell className={className} aria-sort={direction}>
-            <Button type="button" variant="ghost" size="sm" className="uppercase max-lg:gap-1 max-lg:px-1" aria-label={`Urutkan ${label}`} onClick={() => onSort(sortKey)}>
-                {label}
-                <Icon className="h-3.5 w-3.5 max-sm:hidden" aria-hidden="true" />
-            </Button>
+        <TableHeaderCell className={className} aria-sort={ariaSort(current, sortKey)}>
+            <SortableHeaderButton label={label} sortKey={sortKey} current={current} onSort={onSort} />
         </TableHeaderCell>
     );
 }
@@ -91,8 +127,10 @@ export function TableCell({
     children: ReactNode;
     colSpan?: number;
 }) {
+    const density = useContext(TableDensityContext);
+
     return (
-        <td colSpan={colSpan} className={cn('px-2 py-2 align-middle sm:px-3', className)}>
+        <td colSpan={colSpan} className={cn(bodyDensityClasses[density], 'align-middle', className)}>
             {children}
         </td>
     );

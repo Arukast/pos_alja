@@ -4,11 +4,13 @@ import { useState } from 'react';
 import { api, type ReceiveOutsourcePayload } from '../../api/queries';
 import type { OutsourceQueueItem } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
+import { FileProofCard } from '../../components/orders/FileProofCard';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Textarea } from '../../components/ui/Textarea';
@@ -330,7 +332,7 @@ function queueColumns(isOwner: boolean): Array<ResourceColumn<OutsourceQueueItem
                 <>
                     <p>{item.product ?? 'Item'}</p>
                     {item.file_name ? (
-                        <p className="text-on-surface-variant text-xs">{item.file_name}</p>
+                        <FileProofCard fileName={item.file_name} compact />
                     ) : null}
                 </>
             ),
@@ -394,6 +396,7 @@ export function OutsourceQueuePage() {
     return (
         <div className="min-w-0 space-y-6">
             <ResourceTable
+                density="compact"
                 eyebrow="Manajemen"
                 title="Makloon / Vendor Luar"
                 description="Pesanan yang dikirim ke vendor luar dan status penerimaannya."
@@ -445,7 +448,7 @@ export function OutsourceQueuePage() {
                                 : 'lg:grid-cols-[minmax(0,1fr)_180px_200px]'
                         )}
                     >
-                        <Input
+                        <SearchInput
                             label="Cari invoice, pelanggan, atau vendor"
                             placeholder="Nomor invoice, nama, atau vendor..."
                             value={search}

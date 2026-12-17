@@ -6,6 +6,7 @@ import { useAuth } from '../../auth/useAuth';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Select } from '../../components/ui/Select';
 import { Toast, type ToastTone } from '../../components/ui/Toast';
 import { useBranches } from '../../hooks/useBranches';
@@ -151,7 +152,7 @@ export function AuditPage() {
                 cardActions={
                     <div className="flex w-full min-w-0 flex-col gap-3">
                         <div className="grid w-full min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-                            <Input
+                            <SearchInput
                                 label="Cari"
                                 type="search"
                                 placeholder="Cari pengguna, aksi, deskripsi"

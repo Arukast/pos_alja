@@ -21,6 +21,11 @@ export const DEFAULT_RECEIPT_SETTINGS: ReceiptSettings = {
     footer: 'Terima kasih atas pesanan Anda.',
 };
 
+export const RECEIPT_COLUMNS: Record<ReceiptSettings['paper_width'], number> = {
+    '80mm': 44,
+    '58mm': 32,
+};
+
 function optionalText(value: unknown): string | null {
     if (typeof value !== 'string') {
         return null;

@@ -36,7 +36,7 @@ import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { StatCard } from '../../components/ui/StatCard';
@@ -139,7 +139,7 @@ export function ManagerUsersPage() {
                     <Card>
                         <CardBody>
                             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                                <Input
+                                <SearchInput
                                     label="Cari pengguna"
                                     type="search"
                                     placeholder="Nama, username, email, telepon"
@@ -386,7 +386,7 @@ export function ManagerMaterialsPage() {
                     <CardBody>
                         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
                             <div className="w-full min-w-0 sm:max-w-xs">
-                                <Input
+                                <SearchInput
                                     label="Cari"
                                     type="search"
                                     placeholder="Cari bahan"

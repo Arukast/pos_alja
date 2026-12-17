@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Outlet } from 'react-router';
 
 import { MobileDrawer } from './MobileDrawer';
+import { GlobalShortcuts } from './shortcuts/GlobalShortcuts';
 import { Sidebar } from './Sidebar';
 import { ThemeToggle } from './ThemeToggle';
 import { resolveSidebarState } from './shell/layout';
@@ -88,7 +89,7 @@ export function AppShell() {
                     />
 
                     <div className="flex min-w-0 flex-1 flex-col">
-                        <header className="border-outline-variant flex h-14 shrink-0 items-center justify-between border-b px-4 md:hidden">
+                        <header className="topbar border-outline-variant flex h-14 shrink-0 items-center justify-between border-b px-4 md:hidden">
                             <button
                                 type="button"
                                 aria-label="Buka navigasi"
@@ -117,6 +118,7 @@ export function AppShell() {
                 </div>
 
                 <MobileDrawer open={mobileOpen} onClose={() => setMobileOpen(false)} />
+                <GlobalShortcuts />
             </ShellProvider>
         </div>
     );

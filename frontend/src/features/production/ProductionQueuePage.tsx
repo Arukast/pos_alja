@@ -3,14 +3,17 @@ import { useState, type KeyboardEvent } from 'react';
 
 import { api } from '../../api/queries';
 import type { ProductionQueueItem } from '../../api/types';
+import { FileProofCard } from '../../components/orders/FileProofCard';
+import { PipelineStepper } from '../../components/orders/PipelineStepper';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { OrderStatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Select } from '../../components/ui/Select';
 import { StatCard } from '../../components/ui/StatCard';
+import { TruncatedText } from '../../components/ui/TruncatedText';
 import { Toast } from '../../components/ui/Toast';
 import { apiFetch } from '../../lib/api';
 import { errorMessage } from '../../lib/errors';
@@ -206,16 +209,16 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                             <Badge tone="info">Menunggu desain</Badge>
                         </span>
                     ) : null}
-                    <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs">
                         {order.invoice?.customer?.name ?? '-'}
                     </span>
                     <span className="mt-1 block lg:hidden">
                         <OrderStatusBadge status={order.status} />
                     </span>
                     {order.file_name ? (
-                        <span className="text-on-surface-variant mt-1 block text-xs break-words lg:hidden">
-                            {order.file_name}
-                        </span>
+                        <div className="mt-1 block lg:hidden">
+                            <FileProofCard fileName={order.file_name} compact />
+                        </div>
                     ) : null}
                     <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
                         <PriorityBadge priority={order.priority} />
@@ -227,28 +230,35 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
             ),
         },
         {
-            header: 'Pelanggan',
-            className: 'hidden 2xl:table-cell',
-            cell: (order) => order.invoice?.customer?.name ?? '-',
-        },
-        {
             header: 'Item',
             sortKey: 'file_name',
             className: 'hidden xl:table-cell',
             cell: (order) => (
-                <span
-                    className="block max-w-[8rem] truncate lg:max-w-none"
-                    title={order.file_name ?? undefined}
-                >
-                    {order.file_name ?? '-'}
-                </span>
+                <>
+                    {order.file_name ? <FileProofCard fileName={order.file_name} compact /> : null}
+                    {order.operator?.name ? (
+                        <TruncatedText
+                            text={order.operator.name}
+                            className="text-on-surface-variant mt-1 max-w-[10rem] text-xs"
+                        />
+                    ) : null}
+                    {!order.file_name && !order.operator?.name ? '-' : null}
+                </>
             ),
         },
         {
             header: 'Jml',
             sortKey: 'quantity',
+            subHeader: { label: 'Area', sortKey: 'area' },
             className: 'text-right tabular-nums whitespace-nowrap',
-            cell: (order) => order.quantity,
+            cell: (order) => (
+                <>
+                    {order.quantity}
+                    <span className="text-on-surface-variant block text-xs whitespace-nowrap">
+                        {Number(order.area) > 0 ? `${formatQuantity(order.area)} m²` : '-'}
+                    </span>
+                </>
+            ),
         },
         {
             header: 'Prioritas',
@@ -257,26 +267,17 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
             cell: (order) => <PriorityBadge priority={order.priority} />,
         },
         {
-            header: 'Area',
-            sortKey: 'area',
-            className: 'hidden tabular-nums whitespace-nowrap 2xl:table-cell',
-            cell: (order) => (Number(order.area) > 0 ? `${formatQuantity(order.area)} m²` : '-'),
-        },
-        {
-            header: 'Operator',
-            className: 'hidden 2xl:table-cell',
-            cell: (order) => order.operator?.name ?? '-',
-        },
-        {
-            header: 'Diterima',
-            sortKey: 'ordered_at',
-            className: 'hidden whitespace-nowrap 2xl:table-cell',
-            cell: (order) => formatDate(order.ordered_at),
-        },
-        {
             header: 'Tenggat',
+            subHeader: { label: 'Diterima', sortKey: 'ordered_at' },
             className: 'hidden whitespace-nowrap lg:table-cell',
-            cell: (order) => formatDate(orderDeadline(order)),
+            cell: (order) => (
+                <>
+                    {formatDate(orderDeadline(order))}
+                    <span className="text-on-surface-variant block text-xs whitespace-nowrap">
+                        Diterima: {formatDate(order.ordered_at)}
+                    </span>
+                </>
+            ),
         },
         {
             header: 'Status',
@@ -289,6 +290,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
     return (
         <div className="space-y-6">
             <ResourceTable
+                density="compact"
                 eyebrow="Produksi"
                 title="Antrean Cetak"
                 heading="Pekerjaan aktif"
@@ -308,6 +310,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                 panelId={panelId}
                 panelLabelledBy={tabIds[tab]}
                 rowClassName={(order) => (order.is_actionable ? undefined : 'opacity-60')}
+                expandedRow={(order) => <PipelineStepper order={order} variant="full" />}
                 cardActions={
                     <>
                         <div className="flex w-full flex-wrap gap-2" role="tablist" aria-label="Antrean produksi">
@@ -352,7 +355,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                                 <option value="1">Diproses</option>
                                 <option value="3">Gagal</option>
                             </Select>
-                            <Input
+                            <SearchInput
                                 label="Cari invoice atau pesanan"
                                 placeholder="Nomor invoice, nama file, atau ID pesanan..."
                                 value={search}

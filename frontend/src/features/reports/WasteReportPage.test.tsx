@@ -478,7 +478,8 @@ describe('WasteReportPage', () => {
         expect(html).toContain('Semua cabang');
         expect(html).toContain('Bahan</label>');
         expect(html).toContain('Desainer</label>');
-        expect(html).toContain('Cari</label>');
+        expect(html).toContain('Cari<kbd');
+        expect(html).toContain('data-shortcut-search="true"');
         expect(html).toContain('Cari bahan, catatan, atau invoice');
         expect(html).toContain('Semua bahan');
         expect(html).toContain('Semua desainer');

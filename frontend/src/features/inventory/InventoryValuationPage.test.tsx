@@ -363,7 +363,8 @@ describe('InventoryValuationPage', () => {
         expect(html).toContain('3');
         expect(html).toContain('2');
 
-        expect(html).toContain('>Cari</label>');
+        expect(html).toContain('>Cari<kbd');
+        expect(html).toContain('data-shortcut-search="true"');
         expect(html).toContain('>Kategori</label>');
         expect(html).toContain('>Cabang</label>');
         expect(html).toContain('Semua kategori');

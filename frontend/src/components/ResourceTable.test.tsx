@@ -71,6 +71,49 @@ describe('ResourceTable initialSort', () => {
     });
 });
 
+describe('ResourceTable merged sub-header sorts', () => {
+    const mergedColumns: ResourceColumn<Row>[] = [
+        { header: 'Jml', sortKey: 'quantity', subHeader: { label: 'Area', sortKey: 'area' }, cell: () => null },
+        { header: 'Tenggat', subHeader: { label: 'Diterima', sortKey: 'ordered_at' }, cell: () => null },
+    ];
+
+    it('renders primary and secondary sortable buttons in one header cell with aria-sort for the active sort', () => {
+        const { html } = renderTable({ sort: 'area', direction: 'asc' }, { columns: mergedColumns });
+
+        expect(html).toContain('aria-label="Urutkan Jml"');
+        expect(html).toContain('aria-label="Urutkan Area"');
+        expect(html).toContain('aria-label="Urutkan Diterima"');
+        expect(html).toMatch(/<th[^>]*aria-sort="ascending"[^>]*>(?:(?!<\/th>).)*Urutkan Area/);
+        expect(html).not.toContain('>Area</th>');
+        expect(html).not.toContain('>Diterima</th>');
+    });
+
+    it('reflects a sub-header-only sort on the merged header cell', () => {
+        const { html } = renderTable({ sort: 'ordered_at', direction: 'desc' }, { columns: mergedColumns });
+
+        expect(html).toMatch(/<th[^>]*aria-sort="descending"[^>]*>(?:(?!<\/th>).)*Urutkan Diterima/);
+        expect(html).toContain('>Tenggat<');
+    });
+});
+
+describe('ResourceTable density', () => {
+    it('defaults to comfortable density classes on cells', () => {
+        const { html } = renderTable();
+
+        expect(html).toContain('h-[52px] px-4 py-3');
+        expect(html).toMatch(/<th[^>]*class="[^"]*px-4 py-3/);
+        expect(html).not.toContain('h-10 px-3 py-2');
+    });
+
+    it('forwards compact density to the rendered table cells', () => {
+        const { html } = renderTable(undefined, { density: 'compact' });
+
+        expect(html).toContain('h-10 px-3 py-2');
+        expect(html).toMatch(/<th[^>]*class="[^"]*px-3 py-2/);
+        expect(html).not.toContain('h-[52px]');
+    });
+});
+
 describe('ResourceTable responsive layout', () => {
     it('renders afterBanner content between the banner and the table card', () => {
         const { html } = renderTable(undefined, {
@@ -101,6 +144,28 @@ describe('ResourceTable responsive layout', () => {
         expect(html).not.toContain('bg-tint-');
         expect(html).not.toContain('dark:');
         expect(html).not.toContain('blur-2xl');
+    });
+
+    it('pins the Aksi column sticky right so primary actions stay reachable when the table scrolls', () => {
+        const { html } = renderTable(undefined, {
+            actions: () => <button type="button">Detail</button>,
+        });
+
+        expect(html).toContain('sticky right-0 z-20');
+        expect(html).toContain('sticky right-0 z-10');
+        expect(html).toContain('>Aksi</th>');
+    });
+
+    it('pins Aksi left of a fixed-width sticky Rincian column when expanded rows exist', () => {
+        const { html } = renderTable(undefined, {
+            actions: () => <button type="button">Mulai</button>,
+            expandedRow: () => <p>Rincian baris</p>,
+        });
+
+        expect(html).toContain('sticky right-16');
+        expect(html).toContain('sticky right-0');
+        expect(html).toContain('w-16');
+        expect(html).toContain('aria-label="Tampilkan rincian"');
     });
 
     it('lets card header actions fill the available width on phones', () => {

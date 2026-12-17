@@ -11,6 +11,8 @@ import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
+import { PosSplitWorkspace } from '../../components/ui/PosSplitWorkspace';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
@@ -22,7 +24,6 @@ import { CustomerCreateModal } from '../customers/CustomerCreateModal';
 import {
     activeQuoteRequest,
     cartLineTotal,
-    dimensionDisplay,
     dimensionLimitMessage,
     dimensionToMeters,
     draftValidationError,
@@ -57,6 +58,7 @@ import {
     deliveryFeeEstimate,
     type DeliveryMethod,
 } from './delivery';
+import { DimensionCalculator } from './DimensionCalculator';
 import { materialForProduct } from './materialOptions';
 import { useDebouncedValue } from './quotePreview';
 
@@ -231,9 +233,12 @@ export function DesignerNewOrderPage() {
         ? formatMoney(Number(currentQuote.subtotal) + draftDesignFee)
         : validationError === null ? 'Menghitung...' : '-';
     const quotePending = validationError === null && previewError === null && !quoteIsCurrent;
-    const areaText = currentQuote
-        ? `${currentQuote.area} m²`
-        : liveArea !== null ? `${liveArea} m²` : '-';
+    const hasDimensions = needsWidth || needsLength;
+    const dimensionArea = !hasDimensions
+        ? null
+        : currentQuote
+            ? { value: currentQuote.area, source: 'server' as const }
+            : { value: liveArea, source: 'local' as const };
 
     const attributeTypes = typesForSelection(options?.attribute_types ?? [], [], [], false, allowedTypeIds);
 
@@ -406,15 +411,18 @@ export function DesignerNewOrderPage() {
     const isPickup = deliveryMethod !== 'delivery';
 
     return (
-        <div className="space-y-6">
-            <PageBanner
-                eyebrow="Desainer"
-                title="Pesanan Baru"
-                description="Cari atau buat pelanggan, atur item, pratinjau harga, lalu kirim invoice."
-            />
+        <div className="space-y-6 xl:flex xl:h-[calc(100dvh-44px)] xl:min-h-0 xl:flex-col xl:gap-6 xl:space-y-0 xl:overflow-hidden 2xl:h-[calc(100dvh-52px)]">
+            <div className="shrink-0">
+                <PageBanner
+                    eyebrow="Desainer"
+                    title="Pesanan Baru"
+                    description="Cari atau buat pelanggan, atur item, pratinjau harga, lalu kirim invoice."
+                />
+            </div>
 
-            <div className="grid gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-                <div className="min-w-0 space-y-6">
+            <div className="min-h-0 flex-1">
+                <PosSplitWorkspace
+                    customer={
                     <Card className="min-w-0">
                         <CardHeader>
                             <h2 className="font-semibold">Pelanggan</h2>
@@ -469,7 +477,7 @@ export function DesignerNewOrderPage() {
                                 </>
                             ) : (
                                 <div className="space-y-3">
-                                    <Input
+                                    <SearchInput
                                         label="Cari pelanggan"
                                         placeholder="Ketik nama atau nomor telepon..."
                                         value={customerSearch}
@@ -511,7 +519,7 @@ export function DesignerNewOrderPage() {
                                             </Button>
                                         </div>
                                     ) : (
-                                        <ul className="divide-outline-variant border-outline-variant divide-y rounded-xl border">
+                                        <ul className="divide-outline-variant border-outline-variant divide-y rounded-xl border xl:max-h-48 xl:overflow-y-auto">
                                             {customerList.map((entry) => (
                                                 <li
                                                     key={entry.id}
@@ -548,7 +556,8 @@ export function DesignerNewOrderPage() {
                             )}
                         </CardBody>
                     </Card>
-
+                    }
+                    catalog={
                     <Card className="min-w-0">
                         <CardHeader>
                             <h2 className="font-semibold">Item</h2>
@@ -697,7 +706,7 @@ export function DesignerNewOrderPage() {
 
                                             if (allowMultiple) {
                                                 return (
-                                                    <div key={type.slug} className="space-y-2 sm:col-span-2">
+                                                    <div key={type.slug} role="group" aria-label={label} className="space-y-2 sm:col-span-2">
                                                         <p className="text-on-surface-variant text-[10px] font-semibold tracking-wider uppercase">
                                                             {label}
                                                         </p>
@@ -709,6 +718,7 @@ export function DesignerNewOrderPage() {
                                                                 return (
                                                                     <div key={attribute.id} className="space-y-2">
                                                                         <Checkbox
+                                                                            variant="pill"
                                                                             label={attribute.name}
                                                                             checked={checked}
                                                                             disabled={!item.product_id}
@@ -810,64 +820,37 @@ export function DesignerNewOrderPage() {
                                                 </Fragment>
                                             );
                                         }) : null}
-                                        <Input
-                                            label="Jml"
-                                            type="number"
-                                            min="1"
-                                            value={item.quantity}
-                                            onChange={(event) =>
-                                                updateDraftItem({ quantity: Number(event.target.value) })
+                                        <DimensionCalculator
+                                            needsWidth={needsWidth}
+                                            needsLength={needsLength}
+                                            isMeterLari={isMeterLariProduct}
+                                            unit={dimensionUnit}
+                                            onUnitChange={(unit) => setDimensionUnit(unit)}
+                                            width={item.width}
+                                            length={item.length}
+                                            onWidthChange={(value) =>
+                                                updateDraftItem({
+                                                    width: dimensionToMeters(value, dimensionUnit),
+                                                })
                                             }
+                                            onLengthChange={(value) =>
+                                                updateDraftItem({
+                                                    length: dimensionToMeters(value, dimensionUnit),
+                                                })
+                                            }
+                                            widthError={widthError}
+                                            lengthError={lengthError}
+                                            quantity={item.quantity}
+                                            onQuantityChange={(value) =>
+                                                updateDraftItem({ quantity: value })
+                                            }
+                                            rollWidth={
+                                                isMeterLariProduct
+                                                    ? selectedProduct?.fixed_roll_width ?? null
+                                                    : null
+                                            }
+                                            area={dimensionArea}
                                         />
-                                        {needsWidth || needsLength ? (
-                                            <Select
-                                                label="Satuan dimensi"
-                                                value={dimensionUnit}
-                                                onChange={(event) =>
-                                                    setDimensionUnit(event.target.value === 'cm' ? 'cm' : 'm')
-                                                }
-                                            >
-                                                <option value="m">m</option>
-                                                <option value="cm">cm</option>
-                                            </Select>
-                                        ) : null}
-                                        {needsWidth ? (
-                                            <Input
-                                                label={`Lebar (${dimensionUnit})`}
-                                                type="number"
-                                                min="0"
-                                                step={dimensionUnit === 'cm' ? '0.1' : '0.001'}
-                                                value={dimensionDisplay(item.width, dimensionUnit)}
-                                                error={widthError}
-                                                onChange={(event) =>
-                                                    updateDraftItem({
-                                                        width: dimensionToMeters(Number(event.target.value), dimensionUnit),
-                                                    })
-                                                }
-                                            />
-                                        ) : null}
-                                        {needsLength ? (
-                                            <Input
-                                                label={`Panjang (${dimensionUnit})`}
-                                                type="number"
-                                                min="0"
-                                                step={dimensionUnit === 'cm' ? '0.1' : '0.001'}
-                                                value={dimensionDisplay(item.length, dimensionUnit)}
-                                                error={lengthError}
-                                                onChange={(event) =>
-                                                    updateDraftItem({
-                                                        length: dimensionToMeters(Number(event.target.value), dimensionUnit),
-                                                    })
-                                                }
-                                            />
-                                        ) : null}
-                                        {isMeterLariProduct && selectedProduct?.fixed_roll_width ? (
-                                            <Input
-                                                label="Lebar roll"
-                                                value={`${Number(selectedProduct.fixed_roll_width)} m`}
-                                                readOnly
-                                            />
-                                        ) : null}
                                         {supportsDoubleSided ? (
                                             <Select
                                                 label="Sisi"
@@ -971,14 +954,6 @@ export function DesignerNewOrderPage() {
                                                         {subtotalText}
                                                     </dd>
                                                 </div>
-                                                <div>
-                                                    <dt className="text-on-surface-variant text-[10px] font-semibold tracking-wider uppercase">
-                                                        Area
-                                                    </dt>
-                                                    <dd className="text-on-surface-variant text-sm font-semibold tabular-nums">
-                                                        {areaText}
-                                                    </dd>
-                                                </div>
                                                 {draftDesignFee > 0 ? (
                                                     <div>
                                                         <dt className="text-on-surface-variant text-[10px] font-semibold tracking-wider uppercase">
@@ -1036,108 +1011,16 @@ export function DesignerNewOrderPage() {
                             )}
                         </CardBody>
                     </Card>
-                </div>
+                    }
+                    cart={
+                    <Card className="flex min-w-0 flex-col xl:h-full">
+                        <CardHeader className="shrink-0">
+                            <h2 className="font-semibold">Keranjang</h2>
+                        </CardHeader>
+                        <div className="min-w-0 flex-1 space-y-4 px-5 py-5 xl:min-h-0 xl:overflow-y-auto">
+                        {/* Invoice-level fields moved below the cart table (Task 10): new lines stay visible. */}
 
-                <Card className="min-w-0 self-start xl:sticky xl:top-6">
-                    <CardHeader>
-                        <h2 className="font-semibold">Keranjang</h2>
-                    </CardHeader>
-                    <CardBody className="space-y-4">
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <Input
-                                label="Tenggat selesai"
-                                type="date"
-                                value={deadline}
-                                error={submitErrors.deadline}
-                                onChange={(event) => setDeadline(event.target.value)}
-                            />
-                            <Select
-                                label="Sumber pesanan"
-                                value={source}
-                                error={submitErrors.source}
-                                onChange={(event) =>
-                                    setSource(event.target.value === 'Online' ? 'Online' : 'Offline')
-                                }
-                            >
-                                <option value="Offline">Offline</option>
-                                <option value="Online">Online</option>
-                            </Select>
-                            <Select
-                                label="Prioritas"
-                                value={priority}
-                                error={submitErrors.priority}
-                                onChange={(event) => setPriority(Number(event.target.value))}
-                            >
-                                {PRIORITY_OPTIONS.map((option) => (
-                                    <option key={option} value={option}>
-                                        {prioritySurchargeHint(option, options?.priority_surcharges)}
-                                    </option>
-                                ))}
-                            </Select>
-                            <Select
-                                label="Metode Pengiriman"
-                                value={deliveryMethod}
-                                error={submitErrors.delivery_method}
-                                onChange={(event) => {
-                                    const nextMethod = event.target.value === 'delivery'
-                                        ? 'delivery'
-                                        : 'pickup';
-
-                                    setDeliveryMethod(nextMethod);
-
-                                    if (nextMethod === 'pickup') {
-                                        setDeliveryFee('');
-                                    }
-                                }}
-                            >
-                                <option value="pickup">Ambil di Toko</option>
-                                <option value="delivery">Kirim Kurir/Ekspedisi</option>
-                            </Select>
-                            <Input
-                                label="Biaya Kirim"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                inputMode="decimal"
-                                className="text-right tabular-nums disabled:cursor-not-allowed disabled:opacity-60"
-                                disabled={isPickup}
-                                value={deliveryFee}
-                                error={submitErrors.delivery_fee}
-                                onChange={(event) => setDeliveryFee(event.target.value)}
-                            />
-                            <Input
-                                label="Alamat Pengiriman"
-                                type="text"
-                                maxLength={500}
-                                className="disabled:cursor-not-allowed disabled:opacity-60"
-                                disabled={isPickup}
-                                value={deliveryAddress}
-                                error={submitErrors.delivery_address}
-                                onChange={(event) => setDeliveryAddress(event.target.value)}
-                            />
-                            <Input
-                                label="Kurir"
-                                type="text"
-                                maxLength={100}
-                                className="disabled:cursor-not-allowed disabled:opacity-60"
-                                disabled={isPickup}
-                                value={deliveryCourier}
-                                error={submitErrors.delivery_courier}
-                                onChange={(event) => setDeliveryCourier(event.target.value)}
-                            />
-                            <Input
-                                label="No. Resi"
-                                type="text"
-                                maxLength={100}
-                                className="disabled:cursor-not-allowed disabled:opacity-60"
-                                disabled={isPickup}
-                                value={deliveryTrackingNumber}
-                                error={submitErrors.delivery_tracking_number}
-                                onChange={(event) => setDeliveryTrackingNumber(event.target.value)}
-                            />
-                        </div>
-
-                        <Table>
+                        <Table density="compact">
                             <TableHead>
                                 <TableRow>
                                     <TableHeaderCell>Item</TableHeaderCell>
@@ -1247,37 +1130,130 @@ export function DesignerNewOrderPage() {
                                         </td>
                                     </TableRow>
                                 ) : null}
-                                <TableRow>
-                                    <td
-                                        colSpan={2}
-                                        className="text-on-surface px-3 py-2 text-right align-middle font-semibold"
-                                    >
-                                        Total
-                                    </td>
-                                    <td
-                                        colSpan={2}
-                                        className="text-primary px-3 py-2 text-right align-middle text-lg font-bold whitespace-nowrap tabular-nums"
-                                    >
-                                        {formatMoney(cartTotal + priorityFee + deliveryFeeValue)}
-                                    </td>
-                                </TableRow>
                             </tfoot>
                         </Table>
 
-                        {submitErrors.items ? (
-                            <p className="text-sm text-error">{submitErrors.items}</p>
-                        ) : null}
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <Input
+                                label="Tenggat selesai"
+                                type="date"
+                                value={deadline}
+                                error={submitErrors.deadline}
+                                onChange={(event) => setDeadline(event.target.value)}
+                            />
+                            <Select
+                                label="Sumber pesanan"
+                                value={source}
+                                error={submitErrors.source}
+                                onChange={(event) =>
+                                    setSource(event.target.value === 'Online' ? 'Online' : 'Offline')
+                                }
+                            >
+                                <option value="Offline">Offline</option>
+                                <option value="Online">Online</option>
+                            </Select>
+                            <Select
+                                label="Prioritas"
+                                value={priority}
+                                error={submitErrors.priority}
+                                onChange={(event) => setPriority(Number(event.target.value))}
+                            >
+                                {PRIORITY_OPTIONS.map((option) => (
+                                    <option key={option} value={option}>
+                                        {prioritySurchargeHint(option, options?.priority_surcharges)}
+                                    </option>
+                                ))}
+                            </Select>
+                            <Select
+                                label="Metode Pengiriman"
+                                value={deliveryMethod}
+                                error={submitErrors.delivery_method}
+                                onChange={(event) => {
+                                    const nextMethod = event.target.value === 'delivery'
+                                        ? 'delivery'
+                                        : 'pickup';
 
-                        <Button
-                            className="w-full"
-                            loading={submit.isPending}
-                            disabled={!customer || cart.length === 0}
-                            onClick={() => submit.mutate()}
-                        >
-                            Buat invoice
-                        </Button>
-                    </CardBody>
-                </Card>
+                                    setDeliveryMethod(nextMethod);
+
+                                    if (nextMethod === 'pickup') {
+                                        setDeliveryFee('');
+                                    }
+                                }}
+                            >
+                                <option value="pickup">Ambil di Toko</option>
+                                <option value="delivery">Kirim Kurir/Ekspedisi</option>
+                            </Select>
+                            <Input
+                                label="Biaya Kirim"
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                inputMode="decimal"
+                                className="text-right tabular-nums disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={isPickup}
+                                value={deliveryFee}
+                                error={submitErrors.delivery_fee}
+                                onChange={(event) => setDeliveryFee(event.target.value)}
+                            />
+                            <Input
+                                label="Alamat Pengiriman"
+                                type="text"
+                                maxLength={500}
+                                className="disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={isPickup}
+                                value={deliveryAddress}
+                                error={submitErrors.delivery_address}
+                                onChange={(event) => setDeliveryAddress(event.target.value)}
+                            />
+                            <Input
+                                label="Kurir"
+                                type="text"
+                                maxLength={100}
+                                className="disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={isPickup}
+                                value={deliveryCourier}
+                                error={submitErrors.delivery_courier}
+                                onChange={(event) => setDeliveryCourier(event.target.value)}
+                            />
+                            <Input
+                                label="No. Resi"
+                                type="text"
+                                maxLength={100}
+                                className="disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={isPickup}
+                                value={deliveryTrackingNumber}
+                                error={submitErrors.delivery_tracking_number}
+                                onChange={(event) => setDeliveryTrackingNumber(event.target.value)}
+                            />
+                        </div>
+
+                        </div>
+                        <div className="relative z-10 shrink-0 border-t border-outline-variant bg-surface px-5 py-4">
+                            <div className="space-y-3">
+                                <div className="flex items-baseline justify-between gap-3">
+                                    <span className="text-body-md font-semibold text-on-surface">
+                                        Total Tagihan
+                                    </span>
+                                    <span className="text-on-surface text-lg font-extrabold tabular-nums">
+                                        {formatMoney(cartTotal + priorityFee + deliveryFeeValue)}
+                                    </span>
+                                </div>
+                                {submitErrors.items ? (
+                                    <p className="text-sm text-error">{submitErrors.items}</p>
+                                ) : null}
+                                <Button
+                                    className="w-full coarse:min-h-12"
+                                    loading={submit.isPending}
+                                    disabled={!customer || cart.length === 0}
+                                    onClick={() => submit.mutate()}
+                                >
+                                    Buat invoice
+                                </Button>
+                            </div>
+                        </div>
+                    </Card>
+                    }
+                />
             </div>
 
             <CustomerCreateModal

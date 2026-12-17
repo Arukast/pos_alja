@@ -1,11 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { api } from '../../api/queries';
 import type { Invoice } from '../../api/types';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { Kbd } from '../../components/ui/Kbd';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
@@ -42,6 +43,40 @@ export function CheckoutDialog({
     const [method, setMethod] = useState('Cash');
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [notice, setNotice] = useState<string | null>(null);
+    const containerRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (
+                event.key !== 'F8'
+                || event.altKey
+                || event.metaKey
+                || event.ctrlKey
+                || event.repeat
+                || event.isComposing
+                || event.defaultPrevented
+            ) {
+                return;
+            }
+
+            const target = containerRef.current?.querySelector<HTMLElement>(
+                '[data-shortcut-payment="true"]'
+            );
+
+            if (!target) {
+                return;
+            }
+
+            event.preventDefault();
+            target.focus();
+        };
+
+        document.addEventListener('keydown', handleKeyDown);
+
+        return () => {
+            document.removeEventListener('keydown', handleKeyDown);
+        };
+    }, []);
 
     const isFirstDp = Number(invoice.dp_amount) === 0;
     const minPercent = Number(invoice.effective_min_dp_percent ?? 70);
@@ -185,7 +220,7 @@ export function CheckoutDialog({
                 </>
             }
         >
-            <div className="space-y-4">
+            <div ref={containerRef} className="space-y-4">
                 {notice ? (
                     <p
                         role="alert"
@@ -265,6 +300,9 @@ export function CheckoutDialog({
                         ) : null}
                         <Input
                             label="Jumlah Pembayaran"
+                            labelAccessory={<Kbd label="Pintasan F8">F8</Kbd>}
+                            data-shortcut-payment="true"
+                            aria-keyshortcuts="F8"
                             type="number"
                             min={minimum}
                             required
@@ -290,6 +328,9 @@ export function CheckoutDialog({
                         {methodField}
                         <Input
                             label={field.label}
+                            labelAccessory={<Kbd label="Pintasan F8">F8</Kbd>}
+                            data-shortcut-payment="true"
+                            aria-keyshortcuts="F8"
                             type="number"
                             min="0"
                             inputMode="numeric"

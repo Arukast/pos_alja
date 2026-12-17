@@ -5,9 +5,10 @@ import { cn } from '../../lib/cn';
 export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
     label: string;
     error?: string;
+    variant?: 'default' | 'pill';
 }
 
-export function Checkbox({ label, error, className, id, ...props }: CheckboxProps) {
+export function Checkbox({ label, error, variant = 'default', className, id, ...props }: CheckboxProps) {
     const generatedId = useId();
     const checkboxId = id ?? generatedId;
 
@@ -15,7 +16,12 @@ export function Checkbox({ label, error, className, id, ...props }: CheckboxProp
         <div className="space-y-1">
             <label
                 htmlFor={checkboxId}
-                className="flex min-h-10 items-center gap-3 text-body-md text-on-surface coarse:min-h-11"
+                className={cn(
+                    'flex min-h-10 items-center gap-3 text-body-md text-on-surface coarse:min-h-11',
+                    variant === 'pill'
+                        ? 'rounded-control border border-control-border bg-surface px-3 has-checked:border-primary has-checked:bg-primary-container has-checked:text-on-primary-container has-disabled:border-disabled-border has-disabled:bg-disabled-surface has-disabled:text-disabled-text'
+                        : null
+                )}
             >
                 <input
                     id={checkboxId}
