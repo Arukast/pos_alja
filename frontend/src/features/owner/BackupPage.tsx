@@ -233,19 +233,19 @@ function SettingsCard({
 
     const usageTone =
         settings.remote_usage_percent >= 100
-            ? 'text-red-700 dark:text-red-300'
+            ? 'text-error'
             : settings.remote_usage_percent >= 80
-              ? 'text-amber-700 dark:text-amber-300'
-              : 'text-light-text dark:text-gray-100';
+              ? 'text-warning'
+              : 'text-on-surface';
 
     return (
         <Card>
             <CardHeader className="flex-col gap-3 sm:flex-row">
                 <div className="min-w-0">
-                    <h2 className="text-light-text text-sm font-semibold dark:text-gray-100">
+                    <h2 className="text-on-surface text-sm font-semibold">
                         Pengaturan Backup
                     </h2>
-                    <p className="text-light-muted mt-0.5 text-xs dark:text-gray-400">
+                    <p className="text-on-surface-variant mt-0.5 text-xs">
                         Jadwal baru berlaku pada pemeriksaan berikutnya. Retensi diterapkan setelah
                         backup berikutnya berhasil; menurunkan retensi menghapus arsip yang lebih
                         lama dan tidak dapat dibatalkan.
@@ -260,23 +260,23 @@ function SettingsCard({
                         {formatBytes(settings.remote_quota_bytes)} (
                         {percentLabel(settings.remote_usage_percent)})
                     </p>
-                    <p className="text-light-text text-sm font-semibold dark:text-gray-100">
+                    <p className="text-on-surface text-sm font-semibold">
                         Penggunaan Lokal: {formatBytes(settings.local_usage_bytes)}
                     </p>
-                    <p className="text-light-muted text-xs dark:text-gray-400">
+                    <p className="text-on-surface-variant text-xs">
                         Perkiraan dari baris backup yang tercatat. {settings.pinned_count} backup
                         disematkan.
                     </p>
                 </div>
 
                 {!settings.remote_enabled ? (
-                    <p className="rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:bg-sky-500/10 dark:text-sky-300">
+                    <p className="rounded-button border border-info/20 bg-info-container px-3 py-2 text-body-sm text-on-info-container">
                         R2 nonaktif, backup lokal saja.
                     </p>
                 ) : !settings.remote_configured ? (
                     <p
                         role="status"
-                        className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
+                        className="rounded-button border border-warning/20 bg-warning-container px-3 py-2 text-body-sm text-on-warning-container"
                     >
                         R2 belum dikonfigurasi. Backup R2 akan gagal sampai kredensial diatur
                         operator.
@@ -285,7 +285,7 @@ function SettingsCard({
 
                 <div className="grid gap-6 sm:grid-cols-2">
                     <fieldset className="min-w-0 space-y-3">
-                        <legend className="text-light-text text-xs font-semibold uppercase tracking-wider dark:text-gray-200">
+                        <legend className="text-on-surface text-xs font-semibold uppercase tracking-wider">
                             Backup Lokal
                         </legend>
                         <Checkbox
@@ -350,7 +350,7 @@ function SettingsCard({
                     </fieldset>
 
                     <fieldset className="min-w-0 space-y-3">
-                        <legend className="text-light-text text-xs font-semibold uppercase tracking-wider dark:text-gray-200">
+                        <legend className="text-on-surface text-xs font-semibold uppercase tracking-wider">
                             Backup R2
                         </legend>
                         <Checkbox
@@ -415,8 +415,8 @@ function SettingsCard({
                     </fieldset>
                 </div>
 
-                <div className="flex flex-col gap-3 border-t border-light-border pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-surface-300">
-                    <p className="text-light-muted text-xs dark:text-gray-400">
+                <div className="flex flex-col gap-3 border-t border-outline-variant pt-4 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-on-surface-variant text-xs">
                         Kredensial R2 diatur operator melalui .env.
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
@@ -489,7 +489,7 @@ function StatusCell({ backup }: { backup: Backup }) {
                     {backup.sha256 ? (
                         <span
                             title={backup.sha256}
-                            className="text-light-muted font-mono text-[11px] select-all dark:text-gray-400"
+                            className="text-on-surface-variant font-mono text-[11px] select-all"
                         >
                             {shortSha256(backup.sha256)}
                         </span>
@@ -505,12 +505,12 @@ function StatusCell({ backup }: { backup: Backup }) {
                 </div>
             ) : null}
             {backup.meta?.retention_error ? (
-                <p className="mt-1 max-w-[18rem] text-xs break-words text-amber-700 dark:text-amber-300">
+                <p className="mt-1 max-w-[18rem] text-xs break-words text-warning">
                     Retensi gagal: {backup.meta.retention_error}
                 </p>
             ) : null}
             {backup.error ? (
-                <p className="mt-1 max-w-[18rem] text-xs break-words text-red-600 dark:text-red-400">
+                <p className="mt-1 max-w-[18rem] text-xs break-words text-error">
                     {backup.error}
                 </p>
             ) : null}
@@ -691,7 +691,7 @@ export function BackupPage() {
                             Unduh
                         </Button>
                     ) : (
-                        <span className="text-light-muted text-xs whitespace-nowrap dark:text-gray-400">
+                        <span className="text-on-surface-variant text-xs whitespace-nowrap">
                             Tidak tersedia
                         </span>
                     )}
@@ -743,7 +743,7 @@ export function BackupPage() {
             {settings.isLoading ? (
                 <Card>
                     <div role="status" className="flex items-center justify-center px-5 py-12">
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 </Card>
             ) : settings.isError ? (
@@ -772,7 +772,7 @@ export function BackupPage() {
                             {remoteUnconfigured ? (
                                 <p
                                     role="status"
-                                    className="max-w-xs text-right text-xs text-amber-700 dark:text-amber-300"
+                                    className="max-w-xs text-right text-xs text-warning"
                                 >
                                     R2 belum dikonfigurasi. Nonaktifkan backup R2 atau atur
                                     kredensial operator untuk menjalankan backup manual.
@@ -795,10 +795,10 @@ export function BackupPage() {
                 cardActions={
                     <>
                         <div className="min-w-0">
-                            <p className="text-light-text text-sm font-semibold dark:text-gray-100">
+                            <p className="text-on-surface text-sm font-semibold">
                                 Riwayat Backup
                             </p>
-                            <p className="text-light-muted mt-0.5 max-w-xl text-xs dark:text-gray-400">
+                            <p className="text-on-surface-variant mt-0.5 max-w-xl text-xs">
                                 Backup yang disematkan tidak dihapus oleh retensi. Melepas sematan
                                 membuat backup ini dapat dihapus pada backup berikutnya.
                             </p>
@@ -841,14 +841,14 @@ export function BackupPage() {
                             </Select>
                         </div>
                         {activeRows.length > 0 ? (
-                            <p className="text-light-muted text-xs dark:text-gray-400">
+                            <p className="text-on-surface-variant text-xs">
                                 Memantau {activeRows.length} backup aktif.
                             </p>
                         ) : null}
                         {overdue ? (
                             <p
                                 role="status"
-                                className="w-full rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
+                                className="w-full rounded-button border border-warning/20 bg-warning-container px-3 py-2 text-body-sm text-on-warning-container"
                             >
                                 Belum ada hasil. Periksa worker.
                             </p>

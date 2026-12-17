@@ -67,12 +67,12 @@ export function BaseCostPage() {
             {query.isLoading ? (
                 <Card>
                     <div role="status" className="flex items-center justify-center px-5 py-16">
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 </Card>
             ) : null}
 
-            {query.isError ? (
+            {query.isError || (query.isPaused && query.data === undefined) ? (
                 <EmptyState
                     title="Biaya dasar gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."

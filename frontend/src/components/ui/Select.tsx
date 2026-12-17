@@ -15,15 +15,12 @@ export function Select({ label, error, hint, className, id, required, children, 
     const describedBy = error ? `${selectId}-error` : hint ? `${selectId}-hint` : undefined;
 
     return (
-        <div className="space-y-1.5">
+        <div className="min-w-0 space-y-1.5">
             {label ? (
-                <label
-                    htmlFor={selectId}
-                    className="text-light-muted block text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400"
-                >
+                <label htmlFor={selectId} className="block text-label-md text-on-surface">
                     {label}
                     {required ? (
-                        <span aria-hidden="true" className="ml-0.5 text-red-600 dark:text-red-400">
+                        <span aria-hidden="true" className="ml-0.5 text-error">
                             *
                         </span>
                     ) : null}
@@ -36,10 +33,8 @@ export function Select({ label, error, hint, className, id, required, children, 
                 aria-invalid={error ? true : undefined}
                 aria-describedby={describedBy}
                 className={cn(
-                    'text-light-text block h-10 w-full rounded-xl border bg-light-surface px-3 text-sm shadow-none transition focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-surface-700 dark:text-gray-100',
-                    error
-                        ? 'border-red-500 focus:border-red-500 focus:ring-red-500/30'
-                        : 'border-light-muted focus:border-brand-fill focus:ring-brand-fill/40',
+                    'block h-10 w-full rounded-control border border-control-border bg-surface px-3 text-body-md text-on-surface shadow-none transition duration-100 ease-state coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none disabled:cursor-not-allowed disabled:border-disabled-border disabled:bg-disabled-surface disabled:text-disabled-text',
+                    error ? 'border-error' : null,
                     className
                 )}
                 {...props}
@@ -47,12 +42,12 @@ export function Select({ label, error, hint, className, id, required, children, 
                 {children}
             </select>
             {hint && !error ? (
-                <p id={`${selectId}-hint`} className="text-light-muted text-xs dark:text-gray-400">
+                <p id={`${selectId}-hint`} className="text-body-sm text-on-surface-variant">
                     {hint}
                 </p>
             ) : null}
             {error ? (
-                <p id={`${selectId}-error`} className="text-xs text-red-600 dark:text-red-400">
+                <p id={`${selectId}-error`} role="alert" className="text-body-sm text-error">
                     {error}
                 </p>
             ) : null}

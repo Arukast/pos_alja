@@ -5,10 +5,7 @@ import { cn } from '../../lib/cn';
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
     return (
         <section
-            className={cn(
-                'rounded-2xl border border-light-border bg-light-surface shadow-card dark:border-surface-300 dark:bg-surface-700 dark:shadow-none',
-                className
-            )}
+            className={cn('rounded-panel border border-outline-variant bg-surface', className)}
         >
             {children}
         </section>
@@ -19,7 +16,7 @@ export function CardHeader({ className, children }: { className?: string; childr
     return (
         <header
             className={cn(
-                'flex flex-col gap-3 border-b border-light-border px-5 py-4 sm:flex-row sm:items-start sm:justify-between dark:border-surface-300',
+                'flex flex-col gap-3 border-b border-outline-variant px-5 py-4 sm:flex-row sm:items-start sm:justify-between',
                 className
             )}
         >
@@ -34,12 +31,7 @@ export function CardBody({ className, children }: { className?: string; children
 
 export function CardFooter({ className, children }: { className?: string; children: ReactNode }) {
     return (
-        <footer
-            className={cn(
-                'border-t border-light-border px-5 py-4 dark:border-surface-300',
-                className
-            )}
-        >
+        <footer className={cn('border-t border-outline-variant px-5 py-4', className)}>
             {children}
         </footer>
     );

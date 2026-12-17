@@ -92,7 +92,7 @@ export function CustomerCreateModal({
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
@@ -108,10 +108,10 @@ export function CustomerCreateModal({
 
                         return (
                             <fieldset key={field.key} className="space-y-2">
-                                <legend className="text-light-muted block text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                                <legend className="text-on-surface-variant block text-[10px] font-semibold tracking-wider uppercase">
                                     {field.label}
                                 </legend>
-                                <div className="border-light-border dark:border-surface-300 max-h-48 space-y-2 overflow-y-auto rounded-xl border p-3">
+                                <div className="border-outline-variant max-h-48 space-y-2 overflow-y-auto rounded-xl border p-3">
                                     {(fieldOptions ?? []).map((option) => (
                                         <Checkbox
                                             key={option.value}
@@ -128,7 +128,7 @@ export function CustomerCreateModal({
                                         />
                                     ))}
                                 </div>
-                                {error ? <p className="text-xs text-red-600 dark:text-red-400">{error}</p> : null}
+                                {error ? <p className="text-xs text-error">{error}</p> : null}
                             </fieldset>
                         );
                     }

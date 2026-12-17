@@ -146,6 +146,7 @@ const ITEM = 5;
 const ITEM_ERROR = 6;
 const CART = 7;
 const PRIORITY = 10;
+const SUBMIT_ERRORS = 12;
 const PRODUCT_CATEGORY = 13;
 const CUSTOMER_MODAL_OPEN = 14;
 const DIMENSION_UNIT = 15;
@@ -753,10 +754,10 @@ describe('DesignerNewOrderPage cart item label', () => {
 
         expect(html).toContain('<p class="font-medium">Kartu Nama</p>');
         expect(html).toContain(
-            '<p class="text-light-muted-strong text-xs dark:text-gray-400">Kertas · Laminasi</p>'
+            '<p class="text-on-surface-variant text-xs">Kertas · Laminasi</p>'
         );
         expect(html).toContain(
-            '<p class="text-light-muted-strong text-xs dark:text-gray-400">desain.cdr</p>'
+            '<p class="text-on-surface-variant text-xs">desain.cdr</p>'
         );
         expect(html).not.toContain('<p class="font-medium">desain.cdr</p>');
     });
@@ -1769,5 +1770,144 @@ describe('DesignerNewOrderPage delivery fields', () => {
 
         expect(pickupHtml).not.toContain('Biaya kirim');
         expect(pickupHtml).toContain('Rp 20.000');
+    });
+});
+
+describe('DesignerNewOrderPage POS split workspace', () => {
+    it('renders the height-locked split classes in customer, catalog, cart DOM order', () => {
+        const html = renderNewOrderPage({}, optionsWithCategories);
+
+        expect(html).toContain('xl:grid-cols-[minmax(0,1fr)_400px]');
+        expect(html).toContain('2xl:grid-cols-[minmax(0,1fr)_440px]');
+        expect(html).toContain('xl:h-[calc(100dvh-44px)]');
+        expect(html).toContain('2xl:h-[calc(100dvh-52px)]');
+        expect(html).not.toContain('100vh-56px');
+        expect(html).toContain('aria-label="Pelanggan"');
+        expect(html).toContain('aria-label="Katalog dan kalkulator"');
+        expect(html).toContain('aria-label="Keranjang"');
+        expect(html.indexOf('aria-label="Pelanggan"')).toBeLessThan(
+            html.indexOf('aria-label="Katalog dan kalkulator"')
+        );
+        expect(html.indexOf('aria-label="Katalog dan kalkulator"')).toBeLessThan(
+            html.indexOf('aria-label="Keranjang"')
+        );
+        expect(html.indexOf('>Pelanggan</h2>')).toBeLessThan(html.indexOf('>Item</h2>'));
+        expect(html.indexOf('>Item</h2>')).toBeLessThan(html.indexOf('>Keranjang</h2>'));
+    });
+
+    it('places the cart item table before invoice-level fields in the scrollable cart middle', () => {
+        const emptyHtml = renderNewOrderPage();
+
+        expect(emptyHtml.indexOf('Tambahkan minimal satu item.')).toBeGreaterThan(-1);
+        // Cart items render above the invoice fields so a newly added line is visible above the fold.
+        expect(emptyHtml.indexOf('Tambahkan minimal satu item.')).toBeLessThan(
+            emptyHtml.indexOf('Tenggat selesai')
+        );
+        expect(emptyHtml.indexOf('>Subtotal</th>')).toBeLessThan(emptyHtml.indexOf('>Prioritas<'));
+        // Pinned footer still present after both.
+        expect(emptyHtml.indexOf('Total Tagihan')).toBeGreaterThan(emptyHtml.indexOf('Prioritas'));
+    });
+
+    it('registers Cari pelanggan as a shortcut search target', () => {
+        const html = renderNewOrderPage();
+
+        expect(html).toContain('data-shortcut-search="true"');
+        expect(html).toContain('Cari pelanggan');
+        expect(inputProps.find((props) => props.label === 'Cari pelanggan')).toMatchObject({
+            'data-shortcut-search': 'true',
+        });
+    });
+
+    it('pins Total Tagihan and Buat invoice in the cart footer without a duplicate tfoot Total', () => {
+        const html = renderNewOrderPage(
+            {
+                [CART]: [cartLine],
+                [DELIVERY_METHOD]: 'delivery',
+                [DELIVERY_FEE]: '15000',
+                [SUBMIT_ERRORS]: { items: 'Minimal satu item valid.' },
+            },
+            optionsWithCategories
+        );
+
+        expect(html).toContain('Total Tagihan');
+        expect(html).toContain('relative z-10 shrink-0 border-t border-outline-variant bg-surface px-5 py-4');
+        expect(html).toContain('Rp 35.000');
+        expect(html.match(/Rp 35\.000/g)).toHaveLength(1);
+        expect(html).not.toMatch(/>\s*Total\s*<\/td>/);
+        expect(html.match(/Minimal satu item valid\./g)).toHaveLength(1);
+        expect(html.indexOf('Total Tagihan')).toBeLessThan(html.indexOf('Minimal satu item valid.'));
+        expect(html.indexOf('Minimal satu item valid.')).toBeLessThan(html.indexOf('>Buat invoice<'));
+        expect(buttonProps.find((props) => props.children === 'Buat invoice')).toMatchObject({
+            className: expect.stringContaining('coarse:min-h-12'),
+        });
+        expect(buttonProps.find((props) => props.children === 'Buat invoice')?.className).toContain('w-full');
+        expect(html).toContain('h-10 px-3 py-2');
+    });
+
+    it('shows the server area badge when the quote is current and no badge for pcs products', () => {
+        const html = renderNewOrderPage(
+            { [ITEM]: { ...emptyItem, product_id: 'p-area', width: 3, length: 2 } },
+            optionsWithArea,
+            { ...quote, area: 7.5 }
+        );
+
+        expect(html).toContain('data-area-source="server"');
+        expect(html).toContain('aria-label="Luas area: 7,5 m²"');
+        expect(html).toContain('>7,5 m²</output>');
+        expect(html).not.toContain('>Area</dt>');
+        expect(html).not.toMatch(/Rp[^<]*\/m²/);
+        expect(html).not.toContain('/m²');
+
+        const pcs = renderNewOrderPage(
+            { [ITEM]: { ...emptyItem, product_id: 'p-1', quantity: 2 } },
+            optionsWithCategories,
+            quote
+        );
+
+        expect(pcs).not.toContain('data-area-source');
+    });
+
+    it('shows a dashed local area preview before the server quote arrives', () => {
+        const html = renderNewOrderPage(
+            { [ITEM]: { ...emptyItem, product_id: 'p-area', width: 3, length: 2 } },
+            optionsWithArea
+        );
+
+        expect(html).toContain('data-area-source="local"');
+        expect(html).toContain('border-dashed');
+        expect(html).toContain('(perkiraan lokal)');
+        expect(html).toContain('title="Pratinjau luas lokal"');
+        expect(html).toContain('>6 m²</output>');
+        expect(html).toContain('Menghitung...');
+        expect(html).not.toContain('>Area</dt>');
+    });
+
+    it('uses pill checkboxes only for allow_multiple attributes inside a labelled group', () => {
+        const html = renderNewOrderPage(
+            {
+                [ITEM]: {
+                    ...emptyItem,
+                    product_id: 'p-multi',
+                    selected_attributes: ['attr-1'],
+                },
+            },
+            optionsWithMultiAttribute
+        );
+
+        expect(html).toContain('role="group"');
+        expect(checkboxProps.find((props) => props.label === 'Glossy')).toMatchObject({
+            variant: 'pill',
+        });
+        expect(checkboxProps.find((props) => props.label === 'Matte')).toMatchObject({
+            variant: 'pill',
+        });
+
+        renderNewOrderPage(
+            { [ITEM]: { ...emptyItem, product_id: 'p-required' } },
+            optionsWithRequiredAttribute
+        );
+
+        expect(checkboxProps.find((props) => props.label === 'Glossy')).toBeUndefined();
+        expect(selectProps.find((props) => props.label === 'Finishing (Wajib)')).toBeDefined();
     });
 });

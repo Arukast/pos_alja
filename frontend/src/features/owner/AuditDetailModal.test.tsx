@@ -294,7 +294,7 @@ describe('AuditDetailModal metadata and payload', () => {
         expect(html).toContain('Baru');
         expect(html).not.toContain('quantity');
         expect(html).not.toContain('same');
-        expect(html).toContain('bg-amber-50');
+        expect(html).toContain('bg-warning-container');
 
         checkbox?.onChange?.({ target: { checked: false } });
 
@@ -307,7 +307,7 @@ describe('AuditDetailModal metadata and payload', () => {
         expect(unchecked?.checked).toBe(false);
         expect(htmlAll).toContain('quantity');
         expect(htmlAll).toContain('same');
-        expect(htmlAll).toContain('bg-amber-50');
+        expect(htmlAll).toContain('bg-warning-container');
     });
 
     it('shows all rows when before/after are identical', () => {
@@ -333,7 +333,7 @@ describe('AuditDetailModal metadata and payload', () => {
         expect(checkbox?.checked).toBe(false);
         expect(html).toContain('name');
         expect(html.match(/Sama/g)?.length).toBeGreaterThanOrEqual(2);
-        expect(html).not.toContain('bg-amber-50');
+        expect(html).not.toContain('bg-warning-container');
 
         checkbox?.onChange?.({ target: { checked: true } });
         const writes = Object.fromEntries(state.react.writes.entries());

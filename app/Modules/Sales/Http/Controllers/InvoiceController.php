@@ -298,7 +298,22 @@ final class InvoiceController extends Controller
             'branch',
             'orders.invoice',
             'orders.product' => fn ($query) => $query->withTrashed(),
+            'orders.material' => fn ($query) => $query->withTrashed(),
+            'orders.operator',
         ]);
+
+        $selectedAttributes = [];
+
+        foreach ($invoice->orders as $order) {
+            $selectedAttributes[$order->id] = $order->selected_attributes ?? [];
+        }
+
+        $namesByOrder = SelectedAttributeNames::resolveMany($selectedAttributes);
+
+        foreach ($invoice->orders as $order) {
+            $order->setAttribute('attribute_names', $namesByOrder[$order->id] ?? []);
+            $order->setAttribute('ticket_visibility', true);
+        }
 
         return response()->json([
             'invoice' => new ProductionInvoiceResource($invoice),

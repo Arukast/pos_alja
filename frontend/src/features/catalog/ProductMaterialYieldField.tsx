@@ -42,11 +42,11 @@ export function ProductMaterialYieldField({
 
     return (
         <fieldset className="space-y-3">
-            <legend className="text-light-muted block text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+            <legend className="text-on-surface-variant block text-[10px] font-semibold tracking-wider uppercase">
                 Hasil bahan
             </legend>
             {selected.length === 0 ? (
-                <p className="text-light-muted text-xs dark:text-gray-400">
+                <p className="text-on-surface-variant text-xs">
                     Belum ada bahan terpilih.
                 </p>
             ) : null}
@@ -63,7 +63,7 @@ export function ProductMaterialYieldField({
                 return (
                     <div
                         key={material.id}
-                        className="border-light-border grid gap-3 rounded-xl border p-3 sm:grid-cols-2 dark:border-surface-300"
+                        className="border-outline-variant grid gap-3 rounded-xl border p-3 sm:grid-cols-2"
                     >
                         <p className="text-sm font-medium sm:col-span-2">{material.name}</p>
                         <Input

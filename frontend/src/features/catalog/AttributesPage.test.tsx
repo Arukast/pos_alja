@@ -363,7 +363,7 @@ describe('AttributesPage pricing units and usage', () => {
         expect(costColumn).toBeDefined();
         const excess = renderToStaticMarkup(<>{costColumn!.cell(attribute)}</>);
         expect(excess).toContain('Biaya dasar lebih besar dari harga dasar — cek kembali');
-        expect(excess).toContain('text-amber-700 dark:text-amber-300');
+        expect(excess).toContain('text-warning');
 
         const noExcess = renderToStaticMarkup(
             <>{costColumn!.cell({ ...attribute, cost: '3000.00' })}</>

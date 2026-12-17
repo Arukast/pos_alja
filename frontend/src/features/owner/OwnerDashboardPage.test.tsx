@@ -7,6 +7,7 @@ import { formatLocalDateTime } from '../../lib/dates';
 
 const state = vi.hoisted(() => ({
     dashboard: null as OwnerDashboard | null,
+    paused: false,
 }));
 
 vi.mock('react-router', () => ({
@@ -41,6 +42,7 @@ vi.mock('@tanstack/react-query', () => ({
             data: state.dashboard,
             isLoading: false,
             isError: false,
+            isPaused: state.paused,
             refetch: vi.fn(),
         };
     },
@@ -86,6 +88,7 @@ function renderPage(): string {
 
 beforeEach(() => {
     state.dashboard = dashboardWith(null);
+    state.paused = false;
 });
 
 describe('OwnerDashboardPage backup alert', () => {
@@ -117,7 +120,7 @@ describe('OwnerDashboardPage backup alert', () => {
         expect(html).toContain('Koneksi R2 gagal.');
         expect(html).toContain('href="/owner/backups"');
         expect(html).toContain('Buka Backup Data');
-        expect(html).toContain('bg-red-50');
+        expect(html).toContain('bg-error-container');
         expect(html).toContain('role="alert"');
     });
 
@@ -138,7 +141,7 @@ describe('OwnerDashboardPage backup alert', () => {
         expect(html).toContain('Sebagian');
         expect(html).toContain('Manual');
         expect(html).toContain('R2 tidak dapat dijangkau.');
-        expect(html).toContain('bg-amber-50');
+        expect(html).toContain('bg-warning-container');
         expect(html).toContain('href="/owner/backups"');
     });
 
@@ -157,7 +160,7 @@ describe('OwnerDashboardPage backup alert', () => {
         expect(html).toContain('Perhatian Backup');
         expect(html).toContain('Backup terakhir mungkin macet dan belum selesai.');
         expect(html).toContain('Menunggu');
-        expect(html).toContain('bg-amber-50');
+        expect(html).toContain('bg-warning-container');
         expect(html).toContain('href="/owner/backups"');
     });
 });
@@ -183,5 +186,22 @@ describe('OwnerDashboardPage makloon counter', () => {
 
         expect(html).toContain('Makloon Aktif');
         expect(html).toMatch(/Makloon Aktif<\/p><p[^>]*>0<\/p>/);
+    });
+
+    it('renders the error retry state for a paused query without data and keeps cached data', () => {
+        state.paused = true;
+        state.dashboard = null;
+
+        const pausedHtml = renderPage();
+
+        expect(pausedHtml).toContain('Dasbor gagal dimuat');
+        expect(pausedHtml).toContain('Coba lagi');
+        expect(pausedHtml).not.toContain('Pendapatan Akrual');
+
+        state.dashboard = dashboardWith(null);
+        const cachedHtml = renderPage();
+
+        expect(cachedHtml).toContain('Pendapatan Akrual');
+        expect(cachedHtml).not.toContain('Dasbor gagal dimuat');
     });
 });

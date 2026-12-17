@@ -354,6 +354,40 @@ export class MiniElement extends MiniNode {
         return querySelectorAll(this, 'option') as MiniElement[];
     }
 
+    public get classList(): {
+        contains: (token: string) => boolean;
+        add: (...tokens: string[]) => void;
+        remove: (...tokens: string[]) => void;
+        toggle: (token: string, force?: boolean) => boolean;
+    } {
+        const tokens = (): string[] => this.className.split(/\s+/).filter(Boolean);
+        const write = (values: string[]): void => {
+            this.className = values.join(' ');
+        };
+
+        return {
+            contains: (token: string): boolean => tokens().includes(token),
+            add: (...newTokens: string[]): void => {
+                write([...new Set([...tokens(), ...newTokens])]);
+            },
+            remove: (...removed: string[]): void => {
+                write(tokens().filter((token) => !removed.includes(token)));
+            },
+            toggle: (token: string, force?: boolean): boolean => {
+                const present = tokens().includes(token);
+                const next = force ?? !present;
+
+                if (next && !present) {
+                    write([...tokens(), token]);
+                } else if (!next && present) {
+                    write(tokens().filter((value) => value !== token));
+                }
+
+                return next;
+            },
+        };
+    }
+
     public get innerHTML(): string {
         return this.textContent;
     }

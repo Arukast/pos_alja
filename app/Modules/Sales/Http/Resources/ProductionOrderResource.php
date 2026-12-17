@@ -31,7 +31,28 @@ final class ProductionOrderResource extends JsonResource
             'priority' => (int) $this->priority,
             'pickup_status' => $this->pickup_status,
             'is_outsourced' => (bool) $this->is_outsourced,
+            ...($this->resource->getAttribute('ticket_visibility') === true ? [
+                'material' => $this->whenLoaded('material', fn (): ?string => $this->material?->name),
+                'width' => $this->dimension($this->resource->getAttribute('width')),
+                'length' => $this->dimension($this->resource->getAttribute('length')),
+                'selected_attributes' => $this->selected_attributes ?? [],
+                'attribute_names' => $this->resource->getAttribute('attribute_names') ?? [],
+                'attribute_quantities' => $this->attribute_quantities ?? [],
+                'operator' => $this->whenLoaded('operator', fn (): ?array => $this->operator ? [
+                    'id' => $this->operator->id,
+                    'name' => $this->operator->name,
+                ] : null),
+            ] : []),
         ];
+    }
+
+    private function dimension(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return number_format((float) $value, 2, '.', '');
     }
 
     private function effectiveDeadline(): ?string

@@ -86,29 +86,29 @@ function simulationCell(
             className={cn(
                 'min-w-[180px] space-y-1 rounded-xl border p-2 text-xs sm:p-3',
                 negative
-                    ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-500/50 dark:bg-red-500/10 dark:text-red-300'
-                    : 'border-light-border bg-light-surface-2/40 dark:border-surface-300 dark:bg-surface-600/40'
+                    ? 'border-error/20 bg-error-container text-on-error-container'
+                    : 'border-outline-variant bg-surface-container'
             )}
         >
             <dl className="space-y-0.5">
                 <div className="flex items-baseline justify-between gap-2">
-                    <dt className="text-light-muted dark:text-gray-400">Subtotal</dt>
+                    <dt className="text-on-surface-variant">Subtotal</dt>
                     <dd className="font-semibold">{formatMoney(cell.subtotal)}</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-2">
-                    <dt className="text-light-muted dark:text-gray-400">Biaya</dt>
+                    <dt className="text-on-surface-variant">Biaya</dt>
                     <dd>{formatMoney(cell.cost)}</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-2">
-                    <dt className="text-light-muted dark:text-gray-400">Laba</dt>
+                    <dt className="text-on-surface-variant">Laba</dt>
                     <dd>{formatMoney(cell.profit)}</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-2">
-                    <dt className="text-light-muted dark:text-gray-400">Margin</dt>
+                    <dt className="text-on-surface-variant">Margin</dt>
                     <dd>{formatQuantity(cell.margin_percent)}%</dd>
                 </div>
                 <div className="flex items-baseline justify-between gap-2">
-                    <dt className="text-light-muted dark:text-gray-400">Harga satuan</dt>
+                    <dt className="text-on-surface-variant">Harga satuan</dt>
                     <dd>{formatMoney(cell.unit_price)}</dd>
                 </div>
             </dl>
@@ -244,7 +244,7 @@ export function ProductMarginSimulatorModal({
                             />
                         </div>
                         {rollWidthDisplay !== null ? (
-                            <p className="text-light-muted text-xs dark:text-gray-400">
+                            <p className="text-on-surface-variant text-xs">
                                 Lebar roll: {rollWidthDisplay} m
                             </p>
                         ) : null}
@@ -252,8 +252,8 @@ export function ProductMarginSimulatorModal({
                 ) : null}
                 {simulation.isLoading ? (
                     <div className="flex flex-col items-center justify-center gap-3 py-10">
-                        <Spinner className="text-brand-primary h-6 w-6" />
-                        <p className="text-light-muted text-sm dark:text-gray-400">
+                        <Spinner className="text-primary h-6 w-6" />
+                        <p className="text-on-surface-variant text-sm">
                             Memuat simulasi margin...
                         </p>
                     </div>
@@ -272,7 +272,7 @@ export function ProductMarginSimulatorModal({
                         {data?.has_negative_margin ? (
                             <div
                                 role="alert"
-                                className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/50 dark:bg-red-500/10 dark:text-red-300"
+                                className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                             >
                                 Terdapat margin negatif pada salah satu sel simulasi. Periksa kembali
                                 harga, tier, atau diskon reseller.

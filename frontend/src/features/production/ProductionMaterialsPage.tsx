@@ -17,7 +17,7 @@ export function ProductionMaterialsPage() {
             cell: (material) => (
                 <>
                     <span className="font-medium break-words">{material.name}</span>
-                    <p className="text-light-muted text-xs dark:text-gray-400">
+                    <p className="text-on-surface-variant text-xs">
                         {[material.type, material.dimensions, unitLabel(material.unit)]
                             .filter(Boolean)
                             .join(' · ')}

@@ -11,6 +11,8 @@ import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
+import { PosSplitWorkspace } from '../../components/ui/PosSplitWorkspace';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
@@ -22,7 +24,6 @@ import { CustomerCreateModal } from '../customers/CustomerCreateModal';
 import {
     activeQuoteRequest,
     cartLineTotal,
-    dimensionDisplay,
     dimensionLimitMessage,
     dimensionToMeters,
     draftValidationError,
@@ -57,6 +58,7 @@ import {
     deliveryFeeEstimate,
     type DeliveryMethod,
 } from './delivery';
+import { DimensionCalculator } from './DimensionCalculator';
 import { materialForProduct } from './materialOptions';
 import { useDebouncedValue } from './quotePreview';
 
@@ -231,9 +233,12 @@ export function DesignerNewOrderPage() {
         ? formatMoney(Number(currentQuote.subtotal) + draftDesignFee)
         : validationError === null ? 'Menghitung...' : '-';
     const quotePending = validationError === null && previewError === null && !quoteIsCurrent;
-    const areaText = currentQuote
-        ? `${currentQuote.area} m²`
-        : liveArea !== null ? `${liveArea} m²` : '-';
+    const hasDimensions = needsWidth || needsLength;
+    const dimensionArea = !hasDimensions
+        ? null
+        : currentQuote
+            ? { value: currentQuote.area, source: 'server' as const }
+            : { value: liveArea, source: 'local' as const };
 
     const attributeTypes = typesForSelection(options?.attribute_types ?? [], [], [], false, allowedTypeIds);
 
@@ -406,15 +411,18 @@ export function DesignerNewOrderPage() {
     const isPickup = deliveryMethod !== 'delivery';
 
     return (
-        <div className="space-y-6">
-            <PageBanner
-                eyebrow="Desainer"
-                title="Pesanan Baru"
-                description="Cari atau buat pelanggan, atur item, pratinjau harga, lalu kirim invoice."
-            />
+        <div className="space-y-6 xl:flex xl:h-[calc(100dvh-44px)] xl:min-h-0 xl:flex-col xl:gap-6 xl:space-y-0 xl:overflow-hidden 2xl:h-[calc(100dvh-52px)]">
+            <div className="shrink-0">
+                <PageBanner
+                    eyebrow="Desainer"
+                    title="Pesanan Baru"
+                    description="Cari atau buat pelanggan, atur item, pratinjau harga, lalu kirim invoice."
+                />
+            </div>
 
-            <div className="grid gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-                <div className="min-w-0 space-y-6">
+            <div className="min-h-0 flex-1">
+                <PosSplitWorkspace
+                    customer={
                     <Card className="min-w-0">
                         <CardHeader>
                             <h2 className="font-semibold">Pelanggan</h2>
@@ -431,7 +439,7 @@ export function DesignerNewOrderPage() {
                         <CardBody className="space-y-4">
                             {customer ? (
                                 <>
-                                    <div className="border-light-border bg-light-surface-2 dark:border-surface-300 dark:bg-surface-600 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3">
+                                    <div className="border-outline-variant bg-surface-container flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3">
                                         <div className="min-w-0 space-y-0.5">
                                             <div className="flex flex-wrap items-center gap-2">
                                                 <p className="font-medium">{customer.name}</p>
@@ -439,7 +447,7 @@ export function DesignerNewOrderPage() {
                                                     {customer.type ?? 'Reguler'}
                                                 </Badge>
                                             </div>
-                                            <p className="text-light-muted-strong text-sm dark:text-gray-400">
+                                            <p className="text-on-surface-variant text-sm">
                                                 {customer.phone ?? 'Tanpa telepon'}
                                                 {customer.address ? ` · ${customer.address}` : ''}
                                             </p>
@@ -469,19 +477,19 @@ export function DesignerNewOrderPage() {
                                 </>
                             ) : (
                                 <div className="space-y-3">
-                                    <Input
+                                    <SearchInput
                                         label="Cari pelanggan"
                                         placeholder="Ketik nama atau nomor telepon..."
                                         value={customerSearch}
                                         onChange={(event) => setCustomerSearch(event.target.value)}
                                     />
                                     {customerSearch.trim() === '' ? (
-                                        <p className="text-light-muted-strong text-sm dark:text-gray-400">
+                                        <p className="text-on-surface-variant text-sm">
                                             Cari pelanggan untuk memilih.
                                         </p>
                                     ) : customersQuery.isLoading ? (
                                         <div role="status" className="flex justify-center py-4">
-                                            <Spinner className="text-brand-primary h-5 w-5" />
+                                            <Spinner className="text-primary h-5 w-5" />
                                         </div>
                                     ) : customersQuery.isError ? (
                                         <EmptyState
@@ -498,8 +506,8 @@ export function DesignerNewOrderPage() {
                                             }
                                         />
                                     ) : customerList.length === 0 ? (
-                                        <div className="border-light-border dark:border-surface-300 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3 text-sm">
-                                            <span className="text-light-muted-strong dark:text-gray-400">
+                                        <div className="border-outline-variant flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3 text-sm">
+                                            <span className="text-on-surface-variant">
                                                 Pelanggan tidak ditemukan.
                                             </span>
                                             <Button
@@ -511,7 +519,7 @@ export function DesignerNewOrderPage() {
                                             </Button>
                                         </div>
                                     ) : (
-                                        <ul className="divide-light-border border-light-border dark:divide-surface-300 dark:border-surface-300 divide-y rounded-xl border">
+                                        <ul className="divide-outline-variant border-outline-variant divide-y rounded-xl border xl:max-h-48 xl:overflow-y-auto">
                                             {customerList.map((entry) => (
                                                 <li
                                                     key={entry.id}
@@ -528,7 +536,7 @@ export function DesignerNewOrderPage() {
                                                                 {entry.type ?? 'Reguler'}
                                                             </Badge>
                                                         </div>
-                                                        <p className="text-light-muted-strong truncate text-xs dark:text-gray-400">
+                                                        <p className="text-on-surface-variant truncate text-xs">
                                                             {entry.phone ?? 'Tanpa telepon'}
                                                             {entry.address ? ` · ${entry.address}` : ''}
                                                         </p>
@@ -548,7 +556,8 @@ export function DesignerNewOrderPage() {
                             )}
                         </CardBody>
                     </Card>
-
+                    }
+                    catalog={
                     <Card className="min-w-0">
                         <CardHeader>
                             <h2 className="font-semibold">Item</h2>
@@ -556,7 +565,7 @@ export function DesignerNewOrderPage() {
                         <CardBody className="space-y-4">
                             {optionsQuery.isLoading ? (
                                 <div role="status" className="flex justify-center py-10">
-                                    <Spinner className="text-brand-primary h-6 w-6" />
+                                    <Spinner className="text-primary h-6 w-6" />
                                 </div>
                             ) : optionsQuery.isError ? (
                                 <EmptyState
@@ -697,8 +706,8 @@ export function DesignerNewOrderPage() {
 
                                             if (allowMultiple) {
                                                 return (
-                                                    <div key={type.slug} className="space-y-2 sm:col-span-2">
-                                                        <p className="text-light-muted text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                                                    <div key={type.slug} role="group" aria-label={label} className="space-y-2 sm:col-span-2">
+                                                        <p className="text-on-surface-variant text-[10px] font-semibold tracking-wider uppercase">
                                                             {label}
                                                         </p>
                                                         <div className="grid gap-2 sm:grid-cols-2">
@@ -709,6 +718,7 @@ export function DesignerNewOrderPage() {
                                                                 return (
                                                                     <div key={attribute.id} className="space-y-2">
                                                                         <Checkbox
+                                                                            variant="pill"
                                                                             label={attribute.name}
                                                                             checked={checked}
                                                                             disabled={!item.product_id}
@@ -810,64 +820,37 @@ export function DesignerNewOrderPage() {
                                                 </Fragment>
                                             );
                                         }) : null}
-                                        <Input
-                                            label="Jml"
-                                            type="number"
-                                            min="1"
-                                            value={item.quantity}
-                                            onChange={(event) =>
-                                                updateDraftItem({ quantity: Number(event.target.value) })
+                                        <DimensionCalculator
+                                            needsWidth={needsWidth}
+                                            needsLength={needsLength}
+                                            isMeterLari={isMeterLariProduct}
+                                            unit={dimensionUnit}
+                                            onUnitChange={(unit) => setDimensionUnit(unit)}
+                                            width={item.width}
+                                            length={item.length}
+                                            onWidthChange={(value) =>
+                                                updateDraftItem({
+                                                    width: dimensionToMeters(value, dimensionUnit),
+                                                })
                                             }
+                                            onLengthChange={(value) =>
+                                                updateDraftItem({
+                                                    length: dimensionToMeters(value, dimensionUnit),
+                                                })
+                                            }
+                                            widthError={widthError}
+                                            lengthError={lengthError}
+                                            quantity={item.quantity}
+                                            onQuantityChange={(value) =>
+                                                updateDraftItem({ quantity: value })
+                                            }
+                                            rollWidth={
+                                                isMeterLariProduct
+                                                    ? selectedProduct?.fixed_roll_width ?? null
+                                                    : null
+                                            }
+                                            area={dimensionArea}
                                         />
-                                        {needsWidth || needsLength ? (
-                                            <Select
-                                                label="Satuan dimensi"
-                                                value={dimensionUnit}
-                                                onChange={(event) =>
-                                                    setDimensionUnit(event.target.value === 'cm' ? 'cm' : 'm')
-                                                }
-                                            >
-                                                <option value="m">m</option>
-                                                <option value="cm">cm</option>
-                                            </Select>
-                                        ) : null}
-                                        {needsWidth ? (
-                                            <Input
-                                                label={`Lebar (${dimensionUnit})`}
-                                                type="number"
-                                                min="0"
-                                                step={dimensionUnit === 'cm' ? '0.1' : '0.001'}
-                                                value={dimensionDisplay(item.width, dimensionUnit)}
-                                                error={widthError}
-                                                onChange={(event) =>
-                                                    updateDraftItem({
-                                                        width: dimensionToMeters(Number(event.target.value), dimensionUnit),
-                                                    })
-                                                }
-                                            />
-                                        ) : null}
-                                        {needsLength ? (
-                                            <Input
-                                                label={`Panjang (${dimensionUnit})`}
-                                                type="number"
-                                                min="0"
-                                                step={dimensionUnit === 'cm' ? '0.1' : '0.001'}
-                                                value={dimensionDisplay(item.length, dimensionUnit)}
-                                                error={lengthError}
-                                                onChange={(event) =>
-                                                    updateDraftItem({
-                                                        length: dimensionToMeters(Number(event.target.value), dimensionUnit),
-                                                    })
-                                                }
-                                            />
-                                        ) : null}
-                                        {isMeterLariProduct && selectedProduct?.fixed_roll_width ? (
-                                            <Input
-                                                label="Lebar roll"
-                                                value={`${Number(selectedProduct.fixed_roll_width)} m`}
-                                                readOnly
-                                            />
-                                        ) : null}
                                         {supportsDoubleSided ? (
                                             <Select
                                                 label="Sisi"
@@ -952,60 +935,52 @@ export function DesignerNewOrderPage() {
                                     </div>
 
                                     {previewError ? (
-                                        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+                                        <p role="alert" className="text-sm text-error">
                                             {previewError}
                                         </p>
                                     ) : null}
 
-                                    <div className="border-light-border bg-light-surface-2/60 dark:border-surface-300 dark:bg-surface-600/40 rounded-xl border px-4 py-3">
+                                    <div className="border-outline-variant bg-surface-container rounded-xl border px-4 py-3">
                                         <div className="flex flex-wrap items-center justify-between gap-4">
                                             <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
                                                 <div>
-                                                    <dt className="text-light-muted text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                                                    <dt className="text-on-surface-variant text-[10px] font-semibold tracking-wider uppercase">
                                                         Subtotal
                                                     </dt>
                                                     <dd
-                                                        className="text-light-text text-lg font-extrabold tabular-nums dark:text-gray-100"
+                                                        className="text-on-surface text-lg font-extrabold tabular-nums"
                                                         aria-live="polite"
                                                     >
                                                         {subtotalText}
                                                     </dd>
                                                 </div>
-                                                <div>
-                                                    <dt className="text-light-muted text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
-                                                        Area
-                                                    </dt>
-                                                    <dd className="text-light-muted-strong text-sm font-semibold tabular-nums dark:text-gray-300">
-                                                        {areaText}
-                                                    </dd>
-                                                </div>
                                                 {draftDesignFee > 0 ? (
                                                     <div>
-                                                        <dt className="text-light-muted text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                                                        <dt className="text-on-surface-variant text-[10px] font-semibold tracking-wider uppercase">
                                                             Jasa desain
                                                         </dt>
-                                                        <dd className="text-light-muted-strong text-sm font-semibold tabular-nums dark:text-gray-300">
+                                                        <dd className="text-on-surface-variant text-sm font-semibold tabular-nums">
                                                             {formatMoney(draftDesignFee)}
                                                         </dd>
                                                     </div>
                                                 ) : null}
                                                 {currentQuote && Number(currentQuote.setup_fee ?? 0) > 0 ? (
                                                     <div>
-                                                        <dt className="text-light-muted text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                                                        <dt className="text-on-surface-variant text-[10px] font-semibold tracking-wider uppercase">
                                                             Biaya setup
                                                         </dt>
-                                                        <dd className="text-light-muted-strong text-sm font-semibold tabular-nums dark:text-gray-300">
+                                                        <dd className="text-on-surface-variant text-sm font-semibold tabular-nums">
                                                             {formatMoney(Number(currentQuote.setup_fee))}
                                                         </dd>
                                                     </div>
                                                 ) : null}
                                                 {draftDesignFee > 0 ? (
-                                                    <div className="text-light-muted-strong w-full text-xs dark:text-gray-400">
+                                                    <div className="text-on-surface-variant w-full text-xs">
                                                         termasuk jasa desain
                                                     </div>
                                                 ) : null}
                                                 {quantityDiscountLabel(currentQuote?.quantity_discount_percent) ? (
-                                                    <div className="text-light-muted-strong w-full text-xs dark:text-gray-400">
+                                                    <div className="text-on-surface-variant w-full text-xs">
                                                         {quantityDiscountLabel(currentQuote?.quantity_discount_percent)}
                                                     </div>
                                                 ) : null}
@@ -1015,7 +990,7 @@ export function DesignerNewOrderPage() {
                                                     <Badge tone="info">Min. tagihan diterapkan</Badge>
                                                 ) : null}
                                                 {quotePending ? (
-                                                    <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                    <p className="text-on-surface-variant text-xs">
                                                         Menunggu penawaran
                                                     </p>
                                                 ) : null}
@@ -1036,13 +1011,128 @@ export function DesignerNewOrderPage() {
                             )}
                         </CardBody>
                     </Card>
-                </div>
+                    }
+                    cart={
+                    <Card className="flex min-w-0 flex-col xl:h-full">
+                        <CardHeader className="shrink-0">
+                            <h2 className="font-semibold">Keranjang</h2>
+                        </CardHeader>
+                        <div className="min-w-0 flex-1 space-y-4 px-5 py-5 xl:min-h-0 xl:overflow-y-auto">
+                        {/* Invoice-level fields moved below the cart table (Task 10): new lines stay visible. */}
 
-                <Card className="min-w-0 self-start xl:sticky xl:top-6">
-                    <CardHeader>
-                        <h2 className="font-semibold">Keranjang</h2>
-                    </CardHeader>
-                    <CardBody className="space-y-4">
+                        <Table density="compact">
+                            <TableHead>
+                                <TableRow>
+                                    <TableHeaderCell>Item</TableHeaderCell>
+                                    <TableHeaderCell className="text-right">Jml</TableHeaderCell>
+                                    <TableHeaderCell className="text-right">Subtotal</TableHeaderCell>
+                                    <TableHeaderCell>Aksi</TableHeaderCell>
+                                </TableRow>
+                            </TableHead>
+                            <TableBody>
+                                {cart.length === 0 ? (
+                                    <TableEmpty colSpan={4}>Tambahkan minimal satu item.</TableEmpty>
+                                ) : (
+                                    cart.map((line, index) => {
+                                        const details = [line.material_name, ...line.attribute_labels]
+                                            .filter(Boolean)
+                                            .join(' · ');
+
+                                        return (
+                                            <TableRow key={`${line.product_id}-${index}`}>
+                                                <TableCell>
+                                                    <p className="font-medium">{line.product_name}</p>
+                                                    {details ? (
+                                                        <p className="text-on-surface-variant text-xs">
+                                                            {details}
+                                                        </p>
+                                                    ) : null}
+                                                    {line.file_name ? (
+                                                        <p className="text-on-surface-variant text-xs">
+                                                            {line.file_name}
+                                                        </p>
+                                                    ) : null}
+                                                    {quantityDiscountLabel(line.quote.quantity_discount_percent) ? (
+                                                        <p className="text-on-surface-variant text-xs">
+                                                            {quantityDiscountLabel(line.quote.quantity_discount_percent)}
+                                                        </p>
+                                                    ) : null}
+                                                    {line.design_mode === 'design_service' && line.design_fee > 0 ? (
+                                                        <p className="text-on-surface-variant text-xs">
+                                                            Jasa desain · {formatMoney(line.design_fee)}
+                                                        </p>
+                                                    ) : null}
+                                                </TableCell>
+                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                                    {line.quantity}
+                                                </TableCell>
+                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
+                                                    {formatMoney(cartLineTotal(line))}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        onClick={() => removeLine(index)}
+                                                    >
+                                                        Hapus
+                                                    </Button>
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })
+                                )}
+                            </TableBody>
+                            <tfoot className="border-outline-variant border-t">
+                                <TableRow>
+                                    <td
+                                        colSpan={2}
+                                        className="text-on-surface-variant px-3 py-2 text-right align-middle text-sm"
+                                    >
+                                        Subtotal
+                                    </td>
+                                    <td
+                                        colSpan={2}
+                                        className="text-on-surface px-3 py-2 text-right align-middle font-semibold whitespace-nowrap tabular-nums"
+                                    >
+                                        {formatMoney(cartTotal)}
+                                    </td>
+                                </TableRow>
+                                {priorityFee > 0 ? (
+                                    <TableRow>
+                                        <td
+                                            colSpan={2}
+                                            className="text-on-surface-variant px-3 py-2 text-right align-middle text-sm"
+                                        >
+                                            Biaya prioritas
+                                        </td>
+                                        <td
+                                            colSpan={2}
+                                            className="text-on-surface-variant px-3 py-2 text-right align-middle font-semibold whitespace-nowrap tabular-nums"
+                                        >
+                                            {formatMoney(priorityFee)}
+                                        </td>
+                                    </TableRow>
+                                ) : null}
+                                {deliveryFeeValue > 0 ? (
+                                    <TableRow>
+                                        <td
+                                            colSpan={2}
+                                            className="text-on-surface-variant px-3 py-2 text-right align-middle text-sm"
+                                        >
+                                            Biaya kirim
+                                        </td>
+                                        <td
+                                            colSpan={2}
+                                            className="text-on-surface-variant px-3 py-2 text-right align-middle font-semibold whitespace-nowrap tabular-nums"
+                                        >
+                                            {formatMoney(deliveryFeeValue)}
+                                        </td>
+                                    </TableRow>
+                                ) : null}
+                            </tfoot>
+                        </Table>
+
                         <div className="grid gap-3 sm:grid-cols-2">
                             <Input
                                 label="Tenggat selesai"
@@ -1137,147 +1227,33 @@ export function DesignerNewOrderPage() {
                             />
                         </div>
 
-                        <Table>
-                            <TableHead>
-                                <TableRow>
-                                    <TableHeaderCell>Item</TableHeaderCell>
-                                    <TableHeaderCell className="text-right">Jml</TableHeaderCell>
-                                    <TableHeaderCell className="text-right">Subtotal</TableHeaderCell>
-                                    <TableHeaderCell>Aksi</TableHeaderCell>
-                                </TableRow>
-                            </TableHead>
-                            <TableBody>
-                                {cart.length === 0 ? (
-                                    <TableEmpty colSpan={4}>Tambahkan minimal satu item.</TableEmpty>
-                                ) : (
-                                    cart.map((line, index) => {
-                                        const details = [line.material_name, ...line.attribute_labels]
-                                            .filter(Boolean)
-                                            .join(' · ');
-
-                                        return (
-                                            <TableRow key={`${line.product_id}-${index}`}>
-                                                <TableCell>
-                                                    <p className="font-medium">{line.product_name}</p>
-                                                    {details ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                            {details}
-                                                        </p>
-                                                    ) : null}
-                                                    {line.file_name ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                            {line.file_name}
-                                                        </p>
-                                                    ) : null}
-                                                    {quantityDiscountLabel(line.quote.quantity_discount_percent) ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                            {quantityDiscountLabel(line.quote.quantity_discount_percent)}
-                                                        </p>
-                                                    ) : null}
-                                                    {line.design_mode === 'design_service' && line.design_fee > 0 ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                            Jasa desain · {formatMoney(line.design_fee)}
-                                                        </p>
-                                                    ) : null}
-                                                </TableCell>
-                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                    {line.quantity}
-                                                </TableCell>
-                                                <TableCell className="text-right whitespace-nowrap tabular-nums">
-                                                    {formatMoney(cartLineTotal(line))}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        onClick={() => removeLine(index)}
-                                                    >
-                                                        Hapus
-                                                    </Button>
-                                                </TableCell>
-                                            </TableRow>
-                                        );
-                                    })
-                                )}
-                            </TableBody>
-                            <tfoot className="border-light-border dark:border-surface-300 border-t">
-                                <TableRow>
-                                    <td
-                                        colSpan={2}
-                                        className="text-light-muted-strong px-3 py-2 text-right align-middle text-sm dark:text-gray-300"
-                                    >
-                                        Subtotal
-                                    </td>
-                                    <td
-                                        colSpan={2}
-                                        className="text-light-text px-3 py-2 text-right align-middle font-semibold whitespace-nowrap tabular-nums dark:text-gray-100"
-                                    >
-                                        {formatMoney(cartTotal)}
-                                    </td>
-                                </TableRow>
-                                {priorityFee > 0 ? (
-                                    <TableRow>
-                                        <td
-                                            colSpan={2}
-                                            className="text-light-muted-strong px-3 py-2 text-right align-middle text-sm dark:text-gray-300"
-                                        >
-                                            Biaya prioritas
-                                        </td>
-                                        <td
-                                            colSpan={2}
-                                            className="text-light-muted-strong px-3 py-2 text-right align-middle font-semibold whitespace-nowrap tabular-nums dark:text-gray-300"
-                                        >
-                                            {formatMoney(priorityFee)}
-                                        </td>
-                                    </TableRow>
-                                ) : null}
-                                {deliveryFeeValue > 0 ? (
-                                    <TableRow>
-                                        <td
-                                            colSpan={2}
-                                            className="text-light-muted-strong px-3 py-2 text-right align-middle text-sm dark:text-gray-300"
-                                        >
-                                            Biaya kirim
-                                        </td>
-                                        <td
-                                            colSpan={2}
-                                            className="text-light-muted-strong px-3 py-2 text-right align-middle font-semibold whitespace-nowrap tabular-nums dark:text-gray-300"
-                                        >
-                                            {formatMoney(deliveryFeeValue)}
-                                        </td>
-                                    </TableRow>
-                                ) : null}
-                                <TableRow>
-                                    <td
-                                        colSpan={2}
-                                        className="text-light-text px-3 py-2 text-right align-middle font-semibold dark:text-gray-100"
-                                    >
-                                        Total
-                                    </td>
-                                    <td
-                                        colSpan={2}
-                                        className="text-brand-fill dark:text-brand-primary-light px-3 py-2 text-right align-middle text-lg font-bold whitespace-nowrap tabular-nums"
-                                    >
+                        </div>
+                        <div className="relative z-10 shrink-0 border-t border-outline-variant bg-surface px-5 py-4">
+                            <div className="space-y-3">
+                                <div className="flex items-baseline justify-between gap-3">
+                                    <span className="text-body-md font-semibold text-on-surface">
+                                        Total Tagihan
+                                    </span>
+                                    <span className="text-on-surface text-lg font-extrabold tabular-nums">
                                         {formatMoney(cartTotal + priorityFee + deliveryFeeValue)}
-                                    </td>
-                                </TableRow>
-                            </tfoot>
-                        </Table>
-
-                        {submitErrors.items ? (
-                            <p className="text-sm text-red-600 dark:text-red-400">{submitErrors.items}</p>
-                        ) : null}
-
-                        <Button
-                            className="w-full"
-                            loading={submit.isPending}
-                            disabled={!customer || cart.length === 0}
-                            onClick={() => submit.mutate()}
-                        >
-                            Buat invoice
-                        </Button>
-                    </CardBody>
-                </Card>
+                                    </span>
+                                </div>
+                                {submitErrors.items ? (
+                                    <p className="text-sm text-error">{submitErrors.items}</p>
+                                ) : null}
+                                <Button
+                                    className="w-full coarse:min-h-12"
+                                    loading={submit.isPending}
+                                    disabled={!customer || cart.length === 0}
+                                    onClick={() => submit.mutate()}
+                                >
+                                    Buat invoice
+                                </Button>
+                            </div>
+                        </div>
+                    </Card>
+                    }
+                />
             </div>
 
             <CustomerCreateModal

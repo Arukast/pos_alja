@@ -52,6 +52,7 @@ const state = vi.hoisted(() => ({
     report: undefined as WasteReport | undefined,
     loading: false,
     error: false,
+    paused: false,
     refetch: vi.fn(),
     materials: undefined as { data: Material[] } | undefined,
     materialsLoading: false,
@@ -169,6 +170,7 @@ vi.mock('@tanstack/react-query', () => ({
             data: state.report,
             isLoading: state.loading,
             isError: state.error,
+            isPaused: state.paused,
             isFetching: false,
             refetch: state.refetch,
         };
@@ -432,6 +434,7 @@ beforeEach(() => {
     state.report = undefined;
     state.loading = false;
     state.error = false;
+    state.paused = false;
     state.refetch.mockReset();
     state.materials = {
         data: [
@@ -475,7 +478,8 @@ describe('WasteReportPage', () => {
         expect(html).toContain('Semua cabang');
         expect(html).toContain('Bahan</label>');
         expect(html).toContain('Desainer</label>');
-        expect(html).toContain('Cari</label>');
+        expect(html).toContain('Cari<kbd');
+        expect(html).toContain('data-shortcut-search="true"');
         expect(html).toContain('Cari bahan, catatan, atau invoice');
         expect(html).toContain('Semua bahan');
         expect(html).toContain('Semua desainer');
@@ -891,5 +895,21 @@ describe('WasteReportPage', () => {
         expect(html).toContain('Semua bahan');
         expect(html).toContain('Semua desainer');
         expect(html).not.toContain('riwayat bahan terbuang gagal dimuat');
+    });
+
+    it('renders the error retry state for a paused query without data and keeps cached data', () => {
+        state.paused = true;
+
+        const pausedHtml = renderPage();
+
+        expect(pausedHtml).toContain('Riwayat bahan terbuang gagal dimuat');
+        expect(pausedHtml).toContain('Coba lagi');
+        expect(pausedHtml).not.toContain('Ringkasan Bahan Terbuang');
+
+        state.report = wasteReport();
+        const cachedHtml = renderPage();
+
+        expect(cachedHtml).toContain('Ringkasan Bahan Terbuang');
+        expect(cachedHtml).not.toContain('Riwayat bahan terbuang gagal dimuat');
     });
 });

@@ -297,7 +297,7 @@ export function BulkPriceUpdateModal({
                 {error ? (
                     <div
                         role="alert"
-                        className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/50 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {error}
                     </div>
@@ -312,7 +312,7 @@ export function BulkPriceUpdateModal({
                         {hasCostWarning ? (
                             <div
                                 role="alert"
-                                className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/50 dark:bg-amber-500/10 dark:text-amber-200"
+                                className="rounded-button border border-warning/20 bg-warning-container px-3 py-2 text-body-sm text-on-warning-container"
                             >
                                 Terdapat biaya yang melebihi harga setelah perubahan. Periksa
                                 kembali sebelum menyimpan.
@@ -346,7 +346,7 @@ export function BulkPriceUpdateModal({
                                             key={item.id}
                                             className={
                                                 item.cost_exceeds_price
-                                                    ? 'bg-amber-50/60 dark:bg-amber-500/10'
+                                                    ? 'bg-warning-container'
                                                     : undefined
                                             }
                                         >
@@ -416,7 +416,7 @@ export function BulkPriceUpdateModal({
                                         {branchId ? 'Cabang Anda' : 'Cabang tidak tersedia'}
                                     </option>
                                 </Select>
-                                <p className="text-light-muted text-xs dark:text-gray-400">
+                                <p className="text-on-surface-variant text-xs">
                                     Perubahan hanya berlaku untuk cabang Anda.
                                 </p>
                             </div>

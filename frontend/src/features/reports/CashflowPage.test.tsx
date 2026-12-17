@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
     report: undefined as CashflowReport | undefined,
     loading: false,
     error: false,
+    paused: false,
     refetch: vi.fn(),
     branchesEnabled: undefined as boolean | undefined,
     apiCashflow: vi.fn(),
@@ -119,6 +120,7 @@ vi.mock('@tanstack/react-query', () => ({
             data: state.report,
             isLoading: state.loading,
             isError: state.error,
+            isPaused: state.paused,
             isFetching: false,
             refetch: state.refetch,
         };
@@ -239,6 +241,7 @@ beforeEach(() => {
     state.report = undefined;
     state.loading = false;
     state.error = false;
+    state.paused = false;
     state.refetch.mockReset();
     state.branchesEnabled = undefined;
     state.apiCashflow.mockReset();
@@ -321,8 +324,8 @@ describe('CashflowPage', () => {
         expect(html).toContain('Budi Santoso');
         expect(html).toContain('>Masuk<');
         expect(html).toContain('>Keluar<');
-        expect(html).toContain('text-emerald-700');
-        expect(html).toContain('text-red-700');
+        expect(html).toContain('text-on-success-container');
+        expect(html).toContain('text-on-error-container');
         expect(html).toContain('Pembayaran');
         expect(html).toContain('Pembelian Bahan');
         expect(html).toContain('Pembayaran Pemasok');
@@ -527,5 +530,21 @@ describe('CashflowPage', () => {
         expect(errorHtml).toContain('Arus kas gagal dimuat');
         expect(errorHtml).toContain('Periksa koneksi lalu coba lagi.');
         expect(errorHtml).toContain('Coba lagi');
+    });
+
+    it('renders the error retry state for a paused query without data and keeps cached data', () => {
+        state.paused = true;
+
+        const pausedHtml = renderPage();
+
+        expect(pausedHtml).toContain('Arus kas gagal dimuat');
+        expect(pausedHtml).toContain('Coba lagi');
+        expect(pausedHtml).not.toContain('Arus Kas per Metode');
+
+        state.report = cashflowReport();
+        const cachedHtml = renderPage();
+
+        expect(cachedHtml).toContain('Arus Kas per Metode');
+        expect(cachedHtml).not.toContain('Arus kas gagal dimuat');
     });
 });

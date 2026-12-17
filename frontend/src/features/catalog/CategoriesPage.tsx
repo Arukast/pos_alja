@@ -10,6 +10,7 @@ import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
@@ -46,7 +47,7 @@ export function categoryColumns(readOnly: boolean): CategoryColumn[] {
                   {
                       label: 'Aksi',
                       className:
-                          'bg-light-surface border-light-border sticky right-0 border-l shadow-[-8px_0_12px_-10px_rgb(0_0_0/0.35)] dark:border-surface-300 dark:bg-surface-700',
+                          'sticky right-0 border-l border-outline-variant bg-surface',
                   },
               ]),
     ];
@@ -174,7 +175,7 @@ export function CategoriesPage({
                 <CardBody>
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                         <div className="w-full sm:max-w-xs">
-                            <Input
+                            <SearchInput
                                 label="Cari kategori"
                                 type="search"
                                 placeholder="Nama atau deskripsi"
@@ -209,7 +210,7 @@ export function CategoriesPage({
                 <CardBody>
                     {query.isLoading ? (
                         <div className="flex justify-center py-10">
-                            <Spinner className="text-brand-primary h-6 w-6" />
+                            <Spinner className="text-primary h-6 w-6" />
                         </div>
                     ) : query.isError ? (
                         <EmptyState
@@ -270,7 +271,7 @@ export function CategoriesPage({
                                                 </Badge>
                                             </TableCell>
                                             {readOnly ? null : (
-                                                <TableCell className="border-light-border bg-light-surface sticky right-0 border-l shadow-[-8px_0_12px_-10px_rgb(0_0_0/0.35)] dark:border-surface-300 dark:bg-surface-700">
+                                                <TableCell className="sticky right-0 border-l border-outline-variant bg-surface">
                                                     <Button
                                                         size="sm"
                                                         variant="secondary"

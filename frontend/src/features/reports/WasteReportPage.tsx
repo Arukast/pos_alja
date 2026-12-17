@@ -13,7 +13,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Pagination } from '../../components/ui/Pagination';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
@@ -180,7 +180,7 @@ export function WasteReportPage() {
                             </Select>
                         </div>
                         <div className="w-full min-w-0 sm:w-56">
-                            <Input
+                            <SearchInput
                                 label="Cari"
                                 type="search"
                                 placeholder="Cari bahan, catatan, atau invoice"
@@ -198,12 +198,12 @@ export function WasteReportPage() {
             {query.isLoading ? (
                 <Card>
                     <div role="status" className="flex items-center justify-center px-5 py-16">
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 </Card>
             ) : null}
 
-            {query.isError ? (
+            {query.isError || (query.isPaused && !data) ? (
                 <EmptyState
                     title="Riwayat bahan terbuang gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."
@@ -232,11 +232,11 @@ export function WasteReportPage() {
                             />
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-light-muted text-xs font-semibold dark:text-gray-400">
+                            <span className="text-on-surface-variant text-xs font-semibold">
                                 Total jumlah per satuan
                             </span>
                             {summary.total_quantity_by_unit.length === 0 ? (
-                                <span className="text-light-muted text-xs dark:text-gray-400">-</span>
+                                <span className="text-on-surface-variant text-xs">-</span>
                             ) : (
                                 summary.total_quantity_by_unit.map((entry) => (
                                     <Badge key={entry.unit} tone="info">
@@ -251,7 +251,7 @@ export function WasteReportPage() {
                         <CardHeader>
                             <div>
                                 <h2 className="font-semibold">Bahan Terbuang Teratas</h2>
-                                <p className="text-light-muted text-xs dark:text-gray-400">
+                                <p className="text-on-surface-variant text-xs">
                                     10 bahan dengan total biaya terbuang terbesar.
                                 </p>
                             </div>

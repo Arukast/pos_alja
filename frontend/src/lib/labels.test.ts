@@ -39,7 +39,7 @@ describe('roleTone', () => {
         expect(roleTone('owner')).toBe('brand');
         expect(roleTone('manager')).toBe('info');
         expect(roleTone('cashier')).toBe('success');
-        expect(roleTone('designer')).toBe('violet');
+        expect(roleTone('designer')).toBe('secondary');
         expect(roleTone('production')).toBe('warning');
         expect(roleTone('system')).toBe('neutral');
     });

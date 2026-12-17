@@ -430,10 +430,8 @@ describe('ProductMarginSimulatorModal', () => {
         expect(html).toContain('role="status"');
         expect(html).toContain('aria-label="Margin negatif Reguler untuk jumlah 1"');
         expect(html).toContain('aria-label="Margin negatif Reseller untuk jumlah 10"');
-        expect(html).toContain('bg-red-50');
-        expect(html).toContain('dark:bg-red-500/10');
-        expect(html).toContain('text-red-700');
-        expect(html).toContain('dark:text-red-300');
+        expect(html).toContain('bg-error-container');
+        expect(html).toContain('text-on-error-container');
         expect(html).toContain('Margin negatif');
         expect(html.match(/role="status"/g)).toHaveLength(2);
     });

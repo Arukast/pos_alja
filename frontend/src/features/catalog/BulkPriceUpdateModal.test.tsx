@@ -456,7 +456,7 @@ describe('BulkPriceUpdateModal', () => {
         expect(html).toContain('Rp 2.000');
         expect(html).toContain('Biaya melebihi harga');
         expect(html).toContain('Terdapat biaya yang melebihi harga setelah perubahan.');
-        expect(html).toContain('bg-amber-50/60');
+        expect(html).toContain('bg-warning-container');
         expect(html).toContain('Konfirmasi Perubahan');
         expect(html).toContain('Kembali');
         expect(api.bulkUpdatePrice).not.toHaveBeenCalledWith(

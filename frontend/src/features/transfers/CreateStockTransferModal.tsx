@@ -252,7 +252,7 @@ export function CreateStockTransferModal({ onClose }: { onClose: () => void }) {
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
@@ -316,13 +316,13 @@ export function CreateStockTransferModal({ onClose }: { onClose: () => void }) {
                 </div>
 
                 {!isOwner && errors.source_branch_id ? (
-                    <p className="text-xs text-red-600 dark:text-red-400">
+                    <p className="text-xs text-error">
                         {errors.source_branch_id}
                     </p>
                 ) : null}
 
                 {isOwner && branchesQuery.isError ? (
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-red-600 dark:text-red-400">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-error">
                         <span>Cabang gagal dimuat.</span>
                         <Button
                             variant="secondary"
@@ -335,7 +335,7 @@ export function CreateStockTransferModal({ onClose }: { onClose: () => void }) {
                 ) : null}
 
                 {branchOptionsQuery.isError ? (
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-red-600 dark:text-red-400">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-error">
                         <span>Cabang tujuan gagal dimuat.</span>
                         <Button
                             variant="secondary"
@@ -356,12 +356,12 @@ export function CreateStockTransferModal({ onClose }: { onClose: () => void }) {
                 />
 
                 {sourceBranchId === '' ? (
-                    <p className="text-light-muted text-sm dark:text-gray-400">
+                    <p className="text-on-surface-variant text-sm">
                         Pilih cabang asal untuk memuat daftar bahan.
                     </p>
                 ) : materialsQuery.isLoading ? (
                     <div role="status" className="flex justify-center py-10">
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 ) : materialsQuery.isError ? (
                     <EmptyState
@@ -397,7 +397,7 @@ export function CreateStockTransferModal({ onClose }: { onClose: () => void }) {
                         </div>
 
                         {errors.items ? (
-                            <p className="text-xs text-red-600 dark:text-red-400">
+                            <p className="text-xs text-error">
                                 {errors.items}
                             </p>
                         ) : null}
@@ -405,7 +405,7 @@ export function CreateStockTransferModal({ onClose }: { onClose: () => void }) {
                         {lines.map((line, index) => (
                             <div
                                 key={index}
-                                className="space-y-3 rounded-xl border border-light-border p-3 dark:border-surface-300"
+                                className="space-y-3 rounded-xl border border-outline-variant p-3"
                             >
                                 <div className="flex items-center justify-between gap-2">
                                     <p className="text-xs font-semibold">

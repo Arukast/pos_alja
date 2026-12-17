@@ -28,7 +28,7 @@ import {
 function MetadataRow({ label, children }: { label: string; children: ReactNode }) {
     return (
         <>
-            <dt className="text-light-muted dark:text-gray-400">{label}</dt>
+            <dt className="text-on-surface-variant">{label}</dt>
             <dd className="min-w-0 font-medium break-words">{children}</dd>
         </>
     );
@@ -60,7 +60,7 @@ function ComparisonTable({ rows }: { rows: AuditComparisonRow[] }) {
                             key={row.key}
                             className={
                                 row.changed
-                                    ? 'bg-amber-50/70 dark:bg-amber-500/10'
+                                    ? 'bg-warning-container'
                                     : undefined
                             }
                         >
@@ -100,7 +100,7 @@ function PayloadSection({ payload }: { payload: ActivityLog['payload'] }) {
     const view = auditPayloadView(payload);
 
     if (view.kind === 'empty') {
-        return <p className="text-light-muted text-sm dark:text-gray-400">Tidak ada payload.</p>;
+        return <p className="text-on-surface-variant text-sm">Tidak ada payload.</p>;
     }
 
     if (view.kind === 'comparison') {
@@ -145,7 +145,7 @@ export function AuditDetailModal({
                     aria-busy="true"
                     className="flex items-center justify-center py-10"
                 >
-                    <Spinner className="text-brand-primary h-6 w-6" />
+                    <Spinner className="text-primary h-6 w-6" />
                 </div>
             ) : query.isError ? (
                 <EmptyState
@@ -177,10 +177,10 @@ export function AuditDetailModal({
                         {userAgent !== '' ? (
                             <MetadataRow label="User Agent">
                                 <details className="min-w-0">
-                                    <summary className="text-light-muted cursor-pointer text-xs font-normal select-none dark:text-gray-400">
+                                    <summary className="text-on-surface-variant cursor-pointer text-xs font-normal select-none">
                                         Tampilkan user agent
                                     </summary>
-                                    <span className="text-light-muted mt-1 block font-normal break-all dark:text-gray-400">
+                                    <span className="text-on-surface-variant mt-1 block font-normal break-all">
                                         {userAgent}
                                     </span>
                                 </details>

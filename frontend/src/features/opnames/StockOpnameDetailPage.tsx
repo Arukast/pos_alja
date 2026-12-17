@@ -126,7 +126,7 @@ export function StockOpnameDetailPage() {
     if (query.isLoading) {
         return (
             <div role="status" className="flex min-h-48 items-center justify-center">
-                <Spinner className="text-brand-primary h-6 w-6" />
+                <Spinner className="text-primary h-6 w-6" />
             </div>
         );
     }
@@ -144,7 +144,7 @@ export function StockOpnameDetailPage() {
                             Coba lagi
                         </Button>
                         <Link
-                            className="text-brand-fill-hover font-semibold hover:underline dark:text-brand-primary-light"
+                            className="text-primary font-semibold hover:underline"
                             to={`${rolePath}/stock-opnames`}
                         >
                             Kembali
@@ -342,7 +342,7 @@ function StockOpnameDetail({
         <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <Link
-                    className="text-brand-fill-hover focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none dark:text-brand-primary-light"
+                    className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
                     to={`${rolePath}/stock-opnames`}
                 >
                     Kembali
@@ -359,7 +359,7 @@ function StockOpnameDetail({
                 <CardBody>
                     <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
                         <div>
-                            <dt className="text-light-muted text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                            <dt className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
                                 Cabang
                             </dt>
                             <dd className="mt-1 font-medium">
@@ -367,7 +367,7 @@ function StockOpnameDetail({
                             </dd>
                         </div>
                         <div>
-                            <dt className="text-light-muted text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                            <dt className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
                                 Status
                             </dt>
                             <dd className="mt-1">
@@ -377,7 +377,7 @@ function StockOpnameDetail({
                             </dd>
                         </div>
                         <div>
-                            <dt className="text-light-muted text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                            <dt className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
                                 Dibuat oleh
                             </dt>
                             <dd className="mt-1 font-medium">
@@ -386,7 +386,7 @@ function StockOpnameDetail({
                         </div>
                         {opname.finalized_at ? (
                             <div>
-                                <dt className="text-light-muted text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                                <dt className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
                                     Difinalisasi
                                 </dt>
                                 <dd className="mt-1 font-medium">
@@ -395,14 +395,14 @@ function StockOpnameDetail({
                             </div>
                         ) : null}
                         <div className="sm:col-span-2">
-                            <dt className="text-light-muted text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                            <dt className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
                                 Catatan
                             </dt>
                             <dd className="mt-1 break-words">{opname.notes ?? '-'}</dd>
                         </div>
                         {!isDraft ? (
                             <div>
-                                <dt className="text-light-muted text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                                <dt className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
                                     Total Selisih
                                 </dt>
                                 <dd className="mt-1 font-semibold tabular-nums">
@@ -421,8 +421,8 @@ function StockOpnameDetail({
                             role={Object.keys(draft.errors).length > 0 ? 'alert' : 'status'}
                             className={
                                 Object.keys(draft.errors).length > 0
-                                    ? 'rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300'
-                                    : 'rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+                                    ? 'rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container'
+                                    : 'rounded-button border border-success/20 bg-success-container px-3 py-2 text-body-sm text-on-success-container'
                             }
                         >
                             {draft.notice}
@@ -579,7 +579,7 @@ function StockOpnameDetail({
                             loading={finalize.isPending}
                         >
                             <div className="space-y-3">
-                                <p className="text-light-muted-strong text-sm break-words dark:text-gray-400">
+                                <p className="text-on-surface-variant text-sm break-words">
                                     Stok akan disesuaikan dengan jumlah fisik dan ledger
                                     stok akan diposting. Tindakan ini tidak dapat
                                     dibatalkan.
@@ -587,7 +587,7 @@ function StockOpnameDetail({
                                 {draft.finalizeError ? (
                                     <p
                                         role="alert"
-                                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                                     >
                                         {draft.finalizeError}
                                     </p>
@@ -608,14 +608,14 @@ function StockOpnameDetail({
                             loading={cancel.isPending}
                         >
                             <div className="space-y-3">
-                                <p className="text-light-muted-strong text-sm break-words dark:text-gray-400">
+                                <p className="text-on-surface-variant text-sm break-words">
                                     Data hitungan draf akan diabaikan dan sesi tidak
                                     dapat dilanjutkan.
                                 </p>
                                 {draft.cancelError ? (
                                     <p
                                         role="alert"
-                                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                                     >
                                         {draft.cancelError}
                                     </p>

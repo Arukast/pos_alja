@@ -11,7 +11,7 @@ export function RequireAuth() {
     if (loading) {
         return (
             <div className="flex min-h-screen items-center justify-center">
-                <Spinner className="text-brand-primary h-6 w-6" />
+                <Spinner className="text-primary h-6 w-6" />
             </div>
         );
     }
@@ -47,7 +47,7 @@ export function RoleRedirect() {
     if (loading) {
         return (
             <div className="flex min-h-screen items-center justify-center">
-                <Spinner className="text-brand-primary h-6 w-6" />
+                <Spinner className="text-primary h-6 w-6" />
             </div>
         );
     }

@@ -45,18 +45,18 @@ export function ProductVariantsField({
 
     return (
         <fieldset className="space-y-3">
-            <legend className="text-light-muted block text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+            <legend className="text-on-surface-variant block text-[10px] font-semibold tracking-wider uppercase">
                 Varian
             </legend>
             {variants.length === 0 ? (
-                <p className="text-light-muted text-xs dark:text-gray-400">
+                <p className="text-on-surface-variant text-xs">
                     Belum ada varian.
                 </p>
             ) : null}
             {variants.map((row, index) => (
                 <div
                     key={typeof row.id === 'string' && row.id !== '' ? row.id : index}
-                    className="border-light-border grid gap-3 rounded-xl border p-3 sm:grid-cols-2 dark:border-surface-300"
+                    className="border-outline-variant grid gap-3 rounded-xl border p-3 sm:grid-cols-2"
                 >
                     <Input
                         label="Nama varian"
@@ -143,7 +143,7 @@ export function ProductVariantsField({
                 </div>
             ))}
             {errors.variants ? (
-                <p className="text-xs text-red-600 dark:text-red-400">{errors.variants}</p>
+                <p className="text-xs text-error">{errors.variants}</p>
             ) : null}
             {disabled ? null : (
                 <Button variant="secondary" onClick={addRow}>

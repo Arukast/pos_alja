@@ -22,7 +22,7 @@ import { Pagination } from '../ui/Pagination';
 import { Select } from '../ui/Select';
 import { Spinner } from '../ui/Spinner';
 import { Textarea } from '../ui/Textarea';
-import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../ui/Table';
+import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow, type TableDensity } from '../ui/Table';
 import { Toast } from '../ui/Toast';
 import type { ResourceColumn } from '../ResourceTable';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
@@ -116,6 +116,7 @@ export function CrudPage<T extends { id: string }>({
     selectedIds = [],
     onSelectionChange,
     fieldGroups,
+    density = 'comfortable',
 }: {
     eyebrow: string;
     title: string;
@@ -157,6 +158,7 @@ export function CrudPage<T extends { id: string }>({
     selectedIds?: string[];
     onSelectionChange?: (ids: string[]) => void;
     fieldGroups?: CrudFieldGroup[];
+    density?: TableDensity;
 }) {
     const queryClient = useQueryClient();
     const [page, setPage] = useState(1);
@@ -387,6 +389,10 @@ export function CrudPage<T extends { id: string }>({
 
         setOpen(false);
         setEditing(null);
+
+        if (activeNotice?.tone === 'error') {
+            updateNotice(null);
+        }
     };
 
     const renderField = (field: CrudField<T>): ReactNode => {
@@ -414,12 +420,12 @@ export function CrudPage<T extends { id: string }>({
 
             return (
                 <fieldset key={field.key} className="space-y-2">
-                    <legend className="text-light-muted block text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                    <legend className="text-on-surface-variant text-label-sm block font-semibold uppercase">
                         {label}
                     </legend>
-                    <div className="border-light-border dark:border-surface-300 max-h-48 space-y-2 overflow-y-auto rounded-xl border p-3">
+                    <div className="border-control-border bg-surface max-h-48 space-y-2 overflow-y-auto rounded-control border p-3">
                         {(fieldOptions ?? []).length === 0 ? (
-                            <p className="text-light-muted text-xs dark:text-gray-400">
+                            <p className="text-body-sm text-on-surface-variant">
                                 Belum ada pilihan.
                             </p>
                         ) : (
@@ -447,7 +453,7 @@ export function CrudPage<T extends { id: string }>({
                         )}
                     </div>
                     {error ? (
-                        <p className="text-xs text-red-600 dark:text-red-400">
+                        <p role="alert" className="text-body-sm text-error">
                             {error}
                         </p>
                     ) : null}
@@ -545,7 +551,7 @@ export function CrudPage<T extends { id: string }>({
             return (
                 <Fragment key={field.key}>
                     {showSection ? (
-                        <h3 className="border-light-border dark:border-surface-300 border-t pt-2 text-sm font-semibold">
+                        <h3 className="border-outline-variant text-on-surface border-t pt-2 text-title-md">
                             {field.section}
                         </h3>
                     ) : null}
@@ -570,7 +576,7 @@ export function CrudPage<T extends { id: string }>({
                         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                             <h2 className="font-semibold">{cardTitle ?? listCardTitle(title)}</h2>
                             {cardNote ? (
-                                <p className="text-light-muted-strong text-xs dark:text-gray-400">{cardNote}</p>
+                                <p className="text-body-sm text-on-surface-variant">{cardNote}</p>
                             ) : null}
                         </div>
                         {create && !readOnly ? (
@@ -583,9 +589,9 @@ export function CrudPage<T extends { id: string }>({
                 <CardBody>
                     {query.isLoading ? (
                         <div className="flex justify-center py-10">
-                            <Spinner className="text-brand-primary h-6 w-6" />
+                            <Spinner className="text-primary h-6 w-6" />
                         </div>
-                    ) : query.isError ? (
+                    ) : query.isError || (query.isPaused && query.data === undefined) ? (
                         <EmptyState
                             title="Data gagal dimuat"
                             description="Periksa koneksi lalu coba lagi."
@@ -597,7 +603,7 @@ export function CrudPage<T extends { id: string }>({
                         />
                     ) : (
                         <>
-                            <Table ariaLabel={title}>
+                            <Table ariaLabel={title} density={density}>
                                 <TableHead>
                                     <TableRow>
                                         {selectable ? (
@@ -628,7 +634,7 @@ export function CrudPage<T extends { id: string }>({
                                             </TableHeaderCell>
                                         ))}
                                         {hasActions ? (
-                                            <TableHeaderCell className="bg-light-surface border-light-border sticky right-0 border-l shadow-[-8px_0_12px_-10px_rgb(0_0_0/0.35)] dark:border-surface-300 dark:bg-surface-700">
+                                            <TableHeaderCell className="border-l border-outline-variant bg-surface">
                                                 Aksi
                                             </TableHeaderCell>
                                         ) : null}
@@ -680,7 +686,7 @@ export function CrudPage<T extends { id: string }>({
                                                         </TableCell>
                                                     ))}
                                                     {hasActions ? (
-                                                        <TableCell className="border-light-border sticky right-0 border-l bg-light-surface shadow-[-8px_0_12px_-10px_rgb(0_0_0/0.35)] dark:border-surface-300 dark:bg-surface-700">
+                                                        <TableCell className="border-l border-outline-variant bg-surface">
                                                             <div className="flex flex-col items-stretch gap-1 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end sm:gap-1.5">
                                                                 {rowActions?.(row)}
                                                                 {readOnly ? (
@@ -707,7 +713,7 @@ export function CrudPage<T extends { id: string }>({
                                                                         {showDelete ? (
                                                                             <Button
                                                                                 size="xs"
-                                                                                variant="danger"
+                                                                                variant="danger-outline"
                                                                                 loading={destroy.isPending}
                                                                                 aria-label={label ? `Hapus ${label}` : undefined}
                                                                                 onClick={() => {
@@ -793,7 +799,7 @@ export function CrudPage<T extends { id: string }>({
                         <div
                             role="tablist"
                             aria-label="Bagian formulir"
-                            className="border-light-border bg-light-surface dark:border-surface-300 dark:bg-surface-700 sticky top-0 z-10 -mx-5 -mt-5 flex flex-wrap gap-2 border-b px-5 py-3"
+                            className="sticky top-0 z-10 -mx-5 -mt-5 flex flex-wrap gap-2 bg-surface border-b border-outline-variant px-5 py-3"
                         >
                             {groups.map((group, index) => {
                                 const active = group.id === currentGroupId;
@@ -822,7 +828,7 @@ export function CrudPage<T extends { id: string }>({
                                         {errorCount > 0 ? (
                                             <span
                                                 aria-hidden="true"
-                                                className="inline-flex min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white"
+                                                className="bg-error-container text-on-error-container inline-flex min-w-4 items-center justify-center rounded-pill px-1 text-label-sm font-bold"
                                             >
                                                 {errorCount}
                                             </span>

@@ -47,6 +47,7 @@ const state = vi.hoisted(() => ({
     branches: [] as Branch[],
     branchesEnabled: undefined as boolean | undefined,
     report: undefined as unknown,
+    paused: false,
     apiGrossRevenue: vi.fn(),
     apiBaseCost: vi.fn(),
     apiNetProfit: vi.fn(),
@@ -142,6 +143,7 @@ vi.mock('@tanstack/react-query', () => ({
             data: state.report,
             isLoading: false,
             isError: false,
+            isPaused: state.paused,
             isFetching: false,
             refetch: vi.fn(),
         };
@@ -418,6 +420,7 @@ beforeEach(() => {
     state.branches = [branch(), branch({ id: 'b2', name: 'Cabang Dua', code: 'CBG-2' })];
     state.branchesEnabled = undefined;
     state.report = undefined;
+    state.paused = false;
     state.apiGrossRevenue.mockReset();
     state.apiBaseCost.mockReset();
     state.apiNetProfit.mockReset();
@@ -758,5 +761,39 @@ describe('ExpensesPage categories, payment methods, branch column, and filters',
 
         const batalkanButtons = html.match(/>Batalkan<\/button>/g) ?? [];
         expect(batalkanButtons).toHaveLength(1);
+    });
+});
+
+describe('report pages paused queries', () => {
+    it('renders the error retry state for a paused query without data and keeps cached data', () => {
+        state.paused = true;
+
+        const grossHtml = renderPage(<GrossRevenuePage />);
+
+        expect(grossHtml).toContain('Kas diterima gagal dimuat');
+        expect(grossHtml).toContain('Coba lagi');
+        expect(grossHtml).not.toContain('Catatan Pembayaran');
+
+        const baseCostHtml = renderPage(<BaseCostPage />);
+
+        expect(baseCostHtml).toContain('Biaya dasar gagal dimuat');
+        expect(baseCostHtml).toContain('Coba lagi');
+
+        const netProfitHtml = renderPage(<NetProfitPage />);
+
+        expect(netProfitHtml).toContain('Laba bersih gagal dimuat');
+        expect(netProfitHtml).toContain('Coba lagi');
+
+        const expensesHtml = renderPage(<ExpensesPage />);
+
+        expect(expensesHtml).toContain('Pengeluaran gagal dimuat');
+        expect(expensesHtml).toContain('Coba lagi');
+        expect(expensesHtml).not.toContain('Total Pengeluaran');
+
+        state.report = grossReport();
+        const cachedHtml = renderPage(<GrossRevenuePage />);
+
+        expect(cachedHtml).toContain('Catatan Pembayaran');
+        expect(cachedHtml).not.toContain('Kas diterima gagal dimuat');
     });
 });

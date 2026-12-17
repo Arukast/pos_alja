@@ -36,7 +36,7 @@ import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { StatCard } from '../../components/ui/StatCard';
@@ -139,7 +139,7 @@ export function ManagerUsersPage() {
                     <Card>
                         <CardBody>
                             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                                <Input
+                                <SearchInput
                                     label="Cari pengguna"
                                     type="search"
                                     placeholder="Nama, username, email, telepon"
@@ -183,7 +183,7 @@ export function ManagerUsersPage() {
                                     <RoleBadge role={user.role} />
                                 </span>
                                 {user.id === authUser?.id ? (
-                                    <span className="text-light-muted mt-1 block text-xs dark:text-gray-400">
+                                    <span className="text-on-surface-variant mt-1 block text-xs">
                                         Akun Anda — kelola dari Profil.
                                     </span>
                                 ) : null}
@@ -386,7 +386,7 @@ export function ManagerMaterialsPage() {
                     <CardBody>
                         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
                             <div className="w-full min-w-0 sm:max-w-xs">
-                                <Input
+                                <SearchInput
                                     label="Cari"
                                     type="search"
                                     placeholder="Cari bahan"
@@ -429,7 +429,7 @@ export function ManagerMaterialsPage() {
                             <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
                                 <Link
                                     to="/manager/inventory-valuation"
-                                    className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                                    className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
                                 >
                                     Valuasi Stok
                                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -444,7 +444,7 @@ export function ManagerMaterialsPage() {
                                 >
                                     Aktifkan Bahan Global
                                 </Button>
-                                <span className="text-light-muted text-xs dark:text-gray-400">
+                                <span className="text-on-surface-variant text-xs">
                                     {selectedIds.length} dipilih
                                 </span>
                                 <Button
@@ -465,7 +465,7 @@ export function ManagerMaterialsPage() {
             }
             rowClassName={(material) =>
                 material.is_low_stock === true
-                    ? 'bg-amber-50/60 dark:bg-amber-500/10'
+                    ? 'bg-warning-container'
                     : undefined
             }
             columns={[
@@ -488,13 +488,13 @@ export function ManagerMaterialsPage() {
                                         Kategori nonaktif
                                     </Badge>
                                 ) : null}
-                                <p className="text-light-muted text-xs dark:text-gray-400">
+                                <p className="text-on-surface-variant text-xs">
                                     {[material.type, material.dimensions, unitLabel(material.unit)]
                                         .filter(Boolean)
                                         .join(' · ')}
                                 </p>
                                 {note ? (
-                                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300 lg:hidden">
+                                    <p className="mt-1 text-xs text-warning lg:hidden">
                                         {note}
                                     </p>
                                 ) : null}
@@ -503,8 +503,8 @@ export function ManagerMaterialsPage() {
                                         <Badge tone="danger">Nonaktif di cabang</Badge>
                                     </span>
                                 ) : null}
-                                <div className="text-light-muted mt-1 flex flex-wrap items-center gap-1 text-xs dark:text-gray-400 sm:hidden">
-                                    <span className="text-light-muted text-xs dark:text-gray-400">
+                                <div className="text-on-surface-variant mt-1 flex flex-wrap items-center gap-1 text-xs sm:hidden">
+                                    <span className="text-on-surface-variant text-xs">
                                         Min
                                     </span>
                                     <MinimumStockInline
@@ -552,7 +552,7 @@ export function ManagerMaterialsPage() {
                             <div>
                                 {formatMoney(material.cost)}
                                 {note ? (
-                                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                                    <p className="mt-1 text-xs text-warning">
                                         {note}
                                     </p>
                                 ) : null}
@@ -630,7 +630,7 @@ export function ManagerMaterialsPage() {
                         <CardBody>
                             {ledgers.isLoading ? (
                                 <div role="status" className="flex items-center justify-center py-6">
-                                    <Spinner className="text-brand-primary h-5 w-5" />
+                                    <Spinner className="text-primary h-5 w-5" />
                                 </div>
                             ) : ledgers.isError ? (
                                 <EmptyState

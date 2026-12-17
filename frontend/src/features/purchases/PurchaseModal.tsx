@@ -258,7 +258,7 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
@@ -266,7 +266,7 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
 
                 {materialsQuery.isLoading ? (
                     <div role="status" className="flex justify-center py-10">
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 ) : materialsQuery.isError ? (
                     <EmptyState
@@ -380,7 +380,7 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
                             ) : null}
                         </div>
                         {isOwner && branchesQuery.isError ? (
-                            <div className="flex flex-wrap items-center gap-2 text-xs text-red-600 dark:text-red-400">
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-error">
                                 <span>Cabang gagal dimuat.</span>
                                 <Button
                                     variant="secondary"
@@ -413,7 +413,7 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
                             </div>
 
                             {errors.items ? (
-                                <p className="text-xs text-red-600 dark:text-red-400">
+                                <p className="text-xs text-error">
                                     {errors.items}
                                 </p>
                             ) : null}
@@ -428,7 +428,7 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
                                 return (
                                     <div
                                         key={index}
-                                        className="space-y-3 rounded-xl border border-light-border p-3 dark:border-surface-300"
+                                        className="space-y-3 rounded-xl border border-outline-variant p-3"
                                     >
                                         <div className="flex items-center justify-between gap-2">
                                             <p className="text-xs font-semibold">
@@ -530,16 +530,16 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
                                             />
                                         </div>
                                         {material && baseQuantity !== null ? (
-                                            <p className="text-light-muted text-xs dark:text-gray-400">
+                                            <p className="text-on-surface-variant text-xs">
                                                 Konversi stok:{' '}
-                                                <span className="text-light-text font-medium tabular-nums dark:text-gray-100">
+                                                <span className="text-on-surface font-medium tabular-nums">
                                                     {quantityWithUnit(baseQuantity, material.unit)}
                                                 </span>
                                             </p>
                                         ) : null}
-                                        <p className="text-light-muted text-right text-sm dark:text-gray-400">
+                                        <p className="text-on-surface-variant text-right text-sm">
                                             Subtotal{' '}
-                                            <span className="text-light-text tabular-nums dark:text-gray-100">
+                                            <span className="text-on-surface tabular-nums">
                                                 {subtotal ? formatMoney(subtotal) : '-'}
                                             </span>
                                         </p>
@@ -547,7 +547,7 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
                                 );
                             })}
 
-                            <div className="flex items-center justify-between border-t border-light-border pt-3 font-semibold dark:border-surface-300">
+                            <div className="flex items-center justify-between border-t border-outline-variant pt-3 font-semibold">
                                 <span>Total</span>
                                 <span className="tabular-nums">{formatMoney(total)}</span>
                             </div>

@@ -84,11 +84,11 @@ export function ProductAttributeOverridesField({
 
     return (
         <fieldset className="space-y-3">
-            <legend className="text-light-muted block text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+            <legend className="text-on-surface-variant block text-[10px] font-semibold tracking-wider uppercase">
                 Atribut terpilih
             </legend>
             {selected.length === 0 ? (
-                <p className="text-light-muted text-xs dark:text-gray-400">
+                <p className="text-on-surface-variant text-xs">
                     Belum ada atribut terpilih.
                 </p>
             ) : null}
@@ -121,7 +121,7 @@ export function ProductAttributeOverridesField({
                 return (
                     <div
                         key={attribute.id}
-                        className="border-light-border grid gap-3 rounded-xl border p-3 sm:grid-cols-2 dark:border-surface-300"
+                        className="border-outline-variant grid gap-3 rounded-xl border p-3 sm:grid-cols-2"
                     >
                         <p className="text-sm font-medium sm:col-span-2">{attribute.name}</p>
                         <Select
@@ -164,7 +164,7 @@ export function ProductAttributeOverridesField({
                                         })
                                     }
                                 />
-                                <span className="text-light-muted inline-flex items-center rounded-full bg-light-surface-2 px-2 py-0.5 text-xs dark:bg-surface-700 dark:text-gray-400">
+                                <span className="text-on-surface-variant inline-flex items-center rounded-full bg-surface-container px-2 py-0.5 text-xs">
                                     Bawaan: {inheritedUsage}
                                 </span>
                             </div>
@@ -173,7 +173,7 @@ export function ProductAttributeOverridesField({
                             <p
                                 role="status"
                                 aria-live="polite"
-                                className="text-xs text-amber-700 sm:col-span-2 dark:text-amber-300"
+                                className="text-xs text-warning sm:col-span-2"
                             >
                                 Atribut per m2 memerlukan satuan jual m2 atau pilih satuan harga lain.
                             </p>
@@ -182,7 +182,7 @@ export function ProductAttributeOverridesField({
                 );
             })}
             {errors.attribute_overrides ? (
-                <p className="text-xs text-red-600 dark:text-red-400">
+                <p className="text-xs text-error">
                     {errors.attribute_overrides}
                 </p>
             ) : null}

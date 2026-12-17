@@ -47,7 +47,7 @@ describe('LowStockAlertCard', () => {
         expect(html).toBe('');
     });
 
-    it('renders the amber alert with count, top items, and prefilled owner link', () => {
+    it('renders the warning alert with count, top items, and prefilled owner link', () => {
         const html = renderToStaticMarkup(
             <LowStockAlertCard
                 count={3}
@@ -80,6 +80,11 @@ describe('LowStockAlertCard', () => {
         expect(html).toContain('10 lembar');
         expect(html).toContain('href="/owner/materials?low_stock=1&amp;is_active=1"');
         expect(html).toContain('Lihat semua di Bahan &amp; Stok');
+        expect(html).toContain('border-warning/30');
+        expect(html).toContain('bg-warning-container');
+        expect(html).toContain('bg-warning/15');
+        expect(html).toContain('text-warning');
+        expect(html).not.toContain('amber');
     });
 
     it('uses the manager link and hides branch names for managers', () => {

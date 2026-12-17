@@ -9,7 +9,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
-import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { useBranches } from '../../hooks/useBranches';
@@ -200,11 +200,11 @@ export function CopyProductModal({
         >
             <div className="space-y-4">
                 <fieldset className="space-y-2">
-                    <legend className="text-light-muted block text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                    <legend className="text-on-surface-variant block text-[10px] font-semibold uppercase tracking-wider">
                         Cabang tujuan
                     </legend>
                     {branchOptions.length === 0 ? (
-                        <p className="text-light-muted text-sm dark:text-gray-400">
+                        <p className="text-on-surface-variant text-sm">
                             Tidak ada cabang aktif lain.
                         </p>
                     ) : (
@@ -560,7 +560,7 @@ export function ProductsPage({
                 const cost = Number(values.cost);
 
                 return cost > price && cost > 0 ? (
-                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                    <p className="mt-1 text-xs text-warning">
                         Biaya dasar lebih besar dari harga dasar — cek kembali
                     </p>
                 ) : null;
@@ -922,7 +922,7 @@ export function ProductsPage({
             onSelectionChange={setSelectedIds}
             toolbar={
                 <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                    <p className="text-light-muted text-xs dark:text-gray-400">
+                    <p className="text-on-surface-variant text-xs">
                         {selectedIds.length} dipilih
                     </p>
                     <Button
@@ -943,7 +943,7 @@ export function ProductsPage({
                     <CardBody>
                         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
                             <div className="w-full sm:max-w-xs">
-                                <Input
+                                <SearchInput
                                     label="Cari produk"
                                     type="search"
                                     placeholder="Nama produk, SKU, atau kategori"
@@ -1004,7 +1004,7 @@ export function ProductsPage({
                         <div>
                             <span className="block font-medium">{product.name}</span>
                             <div className="mt-1 flex flex-col items-start gap-1 sm:hidden">
-                                <span className="text-light-muted text-xs dark:text-gray-400">
+                                <span className="text-on-surface-variant text-xs">
                                     {product.category?.name ?? '-'}
                                 </span>
                                 {product.category && !product.category.is_active ? (
@@ -1132,7 +1132,7 @@ export function ProductsPage({
 
                 if (editing === null) {
                     return (
-                        <p className="text-light-muted max-w-xs text-xs dark:text-gray-400">
+                        <p className="text-on-surface-variant max-w-xs text-xs">
                             Simpan produk terlebih dahulu untuk simulasi margin
                         </p>
                     );

@@ -161,17 +161,17 @@ describe('CashierShiftPanel variance preview', () => {
         expect(kurang).not.toBeNull();
         expect(kurang!.label).toBe('Kurang');
         expect(kurang!.amount).toBe('-Rp 50.000');
-        expect(kurang!.className).toContain('red');
+        expect(kurang!.className).toContain('text-error');
 
         expect(pas).not.toBeNull();
         expect(pas!.label).toBe('Pas');
         expect(pas!.amount).toBe('Rp 0');
-        expect(pas!.className).toContain('text-light-text');
+        expect(pas!.className).toContain('text-on-surface');
 
         expect(lebih).not.toBeNull();
         expect(lebih!.label).toBe('Lebih');
         expect(lebih!.amount).toBe('+Rp 50.000');
-        expect(lebih!.className).toContain('amber');
+        expect(lebih!.className).toContain('text-warning');
     });
 
     it('formats signed money values for previews and tables', () => {

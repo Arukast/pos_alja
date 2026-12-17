@@ -21,7 +21,7 @@ describe('Modal confirm layout', () => {
         const html = renderConfirmModal();
 
         expect(html).not.toContain('flex-1');
-        expect(html).not.toContain('border-t border-light-border');
+        expect(html).not.toContain('border-t border-outline-variant');
     });
 
     it('test_footer_buttons_have_wider_spacing_on_narrow_screens', () => {
@@ -29,6 +29,16 @@ describe('Modal confirm layout', () => {
     });
 
     it('test_close_button_has_a_44px_hit_area_on_narrow_screens', () => {
-        expect(renderConfirmModal()).toContain('h-11 w-11 sm:h-8 sm:w-8');
+        expect(renderConfirmModal()).toContain('h-11 w-11 sm:h-10 sm:w-10');
+    });
+
+    it('test_panel_uses_modal_radius_outline_border_and_overlay_shadow', () => {
+        const html = renderConfirmModal();
+
+        expect(html).toContain('rounded-modal');
+        expect(html).toContain('border-outline');
+        expect(html).toContain('bg-surface');
+        expect(html).toContain('shadow-overlay');
+        expect(html).toContain('backdrop:bg-scrim');
     });
 });

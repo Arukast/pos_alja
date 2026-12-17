@@ -185,6 +185,11 @@ describe('ResetUserPasswordModal', () => {
         expect(html).toContain('Kata sandi baru');
         expect(html).toContain('Konfirmasi kata sandi baru');
         expect(html).toContain('type="password"');
+        expect(html).toContain('border-warning/20');
+        expect(html).toContain('bg-warning-container');
+        expect(html).toContain('text-on-warning-container');
+        expect(html).not.toContain('amber');
+        expect(html).not.toContain('text-red-');
     });
 
     it('validates a mismatched confirmation before calling the API', () => {

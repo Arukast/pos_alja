@@ -313,8 +313,8 @@ function clickButton(label: string): void {
 }
 
 function previewFor(subtotal: string, order: Order = (invoice.orders ?? [])[0]) {
-    const width = order.width ?? '1';
-    const length = order.length ?? (Number(order.area) > 0 ? order.area : '1');
+    const width = String(order.width ?? '1');
+    const length = String(order.length ?? (Number(order.area) > 0 ? order.area : '1'));
     const requests = [invoiceItemPreviewRequest(
         {
             product_id: order.product_id ?? '',
@@ -518,8 +518,8 @@ describe('DesignerEditOrderPage', () => {
                 material_id: order.material_id,
                 selected_attributes: order.selected_attributes,
                 quantity: order.quantity,
-                width: order.width ?? '1',
-                length: order.length ?? (Number(order.area) > 0 ? order.area : '1'),
+                width: String(order.width ?? '1'),
+                length: String(order.length ?? (Number(order.area) > 0 ? order.area : '1')),
                 variant_id: order.variant_id ?? null,
                 sides: Number(order.sides ?? 1),
                 page_count: Number(order.page_count ?? 1),

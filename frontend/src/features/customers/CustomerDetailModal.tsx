@@ -78,7 +78,7 @@ export function CustomerDetailModal({
                         aria-busy="true"
                         className="flex items-center justify-center py-10"
                     >
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 ) : query.isError ? (
                     <EmptyState

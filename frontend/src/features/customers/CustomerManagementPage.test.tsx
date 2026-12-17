@@ -368,7 +368,7 @@ describe('shared customer create form', () => {
         expect(html).toContain('Alamat');
         expect(html).toContain('Batal');
         expect(html).toContain('Simpan pelanggan');
-        expect(html).toContain(`<span class="text-light-text dark:text-gray-200">${DEFAULT_INSTITUTION}</span>`);
+        expect(html).toContain(`<span>${DEFAULT_INSTITUTION}</span>`);
         expect(html).toMatch(/type="checkbox"[^>]*checked=""/);
         expect(html).toContain('<option value="Reseller">Reseller</option>');
     });

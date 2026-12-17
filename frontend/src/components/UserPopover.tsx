@@ -38,8 +38,8 @@ export function UserPopover({
     return (
         <div className="relative">
             {open ? (
-                <div className="border-light-border bg-light-surface shadow-card absolute bottom-full left-0 mb-2 w-52 rounded-2xl border p-1.5 dark:border-surface-300 dark:bg-surface-700 dark:shadow-none">
-                    <p className="text-light-muted truncate px-2 py-1 text-xs dark:text-gray-400">
+                <div className="border-outline bg-surface shadow-overlay absolute bottom-full left-0 z-30 mb-2 w-52 rounded-panel border p-1.5">
+                    <p className="text-on-surface-variant truncate px-2 py-1 text-body-sm">
                         Masuk sebagai {user.username}
                     </p>
                     <Link
@@ -48,7 +48,7 @@ export function UserPopover({
                             setOpen(false);
                             onNavigate?.();
                         }}
-                        className="text-light-text hover:bg-light-surface-2 flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm dark:text-gray-200 dark:hover:bg-surface-600"
+                        className="text-on-surface hover:bg-surface-container focus-visible:ring-focus-ring flex min-h-10 items-center gap-2 rounded-button px-2 text-body-md transition duration-100 ease-state coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none"
                     >
                         <UserRound className="h-4 w-4" />
                         Profil & Pengaturan
@@ -56,7 +56,7 @@ export function UserPopover({
                     <button
                         type="button"
                         onClick={() => void handleLogout()}
-                        className="flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-500/10"
+                        className="text-error hover:bg-error-container focus-visible:ring-focus-ring flex min-h-10 w-full items-center gap-2 rounded-button px-2 text-left text-body-md transition duration-100 ease-state coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none"
                     >
                         <LogOut className="h-4 w-4" />
                         Keluar
@@ -67,21 +67,21 @@ export function UserPopover({
                 type="button"
                 onClick={() => setOpen((value) => !value)}
                 className={cn(
-                    'text-light-muted hover:bg-light-surface-2 hover:text-light-text flex w-full items-center gap-2 rounded-xl px-1.5 py-1.5 text-left transition dark:text-gray-400 dark:hover:bg-surface-600 dark:hover:text-gray-100',
+                    'text-on-surface-variant hover:bg-surface-container hover:text-on-surface flex min-h-10 w-full items-center gap-2 rounded-button px-1.5 py-1.5 text-left transition duration-100 ease-state coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none',
                     compact && 'justify-center'
                 )}
                 aria-expanded={open}
                 aria-label="Buka menu akun"
             >
-                <span className="bg-brand-primary/10 text-brand-fill-hover dark:text-brand-primary-light flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold">
+                <span className="bg-primary-container text-on-primary-container flex h-8 w-8 shrink-0 items-center justify-center rounded-pill text-xs font-bold">
                     {initials}
                 </span>
                 {compact ? null : (
                     <span className="min-w-0">
-                        <span className="text-light-text block truncate text-sm font-semibold dark:text-gray-100">
+                        <span className="text-on-surface block truncate text-body-md font-semibold">
                             {user.name}
                         </span>
-                        <span className="text-light-muted block truncate text-xs dark:text-gray-400">
+                        <span className="text-on-surface-variant block truncate text-body-sm">
                             {roleLabel(user.role)}
                         </span>
                     </span>

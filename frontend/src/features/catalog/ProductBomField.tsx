@@ -49,18 +49,18 @@ export function ProductBomField({
 
     return (
         <fieldset className="space-y-3">
-            <legend className="text-light-muted block text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+            <legend className="text-on-surface-variant block text-[10px] font-semibold tracking-wider uppercase">
                 Bahan BOM
             </legend>
             {items.length === 0 ? (
-                <p className="text-light-muted text-xs dark:text-gray-400">
+                <p className="text-on-surface-variant text-xs">
                     Belum ada bahan BOM.
                 </p>
             ) : null}
             {items.map((row, index) => (
                 <div
                     key={`${String(row.material_id ?? '')}-${index}`}
-                    className="border-light-border grid gap-3 rounded-xl border p-3 sm:grid-cols-2 dark:border-surface-300"
+                    className="border-outline-variant grid gap-3 rounded-xl border p-3 sm:grid-cols-2"
                 >
                     <Select
                         label="Bahan"
@@ -134,7 +134,7 @@ export function ProductBomField({
                 </div>
             ))}
             {errors.bom_items ? (
-                <p className="text-xs text-red-600 dark:text-red-400">{errors.bom_items}</p>
+                <p className="text-xs text-error">{errors.bom_items}</p>
             ) : null}
             {disabled ? null : (
                 <Button variant="secondary" onClick={addRow}>

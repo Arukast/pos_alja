@@ -142,7 +142,7 @@ export function PurchaseReturnModal({
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
@@ -174,7 +174,7 @@ export function PurchaseReturnModal({
                 <div className="space-y-3">
                     <h3 className="text-sm font-semibold">Bahan yang diretur</h3>
                     {errors.items ? (
-                        <p className="text-xs text-red-600 dark:text-red-400">{errors.items}</p>
+                        <p className="text-xs text-error">{errors.items}</p>
                     ) : null}
                     {purchase.items.map((item) => {
                         const remaining = remainingQuantity(item);
@@ -183,15 +183,15 @@ export function PurchaseReturnModal({
                         return (
                             <div
                                 key={item.id}
-                                className="space-y-3 rounded-xl border border-light-border p-3 dark:border-surface-300"
+                                className="space-y-3 rounded-xl border border-outline-variant p-3"
                             >
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="font-medium break-words">
                                         {item.material?.name ?? '-'}
                                     </span>
-                                    <span className="text-light-muted text-xs dark:text-gray-400">
+                                    <span className="text-on-surface-variant text-xs">
                                         Sisa:{' '}
-                                        <span className="text-light-text font-medium tabular-nums dark:text-gray-100">
+                                        <span className="text-on-surface font-medium tabular-nums">
                                             {quantityWithUnit(remaining, item.material?.unit)}
                                         </span>
                                     </span>

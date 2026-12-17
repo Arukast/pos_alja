@@ -4,11 +4,13 @@ import { useState } from 'react';
 import { api, type ReceiveOutsourcePayload } from '../../api/queries';
 import type { OutsourceQueueItem } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
+import { FileProofCard } from '../../components/orders/FileProofCard';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Textarea } from '../../components/ui/Textarea';
@@ -99,7 +101,7 @@ const statusBadges: Record<
     NonNullable<OutsourceQueueItem['outsource_status']>,
     { label: string; tone: BadgeTone }
 > = {
-    at_vendor: { label: 'Dikirim ke Makloon', tone: 'violet' },
+    at_vendor: { label: 'Dikirim ke Makloon', tone: 'secondary' },
     received: { label: 'Diterima', tone: 'success' },
     cancelled: { label: 'Dibatalkan', tone: 'neutral' },
 };
@@ -196,13 +198,13 @@ function ReceiveOutsourceModal({
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
                 ) : null}
 
-                <p className="text-light-muted-strong text-sm dark:text-gray-400">
+                <p className="text-on-surface-variant text-sm">
                     Tandai pesanan sudah diterima dari vendor dan selesai diproduksi.
                 </p>
 
@@ -274,7 +276,7 @@ function CancelOutsourceDialog({
             {notice ? (
                 <p
                     role="alert"
-                    className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                    className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                 >
                     {notice}
                 </p>
@@ -291,7 +293,7 @@ function queueColumns(isOwner: boolean): Array<ResourceColumn<OutsourceQueueItem
             cell: (item) => (
                 <>
                     <span className="font-medium">{item.invoice_number ?? '-'}</span>
-                    <div className="text-light-muted mt-1 space-y-1 text-xs lg:hidden dark:text-gray-400">
+                    <div className="text-on-surface-variant mt-1 space-y-1 text-xs lg:hidden">
                         <p className="min-w-0 break-words">{item.customer?.name ?? '-'}</p>
                         {isOwner ? (
                             <p className="min-w-0 break-words">Cabang: {item.branch?.name ?? '-'}</p>
@@ -330,7 +332,7 @@ function queueColumns(isOwner: boolean): Array<ResourceColumn<OutsourceQueueItem
                 <>
                     <p>{item.product ?? 'Item'}</p>
                     {item.file_name ? (
-                        <p className="text-light-muted text-xs dark:text-gray-400">{item.file_name}</p>
+                        <FileProofCard fileName={item.file_name} compact />
                     ) : null}
                 </>
             ),
@@ -394,6 +396,7 @@ export function OutsourceQueuePage() {
     return (
         <div className="min-w-0 space-y-6">
             <ResourceTable
+                density="compact"
                 eyebrow="Manajemen"
                 title="Makloon / Vendor Luar"
                 description="Pesanan yang dikirim ke vendor luar dan status penerimaannya."
@@ -445,7 +448,7 @@ export function OutsourceQueuePage() {
                                 : 'lg:grid-cols-[minmax(0,1fr)_180px_200px]'
                         )}
                     >
-                        <Input
+                        <SearchInput
                             label="Cari invoice, pelanggan, atau vendor"
                             placeholder="Nomor invoice, nama, atau vendor..."
                             value={search}

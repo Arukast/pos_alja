@@ -3,6 +3,8 @@ import { useState } from 'react';
 
 import { api, type UpdateInvoiceDeliveryPayload } from '../../api/queries';
 import type { Invoice, Order } from '../../api/types';
+import { FileProofCard } from '../../components/orders/FileProofCard';
+import { PipelineStepper } from '../../components/orders/PipelineStepper';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { WhatsAppButton } from '../../components/WhatsAppButton';
@@ -11,6 +13,7 @@ import { Button } from '../../components/ui/Button';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
@@ -163,10 +166,10 @@ export function DeliveryEditForm({ invoice }: { invoice: Invoice }) {
     };
 
     return (
-        <section className="border-light-border dark:border-surface-300 space-y-3 rounded-xl border px-4 py-3">
+        <section className="border-outline-variant space-y-3 rounded-xl border px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold">Pengiriman</h3>
-                <span className="text-light-muted text-xs dark:text-gray-400">
+                <span className="text-on-surface-variant text-xs">
                     {method === 'delivery' ? 'Dikirim ke pelanggan' : 'Ambil di tempat'}
                 </span>
             </div>
@@ -176,8 +179,8 @@ export function DeliveryEditForm({ invoice }: { invoice: Invoice }) {
                     role={notice.tone === 'error' ? 'alert' : 'status'}
                     className={
                         notice.tone === 'error'
-                            ? 'rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300'
-                            : 'rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+                            ? 'rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container'
+                            : 'rounded-button border border-success/20 bg-success-container px-3 py-2 text-body-sm text-on-success-container'
                     }
                 >
                     {notice.message}
@@ -309,7 +312,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                 </Button>
                 <button
                     type="button"
-                    className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                    className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
                     onClick={() => setFollowUpTarget(invoice)}
                 >
                     Tindak Lanjut
@@ -317,7 +320,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                 {dpOverrideEligible(invoice) ? (
                     <button
                         type="button"
-                        className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                        className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
                         onClick={() => setDpTarget(invoice)}
                     >
                         Atur Minimal DP
@@ -326,7 +329,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                 {invoice.status !== 2 && invoice.status !== 3 ? (
                     <button
                         type="button"
-                        className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                        className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
                         onClick={() => setDiscountTarget(invoice)}
                     >
                         Atur Diskon
@@ -388,16 +391,16 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                 <>
                     <button
                         type="button"
-                        className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-left font-medium whitespace-nowrap hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                        className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-left font-medium whitespace-nowrap hover:underline focus-visible:ring-2 focus-visible:outline-none"
                         onClick={() => setSelectedInvoiceId(invoice.id)}
                     >
                         {invoice.invoice_number}
                     </button>
-                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
                         {invoice.customer?.name ?? '-'}
                     </span>
                     {invoice.designer?.name ? (
-                        <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                        <span className="text-on-surface-variant mt-1 block text-xs">
                             Diinput oleh: {invoice.designer.name}
                         </span>
                     ) : null}
@@ -408,10 +411,10 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                             <PriorityBadge priority={priorityOf(invoice) ?? 0} />
                         )}
                     </span>
-                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs whitespace-nowrap lg:hidden">
                         Total: {formatMoney(invoice.grand_total)}
                     </span>
-                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
                         Tindak lanjut: {invoice.follow_up ? 'Ya' : 'Tidak'}
                     </span>
                 </>
@@ -421,11 +424,6 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
             header: 'Pelanggan',
             className: 'hidden lg:table-cell',
             cell: (invoice) => invoice.customer?.name ?? '-',
-        },
-        {
-            header: 'Diinput oleh',
-            className: 'hidden lg:table-cell',
-            cell: (invoice) => invoice.designer?.name ?? '-',
         },
         {
             header: 'Status',
@@ -456,7 +454,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                 invoice.follow_up ? (
                     <Badge tone="warning">Ya</Badge>
                 ) : (
-                    <span className="text-light-muted dark:text-gray-400">Tidak</span>
+                    <span className="text-on-surface-variant">Tidak</span>
                 ),
         },
         {
@@ -512,7 +510,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                 cardActions={
                     <div className="w-full space-y-3">
                         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
-                            <Input
+                            <SearchInput
                                 label="Cari invoice atau pelanggan"
                                 placeholder="Nomor invoice, nama, atau telepon..."
                                 value={search}
@@ -550,7 +548,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
             <Modal
                 open={selectedInvoiceId !== null}
                 onClose={() => setSelectedInvoiceId(null)}
-                size="lg"
+                size="xl"
                 title={detail ? `Detail ${detail.invoice_number}` : 'Detail Pesanan'}
                 description={detail?.customer?.name ?? undefined}
                 footer={
@@ -561,7 +559,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
             >
                 {detailQuery.isLoading ? (
                     <div role="status" className="flex justify-center py-8">
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 ) : detailQuery.isError || !detail ? (
                     <EmptyState
@@ -578,15 +576,15 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                         {priorityNotice ? (
                             <p
                                 role="alert"
-                                className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                                className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                             >
                                 {priorityNotice}
                             </p>
                         ) : null}
 
-                        <dl className="border-light-border bg-light-surface-2 dark:border-surface-300 dark:bg-surface-600 grid gap-3 rounded-xl border px-4 py-3 text-sm sm:grid-cols-2">
+                        <dl className="border-outline-variant bg-surface-container grid gap-3 rounded-xl border px-4 py-3 text-sm sm:grid-cols-2">
                             <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Pelanggan</dt>
+                                <dt className="text-on-surface-variant text-xs">Pelanggan</dt>
                                 <dd className="font-medium">
                                     {detail.customer?.name ?? '-'}{' '}
                                     {detail.customer?.phone ? `(${detail.customer.phone})` : ''}
@@ -594,23 +592,23 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                             </div>
                             {detail.designer?.name ? (
                                 <div>
-                                    <dt className="text-light-muted text-xs dark:text-gray-400">Diinput oleh</dt>
+                                    <dt className="text-on-surface-variant text-xs">Diinput oleh</dt>
                                     <dd className="font-medium">{detail.designer.name}</dd>
                                 </div>
                             ) : null}
                             <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Tenggat</dt>
+                                <dt className="text-on-surface-variant text-xs">Tenggat</dt>
                                 <dd className="font-medium">{formatDate(detail.deadline ?? '-')}</dd>
                             </div>
                             <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Status</dt>
+                                <dt className="text-on-surface-variant text-xs">Status</dt>
                                 <dd className="mt-0.5 flex flex-wrap gap-2">
                                     <InvoiceStatusBadge status={detail.status} />
                                     <PickupStatusBadge status={detail.pickup_status} />
                                 </dd>
                             </div>
                             <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">
+                                <dt className="text-on-surface-variant text-xs">
                                     Tindak lanjut
                                 </dt>
                                 <dd className="font-medium">
@@ -619,13 +617,13 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                 </dd>
                             </div>
                             <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">
+                                <dt className="text-on-surface-variant text-xs">
                                     Minimal DP
                                 </dt>
                                 <dd className="font-medium">
                                     {`${Number(detail.effective_min_dp_percent ?? 70)}%`}
                                     {detail.min_dp_override_reason ? (
-                                        <span className="text-light-muted-strong block text-xs dark:text-gray-400">
+                                        <span className="text-on-surface-variant block text-xs">
                                             Alasan: {detail.min_dp_override_reason}
                                         </span>
                                     ) : null}
@@ -676,12 +674,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                             </div>
                         ) : null}
 
-                        {detail.status !== 3 ? (
-                            <DeliveryEditForm key={detail.id} invoice={detail} />
-                        ) : null}
-
-                        {/* The shared Table sets min-w-full; the important flag lets the scroll region keep columns readable. */}
-                        <Table ariaLabel="Item pesanan" className="min-w-[40rem]!">
+                        <Table ariaLabel="Item pesanan">
                             <TableHead>
                                 <TableRow>
                                     <TableHeaderCell>Item</TableHeaderCell>
@@ -711,26 +704,24 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                                     <p className="font-medium">{order.product ?? 'Item'}</p>
                                                     {order.is_outsourced ? (
                                                         <p className="mt-1">
-                                                            <Badge tone="violet">Makloon</Badge>
+                                                            <Badge tone="secondary">Makloon</Badge>
                                                         </p>
                                                     ) : null}
                                                     {order.file_name ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                            {order.file_name}
-                                                        </p>
+                                                        <FileProofCard fileName={order.file_name} compact />
                                                     ) : null}
                                                     {spec ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                        <p className="text-on-surface-variant text-xs">
                                                             {spec}
                                                         </p>
                                                     ) : null}
                                                     {dimensions ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                        <p className="text-on-surface-variant text-xs">
                                                             {dimensions}
                                                         </p>
                                                     ) : null}
                                                     {baseRow ? (
-                                                        <p className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400">
+                                                        <p className="text-on-surface-variant flex justify-between gap-2 text-xs tabular-nums">
                                                             <span>{baseRow.label}</span>
                                                             <span className="text-right whitespace-nowrap">{baseRow.amount}</span>
                                                         </p>
@@ -738,37 +729,37 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                                     {attributeRows.map((row, index) => (
                                                         <p
                                                             key={`${row.label}-${index}`}
-                                                            className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"
+                                                            className="text-on-surface-variant flex justify-between gap-2 text-xs tabular-nums"
                                                         >
                                                             <span>{row.label}</span>
                                                             <span className="text-right whitespace-nowrap">{row.amount}</span>
                                                         </p>
                                                     ))}
                                                     {designFee ? (
-                                                        <p className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400">
+                                                        <p className="text-on-surface-variant flex justify-between gap-2 text-xs tabular-nums">
                                                             <span>{designFee.label}</span>
                                                             <span className="text-right whitespace-nowrap">{designFee.amount}</span>
                                                         </p>
                                                     ) : null}
                                                     {order.requires_design && order.designer?.name ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                        <p className="text-on-surface-variant text-xs">
                                                             Desainer: {order.designer.name}
                                                         </p>
                                                     ) : null}
                                                     {order.notes ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                        <p className="text-on-surface-variant text-xs">
                                                             Catatan: {order.notes}
                                                         </p>
                                                     ) : null}
                                                     {order.is_outsourced ? (
                                                         <>
                                                             {order.outsource_vendor_name ? (
-                                                                <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                                <p className="text-on-surface-variant text-xs">
                                                                     Vendor: {order.outsource_vendor_name}
                                                                 </p>
                                                             ) : null}
                                                             {order.outsource_status ? (
-                                                                <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                                <p className="text-on-surface-variant text-xs">
                                                                     Status makloon:{' '}
                                                                     {outsourceStatusLabels[order.outsource_status]
                                                                         ?? order.outsource_status}
@@ -777,15 +768,20 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                                         </>
                                                     ) : null}
                                                     {order.outsource_notes ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                        <p className="text-on-surface-variant text-xs">
                                                             Catatan makloon: {order.outsource_notes}
                                                         </p>
                                                     ) : null}
                                                     {order.outsource_cost ? (
-                                                        <p className="text-light-muted-strong text-xs tabular-nums dark:text-gray-400">
+                                                        <p className="text-on-surface-variant text-xs tabular-nums">
                                                             Biaya makloon: {formatMoney(order.outsource_cost)}
                                                         </p>
                                                     ) : null}
+                                                    <PipelineStepper
+                                                        order={order}
+                                                        context={{ pickupAt: detail.pickup_date, invoiceStatus: detail.status, cancelReason: detail.cancel_reason }}
+                                                        variant="compact"
+                                                    />
                                                     {order.status === 0 && !order.is_outsourced ? (
                                                         <div className="mt-2 flex flex-wrap gap-2">
                                                             <Button
@@ -820,7 +816,7 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                                 <TableCell>
                                                     <OrderStatusBadge status={order.status} />
                                                 </TableCell>
-                                                <TableCell>
+                                                <TableCell className="min-w-[10rem]">
                                                     <Select
                                                         label="Prioritas"
                                                         value={String(order.priority)}
@@ -858,7 +854,11 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                             </TableBody>
                         </Table>
 
-                        <div className="border-light-border dark:border-surface-300 space-y-0.5 border-t pt-3 text-sm">
+                        {detail.status !== 3 ? (
+                            <DeliveryEditForm key={detail.id} invoice={detail} />
+                        ) : null}
+
+                        <div className="border-outline-variant space-y-0.5 border-t pt-3 text-sm">
                             {totals ? (
                                 ([
                                     ['Harga Jual', totals.hargaJual],

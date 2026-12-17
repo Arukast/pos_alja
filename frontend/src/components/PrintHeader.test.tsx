@@ -6,10 +6,10 @@ import { PrintHeader } from './PrintHeader';
 it('orders swatches C M Y K and keeps the wordmark', () => {
     const html = renderToStaticMarkup(<PrintHeader />);
     const cmyk = [
-        'bg-brand-secondary h-2 w-2',
-        'bg-brand-primary h-2 w-2',
-        'bg-brand-accent h-2 w-2',
-        'bg-brand-dark h-2 w-2',
+        'bg-print-cyan h-2 w-2',
+        'bg-print-magenta h-2 w-2',
+        'bg-print-yellow h-2 w-2',
+        'bg-print-ink h-2 w-2',
     ];
     const positions = cmyk.map((needle) => html.indexOf(needle));
 

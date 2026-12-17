@@ -225,7 +225,7 @@ export function StockTransfersPage() {
                 expandedRow={(transfer) => (
                     <div className="max-sm:max-w-[18rem] space-y-2 py-1">
                         {transfer.items.length === 0 ? (
-                            <p className="text-light-muted break-words dark:text-gray-400">
+                            <p className="text-on-surface-variant break-words">
                                 Tidak ada rincian item.
                             </p>
                         ) : (
@@ -238,23 +238,23 @@ export function StockTransfersPage() {
                                         <span className="font-medium break-words">
                                             {item.material?.name ?? '-'}
                                         </span>
-                                        <span className="text-light-muted text-xs tabular-nums break-words sm:text-right dark:text-gray-400">
+                                        <span className="text-on-surface-variant text-xs tabular-nums break-words sm:text-right">
                                             {`${quantityWithUnit(item.quantity, item.material?.unit)} × ${formatMoney(item.unit_cost)}`}
                                         </span>
                                     </li>
                                 ))}
                             </ul>
                         )}
-                        <p className="text-light-muted text-xs break-words dark:text-gray-400">
+                        <p className="text-on-surface-variant text-xs break-words">
                             {`Catatan: ${transfer.notes ?? '-'} · Dikirim oleh ${transfer.created_by?.name ?? '-'}`}
                         </p>
                         {transfer.received_at !== null ? (
-                            <p className="text-light-muted text-xs break-words dark:text-gray-400">
+                            <p className="text-on-surface-variant text-xs break-words">
                                 {`Diterima: ${formatDate(transfer.received_at)}${transfer.received_by ? ` oleh ${transfer.received_by.name}` : ''}`}
                             </p>
                         ) : null}
                         {transfer.cancelled_at !== null ? (
-                            <p className="text-xs break-words text-red-600 dark:text-red-400">
+                            <p className="text-xs break-words text-error">
                                 {`Dibatalkan: ${formatDate(transfer.cancelled_at)}${transfer.cancelled_by ? ` oleh ${transfer.cancelled_by.name}` : ''} · Alasan pembatalan: ${transfer.cancel_reason ?? '-'}`}
                             </p>
                         ) : null}
@@ -283,14 +283,14 @@ export function StockTransfersPage() {
                     loading={receive.isPending}
                 >
                     <div className="space-y-3">
-                        <p className="text-light-muted-strong text-sm break-words dark:text-gray-400">
+                        <p className="text-on-surface-variant text-sm break-words">
                             Stok akan ditambahkan ke cabang tujuan dan biaya rata-rata
                             diperbarui.
                         </p>
                         {receiveError ? (
                             <p
                                 role="alert"
-                                className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                                className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                             >
                                 {receiveError}
                             </p>

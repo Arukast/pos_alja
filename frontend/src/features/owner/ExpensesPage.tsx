@@ -141,12 +141,12 @@ export function ExpensesPage() {
             {query.isLoading ? (
                 <Card>
                     <div role="status" className="flex items-center justify-center px-5 py-16">
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 </Card>
             ) : null}
 
-            {query.isError ? (
+            {query.isError || (query.isPaused && query.data === undefined) ? (
                 <EmptyState
                     title="Pengeluaran gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."
@@ -236,12 +236,12 @@ export function ExpensesPage() {
                                                 <TableCell>
                                                     <div>{expense.description ?? '-'}</div>
                                                     {expense.void_reason ? (
-                                                        <div className="text-light-muted text-xs dark:text-gray-400">
+                                                        <div className="text-on-surface-variant text-xs">
                                                             Alasan: {expense.void_reason}
                                                         </div>
                                                     ) : null}
                                                     {expense.voided_by ? (
-                                                        <div className="text-light-muted text-xs dark:text-gray-400">
+                                                        <div className="text-on-surface-variant text-xs">
                                                             Dibatalkan oleh {expense.voided_by.name}
                                                         </div>
                                                     ) : null}

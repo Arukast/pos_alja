@@ -123,7 +123,7 @@ export function ExpenseForm({
                         ))}
                     </Select>
                 ) : (
-                    <p className="text-light-muted self-center text-sm dark:text-gray-400">
+                    <p className="text-on-surface-variant self-center text-sm">
                         Kas Kecil (Tunai)
                     </p>
                 )}
@@ -161,7 +161,7 @@ export function ExpenseForm({
                 </div>
             </div>
             {create.isError ? (
-                <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                <p role="alert" className="text-xs text-error">
                     {errorMessage(create.error)}
                 </p>
             ) : null}

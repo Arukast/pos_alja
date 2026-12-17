@@ -5,12 +5,15 @@ import { Link, useNavigate } from 'react-router';
 import { api } from '../../api/queries';
 import type { Invoice } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
+import { FileProofCard } from '../../components/orders/FileProofCard';
+import { PipelineStepper } from '../../components/orders/PipelineStepper';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Input } from '../../components/ui/Input';
+import { Kbd } from '../../components/ui/Kbd';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
@@ -75,7 +78,7 @@ export function DesignerOrdersPage() {
 
         return eligibility.editable ? (
             <Link
-                className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
                 to={`/designer/orders/${invoice.id}/edit`}
             >
                 Edit
@@ -110,13 +113,13 @@ export function DesignerOrdersPage() {
         <>
             <button
                 type="button"
-                className="text-light-text dark:text-gray-200 focus-visible:ring-brand-fill rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                className="text-on-surface focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
                 onClick={() => setSelectedInvoiceId(invoice.id)}
             >
                 Detail
             </button>
             <Link
-                className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
                 to={`/orders/${invoice.id}/ticket`}
             >
                 Tiket
@@ -142,15 +145,15 @@ export function DesignerOrdersPage() {
                 <>
                     <button
                         type="button"
-                        className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill rounded-sm text-left font-medium whitespace-nowrap hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                        className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-left font-medium whitespace-nowrap hover:underline focus-visible:ring-2 focus-visible:outline-none"
                         onClick={() => setSelectedInvoiceId(invoice.id)}
                     >
                         {invoice.invoice_number}
                     </button>
-                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs">
                         {invoice.customer?.name ?? '-'}
                     </span>
-                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs whitespace-nowrap lg:hidden">
                         Tenggat: {formatDate(invoice.deadline ?? '-')}
                     </span>
                     <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
@@ -160,7 +163,7 @@ export function DesignerOrdersPage() {
                     </span>
                     <span className="mt-1 flex flex-wrap items-center gap-2 lg:hidden">
                         {priorityOf(invoice) === null ? (
-                            <span className="text-light-muted text-xs">-</span>
+                            <span className="text-on-surface-variant text-xs">-</span>
                         ) : (
                             <PriorityBadge priority={priorityOf(invoice) ?? 0} />
                         )}
@@ -168,14 +171,9 @@ export function DesignerOrdersPage() {
                     <span className="mt-1 block text-xs font-semibold tabular-nums lg:hidden">
                         {formatMoney(invoice.grand_total)}
                     </span>
-                    <span className="mt-1 block text-xs lg:hidden">{renderEdit(invoice)}</span>
+                    <span className="mt-1 block text-xs">{renderEdit(invoice)}</span>
                 </>
             ),
-        },
-        {
-            header: 'Pelanggan',
-            className: 'hidden xl:table-cell',
-            cell: (invoice) => invoice.customer?.name ?? '-',
         },
         {
             header: 'Tenggat',
@@ -203,11 +201,6 @@ export function DesignerOrdersPage() {
 
                 return priority === null ? '-' : <PriorityBadge priority={priority} />;
             },
-        },
-        {
-            header: 'Ubah Item',
-            className: 'hidden lg:table-cell',
-            cell: (invoice) => renderEdit(invoice),
         },
         {
             header: 'Pengambilan',
@@ -267,7 +260,7 @@ export function DesignerOrdersPage() {
                 cardActions={
                     <>
                         <div className="grid w-full gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
-                            <Input
+                            <SearchInput
                                 label="Cari invoice atau pelanggan"
                                 placeholder="Nomor invoice, nama, atau telepon..."
                                 value={search}
@@ -284,9 +277,12 @@ export function DesignerOrdersPage() {
                                 <option value="2">Lunas</option>
                             </Select>
                         </div>
-                        <Button size="sm" onClick={() => navigate('/designer/new-order')}>
-                            Pesanan Baru
-                        </Button>
+                        <span className="inline-flex items-center gap-2">
+                            <Button size="sm" aria-keyshortcuts="F2" onClick={() => navigate('/designer/new-order')}>
+                                Pesanan Baru
+                            </Button>
+                            <Kbd label="Pintasan F2">F2</Kbd>
+                        </span>
                     </>
                 }
                 emptyMessage="Belum ada pesanan yang cocok."
@@ -302,7 +298,7 @@ export function DesignerOrdersPage() {
                         {detail ? (
                             <>
                                 <Link
-                                    className="border-light-muted bg-light-surface text-light-text hover:bg-light-surface-2 dark:bg-surface-600 dark:hover:bg-surface-500 inline-flex h-10 items-center rounded-xl border px-4 text-sm font-semibold dark:text-gray-100"
+                                    className="border-control-border bg-surface text-on-surface hover:bg-surface-container inline-flex h-10 items-center rounded-xl border px-4 text-sm font-semibold"
                                     to={`/orders/${detail.id}/ticket`}
                                 >
                                     Cetak Tiket
@@ -317,7 +313,7 @@ export function DesignerOrdersPage() {
             >
                 {detailQuery.isLoading ? (
                     <div role="status" className="flex justify-center py-8">
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 ) : detailQuery.isError || !detail ? (
                     <EmptyState
@@ -331,32 +327,32 @@ export function DesignerOrdersPage() {
                     />
                 ) : (
                     <div className="space-y-4">
-                        <dl className="border-light-border bg-light-surface-2 dark:border-surface-300 dark:bg-surface-600 grid gap-3 rounded-xl border px-4 py-3 text-sm sm:grid-cols-2">
+                        <dl className="border-outline-variant bg-surface-container grid gap-3 rounded-xl border px-4 py-3 text-sm sm:grid-cols-2">
                             <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Pelanggan</dt>
+                                <dt className="text-on-surface-variant text-xs">Pelanggan</dt>
                                 <dd className="font-medium">
                                     {detail.customer?.name ?? '-'}{' '}
                                     {detail.customer?.phone ? `(${detail.customer.phone})` : ''}
                                 </dd>
                             </div>
                             <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Tanggal</dt>
+                                <dt className="text-on-surface-variant text-xs">Tanggal</dt>
                                 <dd className="font-medium">
                                     {detail.created_date ? formatDate(detail.created_date) : '-'}
                                 </dd>
                             </div>
                             {detail.designer?.name ? (
                                 <div>
-                                    <dt className="text-light-muted text-xs dark:text-gray-400">Diinput oleh</dt>
+                                    <dt className="text-on-surface-variant text-xs">Diinput oleh</dt>
                                     <dd className="font-medium">{detail.designer.name}</dd>
                                 </div>
                             ) : null}
                             <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Tenggat</dt>
+                                <dt className="text-on-surface-variant text-xs">Tenggat</dt>
                                 <dd className="font-medium">{formatDate(detail.deadline ?? '-')}</dd>
                             </div>
                             <div>
-                                <dt className="text-light-muted text-xs dark:text-gray-400">Sumber</dt>
+                                <dt className="text-on-surface-variant text-xs">Sumber</dt>
                                 <dd className="font-medium">
                                     {detail.source === 1 ? 'Online' : 'Offline'}
                                 </dd>
@@ -406,27 +402,25 @@ export function DesignerOrdersPage() {
                                                         <OrderStatusBadge status={order.status} />
                                                     </div>
                                                     {order.file_name ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
-                                                            {order.file_name}
-                                                        </p>
+                                                        <FileProofCard fileName={order.file_name} compact />
                                                     ) : null}
                                                     {order.unit_price != null ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                        <p className="text-on-surface-variant text-xs">
                                                             {`${formatQuantity(order.quantity)} x ${formatMoney(order.unit_price)}`}
                                                         </p>
                                                     ) : null}
                                                     {spec ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                        <p className="text-on-surface-variant text-xs">
                                                             {spec}
                                                         </p>
                                                     ) : null}
                                                     {dimensions ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                        <p className="text-on-surface-variant text-xs">
                                                             {dimensions}
                                                         </p>
                                                     ) : null}
                                                     {baseRow ? (
-                                                        <p className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400">
+                                                        <p className="text-on-surface-variant flex justify-between gap-2 text-xs tabular-nums">
                                                             <span>{baseRow.label}</span>
                                                             <span className="text-right whitespace-nowrap">{baseRow.amount}</span>
                                                         </p>
@@ -434,33 +428,38 @@ export function DesignerOrdersPage() {
                                                     {attributeRows.map((row, index) => (
                                                         <p
                                                             key={`${row.label}-${index}`}
-                                                            className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400"
+                                                            className="text-on-surface-variant flex justify-between gap-2 text-xs tabular-nums"
                                                         >
                                                             <span>{row.label}</span>
                                                             <span className="text-right whitespace-nowrap">{row.amount}</span>
                                                         </p>
                                                     ))}
                                                     {designFee ? (
-                                                        <p className="text-light-muted-strong flex justify-between gap-2 text-xs tabular-nums dark:text-gray-400">
+                                                        <p className="text-on-surface-variant flex justify-between gap-2 text-xs tabular-nums">
                                                             <span>{designFee.label}</span>
                                                             <span className="text-right whitespace-nowrap">{designFee.amount}</span>
                                                         </p>
                                                     ) : null}
                                                     {order.requires_design && order.designer?.name ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                        <p className="text-on-surface-variant text-xs">
                                                             Desainer: {order.designer.name}
                                                         </p>
                                                     ) : null}
                                                     {quantityDiscountLabel(order.quantity_discount_percent) ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                        <p className="text-on-surface-variant text-xs">
                                                             {quantityDiscountLabel(order.quantity_discount_percent)}
                                                         </p>
                                                     ) : null}
                                                     {order.notes ? (
-                                                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                                                        <p className="text-on-surface-variant text-xs">
                                                             Catatan: {order.notes}
                                                         </p>
                                                     ) : null}
+                                                    <PipelineStepper
+                                                        order={order}
+                                                        context={{ pickupAt: detail.pickup_date, invoiceStatus: detail.status, cancelReason: detail.cancel_reason }}
+                                                        variant="compact"
+                                                    />
                                                 </TableCell>
                                                 <TableCell className="text-right whitespace-nowrap tabular-nums">
                                                     {formatQuantity(order.quantity)}
@@ -475,7 +474,7 @@ export function DesignerOrdersPage() {
                             </TableBody>
                         </Table>
 
-                        <div className="border-light-border dark:border-surface-300 space-y-0.5 border-t pt-3 text-sm">
+                        <div className="border-outline-variant space-y-0.5 border-t pt-3 text-sm">
                             {totals ? (
                                 <>
                                     {([
@@ -501,20 +500,20 @@ export function DesignerOrdersPage() {
                             ) : null}
                         </div>
 
-                        <div className="border-light-border dark:border-surface-300 space-y-2 border-t pt-3 text-sm">
+                        <div className="border-outline-variant space-y-2 border-t pt-3 text-sm">
                             {payments.length === 0 ? (
                                 <p>Belum ada pembayaran.</p>
                             ) : (
                                 <>
                                     {payment ? (
-                                        <p className="text-light-muted-strong dark:text-gray-400">
+                                        <p className="text-on-surface-variant">
                                             {`Pembayaran: ${paymentMethodLabel(payment.payment_method)} · ${paymentTypeLabel(payment.type)} · ${formatMoney(payment.amount)} · ${payment.cashier_name || '-'} · ${payment.created_at ? formatDateTime(payment.created_at) : '-'}`}
                                         </p>
                                     ) : null}
                                     {payments.length > 1 ? (
-                                        <details className="border-light-border dark:border-surface-300 rounded-lg border px-3 py-2">
+                                        <details className="border-outline-variant rounded-lg border px-3 py-2">
                                             <summary className="cursor-pointer font-medium">Riwayat pembayaran ({payments.length})</summary>
-                                            <ul className="text-light-muted-strong mt-2 space-y-1 dark:text-gray-400">
+                                            <ul className="text-on-surface-variant mt-2 space-y-1">
                                                 {payments.filter((item) => item.id !== payment?.id).map((item) => (
                                                     <li key={item.id}>
                                                         {`${paymentMethodLabel(item.payment_method)} · ${paymentTypeLabel(item.type)} · ${formatMoney(item.amount)} · ${item.cashier_name || '-'} · ${item.created_at ? formatDateTime(item.created_at) : '-'}`}
@@ -527,7 +526,7 @@ export function DesignerOrdersPage() {
                             )}
                         </div>
 
-                        <div className="border-light-border dark:border-surface-300 flex flex-wrap items-center gap-2 border-t pt-3">
+                        <div className="border-outline-variant flex flex-wrap items-center gap-2 border-t pt-3">
                             <InvoiceStatusBadge status={detail.status} />
                             <PickupStatusBadge status={detail.pickup_status} />
                         </div>

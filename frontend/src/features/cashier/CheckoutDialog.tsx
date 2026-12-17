@@ -1,11 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { api } from '../../api/queries';
 import type { Invoice } from '../../api/types';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { Kbd } from '../../components/ui/Kbd';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
@@ -42,6 +43,40 @@ export function CheckoutDialog({
     const [method, setMethod] = useState('Cash');
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [notice, setNotice] = useState<string | null>(null);
+    const containerRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (
+                event.key !== 'F8'
+                || event.altKey
+                || event.metaKey
+                || event.ctrlKey
+                || event.repeat
+                || event.isComposing
+                || event.defaultPrevented
+            ) {
+                return;
+            }
+
+            const target = containerRef.current?.querySelector<HTMLElement>(
+                '[data-shortcut-payment="true"]'
+            );
+
+            if (!target) {
+                return;
+            }
+
+            event.preventDefault();
+            target.focus();
+        };
+
+        document.addEventListener('keydown', handleKeyDown);
+
+        return () => {
+            document.removeEventListener('keydown', handleKeyDown);
+        };
+    }, []);
 
     const isFirstDp = Number(invoice.dp_amount) === 0;
     const minPercent = Number(invoice.effective_min_dp_percent ?? 70);
@@ -176,6 +211,7 @@ export function CheckoutDialog({
                         Batal
                     </Button>
                     <Button
+                        className="coarse:min-h-12"
                         loading={downPayment.isPending || settle.isPending}
                         onClick={submit}
                     >
@@ -184,50 +220,50 @@ export function CheckoutDialog({
                 </>
             }
         >
-            <div className="space-y-4">
+            <div ref={containerRef} className="space-y-4">
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
                 ) : null}
 
-                <dl className="space-y-2 rounded-xl border border-light-border bg-light-surface-2 px-4 py-3 text-sm dark:border-surface-300 dark:bg-surface-600">
+                <dl className="space-y-2 rounded-xl border border-outline-variant bg-surface-container px-4 py-3 text-sm">
                     <div className="flex items-center justify-between gap-4">
-                        <dt className="text-light-muted-strong dark:text-gray-400">Total</dt>
-                        <dd className="text-light-text font-semibold tabular-nums dark:text-gray-100">
+                        <dt className="text-on-surface-variant">Total</dt>
+                        <dd className="text-on-surface font-semibold tabular-nums">
                             {formatMoney(invoice.grand_total)}
                         </dd>
                     </div>
                     {Number(invoice.dp_amount) > 0 ? (
                         <div className="flex items-center justify-between gap-4">
-                            <dt className="text-light-muted-strong dark:text-gray-400">DP</dt>
-                            <dd className="text-light-text font-semibold tabular-nums dark:text-gray-100">
+                            <dt className="text-on-surface-variant">DP</dt>
+                            <dd className="text-on-surface font-semibold tabular-nums">
                                 {formatMoney(invoice.dp_amount)}
                             </dd>
                         </div>
                     ) : null}
                     {Number(invoice.priority_fee) > 0 ? (
                         <div className="flex items-center justify-between gap-4">
-                            <dt className="text-light-muted-strong dark:text-gray-400">Biaya prioritas</dt>
-                            <dd className="text-light-text font-semibold tabular-nums dark:text-gray-100">
+                            <dt className="text-on-surface-variant">Biaya prioritas</dt>
+                            <dd className="text-on-surface font-semibold tabular-nums">
                                 {formatMoney(invoice.priority_fee)}
                             </dd>
                         </div>
                     ) : null}
                     {Number(invoice.discount) > 0 ? (
                         <div className="flex items-center justify-between gap-4">
-                            <dt className="text-light-muted-strong dark:text-gray-400">Diskon</dt>
-                            <dd className="text-light-text font-semibold tabular-nums dark:text-gray-100">
+                            <dt className="text-on-surface-variant">Diskon</dt>
+                            <dd className="text-on-surface font-semibold tabular-nums">
                                 {formatMoney(invoice.discount)}
                             </dd>
                         </div>
                     ) : null}
-                    <div className="flex items-center justify-between gap-4 border-t border-light-border pt-2 dark:border-surface-300">
-                        <dt className="text-light-text font-medium dark:text-gray-100">Sisa Tagihan</dt>
-                        <dd className="text-light-text font-semibold tabular-nums dark:text-gray-100">
+                    <div className="flex items-center justify-between gap-4 border-t border-outline-variant pt-2">
+                        <dt className="text-on-surface font-medium">Sisa Tagihan</dt>
+                        <dd className="text-on-surface font-semibold tabular-nums">
                             {formatMoney(invoice.accounts_receivable)}
                         </dd>
                     </div>
@@ -236,7 +272,7 @@ export function CheckoutDialog({
                 <div
                     role="group"
                     aria-label="Jenis pembayaran"
-                    className="inline-flex rounded-xl border border-light-border bg-light-surface-2 p-1 dark:border-surface-300 dark:bg-surface-600"
+                    className="inline-flex rounded-xl border border-outline-variant bg-surface-container p-1"
                 >
                     {modes.map((option) => (
                         <button
@@ -246,8 +282,8 @@ export function CheckoutDialog({
                             onClick={() => switchMode(option.value)}
                             className={
                                 mode === option.value
-                                    ? 'bg-light-surface text-light-text rounded-lg px-4 py-1.5 text-sm font-semibold shadow-sm dark:bg-surface-500 dark:text-gray-100'
-                                    : 'text-light-muted-strong hover:text-light-text rounded-lg px-4 py-1.5 text-sm font-medium transition dark:text-gray-400 dark:hover:text-gray-100'
+                                    ? 'bg-surface text-on-surface rounded-lg px-4 py-1.5 text-sm font-semibold'
+                                    : 'text-on-surface-variant hover:text-on-surface rounded-lg px-4 py-1.5 text-sm font-medium transition'
                             }
                         >
                             {option.label}
@@ -264,6 +300,9 @@ export function CheckoutDialog({
                         ) : null}
                         <Input
                             label="Jumlah Pembayaran"
+                            labelAccessory={<Kbd label="Pintasan F8">F8</Kbd>}
+                            data-shortcut-payment="true"
+                            aria-keyshortcuts="F8"
                             type="number"
                             min={minimum}
                             required
@@ -289,6 +328,9 @@ export function CheckoutDialog({
                         {methodField}
                         <Input
                             label={field.label}
+                            labelAccessory={<Kbd label="Pintasan F8">F8</Kbd>}
+                            data-shortcut-payment="true"
+                            aria-keyshortcuts="F8"
                             type="number"
                             min="0"
                             inputMode="numeric"
@@ -305,12 +347,12 @@ export function CheckoutDialog({
                         />
                         {field.showChange && change !== null ? (
 
-                            <div className="flex items-center justify-between rounded-xl border border-light-border bg-light-surface-2 px-4 py-2.5 text-sm dark:border-surface-300 dark:bg-surface-600">
+                            <div className="flex items-center justify-between rounded-xl border border-outline-variant bg-surface-container px-4 py-2.5 text-sm">
                                 <span
                                     className={
                                         change < 0
-                                            ? 'text-red-700 dark:text-red-300'
-                                            : 'text-light-muted-strong dark:text-gray-400'
+                                            ? 'text-error'
+                                            : 'text-on-surface-variant'
                                     }
                                 >
                                     {change < 0 ? 'Kurang' : 'Kembalian'}
@@ -318,8 +360,8 @@ export function CheckoutDialog({
                                 <span
                                     className={
                                         change < 0
-                                            ? 'text-red-700 font-semibold tabular-nums dark:text-red-300'
-                                            : 'text-light-text font-semibold tabular-nums dark:text-gray-100'
+                                            ? 'text-error font-semibold tabular-nums'
+                                            : 'text-on-surface font-semibold tabular-nums'
                                     }
                                 >
                                     {formatMoney(Math.abs(change))}

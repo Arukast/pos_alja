@@ -14,7 +14,7 @@ import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Pagination } from '../../components/ui/Pagination';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
@@ -199,7 +199,7 @@ export function ReceivablesAgingPage() {
                 extraFilters={
                     <>
                         <div className="w-full min-w-0 sm:w-56">
-                            <Input
+                            <SearchInput
                                 label="Cari"
                                 type="search"
                                 placeholder="Cari invoice atau pelanggan"
@@ -240,7 +240,7 @@ export function ReceivablesAgingPage() {
                             Lewat Tenggat
                         </Button>
                         {selectedCustomer ? (
-                            <span className="border-light-border bg-light-surface text-light-text dark:border-surface-300 dark:bg-surface-600 inline-flex min-h-10 items-center gap-2 rounded-xl border px-3 text-xs font-semibold dark:text-gray-100">
+                            <span className="border-outline-variant bg-surface text-on-surface inline-flex min-h-10 items-center gap-2 rounded-xl border px-3 text-xs font-semibold">
                                 {`Pelanggan: ${selectedCustomer.name}`}
                                 <Button
                                     variant="ghost"
@@ -259,12 +259,12 @@ export function ReceivablesAgingPage() {
             {query.isLoading ? (
                 <Card>
                     <div role="status" className="flex items-center justify-center px-5 py-16">
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 </Card>
             ) : null}
 
-            {query.isError ? (
+            {query.isError || (query.isPaused && !data) ? (
                 <EmptyState
                     title="Aging piutang gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."
@@ -281,7 +281,7 @@ export function ReceivablesAgingPage() {
                     <section aria-label="Ringkasan umur piutang" className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <h2 className="font-semibold">Ringkasan Umur Piutang</h2>
-                            <p className="text-light-muted text-xs dark:text-gray-400">
+                            <p className="text-on-surface-variant text-xs">
                                 {`Per ${formatDate(data.as_of)} · Total piutang ${formatMoney(summary.total_receivable)}`}
                             </p>
                         </div>
@@ -381,12 +381,12 @@ export function ReceivablesAgingPage() {
                                                 key={customer.customer_id ?? customer.customer_name}
                                                 onClick={() => selectCustomer(customer)}
                                                 className={cn(
-                                                    'hover:bg-light-surface-2/70 dark:hover:bg-surface-600/60',
+                                                    'hover:bg-surface-container',
                                                     customer.customer_id
                                                         ? 'cursor-pointer'
                                                         : '',
                                                     selectedCustomer?.id === customer.customer_id
-                                                        ? 'bg-light-surface-2/70 dark:bg-surface-600/60'
+                                                        ? 'bg-surface-container'
                                                         : ''
                                                 )}
                                             >

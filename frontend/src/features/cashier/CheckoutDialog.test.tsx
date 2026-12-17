@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { type ReactNode } from 'react';
+import { act, type ReactNode } from 'react';
+import type { Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Invoice } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
+import { fireEvent, installMiniDom, MiniElement, type MiniDom } from '../../test/miniDom';
 import { CheckoutDialog } from './CheckoutDialog';
 
 type MutationConfig = { mutationFn: () => Promise<unknown> };
@@ -83,6 +85,9 @@ let stateCall = 0;
 let stateOverrides: Record<number, unknown> = {};
 const stateWrites: Array<[number, unknown]> = [];
 let captureStateWrites = false;
+// Live miniDom renders delegate to the real useState (seeded from stateOverrides)
+// so effects/listeners run; SSR renders keep the index-mock behaviour above.
+let liveState = false;
 
 // SSR cannot keep edited state between renders; capture setter writes and re-render with overrides.
 vi.mock('react', async (importOriginal) => {
@@ -94,6 +99,10 @@ vi.mock('react', async (importOriginal) => {
             const index = stateCall++;
             const resolved = typeof initial === 'function' ? (initial as () => unknown)() : initial;
             const value = index in stateOverrides ? stateOverrides[index] : resolved;
+
+            if (liveState) {
+                return actual.useState(() => value);
+            }
 
             return [
                 value,
@@ -168,6 +177,20 @@ function clickConfirm(): void {
 
     expect(confirm).toBeDefined();
     (confirm?.onClick as () => void)?.();
+}
+
+function markedInputLabelText(html: string): { label: string; inputTag: string } {
+    const inputTag = html.match(/<input[^>]*data-shortcut-payment="true"[^>]*>/)?.[0] ?? '';
+    const id = inputTag.match(/\sid="([^"]+)"/)?.[1] ?? '';
+    const labelHtml = id
+        ? (html.match(new RegExp(`<label[^>]*for="${id}"[^>]*>([\\s\\S]*?)</label>`))?.[1] ?? '')
+        : '';
+
+    return { label: labelHtml.replace(/<[^>]+>/g, ' '), inputTag };
+}
+
+function countOccurrences(html: string, needle: string): number {
+    return (html.match(new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) ?? []).length;
 }
 
 describe('CheckoutDialog payment guards', () => {
@@ -307,5 +330,213 @@ describe('CheckoutDialog manual discount removal', () => {
         const data = apiCalls.find((call) => call.method === 'settle')?.data ?? {};
 
         expect(data).not.toHaveProperty('discount');
+    });
+});
+
+describe('CheckoutDialog F8 payment marker', () => {
+    it('marks Jumlah Pembayaran (not DP-mode cash received) in DP mode', () => {
+        const html = renderDialog(0);
+
+        expect(countOccurrences(html, 'data-shortcut-payment="true"')).toBe(1);
+        expect(html).toContain('aria-keyshortcuts="F8"');
+        expect(html).not.toContain('aria-label="Pintasan F8"');
+        expect(html).toContain('title="Pintasan F8"');
+        expect(html).toContain('<span class="sr-only">Pintasan F8</span>');
+        expect(html).toContain('aria-hidden="true">F8</span>');
+        expect(html).toContain('coarse:min-h-12');
+
+        const { label, inputTag } = markedInputLabelText(html);
+        expect(label).toContain('Jumlah Pembayaran');
+        expect(inputTag).toContain('aria-keyshortcuts="F8"');
+    });
+
+    it('marks Uang diterima in settlement Cash mode', () => {
+        const html = renderDialog(1);
+
+        expect(countOccurrences(html, 'data-shortcut-payment="true"')).toBe(1);
+
+        const { label } = markedInputLabelText(html);
+        expect(label).toContain('Uang diterima');
+        expect(label).toContain('F8');
+    });
+
+    it('marks the read-only Nominal dibayar in settlement Transfer/QRIS mode', () => {
+        for (const method of ['Transfer', 'QRIS']) {
+            const html = renderDialog(1, { [METHOD]: method });
+
+            expect(countOccurrences(html, 'data-shortcut-payment="true"')).toBe(1);
+
+            const { label, inputTag } = markedInputLabelText(html);
+            expect(label).toContain('Nominal dibayar');
+            expect(inputTag).toContain('readOnly');
+        }
+    });
+});
+
+describe('CheckoutDialog F8 shortcut (live)', () => {
+    let dom: MiniDom;
+    let container: MiniElement;
+    let root: Root;
+    let createRootFn: typeof import('react-dom/client').createRoot;
+    let mounted = false;
+
+    function markedInput(): MiniElement {
+        const element = container.querySelector('[data-shortcut-payment="true"]') as MiniElement | null;
+        expect(element, 'marked payment input').toBeTruthy();
+
+        return element!;
+    }
+
+    function labelTextFor(element: MiniElement): string {
+        const labels = container.querySelectorAll('label') as MiniElement[];
+        const label = labels.find(
+            (candidate) => candidate.getAttribute('for') !== null
+                && candidate.getAttribute('for') === element.getAttribute('id')
+        );
+
+        return label?.textContent ?? '';
+    }
+
+    async function mountDialog(status: number, overrides: Record<number, unknown> = {}): Promise<void> {
+        stateOverrides = overrides;
+        stateCall = 2;
+        liveState = true;
+        buttonProps.length = 0;
+        selectProps.length = 0;
+        mutations.length = 0;
+        apiCalls.length = 0;
+        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+        await act(async () => {
+            root.render(
+                <QueryClientProvider client={queryClient}>
+                    <CheckoutDialog invoice={invoice(status)} onClose={vi.fn()} />
+                </QueryClientProvider>
+            );
+        });
+        mounted = true;
+    }
+
+    async function unmountDialog(): Promise<void> {
+        if (!mounted) {
+            return;
+        }
+        await act(async () => {
+            root.unmount();
+        });
+        mounted = false;
+    }
+
+    function pressF8(init: Record<string, unknown> = {}): boolean {
+        return fireEvent(dom.document.body as unknown as MiniElement, 'keydown', { key: 'F8', ...init });
+    }
+
+    beforeAll(async () => {
+        dom = installMiniDom();
+        const reactDomClient = await import('react-dom/client');
+        createRootFn = reactDomClient.createRoot;
+    });
+
+    beforeEach(() => {
+        container = dom.createContainer();
+        root = createRootFn(container as unknown as Element);
+        mounted = false;
+        dom.document.activeElement = dom.document.body;
+    });
+
+    afterEach(async () => {
+        await unmountDialog().catch(() => undefined);
+        liveState = false;
+        container.remove();
+        for (const child of [...dom.document.body.childNodes]) {
+            if (child !== (container as unknown as MiniElement)) {
+                dom.document.body.removeChild(child);
+            }
+        }
+        dom.document.activeElement = dom.document.body;
+    });
+
+    it('focuses Jumlah Pembayaran on F8 in DP mode', async () => {
+        await mountDialog(0);
+        const target = markedInput();
+
+        expect(labelTextFor(target)).toContain('Jumlah Pembayaran');
+
+        const result = pressF8();
+
+        expect(result).toBe(false);
+        expect(dom.document.activeElement).toBe(target);
+    });
+
+    it('focuses Uang diterima on F8 in settlement Cash mode, even from another dialog input', async () => {
+        await mountDialog(1);
+        const target = markedInput();
+
+        expect(labelTextFor(target)).toContain('Uang diterima');
+
+        const result = pressF8();
+
+        expect(result).toBe(false);
+        expect(dom.document.activeElement).toBe(target);
+    });
+
+    it('focuses Jumlah Pembayaran on F8 even when focus is in the DP-mode cash input', async () => {
+        await mountDialog(0);
+        const target = markedInput();
+        const inputs = container.querySelectorAll('input') as MiniElement[];
+        const cashInput = inputs.find(
+            (input) => input !== target && labelTextFor(input).includes('Uang diterima')
+        );
+        expect(cashInput, 'DP-mode cash input').toBeDefined();
+
+        cashInput!.focus();
+        expect(dom.document.activeElement).toBe(cashInput);
+
+        const result = fireEvent(cashInput!, 'keydown', { key: 'F8' });
+
+        expect(result).toBe(false);
+        expect(dom.document.activeElement).toBe(target);
+    });
+
+    it('focuses the read-only Nominal dibayar on F8 in settlement Transfer mode', async () => {
+        await mountDialog(1, { [METHOD]: 'Transfer' });
+        const target = markedInput();
+
+        expect(labelTextFor(target)).toContain('Nominal dibayar');
+
+        const result = pressF8();
+
+        expect(result).toBe(false);
+        expect(dom.document.activeElement).toBe(target);
+    });
+
+    it('ignores F8 with modifiers, repeat, or composing', async () => {
+        await mountDialog(0);
+        const target = markedInput();
+
+        for (const init of [
+            { ctrlKey: true },
+            { altKey: true },
+            { metaKey: true },
+            { repeat: true },
+            { isComposing: true },
+        ]) {
+            dom.document.activeElement = dom.document.body;
+            const result = pressF8(init);
+            expect(result).toBe(true);
+            expect(dom.document.activeElement).not.toBe(target);
+        }
+    });
+
+    it('is a no-op after the dialog unmounts (closed)', async () => {
+        await mountDialog(0);
+        const target = markedInput();
+        await unmountDialog();
+
+        dom.document.activeElement = dom.document.body;
+        const result = pressF8();
+
+        expect(result).toBe(true);
+        expect(dom.document.activeElement).not.toBe(target);
     });
 });

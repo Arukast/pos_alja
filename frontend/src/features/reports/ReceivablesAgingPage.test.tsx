@@ -44,6 +44,7 @@ const state = vi.hoisted(() => ({
     report: undefined as ReceivablesAgingReport | undefined,
     loading: false,
     error: false,
+    paused: false,
     refetch: vi.fn(),
     apiReceivablesAging: vi.fn(),
     exportType: undefined as string | undefined,
@@ -132,6 +133,7 @@ vi.mock('@tanstack/react-query', () => ({
             data: state.report,
             isLoading: state.loading,
             isError: state.error,
+            isPaused: state.paused,
             isFetching: false,
             refetch: state.refetch,
         };
@@ -344,6 +346,7 @@ beforeEach(() => {
     state.report = undefined;
     state.loading = false;
     state.error = false;
+    state.paused = false;
     state.refetch.mockReset();
     state.apiReceivablesAging.mockReset();
     state.apiReceivablesAging.mockResolvedValue(receivablesReport());
@@ -370,7 +373,8 @@ describe('ReceivablesAgingPage', () => {
         expect(html).not.toContain('Harian');
         expect(html).toContain('Semua cabang');
         expect(html).toContain('Cabang Dua');
-        expect(html).toContain('>Cari</label>');
+        expect(html).toContain('>Cari<kbd');
+        expect(html).toContain('data-shortcut-search="true"');
         expect(html).toContain('Cari invoice atau pelanggan');
         expect(html).toContain('>Bucket</label>');
         expect(html).toContain('Semua bucket');
@@ -424,7 +428,7 @@ describe('ReceivablesAgingPage', () => {
         expect(html).toContain('Belum Lunas');
         expect(html).toContain('>DP</span>');
         expect(html).toContain('>Sudah</span>');
-        expect(html).toContain('text-red-700');
+        expect(html).toContain('text-on-error-container');
         expect(html).toContain('Pengingat Pembayaran');
 
         const expectedUrl = buildWhatsAppUrl(
@@ -770,5 +774,21 @@ describe('ReceivablesAgingPage', () => {
         captureWrites(() => findButton('Coba lagi').onClick?.());
 
         expect(state.refetch).toHaveBeenCalled();
+    });
+
+    it('renders the error retry state for a paused query without data and keeps cached data', () => {
+        state.paused = true;
+
+        const pausedHtml = renderPage();
+
+        expect(pausedHtml).toContain('Aging piutang gagal dimuat');
+        expect(pausedHtml).toContain('Coba lagi');
+        expect(pausedHtml).not.toContain('Ringkasan Umur Piutang');
+
+        state.report = receivablesReport();
+        const cachedHtml = renderPage();
+
+        expect(cachedHtml).toContain('Ringkasan Umur Piutang');
+        expect(cachedHtml).not.toContain('Aging piutang gagal dimuat');
     });
 });

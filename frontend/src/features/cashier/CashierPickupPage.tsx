@@ -11,6 +11,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Toast, type ToastTone } from '../../components/ui/Toast';
@@ -232,12 +233,12 @@ export function CashierPickupPage({
                     <span className="mt-1 block sm:hidden">
                         <PickupStatusBadge status={invoice.pickup_status} />
                     </span>
-                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap sm:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs whitespace-nowrap sm:hidden">
                         {pickupStatus === 1
                             ? `Diambil: ${formatDateTime(invoice.pickup_date ?? '')}`
                             : `Tenggat: ${formatDate(invoice.deadline ?? '-')}`}
                     </span>
-                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap sm:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs whitespace-nowrap sm:hidden">
                         Dibayar: {formatMoney(invoice.grand_total)}
                     </span>
                 </>
@@ -250,7 +251,7 @@ export function CashierPickupPage({
                 <>
                     <p>{invoice.customer?.name ?? '-'}</p>
                     {invoice.customer?.phone ? (
-                        <p className="text-light-muted-strong text-xs dark:text-gray-400">
+                        <p className="text-on-surface-variant text-xs">
                             {invoice.customer.phone}
                         </p>
                     ) : null}
@@ -283,6 +284,7 @@ export function CashierPickupPage({
     return (
         <div className="space-y-6">
             <ResourceTable
+                density="compact"
                 eyebrow="Kasir"
                 title="Antrean Pengambilan"
                 description="Pesanan lunas yang menunggu pengambilan atau sudah diambil pelanggan."
@@ -335,7 +337,7 @@ export function CashierPickupPage({
                                 />
                             ) : null}
                             <Link
-                                className="text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                                className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
                                 to={`/orders/${invoice.id}/receipt`}
                             >
                                 Nota
@@ -345,7 +347,7 @@ export function CashierPickupPage({
                 }}
                 cardActions={
                     <div className="grid w-full gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
-                        <Input
+                        <SearchInput
                             label="Cari invoice atau pelanggan"
                             placeholder="Nomor invoice, nama, atau telepon..."
                             value={search}
@@ -417,29 +419,29 @@ export function CashierPickupPage({
             >
                 {confirmTarget ? (
                     <div className="space-y-4">
-                        <dl className="border-light-border bg-light-surface-2 dark:border-surface-300 dark:bg-surface-600 space-y-2 rounded-xl border px-4 py-3 text-sm">
+                        <dl className="border-outline-variant bg-surface-container space-y-2 rounded-xl border px-4 py-3 text-sm">
                             <div className="flex justify-between gap-4">
-                                <dt className="text-light-muted-strong dark:text-gray-400">Pelanggan</dt>
+                                <dt className="text-on-surface-variant">Pelanggan</dt>
                                 <dd className="text-right font-medium">
                                     {confirmTarget.customer?.name ?? '-'}
                                 </dd>
                             </div>
                             {confirmTarget.customer?.phone ? (
                                 <div className="flex justify-between gap-4">
-                                    <dt className="text-light-muted-strong dark:text-gray-400">Telepon</dt>
+                                    <dt className="text-on-surface-variant">Telepon</dt>
                                     <dd className="text-right">{confirmTarget.customer.phone}</dd>
                                 </div>
                             ) : null}
                             {Number(confirmTarget.priority_fee) > 0 ? (
                                 <div className="flex justify-between gap-4">
-                                    <dt className="text-light-muted-strong dark:text-gray-400">Biaya prioritas</dt>
+                                    <dt className="text-on-surface-variant">Biaya prioritas</dt>
                                     <dd className="text-right font-semibold tabular-nums">
                                         {formatMoney(confirmTarget.priority_fee)}
                                     </dd>
                                 </div>
                             ) : null}
                             <div className="flex justify-between gap-4">
-                                <dt className="text-light-muted-strong dark:text-gray-400">Total Lunas</dt>
+                                <dt className="text-on-surface-variant">Total Lunas</dt>
                                 <dd className="text-right font-semibold tabular-nums">
                                     {formatMoney(confirmTarget.grand_total)}
                                 </dd>
@@ -450,7 +452,7 @@ export function CashierPickupPage({
                         ) : null}
                         {confirmOrders.length > 0 ? (
                             <div className="space-y-2">
-                                <p className="text-light-muted text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                                <p className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
                                     Item pesanan
                                 </p>
                                 <ul className="space-y-2">
@@ -461,7 +463,7 @@ export function CashierPickupPage({
                                             return (
                                                 <li
                                                     key={order.id}
-                                                    className="border-light-border dark:border-surface-300 flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-sm"
+                                                    className="border-outline-variant flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-sm"
                                                 >
                                                     <span className="min-w-0 break-words">{label}</span>
                                                     <Badge tone="success">Sudah diambil</Badge>
@@ -473,7 +475,7 @@ export function CashierPickupPage({
                                             return (
                                                 <li
                                                     key={order.id}
-                                                    className="border-light-border dark:border-surface-300 rounded-xl border px-3 py-1"
+                                                    className="border-outline-variant rounded-xl border px-3 py-1"
                                                 >
                                                     <Checkbox
                                                         label={label}
@@ -489,7 +491,7 @@ export function CashierPickupPage({
                                         return (
                                             <li
                                                 key={order.id}
-                                                className="border-light-border dark:border-surface-300 flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-sm"
+                                                className="border-outline-variant flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-sm"
                                             >
                                                 <span className="min-w-0 break-words">{label}</span>
                                                 <Badge tone="warning">Belum selesai</Badge>
@@ -500,7 +502,7 @@ export function CashierPickupPage({
                             </div>
                         ) : null}
                         {confirmEligibility?.hint ? (
-                            <p className="rounded-xl bg-amber-100 px-4 py-3 text-sm font-medium text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+                            <p className="rounded-button border border-warning/20 bg-warning-container px-4 py-3 text-body-sm font-medium text-on-warning-container">
                                 {confirmEligibility.hint}
                             </p>
                         ) : null}

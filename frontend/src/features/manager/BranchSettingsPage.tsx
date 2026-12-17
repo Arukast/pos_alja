@@ -146,7 +146,7 @@ export function BranchSettingsPage() {
                 <CardHeader>
                     <div>
                         <h2 className="font-semibold">Informasi Cabang</h2>
-                        <p className="text-light-muted text-sm dark:text-gray-400">
+                        <p className="text-on-surface-variant text-sm">
                             Nama, kode, dan status aktif cabang dikelola oleh Pemilik.
                         </p>
                     </div>
@@ -154,7 +154,7 @@ export function BranchSettingsPage() {
                 <CardBody>
                     {query.isLoading ? (
                         <div role="status" className="flex justify-center py-6">
-                            <Spinner className="text-brand-primary h-5 w-5" />
+                            <Spinner className="text-primary h-5 w-5" />
                         </div>
                     ) : query.isError ? (
                         <EmptyState
@@ -170,7 +170,7 @@ export function BranchSettingsPage() {
                         <div className="space-y-6">
                             <dl className="grid gap-4 sm:grid-cols-2">
                                 <div>
-                                    <dt className="text-light-muted text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                                    <dt className="text-on-surface-variant text-[10px] font-semibold tracking-wider uppercase">
                                         Nama Cabang
                                     </dt>
                                     <dd className="mt-1 text-sm font-medium break-words">
@@ -178,7 +178,7 @@ export function BranchSettingsPage() {
                                     </dd>
                                 </div>
                                 <div>
-                                    <dt className="text-light-muted text-[10px] font-semibold tracking-wider uppercase dark:text-gray-400">
+                                    <dt className="text-on-surface-variant text-[10px] font-semibold tracking-wider uppercase">
                                         Kode Cabang
                                     </dt>
                                     <dd className="mt-1 text-sm font-medium">{branch.code ?? '-'}</dd>

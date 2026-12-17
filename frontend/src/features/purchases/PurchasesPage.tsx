@@ -8,6 +8,7 @@ import { ResourceTable, type ResourceColumn } from '../../components/ResourceTab
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { SearchInput } from '../../components/ui/SearchInput';
 import { Select } from '../../components/ui/Select';
 import { StatCard } from '../../components/ui/StatCard';
 import { Toast } from '../../components/ui/Toast';
@@ -189,7 +190,7 @@ export function PurchasesPage() {
             header: 'Total',
             sortKey: 'total_amount',
             className:
-                'text-right tabular-nums whitespace-nowrap max-lg:sticky max-lg:right-0 max-lg:border-l max-lg:border-light-border max-lg:bg-light-surface max-lg:shadow-[-8px_0_12px_-10px_rgb(0_0_0/0.35)] dark:max-lg:border-surface-300 dark:max-lg:bg-surface-700',
+                'text-right tabular-nums whitespace-nowrap max-lg:sticky max-lg:right-0 max-lg:border-l max-lg:border-outline-variant max-lg:bg-surface',
             cell: (purchase) => formatMoney(purchase.total_amount),
         },
         {
@@ -273,7 +274,7 @@ export function PurchasesPage() {
                 cardActions={
                     <div className="flex w-full min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
                         <div className="w-full min-w-0 lg:max-w-xs">
-                            <Input
+                            <SearchInput
                                 label="Cari"
                                 type="search"
                                 placeholder="Cari pemasok, no. invoice, catatan"
@@ -424,7 +425,7 @@ export function PurchasesPage() {
                 expandedRow={(purchase) => (
                     <div className="max-sm:max-w-[18rem] space-y-2 py-1">
                         {purchase.items.length === 0 ? (
-                            <p className="text-light-muted break-words dark:text-gray-400">
+                            <p className="text-on-surface-variant break-words">
                                 Tidak ada rincian item.
                             </p>
                         ) : (
@@ -437,7 +438,7 @@ export function PurchasesPage() {
                                         <span className="font-medium break-words">
                                             {item.material?.name ?? '-'}
                                         </span>
-                                        <span className="text-light-muted flex flex-col items-start gap-0.5 text-xs tabular-nums break-words sm:items-end dark:text-gray-400">
+                                        <span className="text-on-surface-variant flex flex-col items-start gap-0.5 text-xs tabular-nums break-words sm:items-end">
                                             {item.purchase_unit ? (
                                                 <span>
                                                     {`${formatQuantity(item.purchase_quantity)} ${purchaseUnitLabel(item.purchase_unit)} × ${formatMoney(item.purchase_unit_cost ?? '0')} = ${formatMoney(item.subtotal)}`}
@@ -451,14 +452,14 @@ export function PurchasesPage() {
                                 ))}
                             </ul>
                         )}
-                        <p className="text-light-muted text-xs break-words dark:text-gray-400">
+                        <p className="text-on-surface-variant text-xs break-words">
                             {`${isOwner ? `Cabang: ${purchase.branch?.name ?? '-'} · ` : ''}Pemasok: ${purchase.supplier ?? '-'} · No. Invoice: ${purchase.invoice_number ?? '-'} · Jatuh Tempo: ${purchase.due_date ? formatDate(purchase.due_date) : '-'}`}
                         </p>
-                        <p className="text-light-muted text-xs break-words dark:text-gray-400">
+                        <p className="text-on-surface-variant text-xs break-words">
                             {`Dibayar: ${formatMoney(purchase.paid_amount)} · Diretur: ${formatMoney(purchase.returned_amount)} · Catatan: ${purchase.notes ?? '-'} · Dicatat oleh ${purchase.user?.name ?? '-'}`}
                         </p>
                         {purchase.voided_at !== null ? (
-                            <p className="text-xs break-words text-red-600 dark:text-red-400">
+                            <p className="text-xs break-words text-error">
                                 {`Alasan pembatalan: ${purchase.void_reason ?? '-'}${purchase.voided_by ? ` · Dibatalkan oleh ${purchase.voided_by.name}` : ''}`}
                             </p>
                         ) : null}
