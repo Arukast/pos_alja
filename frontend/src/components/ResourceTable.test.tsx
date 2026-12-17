@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
+import { Copy, Trash2 } from 'lucide-react';
 import { isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -80,6 +81,7 @@ describe('ResourceTable merged sub-header sorts', () => {
     it('renders primary and secondary sortable buttons in one header cell with aria-sort for the active sort', () => {
         const { html } = renderTable({ sort: 'area', direction: 'asc' }, { columns: mergedColumns });
 
+        expect(html).toContain('flex flex-col gap-1');
         expect(html).toContain('aria-label="Urutkan Jml"');
         expect(html).toContain('aria-label="Urutkan Area"');
         expect(html).toContain('aria-label="Urutkan Diterima"');
@@ -176,6 +178,57 @@ describe('ResourceTable responsive layout', () => {
 
         expect(html).toMatch(/<header[^>]*class="[^"]*flex-col[^"]*sm:flex-row/);
         expect(html).toContain('w-full min-w-0 sm:ml-auto sm:w-auto sm:flex-1');
+    });
+
+    it('aligns card actions to items-end', () => {
+        const { html } = renderTable(undefined, {
+            cardActions: <button type="button">Aksi</button>,
+            heading: 'Daftar Unit',
+        });
+
+        expect(html).toMatch(
+            /<div[^>]*class="[^"]*w-full[^"]*min-w-0[^"]*sm:ml-auto[^"]*sm:w-auto[^"]*sm:flex-1[^"]*flex-wrap[^"]*items-end[^"]*gap-2/
+        );
+        expect(html).not.toContain('items-center gap-2');
+    });
+
+    it('omits the internal banner when hideBanner is set while title still labels the table and card', () => {
+        const { html } = renderTable(undefined, {
+            hideBanner: true,
+            cardActions: <button type="button">Aksi</button>,
+            afterBanner: <p>Ringkasan pembelian</p>,
+        });
+
+        expect(html).not.toContain('<h1');
+        expect(html).not.toContain('text-headline-lg');
+        expect(html).toContain('Ringkasan pembelian');
+        expect(html).toMatch(/<table[^>]*aria-label="Unit"/);
+        expect(html).toContain('>Daftar Unit</h2>');
+    });
+
+    it('renders descriptor actions in both the sticky cell and the mobile fallback with rowLabel on the trigger', () => {
+        const { html } = renderTable(undefined, {
+            actions: () => [
+                { key: 'salin', label: 'Salin', icon: Copy },
+                { key: 'hapus', label: 'Hapus', icon: Trash2, destructive: true },
+            ],
+            rowLabel: (row: Row) => `Unit ${row.id}`,
+        });
+
+        expect(html.match(/aria-label="Salin"/g)).toHaveLength(2);
+        expect(html.match(/aria-label="Aksi lainnya untuk Unit row-1"/g)).toHaveLength(2);
+        expect(html).toContain('sticky right-0 z-20');
+        expect(html).toContain('sticky right-0 z-10');
+        expect(html).not.toContain('>Hapus</button>');
+    });
+
+    it('keeps rendering legacy ReactNode actions in both placements (transitional, removed in Task 7)', () => {
+        const { html } = renderTable(undefined, {
+            actions: () => <button type="button">Detail legacy</button>,
+        });
+
+        expect(html.match(/Detail legacy/g)).toHaveLength(2);
+        expect(html).toContain('sticky right-0 z-10');
     });
 });
 

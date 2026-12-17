@@ -16,7 +16,7 @@ export function Textarea({ label, error, hint, className, id, required, ...props
     return (
         <div className="min-w-0 space-y-1.5">
             {label ? (
-                <label htmlFor={textareaId} className="block text-label-md text-on-surface">
+                <label htmlFor={textareaId} className="min-h-5 flex items-center text-label-md text-on-surface">
                     {label}
                 </label>
             ) : null}

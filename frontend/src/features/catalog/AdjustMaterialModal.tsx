@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 
 import { api } from '../../api/queries';
@@ -7,6 +8,7 @@ import { useAuth } from '../../auth/useAuth';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
+import type { RowAction } from '../../components/ui/RowActions';
 import { Select } from '../../components/ui/Select';
 import { useBranches } from '../../hooks/useBranches';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
@@ -14,17 +16,64 @@ import { quantityWithUnit, unitLabel } from '../../lib/units';
 
 type AdjustMode = 'new_quantity' | 'delta';
 
-export function AdjustMaterialModal({ material }: { material: Material }) {
+export function adjustMaterialRowAction({
+    materialName,
+    onSelect,
+    key,
+}: {
+    materialName: string;
+    onSelect: () => void;
+    key?: string;
+}): RowAction {
+    return {
+        key: key ?? 'koreksi-stok',
+        label: 'Koreksi',
+        ariaLabel: `Koreksi stok ${materialName}`,
+        icon: SlidersHorizontal,
+        onSelect,
+    };
+}
+
+export function AdjustMaterialModal({
+    material,
+    hideTrigger = false,
+    open: controlledOpen,
+    onOpenChange,
+}: {
+    material: Material;
+    /** Render only the modal; the row trigger comes from RowActions via adjustMaterialRowAction. */
+    hideTrigger?: boolean;
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
+}) {
     const { user } = useAuth();
     const queryClient = useQueryClient();
     const isOwner = user?.role === 'owner';
-    const [open, setOpen] = useState(false);
+    const [internalOpen, setInternalOpen] = useState(false);
+    const open = controlledOpen ?? internalOpen;
+    const setOpen = (next: boolean) => {
+        if (onOpenChange) {
+            onOpenChange(next);
+        } else {
+            setInternalOpen(next);
+        }
+    };
     const [mode, setMode] = useState<AdjustMode>('new_quantity');
     const [quantity, setQuantity] = useState('');
     const [branchId, setBranchId] = useState('');
     const [reason, setReason] = useState('');
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [notice, setNotice] = useState<string | null>(null);
+
+    const [prevOpen, setPrevOpen] = useState(open);
+
+    if (open && !prevOpen) {
+        setPrevOpen(true);
+        setErrors({});
+        setNotice(null);
+    } else if (!open && prevOpen) {
+        setPrevOpen(false);
+    }
 
     // BranchPolicy::viewAny is owner-only, so managers must not list branches.
     const branches = useBranches(isOwner && open);
@@ -67,18 +116,20 @@ export function AdjustMaterialModal({ material }: { material: Material }) {
 
     return (
         <>
-            <Button
-                size="sm"
-                variant="secondary"
-                aria-label={`Koreksi stok ${material.name}`}
-                onClick={() => {
-                    setErrors({});
-                    setNotice(null);
-                    setOpen(true);
-                }}
-            >
-                Koreksi
-            </Button>
+            {hideTrigger ? null : (
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-label={`Koreksi stok ${material.name}`}
+                    onClick={() => {
+                        setErrors({});
+                        setNotice(null);
+                        setOpen(true);
+                    }}
+                >
+                    Koreksi
+                </Button>
+            )}
             <Modal
                 open={open}
                 onClose={() => {

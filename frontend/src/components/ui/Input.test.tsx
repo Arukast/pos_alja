@@ -22,6 +22,8 @@ describe('Input validation message', () => {
 
         expect(html).toContain('Tampilkan');
         expect(html).toContain('pr-11');
+        expect(html).toContain('class="absolute inset-y-0 right-0 flex items-center justify-center"');
+        expect(html).not.toMatch(/absolute inset-y-0 right-0 flex items-center justify-center[^"]*(?:h-full|bg-surface-container)/);
         expect(html).toContain('border-control-border');
         expect(html).toContain('bg-surface');
         expect(html).toContain('text-body-md');
@@ -31,14 +33,16 @@ describe('Input validation message', () => {
         const html = renderToStaticMarkup(<Input label="Nama" />);
 
         expect(html).not.toContain('pr-11');
+        expect(html).toContain('block h-10 w-full');
         expect(html).toContain('coarse:min-h-11');
     });
 
-    it('keeps the default label class and markup without a label accessory', () => {
+    it('uses the shared 20px label row without a label accessory', () => {
         const html = renderToStaticMarkup(<Input label="Nama" required />);
 
-        expect(html).toContain('class="block text-label-md text-on-surface"');
-        expect(html).not.toContain('flex items-center gap-2');
+        expect(html).toContain('class="min-h-5 flex items-center text-label-md text-on-surface"');
+        expect(html).not.toContain('items-center gap-2');
+        expect(html).not.toContain('class="block text-label-md text-on-surface"');
     });
 
     it('renders the label accessory after the label and required asterisk in a flex row', () => {
@@ -46,8 +50,7 @@ describe('Input validation message', () => {
             <Input label="Kode" required labelAccessory={<span>Opsional</span>} />
         );
 
-        expect(html).toContain('flex items-center gap-2');
-        expect(html).toContain('text-label-md text-on-surface');
+        expect(html).toContain('class="min-h-5 flex items-center gap-2 text-label-md text-on-surface"');
         expect(html).not.toContain('class="block text-label-md text-on-surface"');
         expect(html.indexOf('Kode')).toBeLessThan(html.indexOf('*'));
         expect(html.indexOf('*')).toBeLessThan(html.indexOf('Opsional'));

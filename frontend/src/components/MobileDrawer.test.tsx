@@ -43,10 +43,6 @@ vi.mock('./UserPopover', () => ({
     UserPopover: () => <div data-user-popover="true" />,
 }));
 
-vi.mock('./ThemeToggle', () => ({
-    ThemeToggle: () => <div data-theme-toggle="true" />,
-}));
-
 import type { Root } from 'react-dom/client';
 
 import { MobileDrawer } from './MobileDrawer';
@@ -72,6 +68,22 @@ describe('MobileDrawer Escape precedence', () => {
 
     beforeEach(() => {
         onClose.mockClear();
+        const items = new Map<string, string>();
+        const storage = {
+            getItem: (key: string): string | null => items.get(key) ?? null,
+            setItem: (key: string, value: string): void => {
+                items.set(key, String(value));
+            },
+            removeItem: (key: string): void => {
+                items.delete(key);
+            },
+            clear: (): void => {
+                items.clear();
+            },
+        };
+        const globals = globalThis as unknown as Record<string, unknown>;
+        globals.localStorage = storage;
+        (dom.window as unknown as Record<string, unknown>).localStorage = storage;
         container = dom.createContainer();
         root = createRootFn(container as unknown as Element);
     });
@@ -107,6 +119,29 @@ describe('MobileDrawer Escape precedence', () => {
         });
 
         expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps UserPopover in the footer and renders no theme toggle', async () => {
+        await renderDrawer();
+
+        expect(container.querySelector('[data-user-popover="true"]')).not.toBeNull();
+        expect(container.querySelector('[data-theme-toggle="true"]')).toBeNull();
+
+        const buttons = container.querySelectorAll('button') as MiniElement[];
+        const themeButton = buttons.find((button) => {
+            const label = button.getAttribute('aria-label') ?? '';
+            const text = button.textContent.trim();
+
+            return (
+                label.startsWith('Ganti ke mode') ||
+                button.getAttribute('title') === 'Mode Terang' ||
+                button.getAttribute('title') === 'Mode Gelap' ||
+                text === 'Terang' ||
+                text === 'Gelap'
+            );
+        });
+
+        expect(themeButton === undefined).toBe(true);
     });
 
     it('does not close on Escape while a modal dialog is open (modal-first)', async () => {

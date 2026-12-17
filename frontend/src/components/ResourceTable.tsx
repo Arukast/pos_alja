@@ -10,7 +10,22 @@ import { Button } from './ui/Button';
 import { Card, CardBody, CardHeader } from './ui/Card';
 import { EmptyState } from './ui/EmptyState';
 import { Pagination } from './ui/Pagination';
+import { RowActions, type RowAction } from './ui/RowActions';
 import { SortableHeader, SortableHeaderButton, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow, type TableDensity } from './ui/Table';
+
+function isRowActionArray(value: unknown): value is RowAction[] {
+    return (
+        Array.isArray(value) &&
+        value.every(
+            (item) =>
+                item !== null &&
+                typeof item === 'object' &&
+                'key' in item &&
+                'label' in item &&
+                'icon' in item
+        )
+    );
+}
 
 export interface ResourceColumn<T> {
     header: string;
@@ -36,6 +51,8 @@ export function ResourceTable<T extends { id: string }>({
     initialSort = null,
     rowClassName,
     actions,
+    rowLabel,
+    hideBanner = false,
     afterBanner,
     cardBreakpoint = 'sm',
     panelId,
@@ -56,8 +73,16 @@ export function ResourceTable<T extends { id: string }>({
     expandedRow?: (row: T) => ReactNode;
     initialSort?: TableSort | null;
     rowClassName?: (row: T) => string | undefined;
-    /** Row actions: a trailing column from sm up, and inside the first cell on phones. */
-    actions?: (row: T) => ReactNode;
+    /**
+     * Row actions: a trailing column from sm up, and inside the first cell on phones.
+     * Descriptor arrays render via RowActions; legacy ReactNode results render as-is
+     * (transitional compatibility, removed in Task 7).
+     */
+    actions?: (row: T) => RowAction[] | ReactNode;
+    /** Context for the overflow menu trigger label (feeds `Aksi lainnya untuk …`). */
+    rowLabel?: (row: T) => string;
+    /** Omit the internal PageBanner; `title` still labels the table and card heading fallback. */
+    hideBanner?: boolean;
     /** Switch from inline card rows to table columns at `sm` (default) or `lg`. */
     cardBreakpoint?: 'sm' | 'lg';
     panelId?: string;
@@ -90,7 +115,7 @@ export function ResourceTable<T extends { id: string }>({
 
     return (
         <div className="space-y-6">
-            <PageBanner eyebrow={eyebrow} title={title} description={description} />
+            {hideBanner ? null : <PageBanner eyebrow={eyebrow} title={title} description={description} />}
 
             {afterBanner}
 
@@ -98,7 +123,7 @@ export function ResourceTable<T extends { id: string }>({
                 {cardActions ? (
                     <CardHeader className="flex-col items-stretch gap-3 sm:flex-row sm:items-start">
                         <h2 className="font-semibold">{heading ?? listCardTitle(title)}</h2>
-                        <div className="flex w-full min-w-0 sm:ml-auto sm:w-auto sm:flex-1 flex-wrap items-center gap-2">
+                        <div className="flex w-full min-w-0 sm:ml-auto sm:w-auto sm:flex-1 flex-wrap items-end gap-2">
                             {cardActions}
                         </div>
                     </CardHeader>
@@ -212,7 +237,15 @@ export function ResourceTable<T extends { id: string }>({
                                     ) : (
                                         query.data.data.map((row) => {
                                             const isExpanded = expanded === row.id;
-                                            const actionNode = actions?.(row);
+                                            const rawActions = actions?.(row);
+                                            const actionNode = isRowActionArray(rawActions) ? (
+                                                <RowActions actions={rawActions} rowLabel={rowLabel?.(row)} />
+                                            ) : (
+                                                rawActions
+                                            );
+                                            const hasActionContent = isRowActionArray(rawActions)
+                                                ? rawActions.some((item) => !item.hidden)
+                                                : Boolean(actionNode);
 
                                             return (
                                                 <Fragment key={row.id}>
@@ -220,7 +253,7 @@ export function ResourceTable<T extends { id: string }>({
                                                         {columns.map((column, index) => (
                                                             <TableCell key={column.header} className={column.className}>
                                                                 {column.cell(row)}
-                                                                {actionNode && index === 0 ? (
+                                                                {hasActionContent && index === 0 ? (
                                                                     <div
                                                                         className={`mt-3 flex flex-wrap items-center gap-2 ${cardBreakpointClass}:hidden`}
                                                                     >

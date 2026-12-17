@@ -64,6 +64,10 @@ type ResourceColumn = {
 type TableQueryParams = { page: number; sort?: string; direction?: 'asc' | 'desc' };
 
 type ResourceTableProps = {
+    eyebrow?: string;
+    title?: string;
+    description?: string;
+    hideBanner?: boolean;
     queryKey: readonly unknown[];
     queryFn: (params: TableQueryParams) => Promise<unknown>;
     columns: ResourceColumn[];
@@ -613,6 +617,25 @@ describe('BackupPage retention confirmation', () => {
 });
 
 describe('BackupPage operations', () => {
+    it('renders a single Backup Data banner before SettingsCard and hides the history table banner', () => {
+        const html = renderPage();
+
+        expect(html.split('Backup Data')).toHaveLength(2);
+        expect(html).toContain('Administrasi');
+        expect(html).toContain(
+            'Jalankan backup manual, atur jadwal dan retensi, unduh arsip database.'
+        );
+        expect(html.indexOf('Backup Data')).toBeLessThan(html.indexOf('Pengaturan Backup'));
+        expect(html.indexOf('Backup Data')).toBeLessThan(html.indexOf('Riwayat Backup'));
+        // History table still renders below the banner/settings.
+        expect(html).toContain('Riwayat Backup');
+        expect(html).toContain('Waktu');
+        expect(state.resourceTable?.title).toBe('Backup Data');
+        expect(state.resourceTable?.hideBanner).toBe(true);
+        expect(state.resourceTable?.eyebrow).toBeUndefined();
+        expect(state.resourceTable?.description).toBeUndefined();
+    });
+
     it('downloads through a button with apiDownload and shows an error toast on failure', async () => {
         const backup = backupRow({ id: 'b-1', filename: 'pos.dump' });
         state.backups = [backup];

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Eye, Pencil, Trash2 } from 'lucide-react';
 import {
     Fragment,
     useEffect,
@@ -22,12 +23,27 @@ import { Pagination } from '../ui/Pagination';
 import { Select } from '../ui/Select';
 import { Spinner } from '../ui/Spinner';
 import { Textarea } from '../ui/Textarea';
+import { RowActions, type RowAction } from '../ui/RowActions';
 import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow, type TableDensity } from '../ui/Table';
 import { Toast } from '../ui/Toast';
 import type { ResourceColumn } from '../ResourceTable';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { listCardTitle } from '../../lib/labels';
 import { invalidateListQueries, nextSort, queryKeySignature, type TableQueryParams, type TableSort } from '../../lib/sorting';
+
+function isRowActionArray(value: unknown): value is RowAction[] {
+    return (
+        Array.isArray(value) &&
+        value.every(
+            (item) =>
+                item !== null &&
+                typeof item === 'object' &&
+                'key' in item &&
+                'label' in item &&
+                'icon' in item
+        )
+    );
+}
 
 export type FormValue = string | number | boolean | string[] | Array<Record<string, unknown>>;
 export type FormValues = Record<string, FormValue>;
@@ -132,7 +148,12 @@ export function CrudPage<T extends { id: string }>({
     remove?: (id: string) => Promise<unknown>;
     canEditRow?: (row: T) => boolean;
     pageResetKey?: unknown;
-    rowActions?: (row: T) => ReactNode;
+    /**
+     * Caller row actions composed after Lihat/Ubah and before Hapus.
+     * Descriptor arrays render via RowActions; legacy ReactNode results render
+     * as-is with the legacy text buttons (transitional, removed in Task 7).
+     */
+    rowActions?: (row: T) => RowAction[] | ReactNode;
     rowLabel?: (row: T) => string;
     editTitle?: (row: T) => string;
     createLabel?: string;
@@ -657,6 +678,56 @@ export function CrudPage<T extends { id: string }>({
                                             const showEdit =
                                                 update !== undefined && (canEditRow?.(row) ?? true);
                                             const showDelete = remove !== undefined;
+                                            const callerActions = rowActions?.(row);
+                                            const useDescriptors =
+                                                callerActions === undefined ||
+                                                callerActions === null ||
+                                                isRowActionArray(callerActions);
+                                            const callerDescriptors = isRowActionArray(callerActions)
+                                                ? callerActions
+                                                : [];
+                                            const openDelete = () => {
+                                                pendingDeleteId.current = row.id;
+                                                pendingDeleteLabel.current = label ?? null;
+                                                setDeleteOpen(true);
+                                            };
+                                            const composedActions: RowAction[] = [
+                                                ...(readOnly
+                                                    ? [
+                                                          {
+                                                              key: 'lihat',
+                                                              label: 'Lihat',
+                                                              ariaLabel: label ? `Lihat ${label}` : undefined,
+                                                              icon: Eye,
+                                                              onSelect: () => openEdit(row),
+                                                          } satisfies RowAction,
+                                                      ]
+                                                    : showEdit
+                                                      ? [
+                                                            {
+                                                                key: 'ubah',
+                                                                label: 'Ubah',
+                                                                ariaLabel: label ? `Ubah ${label}` : undefined,
+                                                                icon: Pencil,
+                                                                onSelect: () => openEdit(row),
+                                                            } satisfies RowAction,
+                                                        ]
+                                                      : []),
+                                                ...callerDescriptors,
+                                                ...(showDelete && !readOnly
+                                                    ? [
+                                                          {
+                                                              key: 'hapus',
+                                                              label: 'Hapus',
+                                                              ariaLabel: label ? `Hapus ${label}` : undefined,
+                                                              icon: Trash2,
+                                                              destructive: true,
+                                                              loading: destroy.isPending,
+                                                              onSelect: openDelete,
+                                                          } satisfies RowAction,
+                                                      ]
+                                                    : []),
+                                            ];
 
                                             return (
                                                 <TableRow key={row.id} className={rowClassName?.(row)}>
@@ -687,8 +758,11 @@ export function CrudPage<T extends { id: string }>({
                                                     ))}
                                                     {hasActions ? (
                                                         <TableCell className="border-l border-outline-variant bg-surface">
+                                                            {useDescriptors ? (
+                                                                <RowActions actions={composedActions} rowLabel={label} />
+                                                            ) : (
                                                             <div className="flex flex-col items-stretch gap-1 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end sm:gap-1.5">
-                                                                {rowActions?.(row)}
+                                                                {callerActions}
                                                                 {readOnly ? (
                                                                     <Button
                                                                         size="xs"
@@ -728,6 +802,7 @@ export function CrudPage<T extends { id: string }>({
                                                                     </>
                                                                 )}
                                                             </div>
+                                                            )}
                                                         </TableCell>
                                                     ) : null}
                                                 </TableRow>

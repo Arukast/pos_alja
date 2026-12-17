@@ -88,6 +88,35 @@ describe('ReportFilterBar', () => {
         expect(html).toContain('Cabang');
     });
 
+    it('renders fields, extra filters, and actions in one bottom-aligned FilterBar row', () => {
+        const html = renderBar({ extraFilters: <span>Filter tambahan</span> });
+
+        expect(html).toContain(
+            'class="flex w-full min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"'
+        );
+        expect(html).toContain('class="flex flex-wrap items-end gap-2 sm:ml-auto"');
+        expect(html.indexOf('Tanggal mulai')).toBeLessThan(html.indexOf('Tanggal akhir'));
+        expect(html.indexOf('Tanggal akhir')).toBeLessThan(html.indexOf('Cabang'));
+        expect(html.indexOf('Cabang')).toBeLessThan(html.indexOf('Filter tambahan'));
+        expect(html.indexOf('Filter tambahan')).toBeLessThan(html.indexOf('Terapkan'));
+        expect(html.indexOf('Terapkan')).toBeLessThan(html.indexOf('Ekspor Excel'));
+        expect(html.indexOf('Ekspor Excel')).toBeLessThan(html.indexOf('Ekspor PDF'));
+    });
+
+    it('keeps branch, extra filters, and actions on one aligned row when showPeriod is false', () => {
+        const html = renderBar({
+            showPeriod: false,
+            extraFilters: <span>Filter tambahan</span>,
+        });
+
+        expect(html).toContain(
+            'class="flex w-full min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"'
+        );
+        expect(html).toContain('class="flex flex-wrap items-end gap-2 sm:ml-auto"');
+        expect(html.indexOf('Cabang')).toBeLessThan(html.indexOf('Filter tambahan'));
+        expect(html.indexOf('Filter tambahan')).toBeLessThan(html.indexOf('Terapkan'));
+    });
+
     it('wraps date and branch controls at phone width with semantic text', () => {
         const html = renderBar({ extraFilters: <span>Filter tambahan</span> });
 

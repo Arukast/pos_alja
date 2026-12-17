@@ -32,8 +32,8 @@ export function Input({
                     htmlFor={inputId}
                     className={
                         labelAccessory
-                            ? 'flex items-center gap-2 text-label-md text-on-surface'
-                            : 'block text-label-md text-on-surface'
+                            ? 'min-h-5 flex items-center gap-2 text-label-md text-on-surface'
+                            : 'min-h-5 flex items-center text-label-md text-on-surface'
                     }
                 >
                     {label}

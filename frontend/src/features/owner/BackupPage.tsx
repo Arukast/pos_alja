@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { api } from '../../api/queries';
 import type { Backup, BackupSettings } from '../../api/types';
+import { PageBanner } from '../../components/PageBanner';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -740,6 +741,12 @@ export function BackupPage() {
 
     return (
         <div className="space-y-6">
+            <PageBanner
+                eyebrow="Administrasi"
+                title="Backup Data"
+                description="Jalankan backup manual, atur jadwal dan retensi, unduh arsip database."
+            />
+
             {settings.isLoading ? (
                 <Card>
                     <div role="status" className="flex items-center justify-center px-5 py-12">
@@ -784,9 +791,8 @@ export function BackupPage() {
             ) : null}
 
             <ResourceTable
-                eyebrow="Administrasi"
                 title="Backup Data"
-                description="Jalankan backup manual, atur jadwal dan retensi, unduh arsip database."
+                hideBanner
                 queryKey={['backups', statusFilter, triggerFilter, pinnedFilter]}
                 queryFn={({ page, sort, direction }) =>
                     api.backups({ page, sort, direction, ...filterParams })
