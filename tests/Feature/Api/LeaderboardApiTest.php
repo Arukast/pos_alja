@@ -110,7 +110,7 @@ class LeaderboardApiTest extends TestCase
             ->getJson('/api/v1/reports/designer-leaderboard')
             ->assertOk();
 
-        $leaders = $response->json('leaders');
+        $leaders = $response->json('leaders.data');
 
         $this->assertCount(1, $leaders);
         $this->assertSame([
@@ -127,7 +127,7 @@ class LeaderboardApiTest extends TestCase
         $this->actingAs($this->manager)
             ->getJson('/api/v1/reports/designer-leaderboard?branch_id='.$this->branchOne->id)
             ->assertOk()
-            ->assertJsonPath('leaders.0.id', $this->designerOne->id);
+            ->assertJsonPath('leaders.data.0.id', $this->designerOne->id);
     }
 
     public function test_manager_leaderboard_denies_all_foreign_malformed_and_unknown_branches(): void
@@ -159,7 +159,7 @@ class LeaderboardApiTest extends TestCase
             ->getJson('/api/v1/reports/designer-leaderboard')
             ->assertOk();
 
-        $leaders = $response->json('leaders');
+        $leaders = $response->json('leaders.data');
 
         $this->assertCount(2, $leaders);
         $this->assertSame($this->designerTwo->id, $leaders[0]['id']);
@@ -200,7 +200,7 @@ class LeaderboardApiTest extends TestCase
             ->getJson('/api/v1/reports/designer-leaderboard?branch_id='.$this->branchOne->id)
             ->assertOk();
 
-        $branchOneLeaders = $branchOneResponse->json('leaders');
+        $branchOneLeaders = $branchOneResponse->json('leaders.data');
 
         $this->assertCount(1, $branchOneLeaders);
         $this->assertSame($this->designerOne->id, $branchOneLeaders[0]['id']);
@@ -213,7 +213,7 @@ class LeaderboardApiTest extends TestCase
             ->getJson('/api/v1/reports/designer-leaderboard?branch_id='.$this->branchTwo->id)
             ->assertOk();
 
-        $branchTwoLeaders = $branchTwoResponse->json('leaders');
+        $branchTwoLeaders = $branchTwoResponse->json('leaders.data');
 
         $this->assertCount(1, $branchTwoLeaders);
         $this->assertSame($this->designerTwo->id, $branchTwoLeaders[0]['id']);
@@ -224,7 +224,7 @@ class LeaderboardApiTest extends TestCase
             ->getJson('/api/v1/reports/designer-leaderboard?branch_id=all')
             ->assertOk();
 
-        $allLeaders = $allResponse->json('leaders');
+        $allLeaders = $allResponse->json('leaders.data');
 
         $this->assertCount(2, $allLeaders);
         $this->assertSame($this->designerTwo->id, $allLeaders[0]['id']);
@@ -251,27 +251,27 @@ class LeaderboardApiTest extends TestCase
         $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/designer-leaderboard?start_date=2026-03-01&end_date=2026-03-31')
             ->assertOk()
-            ->assertJsonPath('leaders.0.order_count', 1)
-            ->assertJsonPath('leaders.0.revenue', '100000.00')
-            ->assertJsonPath('leaders.0.average_order_value', '100000.00')
-            ->assertJsonPath('leaders.0.waste_count', 1)
-            ->assertJsonPath('leaders.0.waste_cost', '20000.00');
+            ->assertJsonPath('leaders.data.0.order_count', 1)
+            ->assertJsonPath('leaders.data.0.revenue', '100000.00')
+            ->assertJsonPath('leaders.data.0.average_order_value', '100000.00')
+            ->assertJsonPath('leaders.data.0.waste_count', 1)
+            ->assertJsonPath('leaders.data.0.waste_cost', '20000.00');
 
         $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/designer-leaderboard?period=custom&start_date=2026-04-01&end_date=2026-04-30')
             ->assertOk()
-            ->assertJsonPath('leaders.0.order_count', 1)
-            ->assertJsonPath('leaders.0.revenue', '250000.00')
-            ->assertJsonPath('leaders.0.average_order_value', '250000.00')
-            ->assertJsonPath('leaders.0.waste_count', 1)
-            ->assertJsonPath('leaders.0.waste_cost', '40000.00');
+            ->assertJsonPath('leaders.data.0.order_count', 1)
+            ->assertJsonPath('leaders.data.0.revenue', '250000.00')
+            ->assertJsonPath('leaders.data.0.average_order_value', '250000.00')
+            ->assertJsonPath('leaders.data.0.waste_count', 1)
+            ->assertJsonPath('leaders.data.0.waste_cost', '40000.00');
 
         $this->actingAs($this->manager)
             ->getJson('/api/v1/reports/designer-leaderboard?start_date=2026-03-01&end_date=2026-03-31')
             ->assertOk()
-            ->assertJsonPath('leaders.0.id', $this->designerOne->id)
-            ->assertJsonPath('leaders.0.revenue', '100000.00')
-            ->assertJsonPath('leaders.0.waste_cost', '20000.00');
+            ->assertJsonPath('leaders.data.0.id', $this->designerOne->id)
+            ->assertJsonPath('leaders.data.0.revenue', '100000.00')
+            ->assertJsonPath('leaders.data.0.waste_cost', '20000.00');
     }
 
     public function test_leaderboard_supports_period_presets_and_validates_custom_dates(): void
@@ -290,8 +290,8 @@ class LeaderboardApiTest extends TestCase
             $this->actingAs($this->owner)
                 ->getJson("/api/v1/reports/designer-leaderboard?period={$preset}")
                 ->assertOk()
-                ->assertJsonPath('leaders.0.revenue', '100000.00')
-                ->assertJsonPath('leaders.0.waste_cost', '20000.00');
+                ->assertJsonPath('leaders.data.0.revenue', '100000.00')
+                ->assertJsonPath('leaders.data.0.waste_cost', '20000.00');
         }
 
         $this->actingAs($this->owner)
@@ -330,11 +330,11 @@ class LeaderboardApiTest extends TestCase
         $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/designer-leaderboard')
             ->assertOk()
-            ->assertJsonPath('leaders.0.order_count', 3)
-            ->assertJsonPath('leaders.0.revenue', '175000.00')
-            ->assertJsonPath('leaders.0.average_order_value', '58333.33')
-            ->assertJsonPath('leaders.0.waste_count', 2)
-            ->assertJsonPath('leaders.0.waste_cost', '20051.75');
+            ->assertJsonPath('leaders.data.0.order_count', 3)
+            ->assertJsonPath('leaders.data.0.revenue', '175000.00')
+            ->assertJsonPath('leaders.data.0.average_order_value', '58333.33')
+            ->assertJsonPath('leaders.data.0.waste_count', 2)
+            ->assertJsonPath('leaders.data.0.waste_cost', '20051.75');
     }
 
     public function test_leaderboard_includes_inactive_historical_designers(): void
@@ -347,7 +347,7 @@ class LeaderboardApiTest extends TestCase
             ->getJson('/api/v1/reports/designer-leaderboard')
             ->assertOk();
 
-        $leader = collect($response->json('leaders'))->firstWhere('id', $this->designerOne->id);
+        $leader = collect($response->json('leaders.data'))->firstWhere('id', $this->designerOne->id);
 
         $this->assertNotNull($leader);
         $this->assertSame('Andi Designer', $leader['name']);
@@ -383,8 +383,86 @@ class LeaderboardApiTest extends TestCase
 
         $this->assertSame(
             $expectedIds,
-            collect($response->json('leaders'))->pluck('id')->all()
+            collect($response->json('leaders.data'))->pluck('id')->all()
         );
+    }
+
+    public function test_leaderboard_paginates_stably_across_pages_and_dashboard_keeps_top_three(): void
+    {
+        $today = now()->toDateString();
+
+        $high = $this->designer('Zed Designer', $this->branchOne);
+        $alpha = $this->designer('Alpha Designer', $this->branchOne);
+        $lowZeta = $this->designer('Zeta Low', $this->branchOne);
+        $twinA = $this->designer('Twin Designer', $this->branchOne);
+        $twinB = $this->designer('Twin Designer', $this->branchOne);
+
+        $this->makeInvoice($this->branchOne, $high, $today, 2, 200000);
+        $this->makeInvoice($this->branchOne, $alpha, $today, 2, 100000);
+        $this->makeInvoice($this->branchOne, $lowZeta, $today, 2, 100000);
+
+        $twinIds = [$twinA->id, $twinB->id];
+        sort($twinIds, SORT_STRING);
+        $expectedIds = array_merge([$high->id, $alpha->id, $lowZeta->id, $this->designerOne->id], $twinIds);
+
+        $default = $this->actingAs($this->manager)
+            ->getJson('/api/v1/reports/designer-leaderboard')
+            ->assertOk()
+            ->assertJsonPath('leaders.meta.per_page', 20)
+            ->assertJsonPath('leaders.meta.current_page', 1)
+            ->assertJsonPath('leaders.meta.total', 6)
+            ->assertJsonStructure(['leaders' => ['data', 'links' => ['first', 'last', 'prev', 'next'], 'meta' => ['current_page', 'last_page', 'per_page', 'total']]]);
+
+        $this->assertSame($expectedIds, collect($default->json('leaders.data'))->pluck('id')->all());
+
+        $collected = [];
+        foreach ([1, 2, 3] as $page) {
+            $response = $this->actingAs($this->manager)
+                ->getJson("/api/v1/reports/designer-leaderboard?page={$page}&per_page=2")
+                ->assertOk()
+                ->assertJsonPath('leaders.meta.current_page', $page)
+                ->assertJsonPath('leaders.meta.last_page', 3)
+                ->assertJsonPath('leaders.meta.total', 6);
+
+            $collected = array_merge($collected, collect($response->json('leaders.data'))->pluck('id')->all());
+        }
+
+        $this->assertSame($expectedIds, $collected);
+
+        $page1 = $this->actingAs($this->manager)->getJson('/api/v1/reports/designer-leaderboard?page=1&per_page=2')->assertOk();
+        $this->assertStringContainsString('page=2', (string) $page1->json('leaders.links.next'));
+        $this->assertStringContainsString('per_page=2', (string) $page1->json('leaders.links.next'));
+        $this->assertNull($page1->json('leaders.links.prev'));
+
+        foreach (['page' => ['0', '-1', 'abc'], 'per_page' => ['0', '-1', '101', 'abc']] as $param => $values) {
+            foreach ($values as $value) {
+                $this->actingAs($this->manager)
+                    ->getJson("/api/v1/reports/designer-leaderboard?{$param}={$value}")
+                    ->assertUnprocessable()
+                    ->assertJsonValidationErrors([$param]);
+            }
+        }
+
+        $dashboard = $this->actingAs($this->manager)->getJson('/api/v1/dashboard')->assertOk();
+        $this->assertSame(
+            array_slice($expectedIds, 0, 3),
+            collect($dashboard->json('leaderboard'))->pluck('id')->all()
+        );
+    }
+
+    public function test_leaderboard_empty_branch_returns_empty_envelope(): void
+    {
+        $emptyBranch = $this->branch('Empty Branch');
+        $emptyManager = $this->user('manager', $emptyBranch);
+
+        $this->actingAs($emptyManager)
+            ->getJson('/api/v1/reports/designer-leaderboard')
+            ->assertOk()
+            ->assertJsonPath('leaders.data', [])
+            ->assertJsonPath('leaders.meta.total', 0)
+            ->assertJsonPath('leaders.meta.per_page', 20)
+            ->assertJsonPath('leaders.links.prev', null)
+            ->assertJsonPath('leaders.links.next', null);
     }
 
     private function designer(string $name, ?Branch $branch): User

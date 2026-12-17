@@ -79,16 +79,16 @@ class RefundReportApiTest extends TestCase
             ->assertJsonPath('transfer_total', '25000.00')
             ->assertJsonPath('qris_total', '27500.00')
             ->assertJsonPath('refunds_total', '17500.00')
-            ->assertJsonPath('refunds.0.id', $latest->id)
-            ->assertJsonPath('refunds.0.invoice_number', 'INV-REFUND-1')
-            ->assertJsonPath('refunds.0.customer_name', 'Jane Customer')
-            ->assertJsonPath('refunds.0.branch_name', 'Branch One')
-            ->assertJsonPath('refunds.0.refund_method', 'QRIS')
-            ->assertJsonPath('refunds.0.amount', '2500.00')
-            ->assertJsonPath('refunds.0.reason', 'Salah ukuran');
+            ->assertJsonPath('refunds.data.0.id', $latest->id)
+            ->assertJsonPath('refunds.data.0.invoice_number', 'INV-REFUND-1')
+            ->assertJsonPath('refunds.data.0.customer_name', 'Jane Customer')
+            ->assertJsonPath('refunds.data.0.branch_name', 'Branch One')
+            ->assertJsonPath('refunds.data.0.refund_method', 'QRIS')
+            ->assertJsonPath('refunds.data.0.amount', '2500.00')
+            ->assertJsonPath('refunds.data.0.reason', 'Salah ukuran');
 
-        $this->assertCount(3, $gross->json('refunds'));
-        $this->assertNotNull($gross->json('refunds.0.refunded_at'));
+        $this->assertCount(3, $gross->json('refunds.data'));
+        $this->assertNotNull($gross->json('refunds.data.0.refunded_at'));
 
         $methodSum = (float) $gross->json('cash_total')
             + (float) $gross->json('transfer_total')
@@ -130,8 +130,10 @@ class RefundReportApiTest extends TestCase
             ->assertJsonPath('qris_total', '0.00')
             ->assertJsonPath('grand_total', '-30000.00')
             ->assertJsonPath('refunds_total', '30000.00')
-            ->assertJsonCount(0, 'payments')
-            ->assertJsonCount(1, 'refunds');
+            ->assertJsonCount(0, 'payments.data')
+            ->assertJsonCount(1, 'refunds.data')
+            ->assertJsonPath('payments.meta.total', 0)
+            ->assertJsonPath('refunds.meta.total', 1);
 
         $this->actingAs($this->owner)
             ->getJson("/api/v1/reports/net-profit?branch_id={$this->branchOne->id}&start_date={$today}&end_date={$today}")
@@ -173,7 +175,7 @@ class RefundReportApiTest extends TestCase
 
         $this->assertNotContains(
             $cancelled->id,
-            collect($netProfit->json('invoices'))->pluck('id')->all()
+            collect($netProfit->json('invoices.data'))->pluck('id')->all()
         );
     }
 
@@ -194,7 +196,7 @@ class RefundReportApiTest extends TestCase
             ->assertJsonPath('grand_total', '40000.00')
             ->assertJsonPath('cash_total', '40000.00')
             ->assertJsonPath('refunds_total', '0.00')
-            ->assertJsonPath('refunds', []);
+            ->assertJsonPath('refunds.data', []);
 
         $this->actingAs($this->owner)
             ->getJson("/api/v1/reports/net-profit?branch_id={$this->branchOne->id}&start_date={$today}&end_date={$today}")
@@ -334,8 +336,8 @@ class RefundReportApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('grand_total', '70000.00')
             ->assertJsonPath('refunds_total', '30000.00')
-            ->assertJsonCount(1, 'refunds')
-            ->assertJsonPath('refunds.0.invoice_number', 'INV-SCOPE-ONE');
+            ->assertJsonCount(1, 'refunds.data')
+            ->assertJsonPath('refunds.data.0.invoice_number', 'INV-SCOPE-ONE');
 
         $this->actingAs($this->manager)
             ->getJson("/api/v1/reports/net-profit?{$range}")
@@ -369,7 +371,7 @@ class RefundReportApiTest extends TestCase
             if ($report === 'gross-revenue') {
                 $this->assertSame('110000.00', $all->json('grand_total'));
                 $this->assertSame('40000.00', $all->json('refunds_total'));
-                $this->assertCount(2, $all->json('refunds'));
+                $this->assertCount(2, $all->json('refunds.data'));
             } else {
                 $this->assertSame('110000.00', $all->json('cash_collected'));
                 $this->assertSame('40000.00', $all->json('refunds_total'));

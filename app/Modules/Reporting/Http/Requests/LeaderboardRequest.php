@@ -44,6 +44,22 @@ final class LeaderboardRequest extends ReportFilterRequest
             'branch_id' => ['sometimes', 'nullable', 'string', new BranchFilter($this->user())],
             'start_date' => [$datesRequired ? 'required' : 'nullable', 'date'],
             'end_date' => [$datesRequired ? 'required' : 'nullable', 'date', 'after_or_equal:start_date'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ];
+    }
+
+    /**
+     * @return array{page: int, per_page: int}
+     */
+    public function pagination(): array
+    {
+        $page = $this->validated('page');
+        $perPage = $this->validated('per_page');
+
+        return [
+            'page' => is_numeric($page) ? max(1, (int) $page) : 1,
+            'per_page' => is_numeric($perPage) ? min(100, max(1, (int) $perPage)) : 20,
         ];
     }
 

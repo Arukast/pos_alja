@@ -246,6 +246,39 @@ class MakloonHppReportApiTest extends TestCase
         $this->assertNumericEquals(30000, $netProfitSummary['Biaya Makloon / Vendor'] ?? null);
     }
 
+    public function test_paginated_sections_keep_hpp_totals_unchanged_on_page_two(): void
+    {
+        $this->seedScopedReports();
+        $today = now()->toDateString();
+        $range = "branch_id={$this->branchOne->id}&start_date={$today}&end_date={$today}";
+
+        $page1 = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/base-cost?{$range}&invoices_page=1&invoices_per_page=1&wasted_materials_page=1&wasted_materials_per_page=1")
+            ->assertOk()
+            ->assertJsonPath('invoices.meta.total', 1)
+            ->assertJsonPath('wasted_materials.meta.total', 1)
+            ->assertJsonPath('invoice_cost_total', '60000.00')
+            ->assertJsonPath('outsource_cost_total', '30000.00')
+            ->assertJsonPath('inhouse_cost_total', '30000.00');
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/base-cost?{$range}&invoices_page=2&invoices_per_page=1&wasted_materials_page=2&wasted_materials_per_page=1")
+            ->assertOk()
+            ->assertJsonPath('invoices.data', [])
+            ->assertJsonPath('invoices.meta.total', 1)
+            ->assertJsonPath('total_hpp', $page1->json('total_hpp'))
+            ->assertJsonPath('invoice_cost_total', '60000.00')
+            ->assertJsonPath('outsource_cost_total', '30000.00')
+            ->assertJsonPath('inhouse_cost_total', '30000.00');
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/net-profit?{$range}&invoices_page=2&invoices_per_page=1")
+            ->assertOk()
+            ->assertJsonPath('invoices.meta.total', 1)
+            ->assertJsonPath('total_hpp', '70000.00')
+            ->assertJsonPath('invoice_cost_total', '60000.00');
+    }
+
     private function seedScopedReports(): void
     {
         $today = now()->toDateString();

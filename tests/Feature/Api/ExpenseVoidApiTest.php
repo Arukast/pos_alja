@@ -205,7 +205,7 @@ class ExpenseVoidApiTest extends TestCase
 
         $this->assertSame('0.00', $report->json('expenses_total'));
 
-        $detail = collect($report->json('expenses'))->firstWhere('id', $expense->id);
+        $detail = collect($report->json('expenses.data'))->firstWhere('id', $expense->id);
         $this->assertNotNull($detail);
         $this->assertSame($this->owner->id, $detail['voided_by']['id']);
         $this->assertSame($this->owner->name, $detail['voided_by']['name']);
@@ -217,7 +217,7 @@ class ExpenseVoidApiTest extends TestCase
             ->assertOk();
 
         $this->assertSame('0.00', $netProfit->json('expenses_total'));
-        $this->assertNotContains($expense->id, collect($netProfit->json('expenses'))->pluck('id')->all());
+        $this->assertNotContains($expense->id, collect($netProfit->json('expenses.data'))->pluck('id')->all());
 
         $managerDashboard = $this->actingAs($this->manager)->getJson('/api/v1/dashboard')->assertOk();
         $this->assertSame('0.00', $managerDashboard->json('finance.expenses'));
@@ -242,7 +242,7 @@ class ExpenseVoidApiTest extends TestCase
             $this->actingAs($this->manager)
                 ->getJson("/api/v1/reports/expenses?period=daily&branch_id={$this->branchOne->id}")
                 ->assertOk()
-                ->json('expenses')
+                ->json('expenses.data')
         )->firstWhere('id', $expense->id);
 
         $this->assertNotNull($detail);

@@ -138,7 +138,7 @@ class ReportWasteCostTest extends TestCase
             ->assertJsonPath('wasted_cost_total', '200.00')
             ->assertJsonPath('total_hpp', '60200.00');
 
-        $this->assertSame('200.00', $this->wasteRow($baseCost->json('wasted_materials'), $waste->id)['wasted_cost']);
+        $this->assertSame('200.00', $this->wasteRow($baseCost->json('wasted_materials.data'), $waste->id)['wasted_cost']);
 
         $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/net-profit?'.$range)
@@ -161,7 +161,7 @@ class ReportWasteCostTest extends TestCase
             ->assertJsonPath('wasted_cost_total', '700.00')
             ->assertJsonPath('total_hpp', '60700.00');
 
-        $this->assertSame('500.00', $this->wasteRow($baseCost->json('wasted_materials'), $legacy->id)['wasted_cost']);
+        $this->assertSame('500.00', $this->wasteRow($baseCost->json('wasted_materials.data'), $legacy->id)['wasted_cost']);
 
         $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/net-profit?'.$range)
@@ -202,7 +202,7 @@ class ReportWasteCostTest extends TestCase
             ->assertJsonPath('wasted_cost_total', '370.35')
             ->assertJsonPath('total_hpp', '60370.35');
 
-        $row = $this->wasteRow($response->json('wasted_materials'), $waste->id);
+        $row = $this->wasteRow($response->json('wasted_materials.data'), $waste->id);
 
         $this->assertSame('123.45', $row['material']['cost']);
         $this->assertSame('370.35', $row['wasted_cost']);

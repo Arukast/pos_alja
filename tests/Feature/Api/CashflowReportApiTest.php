@@ -252,7 +252,7 @@ class CashflowReportApiTest extends TestCase
             ->assertJsonPath('expenses_total', '10000.00')
             ->assertJsonPath('direct_purchases_total', '52000.00')
             ->assertJsonPath('supplier_payments_total', '10000.00')
-            ->assertJsonPath('truncated', false);
+            ->assertJsonMissingPath('truncated');
 
         $this->assertSame([
             'Cash' => [
@@ -281,7 +281,7 @@ class CashflowReportApiTest extends TestCase
             ],
         ], $response->json('by_method'));
 
-        $entries = $response->json('entries');
+        $entries = $response->json('entries.data');
         $this->assertIsArray($entries);
         $this->assertCount(10, $entries);
         $this->assertNotContains('PO-VOID-TEMPO', array_column($entries, 'reference'));
@@ -357,7 +357,7 @@ class CashflowReportApiTest extends TestCase
             ->assertJsonPath('payments_total', '189000.00')
             ->assertJsonPath('supplier_payments_total', '18888.00');
 
-        $this->assertCount(12, $allBranches->json('entries'));
+        $this->assertCount(12, $allBranches->json('entries.data'));
 
         $manager = $this->actingAs($this->manager)
             ->getJson("/api/v1/reports/cashflow?start_date={$this->today}&end_date={$this->today}")
@@ -365,7 +365,7 @@ class CashflowReportApiTest extends TestCase
             ->assertJsonPath('total_in', '90000.00')
             ->assertJsonPath('total_out', '77000.00');
 
-        $this->assertCount(10, $manager->json('entries'));
+        $this->assertCount(10, $manager->json('entries.data'));
     }
 
     public function test_cashflow_preserves_negative_net_and_always_returns_all_method_keys(): void
@@ -393,7 +393,9 @@ class CashflowReportApiTest extends TestCase
             ->assertJsonPath('expenses_total', '10000.00')
             ->assertJsonPath('direct_purchases_total', '0.00')
             ->assertJsonPath('supplier_payments_total', '0.00')
-            ->assertJsonPath('truncated', false);
+            ->assertJsonMissingPath('truncated')
+            ->assertJsonPath('entries.meta.per_page', 20)
+            ->assertJsonPath('entries.meta.total', 2);
 
         $byMethod = $response->json('by_method');
 
@@ -432,7 +434,7 @@ class CashflowReportApiTest extends TestCase
         ], $byMethod['QRIS']);
     }
 
-    public function test_entries_are_capped_at_500_in_json_while_xlsx_export_streams_all_rows(): void
+    public function test_entries_are_paginated_in_json_without_truncation_while_xlsx_export_streams_all_rows(): void
     {
         $invoice = $this->invoice($this->branchOne, 'INV-CF-CAP');
         $now = now();
@@ -457,13 +459,39 @@ class CashflowReportApiTest extends TestCase
 
         Payment::query()->insert($rows);
 
-        $this->actingAs($this->owner)
-            ->getJson("/api/v1/reports/cashflow?branch_id={$this->branchOne->id}&start_date={$this->today}&end_date={$this->today}")
+        $base = "/api/v1/reports/cashflow?branch_id={$this->branchOne->id}&start_date={$this->today}&end_date={$this->today}";
+
+        $page1 = $this->actingAs($this->owner)
+            ->getJson($base)
             ->assertOk()
             ->assertJsonPath('total_in', '501.00')
             ->assertJsonPath('payments_total', '501.00')
-            ->assertJsonPath('truncated', true)
-            ->assertJsonCount(500, 'entries');
+            ->assertJsonMissingPath('truncated')
+            ->assertJsonPath('entries.meta.total', 501)
+            ->assertJsonPath('entries.meta.per_page', 20)
+            ->assertJsonPath('entries.meta.last_page', 26)
+            ->assertJsonCount(20, 'entries.data');
+
+        $this->assertStringContainsString('entries_page=2', (string) $page1->json('entries.links.next'));
+        $this->assertStringContainsString('branch_id='.$this->branchOne->id, (string) $page1->json('entries.links.next'));
+
+        $lastPage = $this->actingAs($this->owner)
+            ->getJson($base.'&entries_page=26')
+            ->assertOk()
+            ->assertJsonPath('total_in', '501.00')
+            ->assertJsonPath('entries.meta.total', 501)
+            ->assertJsonCount(1, 'entries.data');
+
+        $this->assertNotSame($page1->json('entries.data.0.date'), $lastPage->json('entries.data.0.date'));
+
+        foreach (['entries_page' => ['0', '-1', 'abc'], 'entries_per_page' => ['0', '-1', '101', 'abc']] as $param => $values) {
+            foreach ($values as $value) {
+                $this->actingAs($this->owner)
+                    ->getJson($base."&{$param}={$value}")
+                    ->assertUnprocessable()
+                    ->assertJsonValidationErrors([$param]);
+            }
+        }
 
         $export = $this->actingAs($this->owner)
             ->get("/api/v1/reports/cashflow/export?format=xlsx&branch_id={$this->branchOne->id}&start_date={$this->today}&end_date={$this->today}")
@@ -568,6 +596,41 @@ class CashflowReportApiTest extends TestCase
         $this->actingAs($this->manager)
             ->getJson("/api/v1/reports/cashflow/export?format=xlsx&branch_id=all&start_date={$this->today}&end_date={$this->today}")
             ->assertForbidden();
+    }
+
+    public function test_entries_break_timestamp_ties_by_id_and_empty_scope_is_empty_envelope(): void
+    {
+        $at = now()->startOfDay()->addHours(5);
+        $first = $this->expense($this->branchOne, $at, 111, 'Cash', 'Supplies', 'Tie A');
+        $second = $this->expense($this->branchOne, $at, 222, 'Cash', 'Supplies', 'Tie B');
+        $ids = [$first->id, $second->id];
+        sort($ids, SORT_STRING);
+
+        $descriptions = ['Tie A' => $first->id, 'Tie B' => $second->id];
+
+        $response = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/cashflow?branch_id={$this->branchOne->id}&start_date={$this->today}&end_date={$this->today}&entries_per_page=1&entries_page=1")
+            ->assertOk()
+            ->assertJsonPath('entries.meta.total', 2);
+
+        $page1Ids = collect($response->json('entries.data'))->pluck('description')->map(static fn ($d) => $descriptions[$d])->all();
+        $this->assertSame([$ids[0]], $page1Ids);
+
+        $page2 = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/cashflow?branch_id={$this->branchOne->id}&start_date={$this->today}&end_date={$this->today}&entries_per_page=1&entries_page=2")
+            ->assertOk()
+            ->assertJsonPath('total_out', '333.00');
+
+        $page2Ids = collect($page2->json('entries.data'))->pluck('description')->map(static fn ($d) => $descriptions[$d])->all();
+        $this->assertSame([$ids[1]], $page2Ids);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/reports/cashflow?start_date=2020-01-01&end_date=2020-01-01')
+            ->assertOk()
+            ->assertJsonPath('entries.data', [])
+            ->assertJsonPath('entries.meta.total', 0)
+            ->assertJsonPath('entries.meta.last_page', 1)
+            ->assertJsonMissingPath('truncated');
     }
 
     private function invoice(Branch $branch, string $number): Invoice
