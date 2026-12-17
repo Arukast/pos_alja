@@ -4,6 +4,7 @@ import {
     DEFAULT_RECEIPT_SETTINGS,
     formatTermsText,
     parseTermsText,
+    RECEIPT_COLUMNS,
     resolveReceiptSettings,
     type ReceiptSettings,
 } from './receiptSettings';
@@ -18,6 +19,10 @@ const defaultTerms = [
 ];
 
 describe('receiptSettings', () => {
+    it('exposes the thermal character-column budgets per paper width', () => {
+        expect(RECEIPT_COLUMNS).toEqual({ '80mm': 44, '58mm': 32 });
+    });
+
     it('matches the backend receipt defaults verbatim', () => {
         expect(DEFAULT_RECEIPT_SETTINGS).toEqual({
             paper_width: '80mm',

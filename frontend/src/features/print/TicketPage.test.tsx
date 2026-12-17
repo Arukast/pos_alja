@@ -199,3 +199,266 @@ describe('TicketPage Makloon badge', () => {
         expect(html).not.toContain('Rp');
     });
 });
+
+describe('TicketPage A5 SPK geometry', () => {
+    it('renders the A5 portrait sheet with black bordered grid and no A4/gray remnants', () => {
+        const html = renderTicket(baseInvoice);
+
+        expect(html).toContain('spk-job-ticket-a5');
+        expect(html).toContain('@page { size: A5 portrait; margin: 8mm; }');
+        expect(html).toContain('border-black');
+        expect(html).toContain('print-color-exact');
+        expect(html).toContain('print-brand-stripe-bar');
+        expect(html).toContain('no-print');
+        expect(html).toContain('Kembali');
+        expect(html).toContain('Cetak tiket');
+        expect(html).toContain('max-w-[148mm]');
+        expect(html).toContain('print-avoid-break');
+        expect(html).not.toContain('@page { size: A4');
+        expect(html).not.toContain('297mm');
+        expect(html).not.toContain('max-w-[210mm]');
+        expect(html).not.toContain('Luas (m²)');
+        expect(html).not.toContain('text-gray-600');
+        expect(html).not.toContain('border-gray-300');
+    });
+});
+
+describe('TicketPage identity grid', () => {
+    it('shows large bold invoice number, date-only deadline, created date, customer, inputter and source', () => {
+        const html = renderTicket({
+            ...baseInvoice,
+            branch: { id: 'branch-1', name: 'Cabang Bandung' },
+            customer: { id: 'cust-1', name: 'Sinta', phone: '0812' },
+            designer: { id: 'des-1', name: 'Rina Desainer' },
+            source: 0,
+        });
+
+        expect(html).toContain('Tiket Perintah Kerja');
+        expect(html).toContain('Cabang Bandung');
+        expect(html).toContain('>Normal<');
+        expect(html).toContain('title="Prioritas 1"');
+        expect(html).toMatch(/class="[^"]*text-2xl[^"]*font-bold[^"]*"[^>]*>INV-001</);
+        expect(html).toContain('Invoice');
+        expect(html).toContain('Tenggat');
+        expect(html).toContain(formatDate('2026-12-02'));
+        expect(html).not.toContain('WIB');
+        expect(html).toContain('Dibuat');
+        expect(html).toContain(formatDate('2026-11-27'));
+        expect(html).toContain('Pelanggan');
+        expect(html).toContain('Sinta');
+        expect(html).toContain('0812');
+        expect(html).toContain('Diinput oleh');
+        expect(html).toContain('Rina Desainer');
+        expect(html).toContain('Sumber: Offline');
+    });
+
+    it('shows Online source when source is 1', () => {
+        const html = renderTicket({ ...baseInvoice, source: 1 });
+
+        expect(html).toContain('Sumber: Online');
+    });
+});
+
+describe('TicketPage SPK item fields', () => {
+    const finishingIds = [
+        '11111111-1111-4111-8111-111111111111',
+        '22222222-2222-4222-8222-222222222222',
+    ];
+    const populatedOrder: Order = {
+        ...baseOrder,
+        quantity: '3',
+        attribute_names: ['Mata Ayam', 'Laminasi Doff'],
+        selected_attributes: finishingIds,
+        attribute_quantities: { [finishingIds[1]]: 4 },
+        operator: { id: 'op-1', name: 'Budi Operator' },
+    };
+
+    it('renders Bahan, Dimensi, Jml, Finishing checkboxes, File and Operator from enriched fields', () => {
+        const html = renderTicket({ ...baseInvoice, orders: [populatedOrder] });
+
+        expect(html).toContain('Bahan');
+        expect(html).toContain('Flexy');
+        expect(html).toContain('Dimensi');
+        expect(html).toContain('200 × 100 cm');
+        expect(html).toContain('Jml');
+        expect(html).toContain('>3<');
+        expect(html).toContain('Finishing');
+        expect(html).toMatch(/aria-hidden="true"[^>]*border-black[^>]*><\/span><span[^>]*>Mata Ayam<\/span>/);
+        expect(html).toContain('Laminasi Doff x 4');
+        expect(html).not.toContain(finishingIds[0]);
+        expect(html).not.toContain(finishingIds[1]);
+        expect(html).toContain('File');
+        expect(html).toContain('banner.pdf');
+        expect(html).toContain('Operator');
+        expect(html).toContain('Budi Operator');
+    });
+
+    it('renders dash fallbacks when material, dimensions, finishing, file and operator are missing', () => {
+        const html = renderTicket({
+            ...baseInvoice,
+            orders: [
+                {
+                    ...baseOrder,
+                    material: null,
+                    width: null,
+                    length: null,
+                    area: '0',
+                    file_name: null,
+                    attribute_names: [],
+                    selected_attributes: [],
+                    attribute_quantities: {},
+                    operator: null,
+                },
+            ],
+        });
+
+        expect(html).toContain('Bahan');
+        expect(html).toContain('Dimensi');
+        expect(html).toContain('Finishing');
+        expect(html).toContain('File');
+        expect(html).toContain('Operator');
+        expect((html.match(/>-<\//g) ?? []).length).toBeGreaterThanOrEqual(5);
+    });
+
+    it('renders dash for Operator when operator is absent', () => {
+        const html = renderTicket({
+            ...baseInvoice,
+            orders: [{ ...baseOrder, operator: undefined }],
+        });
+
+        expect(html).toContain('Operator');
+        expect((html.match(/>-<\//g) ?? []).length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('renders per-item Catatan only when notes are non-empty after trimming', () => {
+        const html = renderTicket({
+            ...baseInvoice,
+            orders: [
+                { ...baseOrder, id: 'order-1', notes: 'Tolong cek warna' },
+                { ...baseOrder, id: 'order-2', notes: '   ' },
+                { ...baseOrder, id: 'order-3', notes: null },
+            ],
+        });
+
+        expect(html).toContain('Catatan');
+        expect(html).toContain('Tolong cek warna');
+        expect((html.match(/Catatan/g) ?? []).length).toBe(1);
+    });
+
+    it('omits Catatan entirely when all notes are empty', () => {
+        const html = renderTicket({ ...baseInvoice, orders: [{ ...baseOrder, notes: '   ' }] });
+
+        expect(html).not.toContain('Catatan');
+    });
+});
+
+describe('TicketPage preserved checklist, sign-off and empty state', () => {
+    it('keeps production checklist, counts and three sign-off boxes including Operator', () => {
+        const html = renderTicket({
+            ...baseInvoice,
+            orders: [
+                { ...baseOrder, id: 'order-1', status: 0 },
+                { ...baseOrder, id: 'order-2', status: 1 },
+                { ...baseOrder, id: 'order-3', status: 2 },
+            ],
+        });
+
+        expect(html).toContain('Daftar periksa produksi');
+        expect(html).toContain('Antrean');
+        expect(html).toContain('Diproses');
+        expect(html).toContain('Selesai');
+        expect((html.match(/1 item/g) ?? []).length).toBe(3);
+        expect(html).toContain('Tanda tangan');
+        expect(html).toContain('Desainer');
+        expect(html).toContain('Produksi');
+        expect(html).toContain('>Operator<');
+    });
+
+    it('shows Belum ada item. inside a bordered cell when there are no orders', () => {
+        const html = renderTicket({ ...baseInvoice, orders: [] });
+
+        expect(html).toContain('Belum ada item.');
+        expect(html).toContain('border-black');
+    });
+});
+
+describe('TicketPage numeric dimensions from the API', () => {
+    it('renders numeric area without crashing when width and length are null', () => {
+        const html = renderTicket({
+            ...baseInvoice,
+            orders: [
+                {
+                    ...baseOrder,
+                    width: null,
+                    length: null,
+                    area: 184.7,
+                },
+            ],
+        });
+
+        expect(html).toContain('Dimensi');
+        expect(html).toContain('184,7 m²');
+    });
+
+    it('renders numeric width and length without crashing', () => {
+        const html = renderTicket({
+            ...baseInvoice,
+            orders: [
+                {
+                    ...baseOrder,
+                    width: 3,
+                    length: 1,
+                    area: 184.7,
+                    quantity: 2 as unknown as string,
+                },
+            ],
+        });
+
+        expect(html).toContain('300 × 100 cm');
+        expect(html).toContain('>2<');
+    });
+});
+
+describe('TicketPage A5 money-free regression', () => {
+    it('renders no money strings even when new SPK fields are populated and money-bearing fields exist on the payload', () => {
+        const html = renderTicket({
+            ...baseInvoice,
+            orders: [
+                {
+                    ...baseOrder,
+                    material: 'Flexy',
+                    width: '2',
+                    length: '1',
+                    operator: { id: 'op-1', name: 'Budi Operator' },
+                    attribute_names: ['Mata Ayam'],
+                    selected_attributes: ['attr-1'],
+                    attribute_quantities: { 'attr-1': 2 },
+                    pricing_breakdown: {
+                        base_amount: '50000.00',
+                        design_fee: '10000.00',
+                        attributes: [],
+                        line_total: '150000.00',
+                    },
+                    unit_price: '50000.00',
+                    subtotal: '150000.00',
+                    cost: '30000.00',
+                    profit: '20000.00',
+                    outsource_cost: '25000.00',
+                    outsource_vendor_name: 'Vendor Rahasia',
+                } as Order,
+            ],
+        });
+
+        expect(html).toContain('Bahan');
+        expect(html).toContain('Budi Operator');
+        expect(html).not.toContain('Rp');
+        expect(html).not.toContain('Subtotal');
+        expect(html).not.toContain('Harga dasar');
+        expect(html).not.toContain('Jasa desain');
+        expect(html).not.toContain('Vendor Rahasia');
+        expect(html).not.toContain('50000');
+        expect(html).not.toContain('150000');
+        expect(html).not.toContain('25000');
+        expect(html).not.toContain('pricing_breakdown');
+    });
+});

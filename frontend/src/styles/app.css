@@ -408,7 +408,37 @@
 }
 
 @media print {
+    .sidebar, .topbar, .drawer-scrim, .no-print {
+        display: none !important;
+    }
+
+    html, body {
+        background: #fff !important;
+    }
+
     .print-backdrop {
         background: #fff !important;
+    }
+
+    .receipt-thermal-80mm, .receipt-thermal-58mm, .receipt-58mm {
+        width: auto !important;
+        max-width: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        box-shadow: none !important;
+    }
+
+    .spk-job-ticket-a5 {
+        width: 100% !important;
+        max-width: none !important;
+        min-height: 0 !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        box-shadow: none !important;
+    }
+
+    .print-avoid-break {
+        break-inside: avoid;
+        page-break-inside: avoid;
     }
 }
