@@ -1227,75 +1227,361 @@ class SeedersTest extends TestCase
 
     public function test_print_shop_catalog_data_is_realistic_and_pricing_safe(): void
     {
-        $units = ['m2', 'pcs', 'lembar', 'roll', 'kg', 'liter', 'batang'];
+        $money = '/^-?\d+\.\d{2}$/';
 
-        $this->assertCount(11, PrintShopCatalog::categories());
-        $this->assertSame('surface_area', PrintShopCatalog::categories()['Large Format']['calculation_archetype']);
+        // Categories: exactly the 10 canonical percetakan categories.
+        $this->assertSame([
+            'Large Format & Spanduk' => 'surface_area',
+            'Print Digital A3+' => 'per_piece',
+            'Buku & Katalog' => 'per_piece',
+            'Stiker & Cutting' => 'surface_area',
+            'Display & Promosi' => 'per_piece',
+            'DTF & Sablon Tekstil' => 'surface_area',
+            'Nota & Administrasi' => 'per_piece',
+            'ID Card & Stempel' => 'per_piece',
+            'Merchandise Custom' => 'per_piece',
+            'Jasa Desain & Pracetak' => 'per_piece',
+        ], collect(PrintShopCatalog::categories())->map(
+            static fn (array $category): string => $category['calculation_archetype']
+        )->all());
 
-        $products = PrintShopCatalog::products();
-        $this->assertGreaterThanOrEqual(30, count($products));
-        foreach ($products as $product) {
-            $this->assertContains($product['selling_unit'], $units);
-            $this->assertArrayHasKey($product['category'], PrintShopCatalog::categories());
-            $this->assertGreaterThan((float) $product['cost'], (float) $product['price']);
-            $this->assertSame(1, preg_match('/^\d+\.\d{2}$/', Decimal::money($product['price'])));
-            if ($product['requires_material']) {
-                $this->assertNotEmpty($product['materials']);
-            } else {
-                $this->assertSame([], $product['materials']);
-            }
-        }
+        // Attribute types: exactly 4, allow_multiple only on finishing.
+        $attributeTypes = PrintShopCatalog::attributeTypes();
+        $this->assertSame(['finishing', 'laminating', 'cut', 'display'], array_column($attributeTypes, 'slug'));
+        $this->assertSame([true, false, false, false], array_map(
+            static fn (array $type): bool => (bool) $type['allow_multiple'],
+            $attributeTypes
+        ));
 
+        // Materials: exactly 22 active (lamination roll counted ONCE) + 1 soft-deleted legacy.
         $materials = PrintShopCatalog::materials();
-        $this->assertGreaterThanOrEqual(13, count($materials));
-        foreach ($materials as $material) {
-            $this->assertContains($material['unit'], $units);
-            $this->assertNotSame('', $material['dimensions']);
-            $this->assertGreaterThan((float) $material['cost'], (float) $material['price']);
-        }
         $materialNames = array_column($materials, 'name');
+        $this->assertCount(22, $materials);
+        $this->assertSame(1, count(array_filter(
+            $materialNames,
+            static fn (string $name): bool => $name === 'Plastik Laminasi Roll Glossy/Doff'
+        )));
+        $this->assertSame([
+            'Albatros 180g',
+            'Art Carton 260g A3+',
+            'Art Paper 150g A3+',
+            'DTF PET Film 60cm',
+            'Flexi China 280g',
+            'Flexi Korea 440g',
+            'HVS 80g A4',
+            'Ivory 310g A3+',
+            'Kain Satin / Spandex Backdrop',
+            'Kaos Polos Cotton Combed 30s',
+            'Kertas Concorde 220g A3',
+            'Kertas NCR 55g Folio',
+            'Mug Keramik Coating Polos',
+            'PVC ID Card Sheet 0.76mm',
+            'Plastik Laminasi Roll Glossy/Doff',
+            'Spiral Kawat Jilid',
+            'Stiker Chromo Bontax A3+',
+            'Stiker Vinyl A3+ Anti Air',
+            'Stiker Vinyl Ritrama Glossy',
+            'Tali Lanyard Tissue 2cm + Kait',
+            'Tinta DTF CMYK+White',
+            'Tinta Solvent CMYK Outdoor',
+        ], collect($materialNames)->sort()->values()->all());
+        foreach ($materials as $material) {
+            $this->assertArrayHasKey($material['category'], PrintShopCatalog::categories(), $material['name']);
+            $this->assertNotSame('', $material['purchase_unit'], $material['name']);
+            $this->assertGreaterThan(0.0, (float) $material['conversion_factor'], $material['name']);
+            $this->assertGreaterThan(0.0, (float) $material['cost'], $material['name']);
+            $this->assertGreaterThan((float) $material['cost'], (float) $material['price'], $material['name']);
+            $this->assertSame(1, preg_match($money, $material['cost']), $material['name']);
+            $this->assertSame(1, preg_match($money, $material['price']), $material['name']);
+            $this->assertNotSame('', $material['dimensions'], $material['name']);
+        }
+        $this->assertSame('Flexi Frontlite 240g (Diskontinu)', PrintShopCatalog::softDeletedMaterial()['name']);
+        $this->assertNotContains('Flexi Frontlite 240g (Diskontinu)', $materialNames);
 
+        // Attributes reference the 4 types; laminating is linked to the lamination roll material.
         $attributes = PrintShopCatalog::attributes();
-        $this->assertGreaterThanOrEqual(12, count($attributes));
         foreach ($attributes as $attribute) {
-            $this->assertContains($attribute['type'], ['finishing', 'cut', 'display']);
-            if ($attribute['type'] === 'finishing') {
-                $this->assertGreaterThan(0.0, (float) $attribute['price']);
-            }
+            $this->assertContains($attribute['type'], ['finishing', 'laminating', 'cut', 'display']);
             if ($attribute['material'] !== null) {
                 $this->assertContains($attribute['material'], $materialNames);
             }
         }
+        foreach (['finishing', 'laminating', 'cut', 'display'] as $slug) {
+            $this->assertNotEmpty(array_filter(
+                $attributes,
+                static fn (array $attribute): bool => $attribute['type'] === $slug
+            ), "Missing {$slug} attributes");
+        }
+        $this->assertContains('Plastik Laminasi Roll Glossy/Doff', array_column(array_filter(
+            $attributes,
+            static fn (array $attribute): bool => $attribute['type'] === 'laminating'
+        ), 'material'));
 
-        $tiers = PrintShopCatalog::quantityDiscounts();
-        foreach ([
-            ['product' => 'Kartu Nama 4x6 Full Colour', 'min_qty' => 100, 'discount_percent' => 5],
-            ['product' => 'Kartu Nama 4x6 Full Colour', 'min_qty' => 500, 'discount_percent' => 10],
-            ['product' => 'Kartu Nama 4x6 Full Colour', 'min_qty' => 1000, 'discount_percent' => 15],
-            ['product' => 'Brosur A5 Full Colour', 'min_qty' => 100, 'discount_percent' => 5],
-            ['product' => 'Brosur A5 Full Colour', 'min_qty' => 500, 'discount_percent' => 10],
-        ] as $tier) {
-            $this->assertContains($tier, $tiers);
+        // Products: exactly the 29 enumerated products, unique sku_code, positive catalog margins.
+        $products = PrintShopCatalog::products();
+        $this->assertSame([
+            'Backdrop Kain Satin / Spandex',
+            'Buku Modul / Laporan A5',
+            'Cetak Brosur A4 Art Paper 150g',
+            'Cetak Brosur A5 Art Paper 150g',
+            'Cetak DTF Meter Lari 60cm',
+            'Cetak Poster A3+ Art Carton 260g',
+            'Company Profile / Katalog A4',
+            'ID Card PVC + Tali Lanyard Printing',
+            'Jasa Desain Logo & Branding',
+            'Jasa Desain Spanduk / Brosur',
+            'Kalender Meja Spiral A5 (7 Lembar)',
+            'Kaos Custom Sablon DTF',
+            'Kartu Nama 9x5.5cm (Box Isi 100)',
+            'Map Folder Perusahaan A4 (Ivory 310g)',
+            'Mug Keramik Custom Press',
+            'Neon Box Akrilik Custom',
+            'Nota NCR 2 Ply (Buku Isi 50 Set)',
+            'Nota NCR 3 Ply (Buku Isi 50 Set)',
+            'Poster & Banner Albatros Indoor',
+            'Print Dokumen HVS A4 Full Colour',
+            'Print Dokumen HVS A4 Hitam Putih',
+            'Roll Up Banner Aluminium + Cetak',
+            'Spanduk Flexi China 280g',
+            'Spanduk Flexi Korea 440g',
+            'Stempel Flash Otomatis',
+            'Stiker Chromo A3+ Print & Cut',
+            'Stiker Vinyl A3+ Anti Air',
+            'Stiker Vinyl Ritrama Meter Lari (1.27m)',
+            'X-Banner Standar + Cetak',
+        ], collect($products)->pluck('name')->sort()->values()->all());
+        $this->assertSame(
+            collect($products)->pluck('sku_code')->count(),
+            collect($products)->pluck('sku_code')->unique()->count()
+        );
+
+        $tierModes = [];
+        $hasMeterLari = $hasMinCharge = $hasSetup = $hasPages = $hasDoubleSided = false;
+        $hasVariantMaterial = $hasBomIncludePrice = false;
+        foreach ($products as $product) {
+            $this->assertArrayHasKey($product['category'], PrintShopCatalog::categories(), $product['name']);
+            $this->assertContains($product['selling_unit'], ['m2', 'meter_lari', 'pcs', 'lembar'], $product['name']);
+            $this->assertGreaterThan((float) $product['cost'], (float) $product['price'], $product['name']);
+            $this->assertSame(1, preg_match($money, $product['price']), $product['name']);
+            $this->assertSame(1, preg_match($money, $product['cost']), $product['name']);
+            $this->assertIsBool($product['requires_design'], $product['name']);
+            if ($product['requires_material']) {
+                $this->assertNotEmpty($product['materials'], $product['name']);
+            } else {
+                // requires_material=false only means no primary material_id on the order
+                // line; BOM/variant-linked materials may still exist (no bom=[] assertion).
+                $this->assertSame([], $product['materials'], $product['name']);
+            }
+            foreach ($product['materials'] as $name) {
+                $this->assertContains($name, $materialNames, $product['name']);
+            }
+            foreach ($product['material_yields'] as $name => $yield) {
+                $this->assertContains($name, $materialNames, $product['name']);
+                $this->assertGreaterThan(0.0, (float) $yield, $product['name']);
+            }
+            foreach ($product['bom'] as $bom) {
+                $this->assertContains($bom['material'], $materialNames, $product['name']);
+                $this->assertGreaterThan(0.0, (float) $bom['usage_per_unit'], $product['name']);
+                $this->assertContains($bom['usage_basis'], ['per_unit', 'per_page', 'per_sheet', 'flat']);
+                $hasBomIncludePrice = $hasBomIncludePrice || $bom['include_price'] === true;
+            }
+            foreach ($product['variants'] as $variant) {
+                $this->assertSame(1, preg_match($money, $variant['price_delta']), $product['name']);
+                $this->assertSame(1, preg_match($money, $variant['cost_delta']), $product['name']);
+                if (($variant['material'] ?? null) !== null) {
+                    $this->assertContains($variant['material'], $materialNames, $product['name']);
+                    $hasVariantMaterial = true;
+                }
+            }
+            $bases = [];
+            foreach ($product['tiers'] as $tier) {
+                $tierModes[] = $tier['pricing_mode'];
+                $bases[] = $tier['tier_basis'];
+                $this->assertContains($tier['tier_basis'], ['quantity', 'charge_units']);
+                if ($tier['pricing_mode'] === 'fixed_unit_price') {
+                    $this->assertSame('0.00', $tier['discount_percent'], $product['name']);
+                    $this->assertNotNull($tier['unit_price'], $product['name']);
+                    $this->assertSame(1, preg_match($money, $tier['unit_price']), $product['name']);
+                } else {
+                    $this->assertSame('percent_discount', $tier['pricing_mode'], $product['name']);
+                    $this->assertNull($tier['unit_price'], $product['name']);
+                    $this->assertSame(1, preg_match($money, $tier['discount_percent']), $product['name']);
+                }
+            }
+            $this->assertLessThanOrEqual(1, count(array_unique($bases)), $product['name']);
+            $hasMeterLari = $hasMeterLari || ($product['selling_unit'] === 'meter_lari' && $product['fixed_roll_width'] !== null);
+            $hasMinCharge = $hasMinCharge || ($product['min_charge_amount'] !== null && (float) $product['min_charge_amount'] > 0);
+            $hasSetup = $hasSetup || ((float) $product['setup_fee'] > 0 && (float) $product['setup_cost'] > 0);
+            $hasPages = $hasPages || $product['supports_pages'] === true;
+            $hasDoubleSided = $hasDoubleSided || ($product['supports_double_sided'] === true
+                && $product['double_sided_price_multiplier'] !== null
+                && (float) $product['double_sided_price_multiplier'] > 1);
+        }
+        $this->assertTrue($hasMeterLari, 'meter_lari + fixed_roll_width must be represented');
+        $this->assertTrue($hasMinCharge, 'min_charge_amount must be represented');
+        $this->assertTrue($hasSetup, 'setup fee/cost must be represented');
+        $this->assertTrue($hasPages, 'supports_pages must be represented');
+        $this->assertTrue($hasDoubleSided, 'double-sided multiplier must be represented');
+        $this->assertTrue($hasVariantMaterial, 'a variant-linked material must be represented');
+        $this->assertTrue($hasBomIncludePrice, 'a BOM item with include_price must be represented');
+        $this->assertContains('fixed_unit_price', $tierModes);
+        $this->assertContains('percent_discount', $tierModes);
+
+        $productsByName = collect($products)->keyBy('name');
+        $this->assertNotEmpty($productsByName['Kaos Custom Sablon DTF']['bom']);
+        $this->assertSame([], $productsByName['Kaos Custom Sablon DTF']['materials']);
+        $this->assertNotEmpty($productsByName['Mug Keramik Custom Press']['bom']);
+        $this->assertContains('display', $productsByName['X-Banner Standar + Cetak']['required_attribute_types']);
+        $this->assertContains('display', $productsByName['Roll Up Banner Aluminium + Cetak']['required_attribute_types']);
+
+        // Suppliers: 5 active material + 2 active maklon + 1 inactive.
+        $suppliers = PrintShopCatalog::suppliers();
+        $this->assertCount(8, $suppliers);
+        $this->assertSame(5, count(array_filter(
+            $suppliers,
+            static fn (array $supplier): bool => $supplier['kind'] === 'material' && $supplier['is_active'] === true
+        )));
+        $maklonNames = collect($suppliers)->where('kind', 'maklon')->where('is_active', true)->pluck('name')->all();
+        $this->assertEqualsCanonicalizing(
+            ['Percetakan Offset Mitra Grafika', 'Bengkel Reklame & Akrilik Jaya'],
+            $maklonNames
+        );
+        $inactiveSuppliers = array_values(array_filter(
+            $suppliers,
+            static fn (array $supplier): bool => $supplier['is_active'] === false
+        ));
+        $this->assertCount(1, $inactiveSuppliers);
+        $this->assertSame('CV Kertas Lama Sejahtera', $inactiveSuppliers[0]['name']);
+        $materialTerms = collect($suppliers)
+            ->where('kind', 'material')->where('is_active', true)
+            ->pluck('payment_terms_days')->unique()->all();
+        foreach ([0, 7, 14, 30] as $term) {
+            $this->assertContains($term, $materialTerms);
         }
 
-        foreach (PrintShopCatalog::customers() as $customer) {
+        // Customers: 30 active covering every institution + 1 soft-deleted.
+        $customers = PrintShopCatalog::customers();
+        $this->assertCount(30, $customers);
+        $coveredInstitutions = [];
+        $customerTypes = [];
+        $multiInstitution = 0;
+        foreach ($customers as $customer) {
             $this->assertStringNotContainsString('Example', $customer['name'].' '.$customer['address']);
-            $this->assertStringStartsNotWith('Customer ', $customer['name']);
             $this->assertContains($customer['institution'], Customer::INSTITUTIONS);
             $this->assertSame($customer['institutions'][0], $customer['institution']);
+            $coveredInstitutions[] = $customer['institution'];
+            $customerTypes[] = $customer['type'];
+            $multiInstitution += count($customer['institutions']) > 1 ? 1 : 0;
         }
-        $this->assertTrue(collect(PrintShopCatalog::customers())->pluck('name')->contains('PT Nusantara Jaya'));
-        $this->assertTrue(collect(PrintShopCatalog::customers())->pluck('name')->contains('Sekolah Cendekia'));
+        $this->assertEqualsCanonicalizing(Customer::INSTITUTIONS, array_values(array_unique($coveredInstitutions)));
+        $this->assertEqualsCanonicalizing(['Reguler', 'Reseller'], array_unique($customerTypes));
+        $this->assertSame(2, $multiInstitution);
+        $this->assertSame(
+            count($customers),
+            collect($customers)->pluck('phone')->unique()->count()
+        );
+        $this->assertTrue(collect($customers)->pluck('name')->contains('PT Nusantara Jaya'));
+        $this->assertTrue(collect($customers)->pluck('name')->contains('Sekolah Cendekia'));
+        $softDeleted = PrintShopCatalog::softDeletedCustomer()['name'];
+        $this->assertNotContains($softDeleted, collect($customers)->pluck('name')->all());
 
-        $this->assertArrayHasKey('JKT', PrintShopCatalog::branches());
-        $this->assertSame('Main Branch (Jakarta)', PrintShopCatalog::branches()['JKT']['name']);
-        $this->assertStringContainsString('Kp. Sawah Menes', PrintShopCatalog::branches()['JKT']['address']);
-        $this->assertSame('087871577167', PrintShopCatalog::branches()['JKT']['phone']);
+        // Expense templates cover all 9 canonical categories exactly once.
+        $expenseTemplates = PrintShopCatalog::expenseTemplates();
+        $this->assertEqualsCanonicalizing(
+            ExpenseCategory::VALUES,
+            collect($expenseTemplates)->pluck('category')->all()
+        );
+        foreach ($expenseTemplates as $template) {
+            $this->assertNotSame('', $template['description']);
+            $this->assertGreaterThan(0.0, (float) $template['amount']);
+            $this->assertContains($template['payment_method'], ['Cash', 'Transfer', 'QRIS']);
+        }
 
-        foreach (PrintShopCatalog::users() as $user) {
-            $this->assertStringEndsWith('@alja.com', $user['email']);
+        // Branches: exact approved settings per spec §5.3.
+        $branches = PrintShopCatalog::branches();
+        $this->assertSame([
+            'name' => 'Alja Digital Printing - Pusat Jakarta',
+            'phone' => '021-53661280',
+            'reseller_discount_percent' => '10.00',
+            'min_dp_percent' => '50.00',
+            'priority_high_fee_type' => 'percent',
+            'priority_high_fee_value' => '15.00',
+            'priority_urgent_fee_type' => 'percent',
+            'priority_urgent_fee_value' => '30.00',
+            'receipt_paper_width' => '80mm',
+        ], array_intersect_key($branches['JKT'], array_flip([
+            'name', 'phone', 'reseller_discount_percent', 'min_dp_percent',
+            'priority_high_fee_type', 'priority_high_fee_value',
+            'priority_urgent_fee_type', 'priority_urgent_fee_value', 'receipt_paper_width',
+        ])));
+        $this->assertStringContainsString('Palmerah', $branches['JKT']['address']);
+        $this->assertSame([
+            'name' => 'Alja Digital Printing - Cabang Bandung',
+            'phone' => '022-6014420',
+            'reseller_discount_percent' => '10.00',
+            'min_dp_percent' => '50.00',
+            'priority_high_fee_type' => 'flat',
+            'priority_high_fee_value' => '25000.00',
+            'priority_urgent_fee_type' => 'flat',
+            'priority_urgent_fee_value' => '50000.00',
+            'receipt_paper_width' => '80mm',
+        ], array_intersect_key($branches['BDG'], array_flip([
+            'name', 'phone', 'reseller_discount_percent', 'min_dp_percent',
+            'priority_high_fee_type', 'priority_high_fee_value',
+            'priority_urgent_fee_type', 'priority_urgent_fee_value', 'receipt_paper_width',
+        ])));
+        $this->assertStringContainsString('Pagarsih', $branches['BDG']['address']);
+        $this->assertSame([
+            'name' => 'Alja Digital Printing - Cabang Surabaya',
+            'phone' => '031-5348810',
+            'reseller_discount_percent' => '12.00',
+            'min_dp_percent' => '60.00',
+            'priority_high_fee_type' => 'percent',
+            'priority_high_fee_value' => '10.00',
+            'priority_urgent_fee_type' => 'percent',
+            'priority_urgent_fee_value' => '25.00',
+            'receipt_paper_width' => '58mm',
+        ], array_intersect_key($branches['SUB'], array_flip([
+            'name', 'phone', 'reseller_discount_percent', 'min_dp_percent',
+            'priority_high_fee_type', 'priority_high_fee_value',
+            'priority_urgent_fee_type', 'priority_urgent_fee_value', 'receipt_paper_width',
+        ])));
+        $this->assertStringContainsString('Semarang', $branches['SUB']['address']);
+
+        // User rosters: minimal 5 (@alja.co.id), QA 11, huge exactly 40 (2/4/9/12/12 + inactive ex-staff).
+        $minimalUsers = PrintShopCatalog::users();
+        $this->assertCount(5, $minimalUsers);
+        foreach ($minimalUsers as $user) {
+            $this->assertStringEndsWith('@alja.co.id', $user['email']);
             $this->assertContains($user['role'], ['owner', 'manager', 'cashier', 'designer', 'production']);
         }
+        $this->assertSame($minimalUsers, PrintShopCatalog::minimalUsers());
+
+        $qaUsers = PrintShopCatalog::qaUsers();
+        $this->assertCount(11, $qaUsers);
+        $this->assertContains('qa.owner', collect($qaUsers)->pluck('username')->all());
+        $this->assertContains('qa.inactive.sub', collect($qaUsers)->pluck('username')->all());
+        $inactiveQa = collect($qaUsers)->firstWhere('username', 'qa.inactive.sub');
+        $this->assertFalse($inactiveQa['is_active']);
+
+        $hugeUsers = PrintShopCatalog::hugeUsers();
+        $this->assertCount(40, $hugeUsers);
+        $roleCounts = collect($hugeUsers)->countBy('role');
+        $this->assertSame(2, $roleCounts['owner']);
+        $this->assertSame(4, $roleCounts['manager']);
+        $this->assertSame(9, collect($hugeUsers)->where('role', 'cashier')->where('is_active', true)->count());
+        $this->assertSame(12, $roleCounts['designer']);
+        $this->assertSame(12, $roleCounts['production']);
+        $this->assertSame(40, collect($hugeUsers)->pluck('username')->unique()->count());
+        $this->assertSame(40, collect($hugeUsers)->pluck('email')->unique()->count());
+        $this->assertSame(40, collect($hugeUsers)->pluck('name')->unique()->count());
+        $inactiveHuge = collect($hugeUsers)->firstWhere('username', 'eks.kasir.sub');
+        $this->assertNotNull($inactiveHuge);
+        $this->assertFalse($inactiveHuge['is_active']);
+        $newProduction = collect($hugeUsers)->firstWhere('username', 'produksi4.sub');
+        $this->assertNotNull($newProduction);
+        $this->assertSame('production', $newProduction['role']);
+        $this->assertTrue($newProduction['must_change_password']);
         $this->assertNotEmpty(PrintShopCatalog::staffNames());
     }
 
@@ -1354,6 +1640,7 @@ class SeedersTest extends TestCase
 
         foreach (['costOverrideCode', 'costOverrideMaterial', 'lowStockCode', 'lowStockMaterial',
             'deactivatedAttributeCode', 'deactivatedAttributeName', 'softDeletedProduct',
+            'softDeletedProductBranchCode',
             'discountCode', 'wasteSpikeCode', 'wasteSpikeDay'] as $property) {
             $this->assertSame($a->{$property}, $b->{$property});
         }
@@ -1361,7 +1648,28 @@ class SeedersTest extends TestCase
         $this->assertSame('INV-JKT-20260101-0007', $a->invoiceNumber('JKT', 7, '20260101'));
         $this->assertSame('INV-JKT-20260101-0007', $a->invoiceNumber('JKT', 7));
         $this->assertSame('2025-12-31', $a->startDate()->toDateString());
-        $this->assertNotSame('Laminating Glossy', $a->deactivatedAttributeName);
+        $this->assertSame('Kertas Concorde 220g A3', $a->lowStockMaterial);
+        $this->assertNotSame('Laminasi Glossy', $a->deactivatedAttributeName);
+        $this->assertTrue($a->isSoftDeletedProduct($a->softDeletedProduct));
+        $this->assertTrue($a->isSoftDeletedProduct($a->softDeletedProduct, $a->softDeletedProductBranchCode));
+        $otherBranch = collect(['JKT', 'BDG', 'SUB'])
+            ->first(static fn (string $code): bool => $code !== $a->softDeletedProductBranchCode);
+        $this->assertFalse($a->isSoftDeletedProduct($a->softDeletedProduct, $otherBranch));
+        $this->assertNotContains($a->softDeletedProduct, [
+            'Stiker Vinyl Ritrama Meter Lari (1.27m)',
+            'Cetak DTF Meter Lari 60cm',
+            'Company Profile / Katalog A4',
+            'Buku Modul / Laporan A5',
+            'Kalender Meja Spiral A5 (7 Lembar)',
+            'X-Banner Standar + Cetak',
+            'Roll Up Banner Aluminium + Cetak',
+            'Kaos Custom Sablon DTF',
+            'Stempel Flash Otomatis',
+            'Mug Keramik Custom Press',
+            'ID Card PVC + Tali Lanyard Printing',
+            'Neon Box Akrilik Custom',
+            'Spanduk Flexi China 280g',
+        ]);
         $this->assertSame(35, $a->wasteChance($a->wasteSpikeCode, $a->wasteSpikeDay));
         $this->assertSame(3, $a->wasteChance('ZZZ', 99));
         $this->assertSame(0.10, $a->invoiceDiscount($a->discountCode, 1));

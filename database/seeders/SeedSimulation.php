@@ -34,6 +34,8 @@ final class SeedSimulation
 
     public readonly string $softDeletedProduct;
 
+    public readonly string $softDeletedProductBranchCode;
+
     public readonly string $discountCode;
 
     public readonly string $wasteSpikeCode;
@@ -52,44 +54,36 @@ final class SeedSimulation
         $this->costOverrideMaterial = (string) $this->random()->pick(array_column(PrintShopCatalog::materials(), 'name'));
 
         $this->lowStockCode = (string) $this->random()->pick($branchCodes);
-        $lowStockCandidates = array_values(array_filter(
-            PrintShopCatalog::materials(),
-            static fn (array $material): bool => $material['min_stock'] >= 1000
-        ));
-        $referenced = [];
-        foreach (PrintShopCatalog::products() as $product) {
-            foreach ($product['materials'] as $name) {
-                $referenced[$name] = true;
-            }
-        }
-        foreach (PrintShopCatalog::attributes() as $attribute) {
-            if ($attribute['material'] !== null) {
-                $referenced[$attribute['material']] = true;
-            }
-        }
-        $unreferenced = array_map(
-            static fn (array $material): string => $material['name'],
-            array_filter($lowStockCandidates, static fn (array $material): bool => ! isset($referenced[$material['name']]))
-        );
-        if ($unreferenced !== []) {
-            sort($unreferenced, SORT_STRING);
-            $this->lowStockMaterial = $this->random()->pick($unreferenced);
-        } else {
-            if ($lowStockCandidates === []) {
-                throw new InvalidArgumentException('No low-stock material candidates are available.');
-            }
-            usort($lowStockCandidates, static fn (array $left, array $right): int => ($right['min_stock'] <=> $left['min_stock']) ?: strcmp($left['name'], $right['name']));
-            $this->lowStockMaterial = $lowStockCandidates[0]['name'];
-        }
+        // Guaranteed below-min stock must use a specialty/low-volume material
+        // so it can never drive a ledger balance negative.
+        $this->lowStockMaterial = 'Kertas Concorde 220g A3';
 
         $this->deactivatedAttributeCode = (string) $this->random()->pick($branchCodes);
+        $displayAttributeNames = [];
+        foreach (PrintShopCatalog::attributes() as $attribute) {
+            if ($attribute['type'] === 'display') {
+                $displayAttributeNames[$attribute['name']] = true;
+            }
+        }
         $attributeNames = array_values(array_filter(
             array_column(PrintShopCatalog::attributes(), 'name'),
-            static fn (string $name): bool => $name !== 'Laminating Glossy'
+            static fn (string $name): bool => $name !== 'Laminasi Glossy' && ! isset($displayAttributeNames[$name])
         ));
         $this->deactivatedAttributeName = (string) $this->random()->pick($attributeNames);
 
-        $this->softDeletedProduct = (string) $this->random()->pick(array_column(PrintShopCatalog::products(), 'name'));
+        $this->softDeletedProductBranchCode = (string) $this->random()->pick($branchCodes);
+        $softDeletePool = [];
+        foreach (PrintShopCatalog::products() as $product) {
+            if ($product['selling_unit'] === 'meter_lari'
+                || $product['variants'] !== []
+                || $product['supports_pages'] === true
+                || in_array('display', $product['required_attribute_types'], true)
+                || in_array($product['name'], ['Neon Box Akrilik Custom', 'Spanduk Flexi China 280g'], true)) {
+                continue;
+            }
+            $softDeletePool[] = $product['name'];
+        }
+        $this->softDeletedProduct = (string) $this->random()->pick($softDeletePool);
         $this->discountCode = (string) $this->random()->pick($branchCodes);
         $this->wasteSpikeCode = (string) $this->random()->pick($branchCodes);
         $this->wasteSpikeDay = $this->random()->int(0, $this->days - 1);
@@ -222,9 +216,10 @@ final class SeedSimulation
         return $code === $this->deactivatedAttributeCode && $name === $this->deactivatedAttributeName;
     }
 
-    public function isSoftDeletedProduct(string $name): bool
+    public function isSoftDeletedProduct(string $name, ?string $branchCode = null): bool
     {
-        return $name === $this->softDeletedProduct;
+        return $name === $this->softDeletedProduct
+            && ($branchCode === null || $branchCode === $this->softDeletedProductBranchCode);
     }
 
     public function wasteChance(string $code, int $day): int
