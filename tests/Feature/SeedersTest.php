@@ -23,9 +23,12 @@ use App\Models\StockLedger;
 use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Modules\Reporting\Queries\NetProfitQuery;
+use App\Services\AuditLogger;
 use App\Services\QuotePricingService;
 use App\Support\Decimal;
 use App\Support\ExpenseCategory;
+use Database\Seeders\Builders\AuditRecorder;
+use Database\Seeders\Builders\LedgerRecorder;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\HugeDatasetSeeder;
 use Database\Seeders\MinimalUserSeeder;
@@ -39,8 +42,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 use ReflectionMethod;
+use RuntimeException;
 use Tests\TestCase;
 
 class SeedersTest extends TestCase
@@ -2061,6 +2067,214 @@ class SeedersTest extends TestCase
                 $this->assertNull($payment->cash_received);
             }
         }
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function ledgerRecorderChainCase(): array
+    {
+        return ['LedgerRecorder chains three movements and updates stock' => ['LDB']];
+    }
+
+    #[DataProvider('ledgerRecorderChainCase')]
+    public function test_ledger_recorder_chains_three_movements_and_updates_stock(string $branchCode): void
+    {
+        [$branch, $material] = $this->ledgerRecorderFixture($branchCode);
+        $recorder = new LedgerRecorder;
+
+        $first = $recorder->record($branch->id, $material->id, 'purchase', 'restock', 'purchase', Uuid::uuid4()->toString(), '2026-01-01', 100.0, 0.0, 0.0);
+        $second = $recorder->record($branch->id, $material->id, 'usage', 'production', 'order', Uuid::uuid4()->toString(), Carbon::parse('2026-01-02'), 0.0, 30.0, 0.0);
+        $third = $recorder->record($branch->id, $material->id, 'waste', 'cetakan_gagal', 'waste', Uuid::uuid4()->toString(), '2026-01-03', 0.0, 0.0, 10.0);
+
+        $this->assertSame('0.00', Decimal::money($first->initial_stock));
+        $this->assertSame('100.00', Decimal::money($first->added_stock));
+        $this->assertSame('100.00', Decimal::money($first->remaining_stock));
+        $this->assertSame('2026-01-01', Carbon::parse($first->logged_at)->toDateString());
+        $this->assertSame('100.00', Decimal::money($second->initial_stock));
+        $this->assertSame('30.00', Decimal::money($second->used_stock));
+        $this->assertSame('70.00', Decimal::money($second->remaining_stock));
+        $this->assertSame('70.00', Decimal::money($third->initial_stock));
+        $this->assertSame('10.00', Decimal::money($third->wasted_stock));
+        $this->assertSame('60.00', Decimal::money($third->remaining_stock));
+
+        $stock = MaterialBranchStock::query()
+            ->where('branch_id', $branch->id)
+            ->where('material_id', $material->id)
+            ->sole();
+        $this->assertSame('60.00', Decimal::money($stock->current_stock));
+        $this->assertSame(3, StockLedger::query()->count());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function ledgerRecorderInitialCase(): array
+    {
+        return ['LedgerRecorder recordInitial creates opening row and chains' => ['LDI']];
+    }
+
+    #[DataProvider('ledgerRecorderInitialCase')]
+    public function test_ledger_recorder_record_initial_creates_opening_row_and_chains(string $branchCode): void
+    {
+        [$branch, $material] = $this->ledgerRecorderFixture($branchCode);
+        $recorder = new LedgerRecorder;
+
+        $initial = $recorder->recordInitial($branch->id, $material->id, 100.0, '2026-01-01');
+        $usage = $recorder->record($branch->id, $material->id, 'usage', 'production', 'order', Uuid::uuid4()->toString(), '2026-01-02', 0.0, 25.0, 0.0);
+
+        $this->assertSame('initial', $initial->type);
+        $this->assertSame('initial_stock', $initial->reason);
+        $this->assertSame('0.00', Decimal::money($initial->initial_stock));
+        $this->assertSame('100.00', Decimal::money($initial->remaining_stock));
+        $this->assertSame('100.00', Decimal::money($usage->initial_stock));
+        $this->assertSame('75.00', Decimal::money($usage->remaining_stock));
+
+        $repeated = (new LedgerRecorder)->recordInitial($branch->id, $material->id, 100.0, '2026-01-01');
+
+        $this->assertTrue($repeated->is($initial));
+        $this->assertSame(2, StockLedger::query()->count());
+        $stock = MaterialBranchStock::query()
+            ->where('branch_id', $branch->id)
+            ->where('material_id', $material->id)
+            ->sole();
+        $this->assertSame('75.00', Decimal::money($stock->current_stock));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function ledgerRecorderIdenticalCase(): array
+    {
+        return ['LedgerRecorder identical record is a no-op' => ['LDN']];
+    }
+
+    #[DataProvider('ledgerRecorderIdenticalCase')]
+    public function test_ledger_recorder_identical_record_is_no_op(string $branchCode): void
+    {
+        [$branch, $material] = $this->ledgerRecorderFixture($branchCode);
+        $recorder = new LedgerRecorder;
+        $purchaseReference = Uuid::uuid4()->toString();
+        $usageReference = Uuid::uuid4()->toString();
+
+        $recorder->record($branch->id, $material->id, 'purchase', 'restock', 'purchase', $purchaseReference, '2026-01-01', 50.0, 0.0, 0.0);
+        $usage = $recorder->record($branch->id, $material->id, 'usage', 'production', 'order', $usageReference, '2026-01-02', 0.0, 50.0, 0.0);
+
+        // Repeating the usage that drained the balance to zero must be a
+        // no-op, not a negative-balance failure or a second stock decrement.
+        $repeated = $recorder->record($branch->id, $material->id, 'usage', 'production', 'order', $usageReference, '2026-01-02', 0.0, 50.0, 0.0);
+        $freshRepeated = (new LedgerRecorder)->record($branch->id, $material->id, 'purchase', 'restock', 'purchase', $purchaseReference, '2026-01-01', 50.0, 0.0, 0.0);
+
+        $this->assertTrue($repeated->is($usage));
+        $this->assertSame(2, StockLedger::query()->count());
+        $stock = MaterialBranchStock::query()
+            ->where('branch_id', $branch->id)
+            ->where('material_id', $material->id)
+            ->sole();
+        $this->assertSame('0.00', Decimal::money($stock->current_stock));
+        $this->assertNotNull($freshRepeated);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function ledgerRecorderExceedingCase(): array
+    {
+        return ['LedgerRecorder usage exceeding balance throws and writes nothing' => ['LDX', 'LDY']];
+    }
+
+    #[DataProvider('ledgerRecorderExceedingCase')]
+    public function test_ledger_recorder_usage_exceeding_balance_throws_and_writes_nothing(string $branchCode, string $freshBranchCode): void
+    {
+        [$branch, $material] = $this->ledgerRecorderFixture($branchCode);
+        $recorder = new LedgerRecorder;
+        $recorder->record($branch->id, $material->id, 'purchase', 'restock', 'purchase', Uuid::uuid4()->toString(), '2026-01-01', 20.0, 0.0, 0.0);
+
+        try {
+            $recorder->record($branch->id, $material->id, 'usage', 'production', 'order', Uuid::uuid4()->toString(), '2026-01-02', 0.0, 25.0, 0.0);
+            $this->fail('Expected RuntimeException for usage exceeding the running balance.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString($branch->id, $exception->getMessage());
+            $this->assertStringContainsString($material->id, $exception->getMessage());
+        }
+
+        $this->assertSame(1, StockLedger::query()->count());
+        $stock = MaterialBranchStock::query()
+            ->where('branch_id', $branch->id)
+            ->where('material_id', $material->id)
+            ->sole();
+        $this->assertSame('20.00', Decimal::money($stock->current_stock));
+
+        // A failed first movement for a fresh pair must not create the
+        // stock row either.
+        [, $freshMaterial] = $this->ledgerRecorderFixture($freshBranchCode);
+        try {
+            $recorder->record($branch->id, $freshMaterial->id, 'usage', 'production', 'order', Uuid::uuid4()->toString(), '2026-01-02', 0.0, 1.0, 0.0);
+            $this->fail('Expected RuntimeException for usage from a zero balance.');
+        } catch (RuntimeException) {
+            $this->assertSame(0, MaterialBranchStock::query()->where('material_id', $freshMaterial->id)->count());
+            $this->assertSame(0, StockLedger::query()->where('material_id', $freshMaterial->id)->count());
+        }
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function auditRecorderRecordIfMissingCase(): array
+    {
+        return ['AuditRecorder recordIfMissing creates one backdated append-only row' => ['ADB']];
+    }
+
+    #[DataProvider('auditRecorderRecordIfMissingCase')]
+    public function test_audit_recorder_record_if_missing_creates_one_backdated_append_only_row(string $branchCode): void
+    {
+        [$branch, $material] = $this->ledgerRecorderFixture($branchCode);
+        $actor = User::factory()->create(['role' => 'manager', 'branch_id' => $branch->id]);
+        $timestamp = Carbon::parse('2026-01-05 09:30:00');
+        $recorder = new AuditRecorder;
+        $audit = app(AuditLogger::class);
+
+        $recorder->recordIfMissing($audit, $actor, AuditLogger::STOCK_USAGE, 'Bahan terpakai: pesanan QA', $material, $timestamp, $branch->id);
+        $recorder->recordIfMissing($audit, $actor, AuditLogger::STOCK_USAGE, 'Bahan terpakai: pesanan QA', $material, $timestamp, $branch->id);
+
+        $logs = ActivityLog::query()->where('description', 'Bahan terpakai: pesanan QA')->get();
+        $this->assertCount(1, $logs);
+        $log = $logs->sole();
+        $this->assertSame(AuditLogger::STOCK_USAGE, $log->action);
+        $this->assertSame(Material::class, $log->model_type);
+        $this->assertSame($material->id, $log->model_id);
+        $this->assertSame($branch->id, $log->branch_id);
+        $this->assertSame($timestamp->toDateTimeString(), Carbon::parse($log->created_at)->toDateTimeString());
+        $this->assertSame($timestamp->toDateTimeString(), Carbon::parse($log->updated_at)->toDateTimeString());
+
+        try {
+            $log->update(['description' => 'diubah']);
+            $this->fail('Expected append-only guard to reject ActivityLog update.');
+        } catch (LogicException $exception) {
+            $this->assertStringContainsString('append-only', $exception->getMessage());
+        }
+    }
+
+    /**
+     * @return array{Branch, Material}
+     */
+    private function ledgerRecorderFixture(string $branchCode): array
+    {
+        $branch = Branch::create(['name' => 'Branch '.$branchCode, 'code' => $branchCode]);
+        $category = ProductCategory::create([
+            'name' => 'Kategori '.$branchCode,
+            'calculation_archetype' => 'surface_area',
+            'allowed_attribute_types' => ['finishing'],
+        ]);
+        $material = Material::create([
+            'name' => 'Material '.$branchCode,
+            'product_category_id' => $category->id,
+            'type' => 'roll',
+            'cost' => 1000,
+            'price' => 2000,
+        ]);
+
+        return [$branch, $material];
     }
 
     private function qaSnapshot(): array
