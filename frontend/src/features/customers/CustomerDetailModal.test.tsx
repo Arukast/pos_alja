@@ -397,6 +397,7 @@ describe('CustomerDetailModal summary and recent invoices', () => {
         });
         const expectedUrl = buildWhatsAppUrl('081234567890', expectedMessage);
 
+        expect(html).toContain('aria-label="Pengingat Pembayaran"');
         expect(html).toContain('Pengingat Pembayaran');
         expect(html).toContain(expectedUrl as string);
         expect(html).toContain(encodeURIComponent('Transfer BCA 123456 a.n. Toko'));
@@ -457,7 +458,8 @@ describe('CustomerDetailModal summary and recent invoices', () => {
 
         const html = renderModal({ customer: customerFixture() });
 
-        expect(html.match(/Pengingat Pembayaran/g)).toHaveLength(2);
+        // Two eligible invoices, each rendering aria-label + title for the reminder.
+        expect(html.match(/Pengingat Pembayaran/g)).toHaveLength(4);
         expect(html).toContain(
             buildWhatsAppUrl(
                 '081234567890',

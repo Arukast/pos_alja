@@ -3,13 +3,14 @@ import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 
-import { api } from '../../api/queries';
+import { api, fetchAllCategories } from '../../api/queries';
 import { useAuth } from '../../auth/useAuth';
 import { PageBanner } from '../../components/PageBanner';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
+import { FilterBar, FilterCheck } from '../../components/ui/FilterBar';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { Pagination } from '../../components/ui/Pagination';
@@ -69,7 +70,7 @@ export function InventoryValuationPage() {
     const branchesQuery = useBranches(isOwner);
     const categoriesQuery = useQuery({
         queryKey: ['categories'],
-        queryFn: () => api.categories(),
+        queryFn: () => fetchAllCategories(),
     });
 
     const [searchInput, setSearchInput] = useState(initialFilters.search);
@@ -107,7 +108,7 @@ export function InventoryValuationPage() {
             }),
     });
 
-    const categories = categoriesQuery.data?.data ?? [];
+    const categories = categoriesQuery.data ?? [];
     const data = query.data;
     const summary = data?.summary;
     const items = data?.items;
@@ -176,7 +177,30 @@ export function InventoryValuationPage() {
                     <h2 className="font-semibold">Daftar Valuasi Stok</h2>
                 </CardHeader>
                 <CardBody className="space-y-4">
-                    <div className="flex w-full min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
+                    <FilterBar
+                        actions={
+                            <>
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    loading={exporting === 'xlsx'}
+                                    disabled={exporting !== null && exporting !== 'xlsx'}
+                                    onClick={() => handleExport('xlsx')}
+                                >
+                                    Excel
+                                </Button>
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    loading={exporting === 'csv'}
+                                    disabled={exporting !== null && exporting !== 'csv'}
+                                    onClick={() => handleExport('csv')}
+                                >
+                                    CSV
+                                </Button>
+                            </>
+                        }
+                    >
                         <div className="w-full min-w-0 lg:max-w-xs">
                             <SearchInput
                                 label="Cari"
@@ -225,7 +249,7 @@ export function InventoryValuationPage() {
                                 </Select>
                             </div>
                         ) : null}
-                        <div className="flex min-h-10 items-center sm:pb-1">
+                        <FilterCheck>
                             <Checkbox
                                 label="Hanya stok menipis"
                                 checked={lowStock}
@@ -234,28 +258,8 @@ export function InventoryValuationPage() {
                                     resetPaging();
                                 }}
                             />
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                loading={exporting === 'xlsx'}
-                                disabled={exporting !== null && exporting !== 'xlsx'}
-                                onClick={() => handleExport('xlsx')}
-                            >
-                                Excel
-                            </Button>
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                loading={exporting === 'csv'}
-                                disabled={exporting !== null && exporting !== 'csv'}
-                                onClick={() => handleExport('csv')}
-                            >
-                                CSV
-                            </Button>
-                        </div>
-                    </div>
+                        </FilterCheck>
+                    </FilterBar>
 
                     {query.isLoading ? (
                         <div

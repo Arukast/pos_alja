@@ -5,6 +5,7 @@ import type { ProductionMaterial } from '../../api/types';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Badge } from '../../components/ui/Badge';
 import { Checkbox } from '../../components/ui/Checkbox';
+import { FilterCheck } from '../../components/ui/FilterBar';
 import { quantityWithUnit, unitLabel } from '../../lib/units';
 
 export function ProductionMaterialsPage() {
@@ -73,11 +74,13 @@ export function ProductionMaterialsPage() {
             }
             columns={columns}
             cardActions={
-                <Checkbox
-                    label="Hanya stok minimum"
-                    checked={lowStock}
-                    onChange={(event) => setLowStock(event.target.checked)}
-                />
+                <FilterCheck>
+                    <Checkbox
+                        label="Hanya stok minimum"
+                        checked={lowStock}
+                        onChange={(event) => setLowStock(event.target.checked)}
+                    />
+                </FilterCheck>
             }
             emptyMessage={
                 lowStock ? 'Tidak ada bahan pada batas stok minimum.' : 'Belum ada bahan.'

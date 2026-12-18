@@ -310,8 +310,10 @@ describe('OutsourceQueuePage rows', () => {
         expect(html).toContain('Rp 75.000');
         expect(html).toContain(formatDateTime(item.outsource_sent_at ?? ''));
         expect(html).toContain('>Dikirim ke Makloon</span>');
-        expect(html).toContain('>Terima dari Vendor<');
-        expect(html).toContain('>Batalkan Makloon<');
+        expect(html).toContain('aria-label="Terima dari Vendor"');
+        // Batalkan Makloon is destructive: overflow-only behind the trigger.
+        expect(html).not.toContain('>Batalkan Makloon<');
+        expect(html).toContain('aria-label="Aksi lainnya untuk INV-001"');
     });
 
     it('shows the file name as a compact proof card in the item cell and keeps the file_name sort key', () => {
@@ -480,6 +482,36 @@ describe('OutsourceQueuePage receive and cancel interactions', () => {
         });
     }
 
+    function findByAriaLabel(root: MiniElement, label: string): MiniElement {
+        const found = elementsOf(root).find(
+            (element) => element.getAttribute('aria-label') === label
+        );
+        expect(found, `element ${label}`).toBeDefined();
+
+        return found!;
+    }
+
+    async function clickMenuItem(label: string): Promise<void> {
+        const trigger = elementsOf(container).find(
+            (element) => element.getAttribute('aria-haspopup') === 'menu'
+        );
+        expect(trigger, 'overflow trigger').toBeDefined();
+
+        await act(async () => {
+            clickElement(trigger!);
+        });
+        const item = elementsOf(dom.document.body as unknown as MiniElement).find(
+            (element) =>
+                element.getAttribute('role') === 'menuitem'
+                && element.textContent.trim() === label
+        );
+        expect(item, `menuitem ${label}`).toBeDefined();
+
+        await act(async () => {
+            clickElement(item!);
+        });
+    }
+
     it('passes changed status and supplier filters to the queue query', async () => {
         await mount([queueItem()]);
         await act(async () => {
@@ -536,7 +568,7 @@ describe('OutsourceQueuePage receive and cancel interactions', () => {
 
         await mount([queueItem()]);
         await act(async () => {
-            clickElement(findButton(container, 'Terima dari Vendor'));
+            clickElement(findByAriaLabel(container, 'Terima dari Vendor'));
         });
         await act(async () => {
             setFieldValue(container, 'Biaya aktual', '175000');
@@ -563,7 +595,7 @@ describe('OutsourceQueuePage receive and cancel interactions', () => {
     it('submits an empty receive payload when optional fields are blank', async () => {
         await mount([queueItem()]);
         await act(async () => {
-            clickElement(findButton(container, 'Terima dari Vendor'));
+            clickElement(findByAriaLabel(container, 'Terima dari Vendor'));
         });
         await act(async () => {
             clickElement(findButton(container, 'Terima dari Vendor', 'last'));
@@ -578,7 +610,7 @@ describe('OutsourceQueuePage receive and cancel interactions', () => {
     it('rejects a negative actual cost without calling the API', async () => {
         await mount([queueItem()]);
         await act(async () => {
-            clickElement(findButton(container, 'Terima dari Vendor'));
+            clickElement(findByAriaLabel(container, 'Terima dari Vendor'));
         });
         await act(async () => {
             setFieldValue(container, 'Biaya aktual', '-5');
@@ -598,9 +630,7 @@ describe('OutsourceQueuePage receive and cancel interactions', () => {
         const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
         await mount([queueItem()]);
-        await act(async () => {
-            clickElement(findButton(container, 'Batalkan Makloon'));
-        });
+        await clickMenuItem('Batalkan Makloon');
         await act(async () => {
             clickElement(findButton(container, 'Batalkan Makloon', 'last'));
         });

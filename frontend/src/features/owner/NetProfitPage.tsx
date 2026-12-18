@@ -8,6 +8,7 @@ import { ReportFilterBar, type ReportDraft } from '../../components/ReportFilter
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { Pagination } from '../../components/ui/Pagination';
 import { Spinner } from '../../components/ui/Spinner';
 import { StatCard } from '../../components/ui/StatCard';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
@@ -30,6 +31,9 @@ export function NetProfitPage() {
         branch: isOwner ? 'all' : '',
     });
     const [applied, setApplied] = useState(draft);
+    const [invoicesPage, setInvoicesPage] = useState(1);
+    const [wastedMaterialsPage, setWastedMaterialsPage] = useState(1);
+    const [expensesPage, setExpensesPage] = useState(1);
 
     const reportParams = {
         period: applied.period,
@@ -39,8 +43,22 @@ export function NetProfitPage() {
     };
 
     const query = useQuery({
-        queryKey: ['report', 'net-profit', isOwner ? 'owner' : 'manager', applied],
-        queryFn: () => api.report.netProfit(reportParams),
+        queryKey: [
+            'report',
+            'net-profit',
+            isOwner ? 'owner' : 'manager',
+            applied,
+            invoicesPage,
+            wastedMaterialsPage,
+            expensesPage,
+        ],
+        queryFn: () =>
+            api.report.netProfit({
+                ...reportParams,
+                invoices_page: invoicesPage,
+                wasted_materials_page: wastedMaterialsPage,
+                expenses_page: expensesPage,
+            }),
     });
 
     const refundsTotal = query.data?.refunds_total;
@@ -60,7 +78,12 @@ export function NetProfitPage() {
                 showBranch={isOwner}
                 exporting={exporting}
                 onChange={setDraft}
-                onApply={(next) => setApplied(next ?? draft)}
+                onApply={(next) => {
+                    setApplied(next ?? draft);
+                    setInvoicesPage(1);
+                    setWastedMaterialsPage(1);
+                    setExpensesPage(1);
+                }}
                 onExport={(format) => void exportReport(format, reportParams)}
             />
 
@@ -172,12 +195,12 @@ export function NetProfitPage() {
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
-                                    {query.data.invoices.length === 0 ? (
+                                    {query.data.invoices.data.length === 0 ? (
                                         <TableEmpty colSpan={showBranchColumn ? 6 : 5}>
                                             Belum ada invoice pada periode ini.
                                         </TableEmpty>
                                     ) : (
-                                        query.data.invoices.map((invoice) => (
+                                        query.data.invoices.data.map((invoice) => (
                                             <TableRow key={invoice.id}>
                                                 <TableCell>{invoice.invoice_number}</TableCell>
                                                 <TableCell>{invoice.customer?.name ?? '-'}</TableCell>
@@ -198,6 +221,13 @@ export function NetProfitPage() {
                                     )}
                                 </TableBody>
                             </Table>
+                            <Pagination
+                                page={query.data.invoices.meta.current_page}
+                                lastPage={query.data.invoices.meta.last_page}
+                                total={query.data.invoices.meta.total}
+                                perPage={query.data.invoices.meta.per_page}
+                                onPageChange={setInvoicesPage}
+                            />
                         </CardBody>
                     </Card>
 
@@ -219,12 +249,12 @@ export function NetProfitPage() {
                                         </TableRow>
                                     </TableHead>
                                     <TableBody>
-                                        {query.data.expenses.length === 0 ? (
+                                        {query.data.expenses.data.length === 0 ? (
                                             <TableEmpty colSpan={showBranchColumn ? 4 : 3}>
                                                 Belum ada pengeluaran pada periode ini.
                                             </TableEmpty>
                                         ) : (
-                                            query.data.expenses.map((expense) => (
+                                            query.data.expenses.data.map((expense) => (
                                                 <TableRow key={expense.id}>
                                                     <TableCell>{formatDate(expense.incurred_at)}</TableCell>
                                                     <TableCell>{expense.description ?? '-'}</TableCell>
@@ -241,6 +271,13 @@ export function NetProfitPage() {
                                         )}
                                     </TableBody>
                                 </Table>
+                                <Pagination
+                                    page={query.data.expenses.meta.current_page}
+                                    lastPage={query.data.expenses.meta.last_page}
+                                    total={query.data.expenses.meta.total}
+                                    perPage={query.data.expenses.meta.per_page}
+                                    onPageChange={setExpensesPage}
+                                />
                             </CardBody>
                         </Card>
 
@@ -261,12 +298,12 @@ export function NetProfitPage() {
                                         </TableRow>
                                     </TableHead>
                                     <TableBody>
-                                        {query.data.wasted_materials.length === 0 ? (
+                                        {query.data.wasted_materials.data.length === 0 ? (
                                             <TableEmpty colSpan={showBranchColumn ? 4 : 3}>
                                                 Belum ada bahan terbuang pada periode ini.
                                             </TableEmpty>
                                         ) : (
-                                            query.data.wasted_materials.map((waste) => (
+                                            query.data.wasted_materials.data.map((waste) => (
                                                 <TableRow key={waste.id}>
                                                     <TableCell>{formatDate(waste.logged_at)}</TableCell>
                                                     <TableCell>{waste.material?.name ?? '-'}</TableCell>
@@ -281,6 +318,13 @@ export function NetProfitPage() {
                                         )}
                                     </TableBody>
                                 </Table>
+                                <Pagination
+                                    page={query.data.wasted_materials.meta.current_page}
+                                    lastPage={query.data.wasted_materials.meta.last_page}
+                                    total={query.data.wasted_materials.meta.total}
+                                    perPage={query.data.wasted_materials.meta.per_page}
+                                    onPageChange={setWastedMaterialsPage}
+                                />
                             </CardBody>
                         </Card>
                     </div>

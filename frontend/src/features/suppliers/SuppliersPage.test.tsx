@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Supplier } from '../../api/types';
+import type { RowAction } from '../../components/ui/RowActions';
 
 type CrudPageProps = {
     eyebrow: string;
@@ -25,7 +26,7 @@ type CrudPageProps = {
         max?: string | number;
         defaultValue?: unknown;
     }>;
-    rowActions?: (row: Supplier) => ReactNode;
+    rowActions?: (row: Supplier) => RowAction[];
     create?: (values: Record<string, unknown>) => Promise<unknown>;
     update?: (id: string, values: Record<string, unknown>) => Promise<unknown>;
     remove?: (id: string) => Promise<unknown>;
@@ -46,6 +47,9 @@ type ToggleProps = {
     confirmDescription: string;
     ariaLabel: string;
     onClick: () => void;
+    hideTrigger?: boolean;
+    confirmOpen?: boolean;
+    onConfirmOpenChange?: (open: boolean) => void;
 };
 
 const hookState = vi.hoisted(() => ({
@@ -142,7 +146,29 @@ vi.mock('../../components/admin/CrudPage', () => ({
     },
 }));
 
-vi.mock('../../components/admin/ActiveToggleButton', () => ({
+vi.mock('../../components/admin/ActiveToggleButton', async () => {
+    const { Power, PowerOff } = await import('lucide-react');
+
+    return {
+    activeToggleRowAction: ({
+        active,
+        pending,
+        ariaLabel,
+        onSelect,
+    }: {
+        active: boolean;
+        pending?: boolean;
+        ariaLabel: string;
+        onSelect: () => void;
+    }): RowAction => ({
+        key: active ? 'nonaktifkan' : 'aktifkan',
+        label: active ? 'Nonaktifkan' : 'Aktifkan',
+        ariaLabel,
+        icon: active ? PowerOff : Power,
+        destructive: active || undefined,
+        loading: pending,
+        onSelect,
+    }),
     ActiveToggleButton: (props: ToggleProps) => {
         state.toggleProps.push(props);
 
@@ -152,7 +178,8 @@ vi.mock('../../components/admin/ActiveToggleButton', () => ({
             </button>
         );
     },
-}));
+    };
+});
 
 import { SuppliersPage, supplierFilterParams } from './SuppliersPage';
 
@@ -262,6 +289,8 @@ describe('SuppliersPage', () => {
         const props = state.crud!;
 
         expect(html).toContain('Cari');
+        expect(html).toContain('items-end');
+        expect(html).not.toContain('sm:pb-1');
         expect(html).toContain('>Status</label>');
         expect(html).toContain('>Semua</option>');
         expect(html).toContain('>Aktif</option>');
@@ -340,16 +369,43 @@ describe('SuppliersPage', () => {
         const props = state.crud!;
         const row = supplier({ id: 's1', name: 'CV Sinar', is_active: true });
 
-        const html = renderToStaticMarkup(<>{props.rowActions!(row)}</>);
-        expect(html).toContain('aria-label="Nonaktifkan CV Sinar"');
+        const actions = props.rowActions!(row);
+        expect(actions).toHaveLength(1);
+        expect(actions[0]).toMatchObject({
+            label: 'Nonaktifkan',
+            ariaLabel: 'Nonaktifkan CV Sinar',
+            destructive: true,
+        });
+        expect(actions[0].icon).toBeDefined();
 
+        // Selecting the descriptor opens the shared confirm (no mutation yet).
+        hookState.writes = [];
+        hookState.capture = true;
+        actions[0].onSelect!();
+        hookState.capture = false;
+        expect(state.mutates[0]).not.toHaveBeenCalled();
+        expect(hookState.writes).toContainEqual([3, row]);
+
+        // With the confirm target set, the shared dialog carries the exact copy.
+        renderPage({ 3: row });
         const toggle = state.toggleProps.at(-1)!;
+        expect(toggle.hideTrigger).toBe(true);
+        expect(toggle.confirmOpen).toBe(true);
         expect(toggle.active).toBe(true);
         expect(toggle.confirmTitle).toBe('Nonaktifkan CV Sinar?');
         expect(toggle.confirmDescription).toContain('pembelian baru');
 
+        toggle.onConfirmOpenChange!(false);
         toggle.onClick();
-        expect(state.mutates[0]).toHaveBeenCalledWith('s1');
+        expect(state.mutates.at(-1)).toHaveBeenCalledWith('s1');
+
+        // Inactive suppliers activate immediately from the descriptor.
+        const inactive = supplier({ id: 's2', name: 'CV Baru', is_active: false });
+        const inactiveActions = state.crud!.rowActions!(inactive);
+        expect(inactiveActions[0]).toMatchObject({ label: 'Aktifkan', ariaLabel: 'Aktifkan CV Baru' });
+        expect(inactiveActions[0].destructive).toBeUndefined();
+        inactiveActions[0].onSelect!();
+        expect(state.mutates.at(-1)).toHaveBeenCalledWith('s2');
 
         await state.mutations[0].mutationFn('s1');
         expect(state.api.toggleSupplierStatus).toHaveBeenCalledWith('s1');

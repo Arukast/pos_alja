@@ -9,7 +9,8 @@ import type {
 import { useAuth } from '../../auth/useAuth';
 import { PageBanner } from '../../components/PageBanner';
 import { ReportFilterBar, type ReportDraft } from '../../components/ReportFilterBar';
-import { WhatsAppButton } from '../../components/WhatsAppButton';
+import { whatsAppRowAction } from '../../components/WhatsAppButton';
+import { RowActions } from '../../components/ui/RowActions';
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
@@ -465,6 +466,20 @@ export function ReceivablesAgingPage() {
                                             const status = invoiceStatusBadge(item.status);
                                             const hasValidPhone =
                                                 normalizeWhatsAppPhone(item.customer_phone) !== null;
+                                            const reminderAction = hasValidPhone
+                                                ? whatsAppRowAction({
+                                                      phone: item.customer_phone,
+                                                      label: 'Pengingat Pembayaran',
+                                                      key: 'pengingat-pembayaran',
+                                                      message: waPaymentReminderMessage({
+                                                          invoiceNumber: item.invoice_number,
+                                                          customerName: item.customer_name,
+                                                          accountsReceivable:
+                                                              item.accounts_receivable,
+                                                          paymentInfo: item.branch_payment_info,
+                                                      }),
+                                                  })
+                                                : null;
 
                                             return (
                                                 <TableRow key={item.id}>
@@ -516,20 +531,10 @@ export function ReceivablesAgingPage() {
                                                         )}
                                                     </TableCell>
                                                     <TableCell>
-                                                        {hasValidPhone ? (
-                                                            <WhatsAppButton
-                                                                phone={item.customer_phone}
-                                                                label="Pengingat Pembayaran"
-                                                                message={waPaymentReminderMessage({
-                                                                    invoiceNumber:
-                                                                        item.invoice_number,
-                                                                    customerName:
-                                                                        item.customer_name,
-                                                                    accountsReceivable:
-                                                                        item.accounts_receivable,
-                                                                    paymentInfo:
-                                                                        item.branch_payment_info,
-                                                                })}
+                                                        {reminderAction ? (
+                                                            <RowActions
+                                                                actions={[reminderAction]}
+                                                                rowLabel={item.invoice_number}
                                                             />
                                                         ) : (
                                                             '-'

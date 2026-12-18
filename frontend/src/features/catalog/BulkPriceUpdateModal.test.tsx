@@ -159,9 +159,17 @@ vi.mock('../../hooks/useBranches', () => ({
 vi.mock('../../api/queries', () => ({
     api: {
         bulkUpdatePrice: vi.fn(),
-        categories: vi.fn().mockResolvedValue({ data: [] }),
+        categories: vi.fn().mockResolvedValue({
+            data: [],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 20, total: 0 },
+        }),
         materials: vi.fn().mockResolvedValue({ data: [], meta: { last_page: 1 } }),
-        attributeTypes: vi.fn().mockResolvedValue({ data: [] }),
+        attributeTypes: vi.fn().mockResolvedValue({
+            data: [],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 20, total: 0 },
+        }),
         attributes: vi.fn().mockResolvedValue({ data: [] }),
         products: vi.fn().mockResolvedValue({
             data: [],

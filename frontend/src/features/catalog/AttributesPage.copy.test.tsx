@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '../../api/queries';
 import type { Attribute, AttributeType, Material } from '../../api/types';
+import type { RowAction } from '../../components/ui/RowActions';
 
 type CopyMutation = {
     mutationFn: (payload: { branch_ids: string[] }) => Promise<unknown>;
@@ -27,7 +27,7 @@ const inactiveBranch = { ...branchOne, id: 'b3', name: 'Cabang Tiga', is_active:
 const { responses, captured, invalidateQueries } = vi.hoisted(() => ({
     responses: new Map<string, unknown>(),
     captured: {
-        rowActions: null as null | ((row: Attribute) => ReactNode),
+        rowActions: null as null | ((row: Attribute) => RowAction[]),
         mutation: null as CopyMutation | null,
     },
     invalidateQueries: vi.fn(),
@@ -58,7 +58,7 @@ vi.mock('@tanstack/react-query', async () => {
 });
 
 vi.mock('../../components/admin/CrudPage', () => ({
-    CrudPage: ({ rowActions }: { rowActions?: (row: Attribute) => ReactNode }) => {
+    CrudPage: ({ rowActions }: { rowActions?: (row: Attribute) => RowAction[] }) => {
         captured.rowActions = rowActions ?? null;
         return <div />;
     },
@@ -108,7 +108,7 @@ beforeEach(() => {
     captured.rowActions = null;
     invalidateQueries.mockClear();
     responses.set(JSON.stringify(['materials', 'all-options']), [material]);
-    responses.set(JSON.stringify(['attribute-types']), { data: [attributeType] });
+    responses.set(JSON.stringify(['attribute-types']), [attributeType]);
     responses.set(JSON.stringify(['branches', 'selector']), {
         data: [branchOne, branchTwo, inactiveBranch],
     });
@@ -121,11 +121,15 @@ afterEach(() => {
 describe('owner attribute copy', () => {
     it('offers a Salin row action on owner attributes but not on manager attributes', () => {
         renderToStaticMarkup(<AttributesPage eyebrow="Administrasi" queryKeyPrefix="owner" />);
-        expect(renderToStaticMarkup(captured.rowActions!(attribute))).toContain('Salin');
+        const actions = captured.rowActions!(attribute);
+        expect(actions).toHaveLength(1);
+        expect(actions[0]).toMatchObject({ label: 'Salin', ariaLabel: 'Salin Glossy' });
+        expect(actions[0].icon).toBeDefined();
+        expect(actions[0].onSelect).toBeTypeOf('function');
 
         renderToStaticMarkup(<AttributesPage eyebrow="Administrasi" queryKeyPrefix="manager" />);
         expect(captured.rowActions).toBeTypeOf('function');
-        expect(renderToStaticMarkup(captured.rowActions!(attribute))).toBe('');
+        expect(captured.rowActions!(attribute)).toEqual([]);
     });
 
     it('copy modal excludes source and inactive branches and posts selected branch ids', async () => {

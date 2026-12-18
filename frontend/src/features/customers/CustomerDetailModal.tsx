@@ -5,7 +5,8 @@ import { api } from '../../api/queries';
 import type { Customer } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
 import { InvoiceStatusBadge } from '../../components/StatusBadge';
-import { WhatsAppButton } from '../../components/WhatsAppButton';
+import { whatsAppRowAction } from '../../components/WhatsAppButton';
+import { RowActions } from '../../components/ui/RowActions';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Modal } from '../../components/ui/Modal';
@@ -145,6 +146,24 @@ export function CustomerDetailModal({
                                                 hasValidPhone &&
                                                 invoice.status !== 3 &&
                                                 Number(invoice.accounts_receivable) > 0;
+                                            const reminderAction = canSendReminder
+                                                ? whatsAppRowAction({
+                                                      phone,
+                                                      label: 'Pengingat Pembayaran',
+                                                      key: 'pengingat-pembayaran',
+                                                      message: waPaymentReminderMessage({
+                                                          invoiceNumber: invoice.invoice_number,
+                                                          customerName:
+                                                              invoice.customer?.name ??
+                                                              customer.name,
+                                                          accountsReceivable:
+                                                              invoice.accounts_receivable,
+                                                          paymentInfo: resolveReceiptSettings(
+                                                              invoice.branch?.receipt_settings
+                                                          ).payment_info,
+                                                      }),
+                                                  })
+                                                : null;
 
                                             return (
                                                 <TableRow key={invoice.id}>
@@ -164,24 +183,10 @@ export function CustomerDetailModal({
                                                         {formatMoney(invoice.accounts_receivable)}
                                                     </TableCell>
                                                     <TableCell>
-                                                        {canSendReminder ? (
-                                                            <WhatsAppButton
-                                                                phone={phone}
-                                                                label="Pengingat Pembayaran"
-                                                                message={waPaymentReminderMessage({
-                                                                    invoiceNumber:
-                                                                        invoice.invoice_number,
-                                                                    customerName:
-                                                                        invoice.customer?.name ??
-                                                                        customer.name,
-                                                                    accountsReceivable:
-                                                                        invoice.accounts_receivable,
-                                                                    paymentInfo:
-                                                                        resolveReceiptSettings(
-                                                                            invoice.branch
-                                                                                ?.receipt_settings
-                                                                        ).payment_info,
-                                                                })}
+                                                        {reminderAction ? (
+                                                            <RowActions
+                                                                actions={[reminderAction]}
+                                                                rowLabel={invoice.invoice_number}
                                                             />
                                                         ) : (
                                                             '-'

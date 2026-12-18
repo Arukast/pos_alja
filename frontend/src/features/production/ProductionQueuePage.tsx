@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, PackageX, Play, RotateCcw, XCircle } from 'lucide-react';
 import { useState, type KeyboardEvent } from 'react';
 
 import { api } from '../../api/queries';
@@ -10,8 +11,10 @@ import { OrderStatusBadge, PriorityBadge } from '../../components/StatusBadge';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { FilterGrid } from '../../components/ui/FilterBar';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { Select } from '../../components/ui/Select';
+import type { RowAction } from '../../components/ui/RowActions';
 import { StatCard } from '../../components/ui/StatCard';
 import { TruncatedText } from '../../components/ui/TruncatedText';
 import { Toast } from '../../components/ui/Toast';
@@ -127,69 +130,71 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
         onError: (error) => setNotice({ message: errorMessage(error), tone: 'error' }),
     });
 
-    const renderActions = (order: ProductionQueueItem) => {
+    const renderActions = (order: ProductionQueueItem): RowAction[] => {
         if (!order.is_actionable) {
-            return null;
+            return [];
         }
 
         const invoiceNumber = order.invoice?.invoice_number ?? '-';
         const itemLabel = order.file_name ? `${invoiceNumber} ${order.file_name}` : invoiceNumber;
 
-        return (
-            <>
-                {order.status === 0 ? (
-                    <Button
-                        size="sm"
-                        className="coarse:min-h-12"
-                        aria-label={`Mulai ${itemLabel}`}
-                        loading={start.isPending && start.variables === order.id}
-                        onClick={() => start.mutate(order.id)}
-                    >
-                        Mulai
-                    </Button>
-                ) : null}
-                {order.status === 1 ? (
-                    <Button
-                        size="sm"
-                        className="coarse:min-h-12"
-                        aria-label={`Selesaikan ${itemLabel}`}
-                        loading={complete.isPending && complete.variables === order.id}
-                        onClick={() => complete.mutate(order.id)}
-                    >
-                        Selesaikan
-                    </Button>
-                ) : null}
-                {order.status === 1 ? (
-                    <Button
-                        size="sm"
-                        variant="danger-outline"
-                        aria-label={`Gagal ${itemLabel}`}
-                        onClick={() => setFailOrder(order)}
-                    >
-                        Gagal
-                    </Button>
-                ) : null}
-                {order.status === 3 ? (
-                    <Button
-                        size="sm"
-                        variant="secondary"
-                        aria-label={`Proses Ulang ${itemLabel}`}
-                        loading={reopen.isPending && reopen.variables === order.id}
-                        onClick={() => reopen.mutate(order.id)}
-                    >
-                        Proses Ulang
-                    </Button>
-                ) : null}
-                <Button
-                    size="sm"
-                    variant="secondary"
-                    aria-label={`Bahan Terbuang ${itemLabel}`}
-                    onClick={() => setWasteOrder(order)}
-                >
-                    Bahan Terbuang
-                </Button>
-            </>
-        );
+        return [
+            ...(order.status === 0
+                ? [
+                      {
+                          key: 'mulai',
+                          label: 'Mulai',
+                          ariaLabel: `Mulai ${itemLabel}`,
+                          icon: Play,
+                          coarseSize: 'lg' as const,
+                          loading: start.isPending && start.variables === order.id,
+                          onSelect: () => start.mutate(order.id),
+                      },
+                  ]
+                : []),
+            ...(order.status === 1
+                ? [
+                      {
+                          key: 'selesaikan',
+                          label: 'Selesaikan',
+                          ariaLabel: `Selesaikan ${itemLabel}`,
+                          icon: Check,
+                          coarseSize: 'lg' as const,
+                          loading: complete.isPending && complete.variables === order.id,
+                          onSelect: () => complete.mutate(order.id),
+                      },
+                      {
+                          key: 'gagal',
+                          label: 'Gagal',
+                          ariaLabel: `Gagal ${itemLabel}`,
+                          icon: XCircle,
+                          coarseSize: 'lg' as const,
+                          destructive: true,
+                          onSelect: () => setFailOrder(order),
+                      },
+                  ]
+                : []),
+            ...(order.status === 3
+                ? [
+                      {
+                          key: 'proses-ulang',
+                          label: 'Proses Ulang',
+                          ariaLabel: `Proses Ulang ${itemLabel}`,
+                          icon: RotateCcw,
+                          coarseSize: 'lg' as const,
+                          loading: reopen.isPending && reopen.variables === order.id,
+                          onSelect: () => reopen.mutate(order.id),
+                      },
+                  ]
+                : []),
+            {
+                key: 'bahan-terbuang',
+                label: 'Bahan Terbuang',
+                ariaLabel: `Bahan Terbuang ${itemLabel}`,
+                icon: PackageX,
+                onSelect: () => setWasteOrder(order),
+            },
+        ];
     };
 
     const columns: Array<ResourceColumn<ProductionQueueItem>> = [
@@ -306,6 +311,11 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                 }
                 columns={columns}
                 actions={renderActions}
+                rowLabel={(order) => {
+                    const invoiceNumber = order.invoice?.invoice_number ?? '-';
+
+                    return order.file_name ? `${invoiceNumber} ${order.file_name}` : invoiceNumber;
+                }}
                 cardBreakpoint="lg"
                 panelId={panelId}
                 panelLabelledBy={tabIds[tab]}
@@ -344,7 +354,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                                     : ''}
                             </Button>
                         </div>
-                        <div className="grid w-full gap-3 sm:grid-cols-2">
+                        <FilterGrid className="sm:grid-cols-2">
                             <Select
                                 label="Status antrean"
                                 value={statusFilter}
@@ -361,7 +371,7 @@ export function ProductionQueuePage({ initialTab = 'ready' }: { initialTab?: Pro
                                 value={search}
                                 onChange={(event) => setSearch(event.target.value)}
                             />
-                        </div>
+                        </FilterGrid>
                     </>
                 }
                 emptyMessage={

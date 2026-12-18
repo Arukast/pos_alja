@@ -19,6 +19,10 @@ export interface RowAction {
     destructive?: boolean;
     tooltip?: string;
     hidden?: boolean;
+    /** Toggle state rendered as `aria-pressed` on the visible icon button/link only (never in menus). */
+    pressed?: boolean;
+    /** `'lg'` opts into 48px coarse-pointer targets (print-floor triggers); default stays 44px. */
+    coarseSize?: 'lg';
 }
 
 type IconActionButtonProps = { action: RowAction; className?: string };
@@ -96,12 +100,13 @@ export function IconActionButton({ action, className }: IconActionButtonProps) {
                 target={!busy && action.external ? '_blank' : undefined}
                 rel={!busy && action.external ? 'noopener noreferrer' : undefined}
                 aria-label={ariaLabel}
+                aria-pressed={action.pressed}
                 aria-busy={action.loading || undefined}
                 aria-disabled={busy || undefined}
                 title={title}
                 tabIndex={busy ? -1 : undefined}
                 onClick={handleClick}
-                className={cn(linkClasses, busy && 'cursor-not-allowed border-disabled-border bg-disabled-surface text-disabled-text', className)}
+                className={cn(linkClasses, action.coarseSize === 'lg' && 'coarse:min-h-12 coarse:min-w-12', busy && 'cursor-not-allowed border-disabled-border bg-disabled-surface text-disabled-text', className)}
             >
                 {iconContent}
             </a>
@@ -115,9 +120,10 @@ export function IconActionButton({ action, className }: IconActionButtonProps) {
             loading={action.loading}
             disabled={action.disabled}
             aria-label={ariaLabel}
+            aria-pressed={action.pressed}
             title={title}
             onClick={() => action.onSelect?.()}
-            className={cn('h-10 w-10 px-0 coarse:min-w-11', className)}
+            className={cn('h-10 w-10 px-0 coarse:min-w-11', action.coarseSize === 'lg' && 'coarse:min-h-12 coarse:min-w-12', className)}
         >
             {showSpinner ? null : <Icon className="h-4 w-4" aria-hidden="true" />}
         </Button>
@@ -495,6 +501,7 @@ export function ActionMenu({
         const itemClassName = cn(
             'flex min-h-10 w-full items-center gap-2 rounded-control px-2.5 py-2 text-left text-label-md transition duration-100 ease-state coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none',
             item.destructive ? 'text-error hover:bg-error-container' : 'text-on-surface hover:bg-surface-container',
+            item.coarseSize === 'lg' && 'coarse:min-h-12',
             busy && 'cursor-not-allowed text-disabled-text'
         );
 

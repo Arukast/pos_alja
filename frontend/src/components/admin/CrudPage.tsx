@@ -31,20 +31,6 @@ import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { listCardTitle } from '../../lib/labels';
 import { invalidateListQueries, nextSort, queryKeySignature, type TableQueryParams, type TableSort } from '../../lib/sorting';
 
-function isRowActionArray(value: unknown): value is RowAction[] {
-    return (
-        Array.isArray(value) &&
-        value.every(
-            (item) =>
-                item !== null &&
-                typeof item === 'object' &&
-                'key' in item &&
-                'label' in item &&
-                'icon' in item
-        )
-    );
-}
-
 export type FormValue = string | number | boolean | string[] | Array<Record<string, unknown>>;
 export type FormValues = Record<string, FormValue>;
 
@@ -148,12 +134,8 @@ export function CrudPage<T extends { id: string }>({
     remove?: (id: string) => Promise<unknown>;
     canEditRow?: (row: T) => boolean;
     pageResetKey?: unknown;
-    /**
-     * Caller row actions composed after Lihat/Ubah and before Hapus.
-     * Descriptor arrays render via RowActions; legacy ReactNode results render
-     * as-is with the legacy text buttons (transitional, removed in Task 7).
-     */
-    rowActions?: (row: T) => RowAction[] | ReactNode;
+    /** Caller row actions composed after Lihat/Ubah and before Hapus, rendered via RowActions. */
+    rowActions?: (row: T) => RowAction[];
     rowLabel?: (row: T) => string;
     editTitle?: (row: T) => string;
     createLabel?: string;
@@ -678,14 +660,7 @@ export function CrudPage<T extends { id: string }>({
                                             const showEdit =
                                                 update !== undefined && (canEditRow?.(row) ?? true);
                                             const showDelete = remove !== undefined;
-                                            const callerActions = rowActions?.(row);
-                                            const useDescriptors =
-                                                callerActions === undefined ||
-                                                callerActions === null ||
-                                                isRowActionArray(callerActions);
-                                            const callerDescriptors = isRowActionArray(callerActions)
-                                                ? callerActions
-                                                : [];
+                                            const callerDescriptors = rowActions?.(row) ?? [];
                                             const openDelete = () => {
                                                 pendingDeleteId.current = row.id;
                                                 pendingDeleteLabel.current = label ?? null;
@@ -758,51 +733,7 @@ export function CrudPage<T extends { id: string }>({
                                                     ))}
                                                     {hasActions ? (
                                                         <TableCell className="border-l border-outline-variant bg-surface">
-                                                            {useDescriptors ? (
-                                                                <RowActions actions={composedActions} rowLabel={label} />
-                                                            ) : (
-                                                            <div className="flex flex-col items-stretch gap-1 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end sm:gap-1.5">
-                                                                {callerActions}
-                                                                {readOnly ? (
-                                                                    <Button
-                                                                        size="xs"
-                                                                        variant="secondary"
-                                                                        aria-label={label ? `Lihat ${label}` : undefined}
-                                                                        onClick={() => openEdit(row)}
-                                                                    >
-                                                                        Lihat
-                                                                    </Button>
-                                                                ) : (
-                                                                    <>
-                                                                        {showEdit ? (
-                                                                            <Button
-                                                                                size="xs"
-                                                                                variant="secondary"
-                                                                                aria-label={label ? `Ubah ${label}` : undefined}
-                                                                                onClick={() => openEdit(row)}
-                                                                            >
-                                                                                Ubah
-                                                                            </Button>
-                                                                        ) : null}
-                                                                        {showDelete ? (
-                                                                            <Button
-                                                                                size="xs"
-                                                                                variant="danger-outline"
-                                                                                loading={destroy.isPending}
-                                                                                aria-label={label ? `Hapus ${label}` : undefined}
-                                                                                onClick={() => {
-                                                                                    pendingDeleteId.current = row.id;
-                                                                                    pendingDeleteLabel.current = label ?? null;
-                                                                                    setDeleteOpen(true);
-                                                                                }}
-                                                                            >
-                                                                                Hapus
-                                                                            </Button>
-                                                                        ) : null}
-                                                                    </>
-                                                                )}
-                                                            </div>
-                                                            )}
+                                                            <RowActions actions={composedActions} rowLabel={label} />
                                                         </TableCell>
                                                     ) : null}
                                                 </TableRow>

@@ -353,15 +353,16 @@ describe('DesignQueuePage', () => {
         auth.current = owner();
         const claimed = { id: 'u-1', name: 'Dewi' };
 
+        // Lepas is destructive: it lives only in the overflow menu, never as a
+        // visible button. The menu flow is covered interactively in
+        // DesignQueuePage.actions.test.tsx.
         for (const status of [0, 1, 2]) {
             buttons.length = 0;
             const html = renderQueue([{ ...baseItem, design_status: status, designer_id: 'u-1', designer: claimed }]);
 
-            expect(html).toContain('Lepas');
-            button('Lepas INV-001 Spanduk Flexy').onClick?.();
-            renderQueue([{ ...baseItem, design_status: status, designer_id: 'u-1', designer: claimed }]);
-            confirmProps.at(-1)!.onConfirm();
-            expect(api.releaseDesign).toHaveBeenCalledWith('order-1');
+            expect(html).toContain('aria-label="Aksi lainnya untuk INV-001 Spanduk Flexy"');
+            expect(buttons.some((props) => props['aria-label']?.startsWith('Lepas '))).toBe(false);
+            expect(html).not.toContain('>Lepas</button>');
         }
     });
 
@@ -369,8 +370,8 @@ describe('DesignQueuePage', () => {
         auth.current = owner();
         const html = renderQueue([{ ...baseItem, design_status: 1, designer_id: 'u-2' }]);
 
-        expect(html).toContain('Lepas');
-        expect(button('Lepas INV-001 Spanduk Flexy')).toBeDefined();
+        expect(html).toContain('aria-label="Aksi lainnya untuk INV-001 Spanduk Flexy"');
+        expect(buttons.some((props) => props['aria-label']?.startsWith('Lepas '))).toBe(false);
     });
 
     it('gates Lepas on designer_id instead of a stale claimant name', () => {
@@ -386,12 +387,9 @@ describe('DesignQueuePage', () => {
         const html = renderQueue([
             { ...baseItem, design_status: 1, designer_id: 'u-deleted', designer: null },
         ]);
-        expect(html).toContain('Lepas');
-
-        button('Lepas INV-001 Spanduk Flexy').onClick?.();
-        renderQueue([{ ...baseItem, design_status: 1, designer_id: 'u-deleted', designer: null }]);
-        confirmProps.at(-1)!.onConfirm();
-        expect(api.releaseDesign).toHaveBeenCalledWith('order-1');
+        // Claimed (designer_id set): overflow trigger present for Lepas.
+        expect(html).toContain('aria-label="Aksi lainnya untuk INV-001 Spanduk Flexy"');
+        expect(buttons.some((props) => props['aria-label']?.startsWith('Lepas '))).toBe(false);
     });
 
     it('shows the claimant and the invoice submitter identities', () => {
@@ -468,23 +466,16 @@ describe('DesignQueuePage', () => {
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['design'] });
     });
 
-    it('invalidates design queries when an update or release fails', async () => {
+    it('invalidates design queries when an update fails', async () => {
         auth.current = owner();
         const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
         vi.mocked(api.updateDesignStatus).mockRejectedValueOnce(new Error('Gagal update'));
-        vi.mocked(api.releaseDesign).mockRejectedValueOnce(new Error('Gagal lepas'));
         const claimed = [{ ...baseItem, design_status: 0, designer_id: 'u-1', designer: { id: 'u-1', name: 'Dewi' } }];
 
         renderQueue(claimed);
         button('Mulai INV-001 Spanduk Flexy').onClick?.();
         await vi.waitFor(() => expect(notices.at(-1)?.message).toBe('Gagal update'));
 
-        button('Lepas INV-001 Spanduk Flexy').onClick?.();
-        renderQueue(claimed);
-        confirmProps.at(-1)!.onConfirm();
-        await vi.waitFor(() => expect(notices.at(-1)?.message).toBe('Gagal lepas'));
-
-        expect(invalidate).toHaveBeenCalledTimes(2);
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['design'] });
     });
 
@@ -503,34 +494,6 @@ describe('DesignQueuePage', () => {
             'Desain diambil. Pesanan kini terkunci untuk Anda.'
         ));
         expect(notices.at(-1)?.tone).toBe('success');
-    });
-
-    it('reports the release notice from the mutation callback', async () => {
-        auth.current = owner();
-
-        renderQueue([{ ...baseItem, designer_id: 'u-1', designer: { id: 'u-1', name: 'Dewi' } }]);
-        button('Lepas INV-001 Spanduk Flexy').onClick?.();
-        renderQueue([{ ...baseItem, designer_id: 'u-1', designer: { id: 'u-1', name: 'Dewi' } }]);
-        confirmProps.at(-1)!.onConfirm();
-
-        await vi.waitFor(() => expect(notices.at(-1)?.message).toBe(
-            'Klaim desain dilepas. Pesanan kembali ke antrean.'
-        ));
-        expect(notices.at(-1)?.tone).toBe('success');
-    });
-
-    it('reports that approval was cancelled when releasing an approved row', async () => {
-        auth.current = owner();
-        const claimed = [{ ...baseItem, design_status: 2, designer_id: 'u-1', designer: { id: 'u-1', name: 'Dewi' } }];
-
-        renderQueue(claimed);
-        button('Lepas INV-001 Spanduk Flexy').onClick?.();
-        renderQueue(claimed);
-        confirmProps.at(-1)!.onConfirm();
-
-        await vi.waitFor(() => expect(notices.at(-1)?.message).toBe(
-            'Persetujuan desain dibatalkan. Pesanan kembali ke antrean menunggu desain.'
-        ));
     });
 
     it('reports both design status notices from the mutation callbacks', async () => {
@@ -562,48 +525,6 @@ describe('DesignQueuePage', () => {
 
         expect(html).not.toContain('Ambil Desain');
         expect(html).not.toContain('Setujui');
-    });
-
-    it('keeps the release target for the row loading state until the mutation settles', () => {
-        auth.current = owner();
-        const claimed = [{ ...baseItem, designer_id: 'u-1', designer: { id: 'u-1', name: 'Dewi' } }];
-
-        buttons.length = 0;
-        renderQueue(claimed);
-        button('Lepas INV-001 Spanduk Flexy').onClick?.();
-
-        buttons.length = 0;
-        renderQueue(claimed);
-        confirmProps.at(-1)!.onConfirm();
-
-        mutationState.isPending = true;
-        buttons.length = 0;
-        renderQueue(claimed);
-        expect(button('Lepas INV-001 Spanduk Flexy').loading).toBe(true);
-        expect(confirmProps.at(-1)!.open).toBe(false);
-
-        mutations.at(-1)!.onSettled?.();
-        mutationState.isPending = false;
-        buttons.length = 0;
-        renderQueue(claimed);
-        expect(button('Lepas INV-001 Spanduk Flexy').loading).toBe(false);
-    });
-
-    it('offers Lepas to the claimant designer on an unstarted, in-progress claim', () => {
-        auth.current = designer();
-        const claimed = {
-            ...baseItem,
-            status: 0,
-            design_status: 1,
-            designer_id: 'u-1',
-            designer: { id: 'u-1', name: 'Dewi' },
-        };
-
-        renderQueue([claimed]);
-        button('Lepas INV-001 Spanduk Flexy').onClick?.();
-        renderQueue([claimed]);
-        confirmProps.at(-1)!.onConfirm();
-        expect(api.releaseDesign).toHaveBeenCalledWith('order-1');
     });
 
     it('hides Lepas from the claimant once production starts or the design is approved', () => {

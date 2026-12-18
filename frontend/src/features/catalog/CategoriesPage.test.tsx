@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { type ChangeEventHandler, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -46,6 +46,8 @@ const activeCategory = { id: 'c1', name: 'Kategori A', description: null, is_act
 let stateOverrides: Record<number, unknown> = {};
 let stateCall = 0;
 let queryRows: Array<Record<string, unknown>> = [];
+let queryMeta: { current_page: number; last_page: number; per_page: number; total: number } | null =
+    null;
 let queryConfig: QueryConfig;
 let mutationConfig: MutationConfig;
 let mutate: ReturnType<typeof vi.fn>;
@@ -85,7 +87,16 @@ vi.mock('@tanstack/react-query', () => ({
         queryKeys.push(config.queryKey);
 
         return {
-            data: { data: queryRows },
+            data: {
+                data: queryRows,
+                links: { first: null, last: null, prev: null, next: null },
+                meta: queryMeta ?? {
+                    current_page: 1,
+                    last_page: 1,
+                    per_page: 20,
+                    total: queryRows.length,
+                },
+            },
             isLoading: false,
             isError: false,
             refetch: vi.fn(),
@@ -100,7 +111,11 @@ vi.mock('@tanstack/react-query', () => ({
 
 vi.mock('../../api/queries', () => ({
     api: {
-        categories: vi.fn().mockResolvedValue({ data: [] }),
+        categories: vi.fn().mockResolvedValue({
+            data: [],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 20, total: 0 },
+        }),
         admin: {
             createCategory: vi.fn().mockResolvedValue({}),
             updateCategory: vi.fn().mockResolvedValue({}),
@@ -129,6 +144,46 @@ vi.mock('../../components/ui/Checkbox', () => ({
         if (props.label) fieldProps[props.label] = props;
 
         return <input type="checkbox" checked={Boolean(props.checked)} readOnly />;
+    },
+}));
+
+const sortHeaders = vi.hoisted(
+    () => [] as Array<{ label: string; onSort: (key: string) => void }>
+);
+
+vi.mock('../../components/ui/Table', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../components/ui/Table')>();
+
+    return {
+        ...actual,
+        SortableHeader: (props: Parameters<typeof actual.SortableHeader>[0]) => {
+            sortHeaders.push({
+                label: props.label,
+                onSort: props.onSort,
+            });
+
+            return (actual.SortableHeader as (p: typeof props) => ReactNode)(props);
+        },
+    };
+});
+
+vi.mock('../../components/ui/Select', () => ({
+    Select: (props: CapturedFieldProps & { children?: ReactNode }) => {
+        if (props.label) fieldProps[props.label] = props;
+
+        return (
+            <div>
+                <label>{props.label}</label>
+                <select
+                    value={String(props.value ?? '')}
+                    onChange={
+                        props.onChange as unknown as ChangeEventHandler<HTMLSelectElement>
+                    }
+                >
+                    {props.children}
+                </select>
+            </div>
+        );
     },
 }));
 
@@ -247,6 +302,7 @@ describe('CategoriesPage deactivation', () => {
             (props) => props['aria-label'] === 'Ubah Kategori A'
         );
         expect(ubah).toBeDefined();
+        expect(html).not.toContain('>Ubah</button>');
         ubah?.onClick?.();
 
         expect(stateWrites).toContainEqual([1, queryRows[0]]);
@@ -297,12 +353,17 @@ describe('CategoriesPage filters', () => {
     beforeEach(() => {
         queryKeys.length = 0;
         queryRows = [];
+        queryMeta = null;
         stateWrites.length = 0;
     });
 
     it('passes search and status filters through params, query key, and reset key', async () => {
         queryRows = [activeCategory];
-        const categoriesSpy = vi.spyOn(api, 'categories').mockResolvedValue({ data: [] });
+        const categoriesSpy = vi.spyOn(api, 'categories').mockResolvedValue({
+            data: [],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 20, total: 0 },
+        });
 
         try {
             stateOverrides = {};
@@ -324,7 +385,7 @@ describe('CategoriesPage filters', () => {
 
             await queryConfig.queryFn?.();
             expect(categoriesSpy).toHaveBeenCalledWith(
-                expect.objectContaining({ search: 'banner', is_active: '1' })
+                expect.objectContaining({ search: 'banner', is_active: '1', page: 1 })
             );
 
             stateOverrides = { 10: 'banner', 11: '0' };
@@ -354,5 +415,82 @@ describe('CategoriesPage filters', () => {
         expect(html).toContain('placeholder="Nama atau deskripsi"');
         expect(html).toContain('Semua status');
         expect(html).toContain('>Status</label>');
+    });
+});
+
+describe('CategoriesPage server pagination', () => {
+    beforeEach(() => {
+        queryRows = [activeCategory];
+        queryMeta = { current_page: 1, last_page: 3, per_page: 20, total: 45 };
+        stateOverrides = {};
+        stateCall = 0;
+        stateWrites.length = 0;
+        buttonProps.length = 0;
+        Object.keys(fieldProps).forEach((key) => delete fieldProps[key]);
+    });
+
+    it('renders Pagination from meta and moves to page 2 after clicking next', () => {
+        const html = renderToStaticMarkup(
+            <CategoriesPage eyebrow="Administrasi" queryKeyPrefix="owner" />
+        );
+
+        expect(html).toContain('Menampilkan 1–20 dari 45');
+
+        const next = buttonProps.find(
+            (props) => props['aria-label'] === 'Halaman berikutnya'
+        );
+        expect(next).toBeDefined();
+
+        next?.onClick?.();
+
+        // Index 12 is the page state declared after status.
+        expect(stateWrites).toContainEqual([12, 2]);
+    });
+
+    it('sends the current page in the query key and request params', async () => {
+        const categoriesSpy = vi.spyOn(api, 'categories').mockResolvedValue({
+            data: [],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 2, last_page: 3, per_page: 20, total: 45 },
+        });
+
+        try {
+            stateOverrides = { 12: 2 };
+            stateCall = 0;
+            queryMeta = { current_page: 2, last_page: 3, per_page: 20, total: 45 };
+            renderToStaticMarkup(
+                <CategoriesPage eyebrow="Administrasi" queryKeyPrefix="owner" />
+            );
+
+            expect(queryConfig.queryKey[queryConfig.queryKey.length - 1]).toBe(2);
+
+            await queryConfig.queryFn?.();
+            expect(categoriesSpy).toHaveBeenCalledWith(
+                expect.objectContaining({ page: 2 })
+            );
+        } finally {
+            categoriesSpy.mockRestore();
+        }
+    });
+
+    it('resets page to 1 when search, status, or sort changes', () => {
+        stateOverrides = { 12: 2 };
+        stateCall = 0;
+        renderToStaticMarkup(<CategoriesPage eyebrow="Administrasi" queryKeyPrefix="owner" />);
+
+        fieldProps['Cari kategori']?.onChange?.({
+            target: { value: 'banner', checked: false },
+        });
+        expect(stateWrites).toContainEqual([12, 1]);
+
+        stateWrites.length = 0;
+        fieldProps['Status']?.onChange?.({ target: { value: '1', checked: false } });
+        expect(stateWrites).toContainEqual([12, 1]);
+
+        stateWrites.length = 0;
+        const sortHeader = sortHeaders.find((header) => header.label === 'Nama');
+        expect(sortHeader).toBeDefined();
+        sortHeader?.onSort('name');
+        expect(stateWrites).toContainEqual([12, 1]);
     });
 });

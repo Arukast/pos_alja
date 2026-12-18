@@ -13,20 +13,6 @@ import { Pagination } from './ui/Pagination';
 import { RowActions, type RowAction } from './ui/RowActions';
 import { SortableHeader, SortableHeaderButton, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow, type TableDensity } from './ui/Table';
 
-function isRowActionArray(value: unknown): value is RowAction[] {
-    return (
-        Array.isArray(value) &&
-        value.every(
-            (item) =>
-                item !== null &&
-                typeof item === 'object' &&
-                'key' in item &&
-                'label' in item &&
-                'icon' in item
-        )
-    );
-}
-
 export interface ResourceColumn<T> {
     header: string;
     cell: (row: T) => ReactNode;
@@ -75,10 +61,9 @@ export function ResourceTable<T extends { id: string }>({
     rowClassName?: (row: T) => string | undefined;
     /**
      * Row actions: a trailing column from sm up, and inside the first cell on phones.
-     * Descriptor arrays render via RowActions; legacy ReactNode results render as-is
-     * (transitional compatibility, removed in Task 7).
+     * Descriptors render via RowActions.
      */
-    actions?: (row: T) => RowAction[] | ReactNode;
+    actions?: (row: T) => RowAction[];
     /** Context for the overflow menu trigger label (feeds `Aksi lainnya untuk …`). */
     rowLabel?: (row: T) => string;
     /** Omit the internal PageBanner; `title` still labels the table and card heading fallback. */
@@ -237,15 +222,13 @@ export function ResourceTable<T extends { id: string }>({
                                     ) : (
                                         query.data.data.map((row) => {
                                             const isExpanded = expanded === row.id;
-                                            const rawActions = actions?.(row);
-                                            const actionNode = isRowActionArray(rawActions) ? (
+                                            const rawActions = actions?.(row) ?? [];
+                                            const actionNode = (
                                                 <RowActions actions={rawActions} rowLabel={rowLabel?.(row)} />
-                                            ) : (
-                                                rawActions
                                             );
-                                            const hasActionContent = isRowActionArray(rawActions)
-                                                ? rawActions.some((item) => !item.hidden)
-                                                : Boolean(actionNode);
+                                            const hasActionContent = rawActions.some(
+                                                (item) => !item.hidden
+                                            );
 
                                             return (
                                                 <Fragment key={row.id}>

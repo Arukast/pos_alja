@@ -557,4 +557,59 @@ describe('RowActions / ActionMenu', () => {
             expect(trigger?.getAttribute('aria-expanded')).toBe('false');
         }
     });
+
+    it('coarseSize lg renders 48px coarse targets on visible icons and menu items, default stays 44px', async () => {
+        await renderActions([
+            action({ label: 'Besar', icon: Eye, coarseSize: 'lg' }),
+            action({ label: 'Normal', icon: Copy }),
+            action({ label: 'Tiga', icon: Pencil }),
+            action({ label: 'MenuBesar', icon: Share2, coarseSize: 'lg' }),
+        ]);
+
+        const [besar, normal] = visibleIconButtons();
+        expect(classTokens(besar as MiniElement)).toEqual(
+            expect.arrayContaining(['h-10', 'w-10', 'coarse:min-h-12', 'coarse:min-w-12'])
+        );
+        expect(classTokens(normal as MiniElement)).not.toContain('coarse:min-h-12');
+        expect(classTokens(normal as MiniElement)).toEqual(
+            expect.arrayContaining(['coarse:min-w-11'])
+        );
+
+        await openMenuViaClick();
+        const menuBesar = menuItems()[0];
+        expect(menuBesar?.textContent).toContain('MenuBesar');
+        expect(classTokens(menuBesar as MiniElement)).toContain('coarse:min-h-12');
+    });
+
+    it('pressed renders aria-pressed on visible icon button and link only when defined', async () => {
+        await renderActions([
+            action({ label: 'Sematkan', icon: Eye, pressed: true }),
+            action({ label: 'Lainnya', icon: Copy, pressed: false }),
+            action({ label: 'Biasa', icon: Pencil }),
+            action({ label: 'Tautan', icon: Share2, href: '/x', pressed: true }),
+        ]);
+
+        const [pressedButton, unpressedButton, plainButton] = visibleIconButtons();
+        expect(pressedButton?.getAttribute('aria-pressed')).toBe('true');
+        expect(unpressedButton?.getAttribute('aria-pressed')).toBe('false');
+        expect(plainButton?.getAttribute('aria-pressed')).toBeNull();
+
+        await openMenuViaClick();
+        const linkItem = menuItems()[0];
+        expect(linkItem?.localName).toBe('a');
+        expect(linkItem?.getAttribute('href')).toBe('/x');
+        // Menu items never carry toggle pressed semantics.
+        expect(linkItem?.getAttribute('aria-pressed')).toBeNull();
+    });
+
+    it('coarseSize lg renders 48px coarse targets on visible link icons', async () => {
+        await renderActions([
+            action({ label: 'TautanBesar', icon: Share2, href: 'https://example.com', external: true, coarseSize: 'lg' }),
+        ]);
+
+        const anchor = walk(container, (element) => element.localName === 'a')[0];
+        expect(classTokens(anchor as MiniElement)).toEqual(
+            expect.arrayContaining(['h-10', 'w-10', 'coarse:min-h-12', 'coarse:min-w-12'])
+        );
+    });
 });

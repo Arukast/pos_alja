@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
-import { Copy, Trash2 } from 'lucide-react';
+import { Copy, Eye, Trash2 } from 'lucide-react';
 import { isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -133,7 +133,7 @@ describe('ResourceTable responsive layout', () => {
 
     it('uses semantic banner and expanded-row tokens without legacy shadows', () => {
         const { html } = renderTable(undefined, {
-            actions: () => <button type="button">Aksi baris</button>,
+            actions: () => [{ key: 'detail', label: 'Detail', icon: Eye }],
             expandedRow: () => <p>Rincian baris</p>,
         });
 
@@ -150,7 +150,7 @@ describe('ResourceTable responsive layout', () => {
 
     it('pins the Aksi column sticky right so primary actions stay reachable when the table scrolls', () => {
         const { html } = renderTable(undefined, {
-            actions: () => <button type="button">Detail</button>,
+            actions: () => [{ key: 'detail', label: 'Detail', icon: Eye }],
         });
 
         expect(html).toContain('sticky right-0 z-20');
@@ -160,7 +160,7 @@ describe('ResourceTable responsive layout', () => {
 
     it('pins Aksi left of a fixed-width sticky Rincian column when expanded rows exist', () => {
         const { html } = renderTable(undefined, {
-            actions: () => <button type="button">Mulai</button>,
+            actions: () => [{ key: 'detail', label: 'Detail', icon: Eye }],
             expandedRow: () => <p>Rincian baris</p>,
         });
 
@@ -220,15 +220,6 @@ describe('ResourceTable responsive layout', () => {
         expect(html).toContain('sticky right-0 z-20');
         expect(html).toContain('sticky right-0 z-10');
         expect(html).not.toContain('>Hapus</button>');
-    });
-
-    it('keeps rendering legacy ReactNode actions in both placements (transitional, removed in Task 7)', () => {
-        const { html } = renderTable(undefined, {
-            actions: () => <button type="button">Detail legacy</button>,
-        });
-
-        expect(html.match(/Detail legacy/g)).toHaveLength(2);
-        expect(html).toContain('sticky right-0 z-10');
     });
 });
 

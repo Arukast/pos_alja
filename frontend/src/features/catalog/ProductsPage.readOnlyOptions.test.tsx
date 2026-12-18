@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '../../api/queries';
 import type { Attribute, AttributeType, Material, Product } from '../../api/types';
+import type { RowAction } from '../../components/ui/RowActions';
 import { CopyProductModal } from './ProductsPage';
 
 type CopyMutation = {
@@ -41,7 +42,7 @@ const { responses, captured, auth, invalidateQueries } = vi.hoisted(() => ({
             render?: (values: Record<string, unknown>) => ReactNode;
         }>,
         columns: [] as Array<{ header: string; cell: (row: Product) => ReactNode }>,
-        rowActions: null as null | ((row: Product) => ReactNode),
+        rowActions: null as null | ((row: Product) => RowAction[]),
         create: null as null | ((values: Record<string, unknown>) => Promise<unknown>),
         readOnly: undefined as boolean | undefined,
         mutation: null as CopyMutation | null,
@@ -96,7 +97,7 @@ vi.mock('../../components/admin/CrudPage', () => ({
             render?: (values: Record<string, unknown>) => ReactNode;
         }>;
         columns: Array<{ header: string; cell: (row: Product) => ReactNode }>;
-        rowActions?: (row: Product) => ReactNode;
+        rowActions?: (row: Product) => RowAction[];
         create?: (values: Record<string, unknown>) => Promise<unknown>;
         readOnly?: boolean;
     }) => {
@@ -198,7 +199,7 @@ beforeEach(() => {
     captured.mutation = null;
     invalidateQueries.mockClear();
     responses.set(JSON.stringify(['materials', 'all-options']), [material]);
-    responses.set(JSON.stringify(['attribute-types', 'product-options']), { data: [attributeType] });
+    responses.set(JSON.stringify(['attribute-types', 'product-options']), [attributeType]);
     responses.set(JSON.stringify(['attributes', 'product-options']), { data: [attribute] });
     responses.set(JSON.stringify(['branches', 'selector']), { data: [branchOne, branchTwo] });
     responses.set(JSON.stringify(['manager', 'products', '', '', '', 1]), { data: [product] });
@@ -284,7 +285,9 @@ describe('read-only product modal compatibility options', () => {
             renderToStaticMarkup(cabang!.cell({ ...product, branch_name: 'Cabang Dua' }))
         ).toContain('Cabang Dua');
 
-        expect(renderToStaticMarkup(captured.rowActions!(product))).toContain('Salin');
+        const salin = captured.rowActions!(product).find((action) => action.label === 'Salin');
+        expect(salin).toBeDefined();
+        expect(salin!.ariaLabel).toBe('Salin Spanduk');
 
         const createSpy = vi.spyOn(api.admin, 'createProduct').mockResolvedValue({ product });
         await captured.create!({ name: 'Spanduk', branch_id: 'b2', price: '1.00', cost: '1.00' });

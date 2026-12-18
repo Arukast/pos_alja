@@ -94,6 +94,8 @@ vi.mock('../../auth/useAuth', () => ({
 
 vi.mock('../../api/queries', () => ({
     api: state.api,
+    fetchAllCategories: async () =>
+        (await state.api.categories({ page: 1, per_page: 100 })).data,
 }));
 
 vi.mock('@tanstack/react-query', async (importOriginal) => {
@@ -107,7 +109,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
 
             if (config.queryKey[0] === 'categories') {
                 return {
-                    data: { data: state.categories },
+                    data: state.categories,
                     isLoading: false,
                     isError: false,
                     isPending: false,
@@ -241,7 +243,7 @@ beforeEach(() => {
     state.api.materials.mockReset();
     state.api.materials.mockResolvedValue(page([]));
     state.api.categories.mockReset();
-    state.api.categories.mockResolvedValue({ data: state.categories });
+    state.api.categories.mockResolvedValue(page(state.categories));
     state.api.stockLedgers.mockReset();
     state.api.setMaterialBranchPrice.mockReset();
     state.api.admin.createMaterial.mockReset();

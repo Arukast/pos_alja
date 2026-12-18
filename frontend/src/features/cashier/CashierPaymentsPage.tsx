@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
+import { Wallet } from 'lucide-react';
 import { useState } from 'react';
 
 import { api } from '../../api/queries';
 import type { Invoice } from '../../api/types';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { InvoiceStatusBadge } from '../../components/StatusBadge';
-import { WhatsAppButton } from '../../components/WhatsAppButton';
+import { whatsAppRowAction } from '../../components/WhatsAppButton';
+import type { RowAction } from '../../components/ui/RowActions';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
@@ -119,33 +121,38 @@ export function CashierPaymentsPage() {
                     api.invoices({ page, sort, direction, ...paymentInvoiceFilters })
                 }
                 columns={columns}
-                actions={(invoice) => {
+                actions={(invoice): RowAction[] => {
                     const canRemind =
                         Number(invoice.accounts_receivable) > 0 && invoice.status !== 3;
                     const phone = invoice.customer?.phone ?? null;
+                    const reminderAction =
+                        canRemind && phone
+                            ? whatsAppRowAction({
+                                  phone,
+                                  label: 'Pengingat Pembayaran',
+                                  key: 'pengingat-pembayaran',
+                                  message: waPaymentReminderMessage({
+                                      invoiceNumber: invoice.invoice_number,
+                                      customerName: invoice.customer?.name ?? '',
+                                      accountsReceivable: invoice.accounts_receivable,
+                                      paymentInfo: resolveReceiptSettings(
+                                          invoice.branch?.receipt_settings
+                                      ).payment_info,
+                                  }),
+                              })
+                            : null;
 
-                    return (
-                        <>
-                            <Button size="sm" onClick={() => setSelected(invoice)}>
-                                Bayar
-                            </Button>
-                            {canRemind && phone ? (
-                                <WhatsAppButton
-                                    phone={phone}
-                                    label="Pengingat Pembayaran"
-                                    message={waPaymentReminderMessage({
-                                        invoiceNumber: invoice.invoice_number,
-                                        customerName: invoice.customer?.name ?? '',
-                                        accountsReceivable: invoice.accounts_receivable,
-                                        paymentInfo: resolveReceiptSettings(
-                                            invoice.branch?.receipt_settings
-                                        ).payment_info,
-                                    })}
-                                />
-                            ) : null}
-                        </>
-                    );
+                    return [
+                        {
+                            key: 'bayar',
+                            label: 'Bayar',
+                            icon: Wallet,
+                            onSelect: () => setSelected(invoice),
+                        },
+                        ...(reminderAction ? [reminderAction] : []),
+                    ];
                 }}
+                rowLabel={(invoice) => invoice.invoice_number}
                 showSummary={false}
                 cardActions={data ? (
                     <div className="grid w-full gap-4 sm:grid-cols-2 xl:grid-cols-4">

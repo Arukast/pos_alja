@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Ban } from 'lucide-react';
 import { useState } from 'react';
 
 import { api } from '../../api/queries';
@@ -8,8 +9,10 @@ import { PageBanner } from '../../components/PageBanner';
 import { ReportFilterBar, type ReportDraft } from '../../components/ReportFilterBar';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { RowActions } from '../../components/ui/RowActions';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { Pagination } from '../../components/ui/Pagination';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { StatCard } from '../../components/ui/StatCard';
@@ -44,6 +47,7 @@ export function ExpensesPage() {
     const [voidNotice, setVoidNotice] = useState<string | null>(null);
     const [category, setCategory] = useState<string | null>(null);
     const [paymentMethod, setPaymentMethod] = useState<string | null>(null);
+    const [expensesPage, setExpensesPage] = useState(1);
 
     const reportParams = {
         period: applied.period,
@@ -62,8 +66,9 @@ export function ExpensesPage() {
             applied,
             category,
             paymentMethod,
+            expensesPage,
         ],
-        queryFn: () => api.report.expenses(reportParams),
+        queryFn: () => api.report.expenses({ ...reportParams, expenses_page: expensesPage }),
     });
 
     const categories = Object.entries(query.data?.by_category ?? {});
@@ -83,7 +88,10 @@ export function ExpensesPage() {
                 showBranch={isOwner}
                 exporting={exporting}
                 onChange={setDraft}
-                onApply={(next) => setApplied(next ?? draft)}
+                onApply={(next) => {
+                    setApplied(next ?? draft);
+                    setExpensesPage(1);
+                }}
                 onExport={(format) => void exportReport(format, reportParams)}
                 extraFilters={
                     <>
@@ -91,9 +99,10 @@ export function ExpensesPage() {
                             <Select
                                 label="Kategori"
                                 value={category ?? ''}
-                                onChange={(event) =>
-                                    setCategory(event.target.value === '' ? null : event.target.value)
-                                }
+                                onChange={(event) => {
+                                    setCategory(event.target.value === '' ? null : event.target.value);
+                                    setExpensesPage(1);
+                                }}
                             >
                                 <option value="">Semua kategori</option>
                                 {EXPENSE_CATEGORIES.map((item) => (
@@ -107,11 +116,12 @@ export function ExpensesPage() {
                             <Select
                                 label="Metode Pembayaran"
                                 value={paymentMethod ?? ''}
-                                onChange={(event) =>
+                                onChange={(event) => {
                                     setPaymentMethod(
                                         event.target.value === '' ? null : event.target.value
-                                    )
-                                }
+                                    );
+                                    setExpensesPage(1);
+                                }}
                             >
                                 <option value="">Semua metode</option>
                                 {EXPENSE_PAYMENT_METHODS.map((method) => (
@@ -210,12 +220,12 @@ export function ExpensesPage() {
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
-                                    {query.data.expenses.length === 0 ? (
+                                    {query.data.expenses.data.length === 0 ? (
                                         <TableEmpty colSpan={showBranchColumn ? 8 : 7}>
                                             Belum ada pengeluaran pada periode ini.
                                         </TableEmpty>
                                     ) : (
-                                        query.data.expenses.map((expense) => (
+                                        query.data.expenses.data.map((expense) => (
                                             <TableRow key={expense.id}>
                                                 <TableCell>
                                                     <div className="flex flex-wrap items-center gap-2">
@@ -251,13 +261,22 @@ export function ExpensesPage() {
                                                 </TableCell>
                                                 <TableCell>
                                                     {expense.voided_at === null ? (
-                                                        <Button
-                                                            variant="secondary"
-                                                            size="sm"
-                                                            onClick={() => setVoiding(expense)}
-                                                        >
-                                                            Batalkan
-                                                        </Button>
+                                                        <RowActions
+                                                            actions={[
+                                                                {
+                                                                    key: 'batalkan',
+                                                                    label: 'Batalkan',
+                                                                    icon: Ban,
+                                                                    destructive: true,
+                                                                    onSelect: () =>
+                                                                        setVoiding(expense),
+                                                                },
+                                                            ]}
+                                                            rowLabel={
+                                                                expense.description ??
+                                                                expenseCategoryLabel(expense.category)
+                                                            }
+                                                        />
                                                     ) : null}
                                                 </TableCell>
                                             </TableRow>
@@ -265,6 +284,13 @@ export function ExpensesPage() {
                                     )}
                                 </TableBody>
                             </Table>
+                            <Pagination
+                                page={query.data.expenses.meta.current_page}
+                                lastPage={query.data.expenses.meta.last_page}
+                                total={query.data.expenses.meta.total}
+                                perPage={query.data.expenses.meta.per_page}
+                                onPageChange={setExpensesPage}
+                            />
                         </CardBody>
                     </Card>
                 </>

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { Ban, PackageCheck } from 'lucide-react';
 import { useState } from 'react';
 
 import { api, type ReceiveOutsourcePayload } from '../../api/queries';
@@ -11,7 +12,9 @@ import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Input } from '../../components/ui/Input';
 import { SearchInput } from '../../components/ui/SearchInput';
+import { FilterGrid } from '../../components/ui/FilterBar';
 import { Modal } from '../../components/ui/Modal';
+import type { RowAction } from '../../components/ui/RowActions';
 import { Select } from '../../components/ui/Select';
 import { Textarea } from '../../components/ui/Textarea';
 import { Toast, type ToastTone } from '../../components/ui/Toast';
@@ -418,31 +421,33 @@ export function OutsourceQueuePage() {
                     )
                 }
                 columns={columns}
-                actions={(item) => {
+                actions={(item): RowAction[] => {
                     if (item.outsource_status !== 'at_vendor') {
-                        return null;
+                        return [];
                     }
 
-                    return (
-                        <>
-                            <Button size="sm" onClick={() => setReceiveTarget(item)}>
-                                Terima dari Vendor
-                            </Button>
-                            <Button
-                                size="sm"
-                                variant="danger-outline"
-                                onClick={() => setCancelTarget(item)}
-                            >
-                                Batalkan Makloon
-                            </Button>
-                        </>
-                    );
+                    return [
+                        {
+                            key: 'terima-dari-vendor',
+                            label: 'Terima dari Vendor',
+                            icon: PackageCheck,
+                            onSelect: () => setReceiveTarget(item),
+                        },
+                        {
+                            key: 'batalkan-makloon',
+                            label: 'Batalkan Makloon',
+                            icon: Ban,
+                            destructive: true,
+                            onSelect: () => setCancelTarget(item),
+                        },
+                    ];
                 }}
+                rowLabel={(item) => item.invoice_number ?? '-'}
                 cardBreakpoint="lg"
                 cardActions={
-                    <div
+                    <FilterGrid
                         className={cn(
-                            'grid w-full min-w-0 gap-3 sm:grid-cols-2',
+                            'sm:grid-cols-2',
                             isOwner
                                 ? 'lg:grid-cols-[minmax(0,1fr)_160px_180px_180px]'
                                 : 'lg:grid-cols-[minmax(0,1fr)_180px_200px]'
@@ -499,7 +504,7 @@ export function OutsourceQueuePage() {
                                 ))}
                             </Select>
                         ) : null}
-                    </div>
+                    </FilterGrid>
                 }
                 emptyMessage={outsourceQueueEmptyMessage(outsourceStatus)}
             />

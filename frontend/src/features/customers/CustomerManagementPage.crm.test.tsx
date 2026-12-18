@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Customer } from '../../api/types';
+import type { RowAction } from '../../components/ui/RowActions';
 import { ApiError } from '../../lib/errors';
 
 type CrudPageProps = {
@@ -15,7 +16,7 @@ type CrudPageProps = {
     }) => Promise<unknown>;
     columns: Array<{ header: string; sortKey?: string; cell: (row: Customer) => ReactNode }>;
     canEditRow?: (row: Customer) => boolean;
-    rowActions?: (row: Customer) => ReactNode;
+    rowActions?: (row: Customer) => RowAction[];
     toolbar?: ReactNode;
     notice?: { message: string; tone: 'success' | 'error' } | null;
     onNoticeChange?: (notice: { message: string; tone: 'success' | 'error' } | null) => void;
@@ -231,14 +232,16 @@ function renderPage(overrides: Record<number, unknown> = {}): string {
     return renderToStaticMarkup(<CustomerManagementPage />);
 }
 
-function renderRowActions(row: Customer): string {
-    state.buttons.length = 0;
+let capturedActions: RowAction[] = [];
 
-    return renderToStaticMarkup(<>{state.crud!.rowActions!(row)}</>);
+function renderRowActions(row: Customer): string {
+    capturedActions = state.crud!.rowActions!(row);
+
+    return '';
 }
 
-function buttonByLabel(label: string): CapturedButton | undefined {
-    return state.buttons.find((button) => button['aria-label'] === label);
+function actionByLabel(label: string): RowAction | undefined {
+    return capturedActions.find((action) => action.ariaLabel === label);
 }
 
 function writesAsOverrides(base: Record<number, unknown> = {}): Record<number, unknown> {
@@ -354,10 +357,10 @@ describe('CustomerManagementPage columns and Detail action', () => {
             renderPage();
             renderRowActions(customerFixture());
 
-            const detail = buttonByLabel('Detail Toko Sinar');
+            const detail = actionByLabel('Detail Toko Sinar');
             expect(detail).toBeDefined();
-            expect(detail?.children).toBe('Detail');
-            detail?.onClick?.();
+            expect(detail?.label).toBe('Detail');
+            detail?.onSelect?.();
             expect(state.react.writes.get(DETAIL_CUSTOMER_INDEX)).toEqual(customerFixture());
         }
 
@@ -397,26 +400,28 @@ describe('CustomerManagementPage archive and restore', () => {
         const archived = customerFixture({ id: 'c2', name: 'Toko Lama', is_archived: true });
 
         renderRowActions(active);
-        expect(buttonByLabel('Detail Toko Sinar')).toBeDefined();
-        expect(buttonByLabel('Arsipkan Toko Sinar')).toBeDefined();
-        expect(buttonByLabel('Pulihkan Toko Sinar')).toBeUndefined();
+        expect(actionByLabel('Detail Toko Sinar')).toBeDefined();
+        expect(actionByLabel('Arsipkan Toko Sinar')).toBeDefined();
+        expect(actionByLabel('Arsipkan Toko Sinar')?.destructive).toBe(true);
+        expect(actionByLabel('Arsipkan Toko Sinar')?.icon).toBeDefined();
+        expect(actionByLabel('Pulihkan Toko Sinar')).toBeUndefined();
 
         renderRowActions(archived);
-        expect(buttonByLabel('Detail Toko Lama')).toBeDefined();
-        expect(buttonByLabel('Pulihkan Toko Lama')).toBeDefined();
-        expect(buttonByLabel('Arsipkan Toko Lama')).toBeUndefined();
+        expect(actionByLabel('Detail Toko Lama')).toBeDefined();
+        expect(actionByLabel('Pulihkan Toko Lama')).toBeDefined();
+        expect(actionByLabel('Arsipkan Toko Lama')).toBeUndefined();
 
         for (const role of ['manager', 'cashier', 'designer']) {
             state.auth.user = { id: 'u2', role, branch: { id: 'b1' } };
             renderPage();
 
             renderRowActions(active);
-            expect(buttonByLabel('Arsipkan Toko Sinar')).toBeUndefined();
-            expect(buttonByLabel('Pulihkan Toko Sinar')).toBeUndefined();
+            expect(actionByLabel('Arsipkan Toko Sinar')).toBeUndefined();
+            expect(actionByLabel('Pulihkan Toko Sinar')).toBeUndefined();
 
             renderRowActions(archived);
-            expect(buttonByLabel('Arsipkan Toko Lama')).toBeUndefined();
-            expect(buttonByLabel('Pulihkan Toko Lama')).toBeUndefined();
+            expect(actionByLabel('Arsipkan Toko Lama')).toBeUndefined();
+            expect(actionByLabel('Pulihkan Toko Lama')).toBeUndefined();
         }
     });
 
@@ -425,7 +430,7 @@ describe('CustomerManagementPage archive and restore', () => {
         const active = customerFixture();
 
         renderRowActions(active);
-        buttonByLabel('Arsipkan Toko Sinar')?.onClick?.();
+        actionByLabel('Arsipkan Toko Sinar')?.onSelect?.();
         expect(state.react.writes.get(ARCHIVE_TARGET_INDEX)).toEqual(active);
 
         renderPage(writesAsOverrides());
@@ -482,7 +487,7 @@ describe('CustomerManagementPage archive and restore', () => {
         });
 
         renderRowActions(archived);
-        buttonByLabel('Pulihkan Toko Lama')?.onClick?.();
+        actionByLabel('Pulihkan Toko Lama')?.onSelect?.();
         await Promise.resolve();
         await Promise.resolve();
 
@@ -500,7 +505,7 @@ describe('CustomerManagementPage archive and restore', () => {
         renderPage({ 5: customerFixture() });
 
         renderRowActions(customerFixture());
-        expect(buttonByLabel('Arsipkan Toko Sinar')).toMatchObject({
+        expect(actionByLabel('Arsipkan Toko Sinar')).toMatchObject({
             disabled: true,
             loading: true,
         });
@@ -512,7 +517,7 @@ describe('CustomerManagementPage archive and restore', () => {
         renderRowActions(
             customerFixture({ id: 'c2', name: 'Toko Lama', is_archived: true })
         );
-        expect(buttonByLabel('Pulihkan Toko Lama')).toMatchObject({
+        expect(actionByLabel('Pulihkan Toko Lama')).toMatchObject({
             disabled: true,
             loading: true,
         });

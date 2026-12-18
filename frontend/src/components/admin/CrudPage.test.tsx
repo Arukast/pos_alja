@@ -538,16 +538,4 @@ describe('CrudPage', () => {
         expect(html).toContain('aria-label="Aksi lainnya untuk Spanduk"');
         expect(html).not.toContain('>Hapus</button>');
     });
-
-    it('test_legacy_ReactNode_rowActions_still_render_with_text_buttons_transitionally', () => {
-        const html = renderPage([{ key: 'name', label: 'Nama' }], {
-            update: () => Promise.resolve({}),
-            remove: () => Promise.resolve({}),
-            rowActions: () => <span>LegacyAksi</span>,
-        });
-
-        expect(html).toContain('LegacyAksi');
-        expect(html).toContain('>Ubah</button>');
-        expect(html).toContain('>Hapus</button>');
-    });
 });

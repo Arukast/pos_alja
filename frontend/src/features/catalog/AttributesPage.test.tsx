@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type FormValues = Record<string, string | number | boolean | string[] | Array<Record<string, unknown>>>;
 type GuardSave = (values: FormValues, row: Record<string, unknown> | null, save: () => void) => void;
@@ -18,14 +18,34 @@ const description = 'Data tetap tersimpan, tetapi tidak akan tersedia untuk pesa
 let crudProps: Record<string, unknown>;
 const confirmProps: Array<CapturedConfirmProps> = [];
 
+const typesTabOverride = vi.hoisted(() => ({ force: false }));
+
+vi.mock('react', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react')>();
+
+    return {
+        ...actual,
+        useState: (initial: unknown) => {
+            const pair = actual.useState(initial);
+
+            // The types tab test forces the page tab whose initial state is 'attributes'.
+            return [typesTabOverride.force && initial === 'attributes' ? 'types' : pair[0], pair[1]];
+        },
+    };
+});
+
 vi.mock('../../auth/useAuth', () => ({
     useAuth: () => ({ user: { role: 'owner' } }),
 }));
 
-vi.mock('../../api/queries', () => ({
-    api: {
+vi.mock('../../api/queries', () => {
+    const apiMock = {
         branches: vi.fn().mockResolvedValue({ data: [] }),
-        attributeTypes: vi.fn().mockResolvedValue({ data: [] }),
+        attributeTypes: vi.fn().mockResolvedValue({
+            data: [],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 20, total: 0 },
+        }),
         materials: vi.fn().mockResolvedValue({ data: [], meta: { last_page: 1 } }),
         attributes: vi.fn().mockResolvedValue({ data: [] }),
         admin: {
@@ -34,8 +54,14 @@ vi.mock('../../api/queries', () => ({
             createAttributeType: vi.fn().mockResolvedValue({}),
             updateAttributeType: vi.fn().mockResolvedValue({}),
         },
-    },
-}));
+    };
+
+    return {
+        api: apiMock,
+        fetchAllAttributeTypes: async () =>
+            (await apiMock.attributeTypes({ page: 1, per_page: 100 })).data,
+    };
+});
 
 vi.mock('../../components/admin/CrudPage', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../components/admin/CrudPage')>();
@@ -80,7 +106,7 @@ function renderAttributes(prefix: 'owner' | 'manager'): string {
     client.setQueryData(['materials', 'all-options'], [
         { id: 'm-1', name: 'Mata Ayam', unit: 'pcs' },
     ]);
-    client.setQueryData(['attribute-types'], { data: [] });
+    client.setQueryData(['attribute-types'], []);
     client.setQueryData([prefix, 'attributes'], {
         data: [],
         links: { first: null, last: null, prev: null, next: null },
@@ -102,7 +128,7 @@ function renderSortedAttributes(prefix: 'owner' | 'manager') {
         links: { first: null, last: null, prev: null, next: null },
         meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 },
     });
-    client.setQueryData(['attribute-types'], { data: [] });
+    client.setQueryData(['attribute-types'], []);
     const buildSpy = vi.spyOn(client.getQueryCache(), 'build');
 
     const html = renderToStaticMarkup(
@@ -459,7 +485,7 @@ describe('AttributesPage invalidation', () => {
         client.setQueryData(['materials', 'all-options'], [
             { id: 'm-1', name: 'Mata Ayam', unit: 'pcs' },
         ]);
-        client.setQueryData(['attribute-types'], { data: [] });
+        client.setQueryData(['attribute-types'], []);
         client.setQueryData(['owner', 'attributes'], { data: [] });
 
         renderToStaticMarkup(
@@ -514,12 +540,26 @@ describe('AttributesPage sorting', () => {
         ]);
     });
 
-    it('forwards page, sort and direction from the attribute types queryFn', async () => {
-        const attributeTypesSpy = vi.spyOn(api, 'attributeTypes').mockResolvedValue({ data: [] });
+    it('forwards page, sort and direction from the attribute types queryFn and preserves the envelope', async () => {
+        const envelope = {
+            data: [
+                {
+                    id: 'at1',
+                    name: 'Finishing',
+                    slug: 'finishing',
+                    sort_order: 1,
+                    is_active: true,
+                },
+            ],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 2, last_page: 4, per_page: 20, total: 70 },
+        };
+        const attributeTypesSpy = vi.spyOn(api, 'attributeTypes').mockResolvedValue(envelope);
 
         try {
-            await fetchAttributeTypes({ page: 2, sort: 'slug', direction: 'desc' });
+            const result = await fetchAttributeTypes({ page: 2, sort: 'slug', direction: 'desc' });
 
+            expect(result).toEqual(envelope);
             expect(attributeTypesSpy).toHaveBeenCalledTimes(1);
             expect(attributeTypesSpy.mock.calls[0][0]).toEqual({
                 page: 2,
@@ -675,7 +715,7 @@ describe('AttributesPage filters, pagination, and allow_multiple', () => {
         };
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         client.setQueryData(['materials', 'all-options'], []);
-        client.setQueryData(['attribute-types'], { data: [] });
+        client.setQueryData(['attribute-types'], []);
         client.setQueryData(['owner', 'attributes', '', '', 1], {
             data: [attribute],
             links: { first: null, last: null, prev: null, next: null },
@@ -778,5 +818,85 @@ describe('AttributesPage filters, pagination, and allow_multiple', () => {
             is_active: false,
             allow_multiple: false,
         });
+    });
+});
+
+describe('AttributesPage types tab server pagination', () => {
+    beforeEach(() => {
+        typesTabOverride.force = false;
+    });
+
+    afterEach(() => {
+        typesTabOverride.force = false;
+    });
+
+    it('renders real pagination controls from the envelope without paginated={false}', () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        client.setQueryData(['materials', 'all-options'], []);
+        client.setQueryData(['attribute-types'], []);
+        client.setQueryData(['attribute-types', '', '', 1], {
+            data: [
+                {
+                    id: 'at1',
+                    name: 'Finishing',
+                    slug: 'finishing',
+                    sort_order: 1,
+                    is_active: true,
+                    allow_multiple: true,
+                },
+            ],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 3, per_page: 20, total: 45 },
+        });
+
+        typesTabOverride.force = true;
+
+        const html = renderToStaticMarkup(
+            <QueryClientProvider client={client}>
+                <AttributesPage eyebrow="Administrasi" queryKeyPrefix="owner" />
+            </QueryClientProvider>
+        );
+
+        expect(html).toContain('Daftar tipe atribut');
+        expect(html).toContain('Menampilkan 1–20 dari 45');
+        expect(html).toContain('Halaman berikutnya');
+        expect(crudProps.paginated).toBeUndefined();
+        expect(crudProps.queryFn).toBe(fetchAttributeTypes);
+    });
+
+    it('feeds type filter and form options from the full all-pages list (>20 types)', () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const manyTypes = Array.from({ length: 25 }, (_, index) => ({
+            id: `at${index + 1}`,
+            name: index === 24 ? 'Tipe Terakhir' : `Tipe ${index + 1}`,
+            slug: `tipe-${index + 1}`,
+            sort_order: index + 1,
+            is_active: true,
+        }));
+        client.setQueryData(['materials', 'all-options'], []);
+        client.setQueryData(['attribute-types'], manyTypes);
+        client.setQueryData([ 'owner', 'attributes'], {
+            data: [],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 20, total: 0 },
+        });
+
+        const html = renderToStaticMarkup(
+            <QueryClientProvider client={client}>
+                <AttributesPage eyebrow="Administrasi" queryKeyPrefix="owner" />
+            </QueryClientProvider>
+        );
+
+        expect(html).toContain('Tipe Terakhir');
+
+        const fields = crudProps.fields as Array<{
+            key: string;
+            options?: (row: unknown) => Array<{ value: string; label: string }>;
+        }>;
+        const typeField = fields.find((field) => field.key === 'type');
+        const options = typeField?.options?.(null) ?? [];
+
+        expect(options).toHaveLength(25);
+        expect(options[24]).toEqual({ value: 'tipe-25', label: 'Tipe Terakhir' });
     });
 });

@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, KeyRound, LogOut, Tag } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 
-import { api } from '../../api/queries';
+import { api, fetchAllCategories } from '../../api/queries';
 import type { Material, UserRecord } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
-import { ActiveToggleButton } from '../../components/admin/ActiveToggleButton';
+import { ActiveToggleButton, activeToggleRowAction } from '../../components/admin/ActiveToggleButton';
+import type { RowAction } from '../../components/ui/RowActions';
 import { CrudPage, type CrudField } from '../../components/admin/CrudPage';
 import { ResetUserPasswordModal } from '../../components/admin/ResetUserPasswordModal';
 import { RoleBadge } from '../../components/RoleBadge';
@@ -17,11 +18,14 @@ import {
     BulkPriceUpdateModal,
     invalidateBulkPriceQueries,
 } from '../catalog/BulkPriceUpdateModal';
-import { AdjustMaterialModal } from '../catalog/AdjustMaterialModal';
+import { AdjustMaterialModal, adjustMaterialRowAction } from '../catalog/AdjustMaterialModal';
 import { GlobalMaterialAdoptionModal } from '../catalog/GlobalMaterialAdoptionModal';
-import { MaterialActiveToggle } from '../catalog/MaterialActiveToggle';
+import {
+    materialActiveToggleListRowAction,
+    useMaterialActiveToggleController,
+} from '../catalog/MaterialActiveToggle';
 import { MinimumStockInline } from '../catalog/MinimumStockInline';
-import { RestockMaterialButton } from '../catalog/RestockMaterialButton';
+import { RestockMaterialButton, restockMaterialRowAction } from '../catalog/RestockMaterialButton';
 import {
     MaterialBranchPriceModal,
     initialMaterialFiltersFromWindow,
@@ -34,6 +38,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
+import { FilterBar, FilterCheck, FilterGrid } from '../../components/ui/FilterBar';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { SearchInput } from '../../components/ui/SearchInput';
@@ -67,6 +72,7 @@ export function ManagerUsersPage() {
     );
     const [resetTarget, setResetTarget] = useState<UserRecord | null>(null);
     const [revokeTarget, setRevokeTarget] = useState<UserRecord | null>(null);
+    const [toggleTarget, setToggleTarget] = useState<UserRecord | null>(null);
 
     useEffect(() => {
         const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
@@ -138,7 +144,7 @@ export function ManagerUsersPage() {
                 summary={
                     <Card>
                         <CardBody>
-                            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                            <FilterGrid className="sm:grid-cols-2 lg:grid-cols-3">
                                 <SearchInput
                                     label="Cari pengguna"
                                     type="search"
@@ -167,7 +173,7 @@ export function ManagerUsersPage() {
                                     <option value="1">Aktif</option>
                                     <option value="0">Nonaktif</option>
                                 </Select>
-                            </div>
+                            </FilterGrid>
                         </CardBody>
                     </Card>
                 }
@@ -234,47 +240,72 @@ export function ManagerUsersPage() {
                 update={(id, values) =>
                     api.admin.updateUser(id, { ...values, branch_id: authUser?.branch?.id })
                 }
-                rowActions={(user) =>
-                    user.id === authUser?.id ? null : (
-                        <>
-                            <ActiveToggleButton
-                                active={user.is_active}
-                                pending={
-                                    toggleStatus.isPending && toggleStatus.variables === user.id
-                                }
-                                confirmTitle={`Nonaktifkan ${user.name}?`}
-                                confirmDescription="Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali."
-                                ariaLabel={`${user.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${user.name}`}
-                                onClick={() => toggleStatus.mutate(user.id)}
-                            />
-                            <Button
-                                size="sm"
-                                variant="secondary"
-                                aria-label={`Reset sandi ${user.name}`}
-                                onClick={() => {
-                                    setNotice(null);
-                                    setResetTarget(user);
-                                }}
-                            >
-                                Reset Sandi
-                            </Button>
-                            <Button
-                                size="sm"
-                                variant="secondary"
-                                aria-label={`Keluar paksa ${user.name}`}
-                                onClick={() => {
-                                    setNotice(null);
-                                    setRevokeTarget(user);
-                                }}
-                            >
-                                Keluar Paksa
-                            </Button>
-                        </>
-                    )
+                rowActions={(user): RowAction[] =>
+                    user.id === authUser?.id
+                        ? []
+                        : [
+                              activeToggleRowAction({
+                                  active: user.is_active,
+                                  pending:
+                                      toggleStatus.isPending && toggleStatus.variables === user.id,
+                                  ariaLabel: `${user.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${user.name}`,
+                                  onSelect: () => {
+                                      if (user.is_active) {
+                                          setToggleTarget(user);
+                                      } else {
+                                          toggleStatus.mutate(user.id);
+                                      }
+                                  },
+                              }),
+                              {
+                                  key: 'reset-sandi',
+                                  label: 'Reset Sandi',
+                                  ariaLabel: `Reset sandi ${user.name}`,
+                                  icon: KeyRound,
+                                  onSelect: () => {
+                                      setNotice(null);
+                                      setResetTarget(user);
+                                  },
+                              },
+                              {
+                                  key: 'keluar-paksa',
+                                  label: 'Keluar Paksa',
+                                  ariaLabel: `Keluar paksa ${user.name}`,
+                                  icon: LogOut,
+                                  destructive: true,
+                                  onSelect: () => {
+                                      setNotice(null);
+                                      setRevokeTarget(user);
+                                  },
+                              },
+                          ]
                 }
                 createLabel="Tambah akun staf"
                 notice={notice}
                 onNoticeChange={setNotice}
+            />
+            <ActiveToggleButton
+                hideTrigger
+                active={toggleTarget?.is_active ?? false}
+                pending={
+                    toggleTarget !== null &&
+                    toggleStatus.isPending &&
+                    toggleStatus.variables === toggleTarget.id
+                }
+                confirmTitle={toggleTarget ? `Nonaktifkan ${toggleTarget.name}?` : 'Nonaktifkan pengguna?'}
+                confirmDescription="Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali."
+                ariaLabel={toggleTarget ? `Nonaktifkan ${toggleTarget.name}` : 'Nonaktifkan pengguna'}
+                confirmOpen={toggleTarget !== null}
+                onConfirmOpenChange={(open) => {
+                    if (!open) {
+                        setToggleTarget(null);
+                    }
+                }}
+                onClick={() => {
+                    if (toggleTarget) {
+                        toggleStatus.mutate(toggleTarget.id);
+                    }
+                }}
             />
             {resetTarget ? (
                 <ResetUserPasswordModal
@@ -307,7 +338,10 @@ export function ManagerUsersPage() {
 export function ManagerMaterialsPage() {
     const { user: authUser } = useAuth();
     const queryClient = useQueryClient();
-    const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
+    const categories = useQuery({
+        queryKey: ['categories'],
+        queryFn: () => fetchAllCategories(),
+    });
     const filterDefaults = initialMaterialFiltersFromWindow();
     const [searchInput, setSearchInput] = useState('');
     const debouncedSearch = useDebouncedValue(searchInput, 300);
@@ -321,6 +355,9 @@ export function ManagerMaterialsPage() {
     const [bulkOpen, setBulkOpen] = useState(false);
     const [priceTarget, setPriceTarget] = useState<Material | null>(null);
     const [globalOpen, setGlobalOpen] = useState(false);
+    const [restockTarget, setRestockTarget] = useState<Material | null>(null);
+    const [adjustTarget, setAdjustTarget] = useState<Material | null>(null);
+    const materialToggle = useMaterialActiveToggleController();
     const materialCount = useQuery({
         queryKey: ['manager', 'materials', 'count'],
         queryFn: () => api.materials({ page: 1, per_page: 1 }),
@@ -330,7 +367,7 @@ export function ManagerMaterialsPage() {
         queryFn: () => api.stockLedgers({ page: 1 }),
     });
 
-    const options = (categories.data?.data ?? []).map((category) => ({
+    const options = (categories.data ?? []).map((category) => ({
         value: category.id,
         label: category.name,
     }));
@@ -377,14 +414,50 @@ export function ManagerMaterialsPage() {
                     />
                     <StatCard
                         label="Kategori"
-                        value={categories.isSuccess ? String(categories.data.data.length) : '—'}
+                        value={categories.isSuccess ? String(categories.data.length) : '—'}
                     />
                 </div>
             }
             toolbar={
                 <Card>
                     <CardBody>
-                        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                        <FilterBar
+                            actions={
+                                <>
+                                    <Link
+                                        to="/manager/inventory-valuation"
+                                        className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                                    >
+                                        Valuasi Stok
+                                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                                    </Link>
+                                    <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={() => {
+                                            setNotice(null);
+                                            setGlobalOpen(true);
+                                        }}
+                                    >
+                                        Aktifkan Bahan Global
+                                    </Button>
+                                    <span className="text-on-surface-variant text-xs">
+                                        {selectedIds.length} dipilih
+                                    </span>
+                                    <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        disabled={selectedIds.length === 0}
+                                        onClick={() => {
+                                            setNotice(null);
+                                            setBulkOpen(true);
+                                        }}
+                                    >
+                                        Ubah Harga Massal
+                                    </Button>
+                                </>
+                            }
+                        >
                             <div className="w-full min-w-0 sm:max-w-xs">
                                 <SearchInput
                                     label="Cari"
@@ -419,47 +492,14 @@ export function ManagerMaterialsPage() {
                                     <option value="0">Nonaktif</option>
                                 </Select>
                             </div>
-                            <div className="flex min-h-10 items-center sm:pb-1">
+                            <FilterCheck>
                                 <Checkbox
                                     label="Hanya stok minimum"
                                     checked={lowStock}
                                     onChange={(event) => setLowStock(event.target.checked)}
                                 />
-                            </div>
-                            <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
-                                <Link
-                                    to="/manager/inventory-valuation"
-                                    className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                                >
-                                    Valuasi Stok
-                                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                                </Link>
-                                <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    onClick={() => {
-                                        setNotice(null);
-                                        setGlobalOpen(true);
-                                    }}
-                                >
-                                    Aktifkan Bahan Global
-                                </Button>
-                                <span className="text-on-surface-variant text-xs">
-                                    {selectedIds.length} dipilih
-                                </span>
-                                <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    disabled={selectedIds.length === 0}
-                                    onClick={() => {
-                                        setNotice(null);
-                                        setBulkOpen(true);
-                                    }}
-                                >
-                                    Ubah Harga Massal
-                                </Button>
-                            </div>
-                        </div>
+                            </FilterCheck>
+                        </FilterBar>
                     </CardBody>
                 </Card>
             }
@@ -593,36 +633,66 @@ export function ManagerMaterialsPage() {
                 await queryClient.invalidateQueries({ queryKey: ['manager', 'materials'] });
                 return result;
             }}
-            rowActions={(material) => (
-                <>
-                    <Button
-                        size="sm"
-                        variant="secondary"
-                        aria-label={`Atur harga ${material.name}`}
-                        onClick={() => {
-                            setNotice(null);
-                            setPriceTarget(material);
-                        }}
-                    >
-                        Atur harga
-                    </Button>
-                    {material.stocks.length > 0 ? (
-                        <MaterialActiveToggle
-                            scope="branch"
-                            materialId={material.id}
-                            isActive={material.stocks[0].is_active}
-                            branchId={material.stocks[0].branch_id}
-                            branchName={material.stocks[0].branch_name ?? 'cabang ini'}
-                            materialName={material.name}
-                        />
-                    ) : null}
-                    <RestockMaterialButton material={material} />
-                    <AdjustMaterialModal material={material} />
-                </>
-            )}
+            rowActions={(material) => [
+                {
+                    key: 'atur-harga',
+                    label: 'Atur harga',
+                    ariaLabel: `Atur harga ${material.name}`,
+                    icon: Tag,
+                    onSelect: () => {
+                        setNotice(null);
+                        setPriceTarget(material);
+                    },
+                },
+                ...(material.stocks.length > 0
+                    ? [
+                          materialActiveToggleListRowAction(materialToggle, {
+                              materialId: material.id,
+                              scope: 'branch',
+                              isActive: material.stocks[0].is_active,
+                              branchId: material.stocks[0].branch_id,
+                              branchName: material.stocks[0].branch_name ?? 'cabang ini',
+                              materialName: material.name,
+                          }),
+                      ]
+                    : []),
+                restockMaterialRowAction({
+                    materialName: material.name,
+                    onSelect: () => setRestockTarget(material),
+                }),
+                adjustMaterialRowAction({
+                    materialName: material.name,
+                    onSelect: () => setAdjustTarget(material),
+                }),
+            ]}
             createLabel="Tambah bahan"
             footer={
                 <>
+                    {materialToggle.dialog}
+                    {restockTarget ? (
+                        <RestockMaterialButton
+                            material={restockTarget}
+                            hideTrigger
+                            open
+                            onOpenChange={(open) => {
+                                if (!open) {
+                                    setRestockTarget(null);
+                                }
+                            }}
+                        />
+                    ) : null}
+                    {adjustTarget ? (
+                        <AdjustMaterialModal
+                            material={adjustTarget}
+                            hideTrigger
+                            open
+                            onOpenChange={(open) => {
+                                if (!open) {
+                                    setAdjustTarget(null);
+                                }
+                            }}
+                        />
+                    ) : null}
                     <Card>
                         <CardHeader>
                             <h2 className="font-semibold">Pergerakan stok terbaru</h2>

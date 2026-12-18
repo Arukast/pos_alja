@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Calculator, Copy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { api } from '../../api/queries';
+import { api, fetchAllAttributeTypes, fetchAllCategories } from '../../api/queries';
 import type { Attribute, CopyProductMultiPayload, Material, Product } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
 import { CrudPage, type CrudField, type FormValue, type FormValues } from '../../components/admin/CrudPage';
@@ -9,6 +10,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
+import { FilterBar } from '../../components/ui/FilterBar';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
@@ -267,14 +269,17 @@ export function ProductsPage({
         fixedRollWidth: string | number | null;
     } | null>(null);
     const { guard, dialog } = useDeactivationConfirm('produk');
-    const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
+    const categories = useQuery({
+        queryKey: ['categories'],
+        queryFn: () => fetchAllCategories(),
+    });
     const materials = useQuery({
         queryKey: ['materials', 'all-options'],
         queryFn: fetchAllMaterials,
     });
     const attributeTypes = useQuery({
         queryKey: ['attribute-types', 'product-options'],
-        queryFn: () => api.attributeTypes(),
+        queryFn: () => fetchAllAttributeTypes(),
     });
     const attributes = useQuery({
         queryKey: ['attributes', 'product-options'],
@@ -292,7 +297,7 @@ export function ProductsPage({
         return () => window.clearTimeout(timer);
     }, [searchInput]);
 
-    const categoryOptions = (categories.data?.data ?? []).map((category) => ({
+    const categoryOptions = (categories.data ?? []).map((category) => ({
         value: category.id,
         label: category.is_active ? category.name : `${category.name} (nonaktif)`,
     }));
@@ -300,13 +305,13 @@ export function ProductsPage({
         value: material.id,
         label: material.name,
     }));
-    const activeTypes = (attributeTypes.data?.data ?? []).filter((type) => type.is_active);
+    const activeTypes = (attributeTypes.data ?? []).filter((type) => type.is_active);
     const attributeTypeOptions = [...activeTypes]
         .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name))
         .map((type) => ({ value: type.id, label: type.name }));
     const activeTypeSlugs = new Set(activeTypes.map((type) => type.slug));
     const typeSlugById = new Map(
-        (attributeTypes.data?.data ?? []).map((type) => [type.id, type.slug])
+        (attributeTypes.data ?? []).map((type) => [type.id, type.slug])
     );
     const attributeRows = attributes.data?.data ?? [];
     const effectiveBranchId = (values: FormValues) =>
@@ -941,7 +946,7 @@ export function ProductsPage({
             summary={
                 <Card>
                     <CardBody>
-                        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                        <FilterBar>
                             <div className="w-full sm:max-w-xs">
                                 <SearchInput
                                     label="Cari produk"
@@ -992,7 +997,7 @@ export function ProductsPage({
                                     </Select>
                                 </div>
                             ) : null}
-                        </div>
+                        </FilterBar>
                     </CardBody>
                 </Card>
             }
@@ -1084,46 +1089,42 @@ export function ProductsPage({
             rowActions={(product) => {
                 const showSimulator = canSimulateMargin && Boolean(product.id);
 
-                if (!isOwner && !showSimulator) {
-                    return null;
-                }
-
-                return (
-                    <>
-                        {isOwner ? (
-                            <Button
-                                size="xs"
-                                variant="secondary"
-                                aria-label={`Salin ${product.name}`}
-                                onClick={() => {
-                                    setNotice(null);
-                                    setCopyTarget(product);
-                                }}
-                            >
-                                Salin
-                            </Button>
-                        ) : null}
-                        {showSimulator ? (
-                            <Button
-                                size="xs"
-                                variant="secondary"
-                                aria-label={`Simulasi Margin ${product.name}`}
-                                onClick={() => {
-                                    setNotice(null);
-                                    setSimulatorTarget({
-                                        productId: product.id,
-                                        productName: product.name,
-                                        draft: null,
-                                        sellingUnit: product.selling_unit,
-                                        fixedRollWidth: product.fixed_roll_width ?? null,
-                                    });
-                                }}
-                            >
-                                Simulasi Margin
-                            </Button>
-                        ) : null}
-                    </>
-                );
+                return [
+                    ...(isOwner
+                        ? [
+                              {
+                                  key: 'salin',
+                                  label: 'Salin',
+                                  ariaLabel: `Salin ${product.name}`,
+                                  icon: Copy,
+                                  onSelect: () => {
+                                      setNotice(null);
+                                      setCopyTarget(product);
+                                  },
+                              },
+                          ]
+                        : []),
+                    ...(showSimulator
+                        ? [
+                              {
+                                  key: 'simulasi-margin',
+                                  label: 'Simulasi Margin',
+                                  ariaLabel: `Simulasi Margin ${product.name}`,
+                                  icon: Calculator,
+                                  onSelect: () => {
+                                      setNotice(null);
+                                      setSimulatorTarget({
+                                          productId: product.id,
+                                          productName: product.name,
+                                          draft: null,
+                                          sellingUnit: product.selling_unit,
+                                          fixedRollWidth: product.fixed_roll_width ?? null,
+                                      });
+                                  },
+                              },
+                          ]
+                        : []),
+                ];
             }}
             formFooter={({ values, editing, disabled }) => {
                 if (!canSimulateMargin) {

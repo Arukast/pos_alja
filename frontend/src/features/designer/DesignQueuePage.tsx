@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { Check, Hand, Play, RotateCcw, Unlink } from 'lucide-react';
 import { useState } from 'react';
 
 import { api } from '../../api/queries';
@@ -7,10 +8,12 @@ import { useAuth } from '../../auth/useAuth';
 import { FileProofCard } from '../../components/orders/FileProofCard';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { DesignStatusBadge, InvoiceStatusBadge, PriorityBadge } from '../../components/StatusBadge';
-import { WhatsAppButton } from '../../components/WhatsAppButton';
+import { whatsAppRowAction } from '../../components/WhatsAppButton';
+import type { RowAction } from '../../components/ui/RowActions';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { SearchInput } from '../../components/ui/SearchInput';
+import { FilterGrid } from '../../components/ui/FilterBar';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Textarea } from '../../components/ui/Textarea';
@@ -190,90 +193,92 @@ export function DesignQueuePage() {
         onSettled: () => setReleaseTarget(null),
     });
 
-    const renderActions = (item: DesignQueueItem) => {
+    const renderActions = (item: DesignQueueItem): RowAction[] => {
         const isClaimant = Boolean(user && item.designer && item.designer.id === user.id);
         const claimed = item.designer_id != null;
         const lockedByOther = isDesigner && claimed && !isClaimant;
+        const label = itemLabel(item);
+        const accAction =
+            item.design_status === 1 && item.customer_phone
+                ? whatsAppRowAction({
+                      phone: item.customer_phone,
+                      message: waDesignAccMessage({
+                          invoiceNumber: item.invoice_number ?? '',
+                          customerName: item.customer_name ?? '',
+                          productName: item.product_name ?? item.file_name,
+                      }),
+                      label: 'ACC Desain',
+                      key: 'acc-desain',
+                  })
+                : null;
 
-        return (
-            <>
-                {lockedByOther ? (
-                    <span className="text-on-surface-variant text-xs">
-                        Dikerjakan oleh {item.designer?.name ?? 'desainer ini'}
-                    </span>
-                ) : null}
-                {isDesigner &&
-                !lockedByOther &&
-                !isClaimant &&
-                (item.design_status === 0 || item.design_status === 1) ? (
-                    <Button
-                        size="sm"
-                        aria-label={`Ambil desain ${itemLabel(item)}`}
-                        loading={claim.isPending && claim.variables?.id === item.id}
-                        onClick={() => claim.mutate({ id: item.id, status: item.design_status })}
-                    >
-                        Ambil Desain
-                    </Button>
-                ) : null}
-                {item.design_status === 0 && !isDesigner ? (
-                    <Button
-                        size="sm"
-                        aria-label={`Mulai ${itemLabel(item)}`}
-                        loading={update.isPending && update.variables?.id === item.id}
-                        onClick={() => update.mutate({ id: item.id, status: 1 })}
-                    >
-                        Mulai
-                    </Button>
-                ) : null}
-                {item.design_status === 1 && (!isDesigner || isClaimant) ? (
-                    <Button
-                        size="sm"
-                        variant="secondary"
-                        aria-label={`Setujui ${itemLabel(item)}`}
-                        loading={update.isPending && update.variables?.id === item.id}
-                        onClick={() => update.mutate({ id: item.id, status: 2 })}
-                    >
-                        Setujui
-                    </Button>
-                ) : null}
-                {item.design_status === 2 && (!isDesigner || isClaimant) ? (
-                    <Button
-                        size="sm"
-                        variant="secondary"
-                        aria-label={`Revisi ${itemLabel(item)}`}
-                        onClick={() => setRevision(item)}
-                    >
-                        Revisi
-                    </Button>
-                ) : null}
-                {claimed &&
-                (!isDesigner || (isClaimant && item.status === 0 && item.design_status === 1)) ? (
-                    <Button
-                        size="sm"
-                        variant="danger-outline"
-                        aria-label={`Lepas ${itemLabel(item)}`}
-                        loading={release.isPending && releaseTarget?.id === item.id}
-                        onClick={() => {
-                            setReleaseTarget(item);
-                            setReleaseDialogOpen(true);
-                        }}
-                    >
-                        Lepas
-                    </Button>
-                ) : null}
-                {item.design_status === 1 && item.customer_phone ? (
-                    <WhatsAppButton
-                        phone={item.customer_phone}
-                        message={waDesignAccMessage({
-                            invoiceNumber: item.invoice_number ?? '',
-                            customerName: item.customer_name ?? '',
-                            productName: item.product_name ?? item.file_name,
-                        })}
-                        label="ACC Desain"
-                    />
-                ) : null}
-            </>
-        );
+        return [
+            ...(isDesigner && !lockedByOther && !isClaimant
+                && (item.design_status === 0 || item.design_status === 1)
+                ? [
+                      {
+                          key: 'ambil-desain',
+                          label: 'Ambil Desain',
+                          ariaLabel: `Ambil desain ${label}`,
+                          icon: Hand,
+                          loading: claim.isPending && claim.variables?.id === item.id,
+                          onSelect: () => claim.mutate({ id: item.id, status: item.design_status }),
+                      },
+                  ]
+                : []),
+            ...(item.design_status === 0 && !isDesigner
+                ? [
+                      {
+                          key: 'mulai',
+                          label: 'Mulai',
+                          ariaLabel: `Mulai ${label}`,
+                          icon: Play,
+                          loading: update.isPending && update.variables?.id === item.id,
+                          onSelect: () => update.mutate({ id: item.id, status: 1 }),
+                      },
+                  ]
+                : []),
+            ...(item.design_status === 1 && (!isDesigner || isClaimant)
+                ? [
+                      {
+                          key: 'setujui',
+                          label: 'Setujui',
+                          ariaLabel: `Setujui ${label}`,
+                          icon: Check,
+                          loading: update.isPending && update.variables?.id === item.id,
+                          onSelect: () => update.mutate({ id: item.id, status: 2 }),
+                      },
+                  ]
+                : []),
+            ...(item.design_status === 2 && (!isDesigner || isClaimant)
+                ? [
+                      {
+                          key: 'revisi',
+                          label: 'Revisi',
+                          ariaLabel: `Revisi ${label}`,
+                          icon: RotateCcw,
+                          onSelect: () => setRevision(item),
+                      },
+                  ]
+                : []),
+            ...(claimed && (!isDesigner || (isClaimant && item.status === 0 && item.design_status === 1))
+                ? [
+                      {
+                          key: 'lepas',
+                          label: 'Lepas',
+                          ariaLabel: `Lepas ${label}`,
+                          icon: Unlink,
+                          destructive: true,
+                          loading: release.isPending && releaseTarget?.id === item.id,
+                          onSelect: () => {
+                              setReleaseTarget(item);
+                              setReleaseDialogOpen(true);
+                          },
+                      },
+                  ]
+                : []),
+            ...(accAction ? [accAction] : []),
+        ];
     };
 
     const columns: Array<ResourceColumn<DesignQueueItem>> = [
@@ -286,6 +291,12 @@ export function DesignQueuePage() {
                     {item.invoice_designer?.name ? (
                         <span className="text-on-surface-variant mt-1 hidden text-xs lg:block">
                             Diinput oleh {item.invoice_designer.name}
+                        </span>
+                    ) : null}
+                    {isDesigner && item.designer_id != null
+                    && !(user && item.designer && item.designer.id === user.id) ? (
+                        <span className="text-on-surface-variant mt-1 block text-xs">
+                            Dikerjakan oleh {item.designer?.name ?? 'desainer ini'}
                         </span>
                     ) : null}
                     <span className="text-on-surface-variant mt-1 block text-xs">
@@ -395,9 +406,10 @@ export function DesignQueuePage() {
                 }
                 columns={columns}
                 actions={renderActions}
+                rowLabel={(item) => itemLabel(item)}
                 cardBreakpoint="lg"
                 cardActions={
-                    <div className="grid w-full gap-3 sm:grid-cols-2">
+                    <FilterGrid className="sm:grid-cols-2">
                         <Select
                             label="Status desain"
                             value={statusFilter}
@@ -414,7 +426,7 @@ export function DesignQueuePage() {
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
                         />
-                    </div>
+                    </FilterGrid>
                 }
                 emptyMessage={
                     statusFilter !== '' || trimmedSearch !== ''

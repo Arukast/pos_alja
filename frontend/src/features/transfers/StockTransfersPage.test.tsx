@@ -8,6 +8,7 @@ import type {
     StockTransfer,
     TransferBranchOption,
 } from '../../api/types';
+import type { RowAction } from '../../components/ui/RowActions';
 import { ApiError } from '../../lib/errors';
 
 type ResourceTableProps = {
@@ -23,7 +24,7 @@ type ResourceTableProps = {
         sortKey?: string;
         cell: (row: StockTransfer) => ReactNode;
     }>;
-    actions?: (row: StockTransfer) => ReactNode;
+    actions?: (row: StockTransfer) => RowAction[];
     expandedRow?: (row: StockTransfer) => ReactNode;
     cardActions?: ReactNode;
     emptyMessage?: string;
@@ -443,7 +444,7 @@ function renderActionsCell(row: StockTransfer): string {
     const actions = state.table!.actions!;
     state.buttons = [];
 
-    return renderToStaticMarkup(<>{actions(row)}</>);
+    return actions(row).map((action) => action.label).join(' ');
 }
 
 function renderColumnCell(header: string, row: StockTransfer): string {
@@ -591,6 +592,7 @@ describe('StockTransfersPage', () => {
         actionHtml = renderActionsCell(row);
         expect(actionHtml).toContain('Terima');
         expect(actionHtml).toContain('Batalkan');
+        expect(state.table!.actions!(row).find((action) => action.label === 'Batalkan')?.destructive).toBe(true);
 
         renderPage('owner', null);
         expect(renderActionsCell(transfer({ status: 'received' }))).not.toContain('Terima');

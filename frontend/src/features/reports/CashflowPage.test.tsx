@@ -2,7 +2,13 @@ import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CashflowReport } from '../../api/types';
+import type { CashflowReport, Paginated } from '../../api/types';
+
+const paginated = <T,>(data: T[], meta: Partial<Paginated<T>['meta']> = {}): Paginated<T> => ({
+    data,
+    links: { first: null, last: null, prev: null, next: null },
+    meta: { current_page: 1, last_page: 1, per_page: 20, total: data.length, ...meta },
+});
 import { formatDateTime, todayIso } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
 
@@ -33,6 +39,8 @@ const state = vi.hoisted(() => ({
     react: {
         call: 0,
         overrides: {} as Record<number, unknown>,
+        writes: [] as Array<[number, unknown]>,
+        capture: false,
     },
 }));
 
@@ -47,7 +55,14 @@ vi.mock('react', async (importOriginal) => {
                 typeof initial === 'function' ? (initial as () => unknown)() : initial;
             const value = index in state.react.overrides ? state.react.overrides[index] : resolved;
 
-            return [value, vi.fn()];
+            return [
+                value,
+                (next: unknown) => {
+                    if (state.react.capture) {
+                        state.react.writes.push([index, next]);
+                    }
+                },
+            ];
         },
     };
 });
@@ -218,8 +233,7 @@ function cashflowReport(overrides: Partial<CashflowReport> = {}): CashflowReport
                 purchases: '132500.00',
             },
         },
-        entries,
-        truncated: false,
+        entries: paginated(entries),
         ...overrides,
     };
 }
@@ -227,9 +241,20 @@ function cashflowReport(overrides: Partial<CashflowReport> = {}): CashflowReport
 function renderPage(overrides: Record<number, unknown> = {}): string {
     state.react.call = 0;
     state.react.overrides = overrides;
+    state.react.writes = [];
+    state.react.capture = false;
     state.buttons = [];
 
     return renderToStaticMarkup(<CashflowPage />);
+}
+
+function captureWrites(action: () => void): Array<[number, unknown]> {
+    state.react.writes = [];
+    state.react.capture = true;
+    action();
+    state.react.capture = false;
+
+    return state.react.writes;
 }
 
 function clickButton(label: string): void {
@@ -252,6 +277,8 @@ beforeEach(() => {
     state.queryOptions = null;
     state.react.call = 0;
     state.react.overrides = {};
+    state.react.writes = [];
+    state.react.capture = false;
 });
 
 describe('CashflowPage', () => {
@@ -349,6 +376,7 @@ describe('CashflowPage', () => {
                 end: today,
                 branch: 'all',
             },
+            1,
         ]);
 
         await state.queryOptions?.queryFn();
@@ -358,6 +386,7 @@ describe('CashflowPage', () => {
             branch_id: 'all',
             start_date: today,
             end_date: today,
+            entries_page: 1,
         });
 
         clickButton('Ekspor Excel');
@@ -426,6 +455,7 @@ describe('CashflowPage', () => {
                 end: today,
                 branch: '',
             },
+            1,
         ]);
 
         await state.queryOptions?.queryFn();
@@ -434,6 +464,7 @@ describe('CashflowPage', () => {
             period: 'daily',
             start_date: today,
             end_date: today,
+            entries_page: 1,
         });
         expect(state.apiCashflow.mock.calls[0]?.[0]).not.toHaveProperty('branch_id');
 
@@ -473,6 +504,7 @@ describe('CashflowPage', () => {
                 end: today,
                 branch: 'b1',
             },
+            1,
         ]);
 
         await state.queryOptions?.queryFn();
@@ -482,6 +514,7 @@ describe('CashflowPage', () => {
             branch_id: 'b1',
             start_date: today,
             end_date: today,
+            entries_page: 1,
         });
 
         clickButton('Ekspor Excel');
@@ -494,15 +527,16 @@ describe('CashflowPage', () => {
         });
     });
 
-    it('shows the truncated notice and the Indonesian empty state', () => {
+    it('shows no truncation warning and the Indonesian empty state', () => {
         state.report = cashflowReport({
-            entries: [],
-            truncated: true,
+            entries: paginated([]),
         });
+
+        expect(state.report).not.toHaveProperty('truncated');
 
         const html = renderPage();
 
-        expect(html).toContain(
+        expect(html).not.toContain(
             'Menampilkan 500 entri terbaru. Gunakan ekspor Excel untuk seluruh data.'
         );
         expect(html).toContain('Belum ada arus kas pada periode ini.');
@@ -514,6 +548,41 @@ describe('CashflowPage', () => {
         expect(managerHtml).toContain('Belum ada arus kas pada periode ini.');
         expect(managerHtml).toContain('colSpan="7"');
         expect(managerHtml).not.toContain('colSpan="8"');
+    });
+
+    it('sends entries_page, renders Pagination from entries meta, keeps totals page-independent, and resets on Apply', async () => {
+        state.report = cashflowReport({
+            entries: paginated(entries, { current_page: 2, last_page: 3, per_page: 20, total: 45 }),
+        });
+
+        const html = renderPage({ 2: 2 });
+
+        expect(html).toContain('Menampilkan 21–40 dari 45');
+        expect(html).toContain(formatMoney('2000000.00'));
+        expect(html).not.toContain('Menampilkan 500 entri terbaru');
+
+        await state.queryOptions?.queryFn();
+
+        expect(state.apiCashflow).toHaveBeenCalledWith(expect.objectContaining({ entries_page: 2 }));
+        expect(state.queryOptions?.queryKey).toEqual([
+            'report',
+            'cashflow',
+            'owner',
+            expect.objectContaining({ period: 'daily' }),
+            2,
+        ]);
+
+        const firstPageHtml = renderPage({ 2: 1 });
+        expect(firstPageHtml).toContain(formatMoney('2000000.00'));
+        expect(firstPageHtml).toContain(formatMoney('890000.00'));
+
+        renderPage({ 2: 2 });
+        expect(captureWrites(() => clickButton('Terapkan'))).toEqual(
+            expect.arrayContaining([[2, 1]])
+        );
+
+        clickButton('Ekspor Excel');
+        expect(state.exportReport.mock.calls[0]?.[1]).not.toHaveProperty('entries_page');
     });
 
     it('shows loading and error retry states', () => {

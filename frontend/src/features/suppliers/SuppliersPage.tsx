@@ -4,10 +4,11 @@ import { useState } from 'react';
 import { api } from '../../api/queries';
 import type { Supplier } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
-import { ActiveToggleButton } from '../../components/admin/ActiveToggleButton';
+import { ActiveToggleButton, activeToggleRowAction } from '../../components/admin/ActiveToggleButton';
 import { CrudPage, type CrudField, type FormValues } from '../../components/admin/CrudPage';
 import { Badge } from '../../components/ui/Badge';
 import { Card, CardBody } from '../../components/ui/Card';
+import { FilterBar } from '../../components/ui/FilterBar';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { Select } from '../../components/ui/Select';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
@@ -72,6 +73,7 @@ export function SuppliersPage({ eyebrow }: { eyebrow?: string } = {}) {
         message: string;
         tone: 'success' | 'error';
     } | null>(null);
+    const [toggleTarget, setToggleTarget] = useState<Supplier | null>(null);
     const filters: SupplierFilterState = { search: debouncedSearch, status };
     const filterParams = supplierFilterParams(filters);
     const filtersSignature = JSON.stringify(filterParams);
@@ -109,6 +111,7 @@ export function SuppliersPage({ eyebrow }: { eyebrow?: string } = {}) {
     ];
 
     return (
+        <>
         <CrudPage
             eyebrow={eyebrow ?? (isOwner ? 'Administrasi' : 'Manajer Cabang')}
             title="Pemasok"
@@ -126,7 +129,7 @@ export function SuppliersPage({ eyebrow }: { eyebrow?: string } = {}) {
             toolbar={
                 <Card>
                     <CardBody>
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                        <FilterBar>
                             <div className="w-full min-w-0 sm:max-w-xs">
                                 <SearchInput
                                     label="Cari"
@@ -147,7 +150,7 @@ export function SuppliersPage({ eyebrow }: { eyebrow?: string } = {}) {
                                     <option value="0">Nonaktif</option>
                                 </Select>
                             </div>
-                        </div>
+                        </FilterBar>
                     </CardBody>
                 </Card>
             }
@@ -223,19 +226,47 @@ export function SuppliersPage({ eyebrow }: { eyebrow?: string } = {}) {
                       }
                     : undefined
             }
-            rowActions={(supplier) => (
-                <ActiveToggleButton
-                    active={supplier.is_active}
-                    pending={toggleStatus.isPending && toggleStatus.variables === supplier.id}
-                    confirmTitle={`Nonaktifkan ${supplier.name}?`}
-                    confirmDescription="Pemasok nonaktif tidak dapat dipilih pada pembelian baru sampai diaktifkan kembali."
-                    ariaLabel={`${supplier.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${supplier.name}`}
-                    onClick={() => toggleStatus.mutate(supplier.id)}
-                />
-            )}
+            rowActions={(supplier) => [
+                activeToggleRowAction({
+                    active: supplier.is_active,
+                    pending: toggleStatus.isPending && toggleStatus.variables === supplier.id,
+                    ariaLabel: `${supplier.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${supplier.name}`,
+                    onSelect: () => {
+                        if (supplier.is_active) {
+                            setToggleTarget(supplier);
+                        } else {
+                            toggleStatus.mutate(supplier.id);
+                        }
+                    },
+                }),
+            ]}
             createLabel="Tambah pemasok"
             notice={notice}
             onNoticeChange={setNotice}
         />
+        <ActiveToggleButton
+            hideTrigger
+            active={toggleTarget?.is_active ?? false}
+            pending={
+                toggleTarget !== null &&
+                toggleStatus.isPending &&
+                toggleStatus.variables === toggleTarget.id
+            }
+            confirmTitle={toggleTarget ? `Nonaktifkan ${toggleTarget.name}?` : 'Nonaktifkan pemasok?'}
+            confirmDescription="Pemasok nonaktif tidak dapat dipilih pada pembelian baru sampai diaktifkan kembali."
+            ariaLabel={toggleTarget ? `Nonaktifkan ${toggleTarget.name}` : 'Nonaktifkan pemasok'}
+            confirmOpen={toggleTarget !== null}
+            onConfirmOpenChange={(open) => {
+                if (!open) {
+                    setToggleTarget(null);
+                }
+            }}
+            onClick={() => {
+                if (toggleTarget) {
+                    toggleStatus.mutate(toggleTarget.id);
+                }
+            }}
+        />
+        </>
     );
 }

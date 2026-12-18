@@ -121,7 +121,9 @@ describe('OrdersPage cancel action', () => {
         const html = renderOrdersPage(invoice());
 
         expect(cancelEligibility(invoice())).toEqual({ allowed: true, reason: null });
-        expect(html).toContain('>Batalkan<');
+        // Batalkan is destructive: only in the overflow menu, never a visible button.
+        expect(html).not.toContain('>Batalkan<');
+        expect(html).toContain('aria-label="Aksi lainnya untuk INV-001"');
     });
 
     it('allows cancellation for paid and DP invoices with no picked-up items', () => {
@@ -130,7 +132,9 @@ describe('OrdersPage cancel action', () => {
             invoice({ status: 2, dp_amount: '0.00', accounts_receivable: '0.00' }),
         ]) {
             expect(cancelEligibility(current)).toEqual({ allowed: true, reason: null });
-            expect(renderOrdersPage(current)).toContain('>Batalkan<');
+            const html = renderOrdersPage(current);
+            expect(html).not.toContain('>Batalkan<');
+            expect(html).toContain('aria-label="Aksi lainnya untuk INV-001"');
         }
     });
 
@@ -138,7 +142,9 @@ describe('OrdersPage cancel action', () => {
         const started = invoice({ orders: [order({ status: 1 })] });
 
         expect(cancelEligibility(started)).toEqual({ allowed: true, reason: null });
-        expect(renderOrdersPage(started)).toContain('>Batalkan<');
+        const html = renderOrdersPage(started);
+        expect(html).not.toContain('>Batalkan<');
+        expect(html).toContain('aria-label="Aksi lainnya untuk INV-001"');
     });
 
     it('hides cancellation for a cancelled invoice', () => {
@@ -150,6 +156,8 @@ describe('OrdersPage cancel action', () => {
             reason: 'Invoice sudah dibatalkan.',
         });
         expect(html).not.toContain('>Batalkan<');
+        expect(html).toContain('>Terkunci<');
+        expect(html).toContain('aria-label="Terkunci: Invoice sudah dibatalkan."');
         expect(html).toContain('title="Invoice sudah dibatalkan."');
     });
 
@@ -165,6 +173,7 @@ describe('OrdersPage cancel action', () => {
             const html = renderOrdersPage(blocked);
             expect(html).not.toContain('>Batalkan<');
             expect(html).toContain('>Terkunci<');
+            expect(html).toContain(`aria-label="Terkunci: ${reason}"`);
             expect(html).toContain(`title="${reason}"`);
         }
     });
@@ -172,8 +181,8 @@ describe('OrdersPage cancel action', () => {
 
 describe('OrdersPage DP override action', () => {
     it('offers Atur Minimal DP only for an unpaid invoice with no payment', () => {
-        expect(renderOrdersPage(invoice())).toContain('>Atur Minimal DP<');
-        expect(renderOrdersPage(invoice({ status: 1 }))).not.toContain('>Atur Minimal DP<');
+        expect(renderOrdersPage(invoice())).toContain('aria-label="Atur Minimal DP"');
+        expect(renderOrdersPage(invoice({ status: 1 }))).not.toContain('aria-label="Atur Minimal DP"');
         expect(
             renderOrdersPage(
                 invoice({
@@ -191,7 +200,7 @@ describe('OrdersPage DP override action', () => {
                     ],
                 })
             )
-        ).not.toContain('>Atur Minimal DP<');
+        ).not.toContain('aria-label="Atur Minimal DP"');
     });
 
     it('shows the effective minimum DP and the override reason in the detail modal', () => {
@@ -217,10 +226,14 @@ describe('OrdersPage DP override action', () => {
 
 describe('OrdersPage discount action', () => {
     it('offers Atur Diskon only for unpaid and DP invoices', () => {
-        expect(renderOrdersPage(invoice())).toContain('>Atur Diskon<');
-        expect(renderOrdersPage(invoice({ status: 1 }))).toContain('>Atur Diskon<');
-        expect(renderOrdersPage(invoice({ status: 2 }))).not.toContain('>Atur Diskon<');
-        expect(renderOrdersPage(invoice({ status: 3 }))).not.toContain('>Atur Diskon<');
+        // Unpaid: Atur Diskon sits in the overflow menu behind the trigger.
+        const unpaid = renderOrdersPage(invoice());
+        expect(unpaid).toContain('aria-label="Aksi lainnya untuk INV-001"');
+        expect(unpaid).not.toContain('aria-label="Atur Diskon"');
+        // DP: no Atur Minimal DP, so Atur Diskon is the third visible icon.
+        expect(renderOrdersPage(invoice({ status: 1 }))).toContain('aria-label="Atur Diskon"');
+        expect(renderOrdersPage(invoice({ status: 2 }))).not.toContain('aria-label="Atur Diskon"');
+        expect(renderOrdersPage(invoice({ status: 3 }))).not.toContain('aria-label="Atur Diskon"');
     });
 });
 
@@ -307,6 +320,9 @@ describe('OrdersPage filters', () => {
     it('offers unpaid, cancelled (status 3), and follow-up filters', () => {
         const html = renderOrdersPage(invoice());
 
+        expect(html).toContain('items-end');
+        expect(html).toContain('flex h-10 min-w-0 items-center');
+        expect(html).not.toContain('sm:pb-1');
         expect(html).toContain('>Belum lunas<');
         expect(html).toContain('>Tindak lanjut saja<');
         expect(html).toContain('<option value="3">Dibatalkan</option>');
@@ -695,25 +711,8 @@ describe('OrdersPage WhatsApp actions', () => {
     const phoneCustomer = { id: 'cust-1', name: 'Toko Sinar', phone: '081234567890' };
 
     it('shows Pesanan Selesai only for a completed unpicked order with a phone', () => {
-        const ready = invoice({
-            customer: phoneCustomer,
-            branch: { id: 'branch-1', name: 'Cabang Alja' },
-            orders: [order({ status: 2, pickup_status: 0 })],
-        });
-        const html = renderOrdersPage(ready);
-        const expected = buildWhatsAppUrl(
-            '081234567890',
-            waOrderReadyMessage({
-                invoiceNumber: 'INV-001',
-                customerName: 'Toko Sinar',
-                branchName: 'Cabang Alja',
-            })
-        );
-
-        expect(expected).not.toBeNull();
-        expect(html).toContain('Pesanan Selesai');
-        expect(html).toContain(expected!);
-
+        // The eligible row case renders as a link menuitem in the overflow menu;
+        // it is asserted interactively in 'OrdersPage detail interactions' below.
         expect(
             renderOrdersPage(
                 invoice({
@@ -950,6 +949,99 @@ describe('OrdersPage detail interactions', () => {
             );
         });
     }
+
+    function findOverflowTrigger(): MiniElement {
+        const trigger = elementsOf(container).find(
+            (element) => element.getAttribute('aria-haspopup') === 'menu'
+        );
+        expect(trigger, 'overflow trigger').toBeDefined();
+
+        return trigger!;
+    }
+
+    function findMenuItem(label: string): MiniElement {
+        const items = elementsOf(dom.document.body as unknown as MiniElement).filter(
+            (element) => element.getAttribute('role') === 'menuitem'
+        );
+        const item = items.find((element) => element.textContent.trim() === label);
+        expect(item, `menuitem ${label}`).toBeDefined();
+
+        return item!;
+    }
+
+    function menuItemLabels(): string[] {
+        return elementsOf(dom.document.body as unknown as MiniElement)
+            .filter((element) => element.getAttribute('role') === 'menuitem')
+            .map((element) => element.textContent.trim());
+    }
+
+    async function openOverflowMenu(): Promise<void> {
+        await act(async () => {
+            clickElement(findOverflowTrigger());
+        });
+    }
+
+    it('offers Atur Diskon and Batalkan only in the overflow menu for an unpaid invoice', async () => {
+        await mount(invoice());
+
+        // Visible row icons: Detail / Tindak Lanjut / Atur Minimal DP.
+        expect(
+            elementsOf(container).some(
+                (element) => element.getAttribute('aria-label') === 'Atur Minimal DP'
+            )
+        ).toBe(true);
+        expect(
+            elementsOf(container).filter(
+                (element) => element.localName === 'button' && element.textContent.trim() === 'Batalkan'
+            )
+        ).toHaveLength(0);
+
+        await openOverflowMenu();
+
+        expect(menuItemLabels()).toContain('Atur Diskon');
+        const batalkan = findMenuItem('Batalkan');
+        expect(batalkan.className).toContain('text-error');
+
+        await act(async () => {
+            clickElement(batalkan);
+        });
+        expect(container.textContent).toContain('Batalkan INV-001');
+    });
+
+    it('hides Atur Diskon from the overflow menu for a paid invoice', async () => {
+        await mount(invoice({ status: 2, dp_amount: '0.00', accounts_receivable: '0.00' }));
+
+        await openOverflowMenu();
+
+        expect(menuItemLabels()).not.toContain('Atur Diskon');
+        expect(menuItemLabels()).toContain('Batalkan');
+    });
+
+    it('offers Pesanan Selesai as an external link menuitem for a ready order with a phone', async () => {
+        await mount(
+            invoice({
+                customer: { id: 'cust-1', name: 'Toko Sinar', phone: '081234567890' },
+                branch: { id: 'branch-1', name: 'Cabang Alja' },
+                orders: [order({ status: 2, pickup_status: 0 })],
+            })
+        );
+
+        await openOverflowMenu();
+
+        const item = findMenuItem('Pesanan Selesai');
+        const expected = buildWhatsAppUrl(
+            '081234567890',
+            waOrderReadyMessage({
+                invoiceNumber: 'INV-001',
+                customerName: 'Toko Sinar',
+                branchName: 'Cabang Alja',
+            })
+        );
+
+        expect(item.localName).toBe('a');
+        expect(item.getAttribute('href')).toBe(expected);
+        expect(item.getAttribute('target')).toBe('_blank');
+    });
 
     it('opens the assign dialog and calls assignOutsource from the detail order action', async () => {
         await mount(invoice({ orders: [order({ id: 'order-1', status: 0 })] }));

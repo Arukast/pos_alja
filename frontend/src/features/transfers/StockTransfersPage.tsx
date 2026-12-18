@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Ban, PackageCheck } from 'lucide-react';
 import { useState } from 'react';
 
 import { api } from '../../api/queries';
@@ -7,7 +8,9 @@ import { useAuth } from '../../auth/useAuth';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { FilterBar } from '../../components/ui/FilterBar';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import type { RowAction } from '../../components/ui/RowActions';
 import { Select } from '../../components/ui/Select';
 import { useBranches } from '../../hooks/useBranches';
 import { formatDate } from '../../lib/dates';
@@ -155,33 +158,40 @@ export function StockTransfersPage() {
                     api.stockTransfers({ ...filterParams, page, sort, direction })
                 }
                 columns={columns}
-                actions={(transfer) => (
-                    <>
-                        {canReceive(transfer) ? (
-                            <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => {
-                                    setReceiveError(null);
-                                    setReceiving(transfer);
-                                }}
-                            >
-                                Terima
-                            </Button>
-                        ) : null}
-                        {canCancel(transfer) ? (
-                            <Button
-                                size="sm"
-                                variant="danger-outline"
-                                onClick={() => setCancelling(transfer)}
-                            >
-                                Batalkan
-                            </Button>
-                        ) : null}
-                    </>
-                )}
+                actions={(transfer): RowAction[] => [
+                    ...(canReceive(transfer)
+                        ? [
+                              {
+                                  key: 'terima',
+                                  label: 'Terima',
+                                  icon: PackageCheck,
+                                  onSelect: () => {
+                                      setReceiveError(null);
+                                      setReceiving(transfer);
+                                  },
+                              },
+                          ]
+                        : []),
+                    ...(canCancel(transfer)
+                        ? [
+                              {
+                                  key: 'batalkan',
+                                  label: 'Batalkan',
+                                  icon: Ban,
+                                  destructive: true,
+                                  onSelect: () => setCancelling(transfer),
+                              },
+                          ]
+                        : []),
+                ]}
                 cardActions={
-                    <div className="flex w-full min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
+                    <FilterBar
+                        actions={
+                            <Button size="sm" onClick={() => setCreateOpen(true)}>
+                                Buat Mutasi
+                            </Button>
+                        }
+                    >
                         <div className="w-full sm:w-48">
                             <Select
                                 label="Status"
@@ -214,12 +224,7 @@ export function StockTransfersPage() {
                                 </Select>
                             </div>
                         ) : null}
-                        <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
-                            <Button size="sm" onClick={() => setCreateOpen(true)}>
-                                Buat Mutasi
-                            </Button>
-                        </div>
-                    </div>
+                    </FilterBar>
                 }
                 emptyMessage="Belum ada mutasi stok yang cocok."
                 expandedRow={(transfer) => (

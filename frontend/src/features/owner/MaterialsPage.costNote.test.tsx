@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '../../api/queries';
 import type { Branch, Material, MaterialStock } from '../../api/types';
+import type { RowAction } from '../../components/ui/RowActions';
 
 const NOTE = 'Biaya dasar lebih besar dari harga dasar — cek kembali';
 
@@ -28,7 +29,7 @@ const { captured, responses, mutations, invalidateQueries, auth } = vi.hoisted((
             sortKey?: string;
             cell: (row: Material) => ReactNode;
         }>,
-        rowActions: null as null | ((row: Material) => ReactNode),
+        rowActions: null as null | ((row: Material) => RowAction[]),
     },
     responses: new Map<string, unknown>(),
     mutations: [] as Mutation[],
@@ -65,7 +66,10 @@ vi.mock('@tanstack/react-query', async () => {
     };
 });
 
-vi.mock('../../components/admin/CrudPage', () => ({
+vi.mock('../../components/admin/CrudPage', async () => {
+    const { RowActions } = await import('../../components/ui/RowActions');
+
+    return {
     CrudPage: ({
         fields,
         columns,
@@ -78,7 +82,7 @@ vi.mock('../../components/admin/CrudPage', () => ({
             render?: (values: Record<string, unknown>) => ReactNode;
         }>;
         columns: Array<{ header: string; cell: (row: Material) => ReactNode }>;
-        rowActions?: (row: Material) => ReactNode;
+        rowActions?: (row: Material) => RowAction[];
     }) => {
         captured.fields = fields;
         captured.columns = columns;
@@ -91,11 +95,12 @@ vi.mock('../../components/admin/CrudPage', () => ({
                     .map((field) => (
                         <div key={field.key}>{field.render?.({})}</div>
                     ))}
-                {rowActions ? rowActions(material()) : null}
+                {rowActions ? <RowActions actions={rowActions(material())} /> : null}
             </div>
         );
     },
-}));
+    };
+});
 
 import { ManagerMaterialsPage } from '../manager/AdminPages';
 import { CopyMaterialModal, MaterialBranchPriceModal, OwnerMaterialsPage } from './AdminPages';
@@ -151,7 +156,7 @@ beforeEach(() => {
     invalidateQueries.mockClear();
     responses.clear();
     responses.set(JSON.stringify(['branches', 'selector']), { data: [branchOne, branchTwo] });
-    responses.set(JSON.stringify(['categories']), { data: [] });
+    responses.set(JSON.stringify(['categories']), []);
 });
 
 afterEach(() => {
@@ -213,9 +218,10 @@ describe('material branch price and copy forms', () => {
 
         expect(captured.fields.find((field) => field.key === 'branch_id')).toBeUndefined();
         expect(html).toContain('aria-label="Atur harga Kain Katun"');
-        expect(renderToStaticMarkup(captured.rowActions!(material()))).toContain(
-            'Atur harga Kain Katun'
-        );
+        expect(
+            captured.rowActions!(material()).find((action) => action.label === 'Atur harga')
+                ?.ariaLabel
+        ).toBe('Atur harga Kain Katun');
 
         const modalHtml = renderToStaticMarkup(
             <MaterialBranchPriceModal
@@ -275,9 +281,9 @@ describe('material branch price and copy forms', () => {
 
     it('owner copy material submits source and target branch', async () => {
         const html = renderToStaticMarkup(<OwnerMaterialsPage />);
-        expect(renderToStaticMarkup(captured.rowActions!(material()))).toContain(
-            'Salin Kain Katun'
-        );
+        expect(
+            captured.rowActions!(material()).find((action) => action.label === 'Salin')?.ariaLabel
+        ).toBe('Salin Kain Katun');
 
         mutations.length = 0;
         const modalHtml = renderToStaticMarkup(

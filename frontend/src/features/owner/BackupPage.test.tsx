@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Backup, BackupSettings } from '../../api/types';
+import type { RowAction } from '../../components/ui/RowActions';
 import { POLL_INTERVAL_MS } from '../../lib/backups';
 
 type FieldProps = {
@@ -71,6 +72,7 @@ type ResourceTableProps = {
     queryKey: readonly unknown[];
     queryFn: (params: TableQueryParams) => Promise<unknown>;
     columns: ResourceColumn[];
+    actions?: (row: Backup) => RowAction[];
     cardActions?: ReactNode;
 };
 
@@ -640,26 +642,22 @@ describe('BackupPage operations', () => {
         const backup = backupRow({ id: 'b-1', filename: 'pos.dump' });
         state.backups = [backup];
         renderPage();
-        const aksi = column('Aksi');
-        expect(aksi).toBeDefined();
+        expect(column('Aksi')).toBeUndefined();
+        const rowActions = state.resourceTable!.actions!;
+        expect(rowActions).toBeTypeOf('function');
 
-        state.buttons.length = 0;
-        const cellHtml = renderNode(aksi?.cell(backup));
-        expect(cellHtml).not.toContain('/backups/b-1/download');
-        expect(cellHtml).not.toContain('<a');
-        const downloadButton = findButton('Unduh');
-        expect(downloadButton).toBeDefined();
+        const download = rowActions(backup).find((action) => action.label === 'Unduh');
+        expect(download).toBeDefined();
+        expect(download!.href).toBeUndefined();
+        expect(download!.ariaLabel).toContain('Unduh backup');
 
         mockedDownload.mockResolvedValueOnce('pos.dump');
-        await downloadButton?.onClick?.();
+        await download!.onSelect?.();
         await settle();
         expect(mockedDownload).toHaveBeenCalledWith('/backups/b-1/download', 'pos.dump');
 
         mockedDownload.mockRejectedValueOnce(new Error('Berkas tidak tersedia.'));
-        state.buttons.length = 0;
-        renderNode(aksi?.cell(backup));
-        const failingDownload = findButton('Unduh');
-        await failingDownload?.onClick?.();
+        await rowActions(backup).find((action) => action.label === 'Unduh')!.onSelect?.();
         await settle();
 
         const html = renderPage();
@@ -889,28 +887,30 @@ describe('BackupPage operations', () => {
         });
         const success = backupRow({ id: 'backup-3', local_available: true });
         renderPage();
-        const aksi = column('Aksi');
+        const rowActions = state.resourceTable!.actions!;
 
-        state.buttons.length = 0;
-        renderNode(aksi?.cell(failed));
-        const failedPin = state.buttons.find((button) =>
-            button['aria-label']?.startsWith('Sematkan backup')
+        const failedPin = rowActions(failed).find((action) =>
+            action.ariaLabel?.startsWith('Sematkan backup')
         );
         expect(failedPin?.disabled).toBe(true);
-
-        state.buttons.length = 0;
-        renderNode(aksi?.cell(success));
-        const successPin = state.buttons.find((button) =>
-            button['aria-label']?.startsWith('Sematkan backup')
+        expect(failedPin?.pressed).toBe(false);
+        expect(failedPin?.tooltip).toBe(
+            'Hanya backup berhasil dan tersedia yang dapat disematkan.'
         );
-        expect(successPin?.disabled).toBe(false);
 
-        state.buttons.length = 0;
-        renderNode(aksi?.cell(pinnedFailed));
-        const unpin = state.buttons.find((button) =>
-            button['aria-label']?.startsWith('Lepas sematan backup')
+        const successPin = rowActions(success).find((action) =>
+            action.ariaLabel?.startsWith('Sematkan backup')
         );
-        expect(unpin?.disabled).toBe(false);
+        expect(successPin?.disabled).toBeFalsy();
+        expect(successPin?.pressed).toBe(false);
+
+        const unpin = rowActions(pinnedFailed).find((action) =>
+            action.ariaLabel?.startsWith('Lepas sematan backup')
+        );
+        expect(unpin?.label).toBe('Lepas sematan');
+        expect(unpin?.destructive).toBe(true);
+        expect(unpin?.pressed).toBe(true);
+        expect(unpin?.disabled).toBeFalsy();
     });
 
     it('shows Hapus only for deletable rows and deletes after confirmation', async () => {
@@ -927,18 +927,15 @@ describe('BackupPage operations', () => {
             remote_available: false,
         });
         renderPage();
-        const aksi = column('Aksi');
+        const rowActions = state.resourceTable!.actions!;
 
-        state.buttons.length = 0;
-        const keptHtml = renderNode(aksi?.cell(kept));
-        expect(keptHtml).not.toContain('Hapus');
-        expect(findButton('Hapus')).toBeUndefined();
+        expect(rowActions(kept).find((action) => action.label === 'Hapus')).toBeUndefined();
 
-        state.buttons.length = 0;
-        renderNode(aksi?.cell(deletable));
-        const hapus = findButton('Hapus');
+        const hapus = rowActions(deletable).find((action) => action.label === 'Hapus');
         expect(hapus).toBeDefined();
-        hapus?.onClick?.();
+        expect(hapus!.destructive).toBe(true);
+        expect(hapus!.ariaLabel).toContain('Hapus backup');
+        hapus!.onSelect?.();
 
         renderPage();
         const dialog = findDialog('Hapus data backup?');

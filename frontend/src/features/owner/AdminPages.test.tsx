@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Branch, BranchReceiptSettings, UserRecord } from '../../api/types';
+import type { RowAction } from '../../components/ui/RowActions';
 import { formatLocalDateTime } from '../../lib/dates';
 import { DEFAULT_RECEIPT_SETTINGS, formatTermsText } from '../../lib/receiptSettings';
 
@@ -521,7 +522,11 @@ describe('OwnerUsersPage', () => {
         state.users = [user({ id: 'u1', name: 'Pemilik Utama', role: 'owner', branch: null }), staff];
 
         renderOwnerUsers();
-        findButton('Keluar paksa Staf Cabang').onClick?.();
+        const rowActions = state.crudProps!.rowActions as (row: UserRecord) => RowAction[];
+        const keluar = rowActions(staff).find((action) => action.label === 'Keluar Paksa');
+        expect(keluar?.ariaLabel).toBe('Keluar paksa Staf Cabang');
+        expect(keluar?.destructive).toBe(true);
+        keluar!.onSelect!();
 
         const revokeOverrides = Object.fromEntries(state.react.writes.entries());
         renderOwnerUsers(revokeOverrides);

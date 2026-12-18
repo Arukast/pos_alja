@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { BadgePercent, Ban, Eye, Flag, Percent } from 'lucide-react';
 import { useState } from 'react';
 
 import { api, type UpdateInvoiceDeliveryPayload } from '../../api/queries';
@@ -7,11 +8,13 @@ import { FileProofCard } from '../../components/orders/FileProofCard';
 import { PipelineStepper } from '../../components/orders/PipelineStepper';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge, PriorityBadge } from '../../components/StatusBadge';
-import { WhatsAppButton } from '../../components/WhatsAppButton';
+import { WhatsAppButton, whatsAppRowAction } from '../../components/WhatsAppButton';
+import type { RowAction } from '../../components/ui/RowActions';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { FilterCheck, FilterGrid } from '../../components/ui/FilterBar';
 import { Input } from '../../components/ui/Input';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
@@ -302,85 +305,87 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
         return orders.length === 0 ? null : Math.max(...orders.map((order) => order.priority));
     };
 
-    const renderActions = (invoice: Invoice) => {
+    const renderActions = (invoice: Invoice): RowAction[] => {
         const eligibility = cancelEligibility(invoice);
+        const readyAction =
+            hasReadyOrder(invoice) && invoice.customer?.phone
+                ? whatsAppRowAction({
+                      phone: invoice.customer.phone,
+                      label: 'Pesanan Selesai',
+                      key: 'pesanan-selesai',
+                      message: waOrderReadyMessage({
+                          invoiceNumber: invoice.invoice_number,
+                          customerName: invoice.customer.name,
+                          deliveryMethod: invoice.delivery_method,
+                          branchName: invoice.branch?.name,
+                          deliveryCourier: invoice.delivery_courier,
+                          deliveryTrackingNumber: invoice.delivery_tracking_number,
+                      }),
+                  })
+                : null;
+        const reminderAction =
+            canSendPaymentReminder(invoice) && invoice.customer?.phone
+                ? whatsAppRowAction({
+                      phone: invoice.customer.phone,
+                      label: 'Pengingat Pembayaran',
+                      key: 'pengingat-pembayaran',
+                      message: waPaymentReminderMessage({
+                          invoiceNumber: invoice.invoice_number,
+                          customerName: invoice.customer.name,
+                          accountsReceivable: invoice.accounts_receivable,
+                          paymentInfo: resolveReceiptSettings(invoice.branch?.receipt_settings)
+                              .payment_info,
+                      }),
+                  })
+                : null;
 
-        return (
-            <>
-                <Button size="sm" onClick={() => setSelectedInvoiceId(invoice.id)}>
-                    Detail
-                </Button>
-                <button
-                    type="button"
-                    className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                    onClick={() => setFollowUpTarget(invoice)}
-                >
-                    Tindak Lanjut
-                </button>
-                {dpOverrideEligible(invoice) ? (
-                    <button
-                        type="button"
-                        className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                        onClick={() => setDpTarget(invoice)}
-                    >
-                        Atur Minimal DP
-                    </button>
-                ) : null}
-                {invoice.status !== 2 && invoice.status !== 3 ? (
-                    <button
-                        type="button"
-                        className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                        onClick={() => setDiscountTarget(invoice)}
-                    >
-                        Atur Diskon
-                    </button>
-                ) : null}
-                {eligibility.allowed ? (
-                    <Button
-                        size="sm"
-                        variant="danger-outline"
-                        onClick={() => setCancelTarget(invoice)}
-                    >
-                        Batalkan
-                    </Button>
-                ) : (
-                    <Badge
-                        tone="neutral"
-                        title={eligibility.reason ?? undefined}
-                        ariaLabel={`Terkunci: ${eligibility.reason ?? ''}`}
-                    >
-                        Terkunci
-                    </Badge>
-                )}
-                {hasReadyOrder(invoice) && invoice.customer?.phone ? (
-                    <WhatsAppButton
-                        phone={invoice.customer.phone}
-                        label="Pesanan Selesai"
-                        message={waOrderReadyMessage({
-                            invoiceNumber: invoice.invoice_number,
-                            customerName: invoice.customer.name,
-                            deliveryMethod: invoice.delivery_method,
-                            branchName: invoice.branch?.name,
-                            deliveryCourier: invoice.delivery_courier,
-                            deliveryTrackingNumber: invoice.delivery_tracking_number,
-                        })}
-                    />
-                ) : null}
-                {canSendPaymentReminder(invoice) && invoice.customer?.phone ? (
-                    <WhatsAppButton
-                        phone={invoice.customer.phone}
-                        label="Pengingat Pembayaran"
-                        message={waPaymentReminderMessage({
-                            invoiceNumber: invoice.invoice_number,
-                            customerName: invoice.customer.name,
-                            accountsReceivable: invoice.accounts_receivable,
-                            paymentInfo: resolveReceiptSettings(invoice.branch?.receipt_settings)
-                                .payment_info,
-                        })}
-                    />
-                ) : null}
-            </>
-        );
+        return [
+            {
+                key: 'detail',
+                label: 'Detail',
+                icon: Eye,
+                onSelect: () => setSelectedInvoiceId(invoice.id),
+            },
+            {
+                key: 'tindak-lanjut',
+                label: 'Tindak Lanjut',
+                icon: Flag,
+                onSelect: () => setFollowUpTarget(invoice),
+            },
+            ...(dpOverrideEligible(invoice)
+                ? [
+                      {
+                          key: 'atur-minimal-dp',
+                          label: 'Atur Minimal DP',
+                          icon: Percent,
+                          onSelect: () => setDpTarget(invoice),
+                      },
+                  ]
+                : []),
+            ...(invoice.status !== 2 && invoice.status !== 3
+                ? [
+                      {
+                          key: 'atur-diskon',
+                          label: 'Atur Diskon',
+                          icon: BadgePercent,
+                          onSelect: () => setDiscountTarget(invoice),
+                      },
+                  ]
+                : []),
+            ...(eligibility.allowed
+                ? [
+                      {
+                          key: 'batalkan',
+                          label: 'Batalkan',
+                          icon: Ban,
+                          destructive: true,
+                          onSelect: () => setCancelTarget(invoice),
+                      },
+                  ]
+                : []),
+            ...(readyAction ? [readyAction] : []),
+            ...(reminderAction ? [reminderAction] : []),
+        ];
     };
 
     const columns: Array<ResourceColumn<Invoice>> = [
@@ -417,6 +422,17 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                     <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
                         Tindak lanjut: {invoice.follow_up ? 'Ya' : 'Tidak'}
                     </span>
+                    {!cancelEligibility(invoice).allowed ? (
+                        <span className="mt-1 block">
+                            <Badge
+                                tone="neutral"
+                                title={cancelEligibility(invoice).reason ?? undefined}
+                                ariaLabel={`Terkunci: ${cancelEligibility(invoice).reason ?? ''}`}
+                            >
+                                Terkunci
+                            </Badge>
+                        </span>
+                    ) : null}
                 </>
             ),
         },
@@ -505,11 +521,12 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                 }
                 columns={columns}
                 actions={renderActions}
+                rowLabel={(invoice) => invoice.invoice_number}
                 cardBreakpoint="lg"
                 initialSort={{ sort: 'priority', direction: 'desc' }}
                 cardActions={
                     <div className="w-full space-y-3">
-                        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
+                        <FilterGrid className="sm:grid-cols-[minmax(0,1fr)_220px]">
                             <SearchInput
                                 label="Cari invoice atau pelanggan"
                                 placeholder="Nomor invoice, nama, atau telepon..."
@@ -527,18 +544,22 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                 <option value="2">Lunas</option>
                                 <option value="3">Dibatalkan</option>
                             </Select>
-                        </div>
+                        </FilterGrid>
                         <div className="flex flex-wrap gap-x-6">
-                            <Checkbox
-                                label="Belum lunas"
-                                checked={unpaidOnly}
-                                onChange={(event) => setUnpaidOnly(event.target.checked)}
-                            />
-                            <Checkbox
-                                label="Tindak lanjut saja"
-                                checked={followUpOnly}
-                                onChange={(event) => setFollowUpOnly(event.target.checked)}
-                            />
+                            <FilterCheck>
+                                <Checkbox
+                                    label="Belum lunas"
+                                    checked={unpaidOnly}
+                                    onChange={(event) => setUnpaidOnly(event.target.checked)}
+                                />
+                            </FilterCheck>
+                            <FilterCheck>
+                                <Checkbox
+                                    label="Tindak lanjut saja"
+                                    checked={followUpOnly}
+                                    onChange={(event) => setFollowUpOnly(event.target.checked)}
+                                />
+                            </FilterCheck>
                         </div>
                     </div>
                 }

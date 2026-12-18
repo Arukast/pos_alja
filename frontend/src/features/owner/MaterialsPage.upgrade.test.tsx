@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Branch, Category, Material, MaterialStock } from '../../api/types';
+import type { RowAction } from '../../components/ui/RowActions';
 
 type CrudPageProps = {
     fields: Array<{
@@ -20,7 +21,7 @@ type CrudPageProps = {
         render?: (values: Record<string, unknown>) => ReactNode;
     }>;
     columns: Array<{ header: string; cell: (row: Material) => ReactNode }>;
-    rowActions?: (row: Material) => ReactNode;
+    rowActions?: (row: Material) => RowAction[];
     toolbar?: ReactNode;
     queryKey: readonly unknown[];
     pageResetKey?: unknown;
@@ -103,6 +104,8 @@ vi.mock('../../hooks/useBranches', () => ({
 
 vi.mock('../../api/queries', () => ({
     api: state.api,
+    fetchAllCategories: async () =>
+        (await state.api.categories({ page: 1, per_page: 100 })).data,
 }));
 
 vi.mock('@tanstack/react-query', async (importOriginal) => {
@@ -116,7 +119,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
 
             if (config.queryKey[0] === 'categories') {
                 return {
-                    data: { data: state.categories },
+                    data: state.categories,
                     isLoading: false,
                     isError: false,
                     isPending: false,
@@ -295,7 +298,7 @@ beforeEach(() => {
     state.api.materials.mockReset();
     state.api.materials.mockResolvedValue(page([]));
     state.api.categories.mockReset();
-    state.api.categories.mockResolvedValue({ data: state.categories });
+    state.api.categories.mockResolvedValue(page(state.categories));
     state.api.setMaterialBranchPrice.mockReset();
     state.api.setMaterialBranchPrice.mockResolvedValue({ material: material() });
     state.api.copyMaterial.mockReset();

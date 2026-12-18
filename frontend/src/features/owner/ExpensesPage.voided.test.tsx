@@ -6,7 +6,10 @@ const { report } = vi.hoisted(() => ({
         expenses_total: '25000.00',
         by_category: { Rent: '25000.00' },
         by_payment_method: { Transfer: '25000.00' },
-        expenses: [
+        expenses: {
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 20, total: 2 },
+            data: [
             {
                 id: 'e-active',
                 branch_id: 'b1',
@@ -35,7 +38,8 @@ const { report } = vi.hoisted(() => ({
                 void_reason: 'Salah input',
                 voided_by: { id: 'u1', name: 'Owner Account' },
             },
-        ],
+            ],
+        },
     },
 }));
 
@@ -75,7 +79,9 @@ describe('Owner ExpensesPage void visibility', () => {
         expect(html).toContain('Alasan: Salah input');
         expect(html).toContain('Dibatalkan oleh Owner Account');
 
+        // Batalkan is destructive: overflow-only (trigger), never a visible button.
         const batalkanButtons = html.match(/>Batalkan<\/button>/g) ?? [];
-        expect(batalkanButtons).toHaveLength(1);
+        expect(batalkanButtons).toHaveLength(0);
+        expect(html).toContain('aria-haspopup="menu"');
     });
 });
