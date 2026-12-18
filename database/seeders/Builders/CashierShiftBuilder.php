@@ -102,7 +102,9 @@ final class CashierShiftBuilder
      * CashierShiftSummary after the day's payments/expenses/refunds exist.
      *
      * @param  list<Carbon|CarbonInterface|string>  $closedDays
-     * @param  array<string, mixed>  $variances  Map of 'Y-m-d' => variance decimal string; missing days default to '0.00'.
+     * @param  array<string, mixed>  $variances  Map of 'Y-m-d' => variance decimal string
+     *                                           or ['amount' => string, 'note' => ?string];
+     *                                           missing days default to '0.00' with no note.
      */
     public function seedClosedShifts(Branch $branch, User $cashier, User $closer, array $closedDays, string $openingCash, array $variances = []): void
     {
@@ -126,10 +128,15 @@ final class CashierShiftBuilder
             }
 
             $totals = $summary->summarize($branch->id, $openedString, $closedAt, $opening);
-            $variance = Decimal::money($variances[$date->toDateString()] ?? '0.00');
+            $varianceEntry = $variances[$date->toDateString()] ?? '0.00';
+            $varianceAmount = is_array($varianceEntry) ? ($varianceEntry['amount'] ?? '0.00') : $varianceEntry;
+            $notes = is_array($varianceEntry) && is_string($varianceEntry['note'] ?? null) && $varianceEntry['note'] !== ''
+                ? $varianceEntry['note']
+                : null;
+            $variance = Decimal::money($varianceAmount);
             $countedCash = Decimal::add($totals['expected_cash'], $variance);
 
-            DB::transaction(function () use ($branch, $cashier, $closer, $openedAt, $closedAt, $opening, $totals, $countedCash, $variance): CashierShift {
+            DB::transaction(function () use ($branch, $cashier, $closer, $openedAt, $closedAt, $opening, $totals, $countedCash, $variance, $notes): CashierShift {
                 $shift = CashierShift::query()->create([
                     'branch_id' => $branch->id,
                     'cashier_id' => $cashier->id,
@@ -146,7 +153,7 @@ final class CashierShiftBuilder
                     'expected_cash' => $totals['expected_cash'],
                     'counted_cash' => $countedCash,
                     'variance' => $variance,
-                    'notes' => null,
+                    'notes' => $notes,
                 ]);
 
                 $shift->forceFill([
