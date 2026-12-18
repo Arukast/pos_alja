@@ -20,6 +20,7 @@ use App\Models\ProductCategory;
 use App\Models\ProductQuantityDiscount;
 use App\Models\Purchase;
 use App\Models\StockLedger;
+use App\Models\Supplier;
 use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Modules\Reporting\Queries\NetProfitQuery;
@@ -28,6 +29,7 @@ use App\Services\QuotePricingService;
 use App\Support\Decimal;
 use App\Support\ExpenseCategory;
 use Database\Seeders\Builders\AuditRecorder;
+use Database\Seeders\Builders\CatalogBuilder;
 use Database\Seeders\Builders\LedgerRecorder;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\HugeDatasetSeeder;
@@ -2253,6 +2255,266 @@ class SeedersTest extends TestCase
         } catch (LogicException $exception) {
             $this->assertStringContainsString('append-only', $exception->getMessage());
         }
+    }
+
+    public function test_catalog_builder_seeds_full_branch_catalog_idempotently(): void
+    {
+        $initialStockAt = Carbon::parse('2026-01-01 08:00:00');
+        $builder = new CatalogBuilder(new AuditRecorder, app(AuditLogger::class));
+        $catalogBranches = PrintShopCatalog::branches();
+        $catalogProducts = PrintShopCatalog::products();
+        $catalogMaterials = [...PrintShopCatalog::materials(), PrintShopCatalog::softDeletedMaterial()];
+
+        $branches = $builder->seedBranches(['BDG', 'JKT']);
+        $this->assertSame(['BDG', 'JKT'], array_keys($branches));
+
+        $result = $builder->seedCatalog(['BDG', 'JKT'], $initialStockAt, new LedgerRecorder);
+
+        foreach (['BDG', 'JKT'] as $code) {
+            $branch = $result['branches'][$code];
+            $expectedBranch = $catalogBranches[$code];
+            $this->assertSame($expectedBranch['name'], $branch->name);
+            $this->assertSame($expectedBranch['reseller_discount_percent'], Decimal::money($branch->reseller_discount_percent));
+            $this->assertSame($expectedBranch['min_dp_percent'], Decimal::money($branch->min_dp_percent));
+            $this->assertSame($expectedBranch['priority_high_fee_type'], $branch->priority_high_fee_type);
+            $this->assertSame($expectedBranch['priority_high_fee_value'], Decimal::money($branch->priority_high_fee_value));
+            $this->assertSame($expectedBranch['priority_urgent_fee_type'], $branch->priority_urgent_fee_type);
+            $this->assertSame($expectedBranch['priority_urgent_fee_value'], Decimal::money($branch->priority_urgent_fee_value));
+            $settings = $branch->settings;
+            $this->assertIsArray($settings);
+            $this->assertSame($expectedBranch['receipt_paper_width'], $settings['receipt_paper_width'] ?? null);
+            $this->assertSame($expectedBranch['receipt_header_note'], $settings['receipt_header_note'] ?? null);
+            $this->assertSame($expectedBranch['receipt_payment_info'], $settings['receipt_payment_info'] ?? null);
+            $this->assertSame([$expectedBranch['receipt_terms']], $settings['receipt_terms'] ?? null);
+            $this->assertSame($expectedBranch['receipt_footer'], $settings['receipt_footer'] ?? null);
+            $this->assertStringNotContainsString('QA', (string) ($settings['receipt_payment_info'] ?? ''));
+
+            $this->assertCount(count($catalogProducts), $result['products'][$code]);
+            $this->assertSame(count($catalogProducts), Product::query()->where('branch_id', $branch->id)->count());
+            $expectedSkus = array_map(
+                static fn (array $product): string => $code.'-'.$product['sku_code'],
+                $catalogProducts
+            );
+            $this->assertEqualsCanonicalizing(
+                $expectedSkus,
+                Product::query()->where('branch_id', $branch->id)->pluck('sku')->all()
+            );
+
+            $this->assertCount(count(PrintShopCatalog::attributes()), $result['attributes'][$code]);
+            $this->assertSame(
+                count(PrintShopCatalog::attributes()),
+                Attribute::query()->where('branch_id', $branch->id)->count()
+            );
+
+            foreach ($catalogMaterials as $materialDefinition) {
+                $material = $result['materials'][$materialDefinition['name']];
+                $stock = MaterialBranchStock::query()
+                    ->where('branch_id', $branch->id)
+                    ->where('material_id', $material->id)
+                    ->sole();
+                $this->assertNull($stock->cost);
+                $this->assertNull($stock->price);
+                $this->assertSame(Decimal::money($materialDefinition['min_stock']), Decimal::money($stock->min_stock));
+                $this->assertTrue(
+                    StockLedger::query()
+                        ->where('branch_id', $branch->id)
+                        ->where('material_id', $material->id)
+                        ->where('type', 'initial')
+                        ->exists()
+                );
+                if ($materialDefinition['name'] === 'Kertas Concorde 220g A3') {
+                    $this->assertLessThan((float) $materialDefinition['min_stock'], (float) $stock->current_stock);
+                } else {
+                    $this->assertSame(
+                        Decimal::money($materialDefinition['current_stock']),
+                        Decimal::money($stock->current_stock)
+                    );
+                }
+            }
+
+            $expectedTierCount = 0;
+            foreach ($catalogProducts as $productDefinition) {
+                $product = $result['products'][$code][$productDefinition['name']];
+                $expectedTierCount += count($productDefinition['tiers']);
+                $tiers = $product->quantityDiscounts()->get()->keyBy('min_qty');
+                $this->assertCount(count($productDefinition['tiers']), $tiers);
+                foreach ($productDefinition['tiers'] as $tierDefinition) {
+                    $tier = $tiers->get($tierDefinition['min_qty']);
+                    $this->assertNotNull($tier);
+                    if ($tierDefinition['pricing_mode'] === 'fixed_unit_price') {
+                        $this->assertSame('0.00', Decimal::money($tier->discount_percent));
+                        $this->assertSame($tierDefinition['unit_price'], Decimal::money($tier->unit_price));
+                    } else {
+                        $this->assertNull($tier->unit_price);
+                        $this->assertSame($tierDefinition['discount_percent'], Decimal::money($tier->discount_percent));
+                    }
+                }
+            }
+            $this->assertSame(
+                $expectedTierCount,
+                ProductQuantityDiscount::query()
+                    ->whereHas('product', static fn (Builder $query): Builder => $query->where('branch_id', $branch->id))
+                    ->count()
+            );
+
+            $kaos = $result['products'][$code]['Kaos Custom Sablon DTF'];
+            $this->assertFalse($kaos->requires_material);
+            $kaosBomMaterials = $kaos->bomItems()->with('material')->get()
+                ->map(static fn ($item): string => (string) $item->material->name)->all();
+            $this->assertEqualsCanonicalizing(['DTF PET Film 60cm', 'Tinta DTF CMYK+White'], $kaosBomMaterials);
+            foreach ($kaos->variants()->with('material')->get() as $variant) {
+                $this->assertSame('Kaos Polos Cotton Combed 30s', $variant->material?->name);
+            }
+            $this->assertCount(3, $kaos->variants()->get());
+
+            $mug = $result['products'][$code]['Mug Keramik Custom Press'];
+            $this->assertFalse($mug->requires_material);
+            $mugBom = $mug->bomItems()->with('material')->get();
+            $this->assertCount(1, $mugBom);
+            $this->assertSame('Mug Keramik Coating Polos', $mugBom->sole()->material->name);
+            $this->assertTrue($mugBom->sole()->include_price);
+
+            foreach (['X-Banner Standar + Cetak', 'Roll Up Banner Aluminium + Cetak'] as $displayName) {
+                $displayProduct = $result['products'][$code][$displayName];
+                $displayType = $displayProduct->attributeTypes()->where('slug', 'display')->first();
+                $this->assertNotNull($displayType);
+                $this->assertTrue((bool) $displayType->pivot->getAttribute('is_required'));
+            }
+
+            $brosur = $result['products'][$code]['Cetak Brosur A5 Art Paper 150g'];
+            $yield = DB::table('material_product')
+                ->where('product_id', $brosur->id)
+                ->where('material_id', $result['materials']['Art Paper 150g A3+']->id)
+                ->value('yield_quantity');
+            $this->assertSame(4.0, (float) $yield);
+        }
+
+        $expectedVariantCount = 0;
+        $expectedBomCount = 0;
+        foreach ($catalogProducts as $productDefinition) {
+            $expectedVariantCount += count($productDefinition['variants']);
+            $expectedBomCount += count($productDefinition['bom']);
+        }
+        $this->assertSame($expectedVariantCount * 2, DB::table('product_variants')->count());
+        $this->assertSame($expectedBomCount * 2, DB::table('product_bom_items')->count());
+
+        $firstAttribute = $result['attributes']['BDG']['Mata Ayam'];
+        $secondAttribute = $result['attributes']['JKT']['Mata Ayam'];
+        $this->assertNotSame($firstAttribute->id, $secondAttribute->id);
+        $this->assertSame($firstAttribute->branch_id, $result['branches']['BDG']->id);
+        $this->assertSame($secondAttribute->branch_id, $result['branches']['JKT']->id);
+
+        $this->assertSame(10, ProductCategory::query()->count());
+        $this->assertEqualsCanonicalizing(
+            array_column(PrintShopCatalog::attributeTypes(), 'slug'),
+            AttributeType::query()->pluck('slug')->all()
+        );
+        $this->assertSame(22, Material::query()->count());
+        $this->assertSame(23, Material::withTrashed()->count());
+        $this->assertTrue(
+            Material::withTrashed()->where('name', PrintShopCatalog::softDeletedMaterial()['name'])->sole()->trashed()
+        );
+
+        $this->assertSame(8, Supplier::query()->count());
+        $this->assertCount(8, $result['suppliers']);
+        $this->assertFalse($result['suppliers']['CV Kertas Lama Sejahtera']->is_active);
+
+        $this->assertSame(30, Customer::query()->count());
+        $this->assertSame(31, Customer::withTrashed()->count());
+        $this->assertCount(30, $result['customers']);
+        $this->assertTrue(
+            Customer::withTrashed()
+                ->where('phone', PrintShopCatalog::softDeletedCustomer()['phone'])
+                ->sole()
+                ->trashed()
+        );
+
+        $snapshot = static fn (): array => [
+            'branches' => Branch::withTrashed()->count(),
+            'categories' => ProductCategory::query()->count(),
+            'attribute_types' => AttributeType::query()->count(),
+            'materials' => Material::withTrashed()->count(),
+            'products' => Product::withTrashed()->count(),
+            'attributes' => Attribute::withTrashed()->count(),
+            'stocks' => MaterialBranchStock::query()->count(),
+            'ledgers' => StockLedger::query()->count(),
+            'variants' => DB::table('product_variants')->count(),
+            'bom' => DB::table('product_bom_items')->count(),
+            'tiers' => ProductQuantityDiscount::query()->count(),
+            'suppliers' => Supplier::withTrashed()->count(),
+            'customers' => Customer::withTrashed()->count(),
+            'audits' => ActivityLog::query()->count(),
+        ];
+
+        $before = $snapshot();
+        $secondResult = $builder->seedCatalog(['BDG', 'JKT'], $initialStockAt, new LedgerRecorder);
+        $this->assertSame($before, $snapshot());
+        foreach (['BDG', 'JKT'] as $code) {
+            foreach ($catalogProducts as $productDefinition) {
+                $this->assertSame(
+                    $result['products'][$code][$productDefinition['name']]->id,
+                    $secondResult['products'][$code][$productDefinition['name']]->id
+                );
+            }
+        }
+
+        $simulation = new SeedSimulation(30, '2026-01-01', 20260101);
+        $simResult = $builder->seedCatalog(
+            ['BDG', 'JKT', 'SUB'],
+            $initialStockAt,
+            new LedgerRecorder,
+            $simulation
+        );
+
+        $deactivated = $simResult['attributes'][$simulation->deactivatedAttributeCode][$simulation->deactivatedAttributeName];
+        $this->assertFalse($deactivated->is_active);
+        $this->assertSame(
+            1,
+            ActivityLog::query()
+                ->where('description', 'Atribut dinonaktifkan: '.$simulation->deactivatedAttributeName)
+                ->where('model_id', $deactivated->id)
+                ->count()
+        );
+
+        $softProduct = $simResult['products'][$simulation->softDeletedProductBranchCode][$simulation->softDeletedProduct];
+        $this->assertTrue($softProduct->trashed());
+        $this->assertSame(
+            1,
+            ActivityLog::query()
+                ->where('action', AuditLogger::DELETE)
+                ->where('description', 'Produk dihapus: '.$simulation->softDeletedProduct)
+                ->where('model_id', $softProduct->id)
+                ->count()
+        );
+        foreach (['BDG', 'JKT', 'SUB'] as $code) {
+            if ($code === $simulation->softDeletedProductBranchCode) {
+                continue;
+            }
+            $this->assertTrue(
+                Product::query()
+                    ->where('branch_id', $simResult['branches'][$code]->id)
+                    ->where('name', $simulation->softDeletedProduct)
+                    ->exists()
+            );
+        }
+
+        $afterSimulation = $snapshot();
+        $builder->seedCatalog(['BDG', 'JKT', 'SUB'], $initialStockAt, new LedgerRecorder, $simulation);
+        $this->assertSame($afterSimulation, $snapshot());
+        $this->assertFalse(
+            Attribute::query()
+                ->where('branch_id', $simResult['branches'][$simulation->deactivatedAttributeCode]->id)
+                ->where('name', $simulation->deactivatedAttributeName)
+                ->sole()
+                ->is_active
+        );
+        $this->assertTrue(
+            Product::withTrashed()
+                ->where('branch_id', $simResult['branches'][$simulation->softDeletedProductBranchCode]->id)
+                ->where('name', $simulation->softDeletedProduct)
+                ->sole()
+                ->trashed()
+        );
     }
 
     /**
