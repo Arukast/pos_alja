@@ -4,38 +4,48 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
-use App\Models\ActivityLog;
-use App\Models\Attribute;
-use App\Models\AttributeType;
 use App\Models\Branch;
 use App\Models\Customer;
-use App\Models\Expense;
 use App\Models\Invoice;
-use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\Order;
-use App\Models\Payment;
-use App\Models\Product;
-use App\Models\ProductCategory;
-use App\Models\ProductQuantityDiscount;
-use App\Models\Purchase;
-use App\Models\PurchaseItem;
-use App\Models\StockLedger;
+use App\Models\ProductVariant;
 use App\Models\User;
-use App\Models\WastedMaterial;
-use App\Modules\Catalog\Support\ProductComposition;
 use App\Services\AuditLogger;
 use App\Services\QuotePricingService;
-use App\Support\AttributeTypeBackfill;
 use App\Support\Decimal;
-use Illuminate\Database\Eloquent\Model;
+use App\Support\PriorityPricing;
+use Database\Seeders\Builders\AuditRecorder;
+use Database\Seeders\Builders\BackupHistoryBuilder;
+use Database\Seeders\Builders\CashierShiftBuilder;
+use Database\Seeders\Builders\CatalogBuilder;
+use Database\Seeders\Builders\InventoryOpsBuilder;
+use Database\Seeders\Builders\LedgerRecorder;
+use Database\Seeders\Builders\SalesInvoiceBuilder;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
+/**
+ * Deterministic QA scenario (design §5.4): 11 users, the full realistic
+ * catalog in BDG+JKT (SUB inactive branch row only), 18 invoices covering
+ * every order/payment/outsource/cancellation/aging state, plus purchases,
+ * transfers, opnames, waste, expenses, cashier shifts, and backup history.
+ *
+ * All writes delegate to the shared builders over one LedgerRecorder per
+ * run (R5). Every purchase/return/void and stock transfer — including the
+ * received JKT→BDG transfer that blends destination WAC — runs before any
+ * invoice is priced, so seeded quote parity holds at the final branch
+ * costs; ledger dates stay non-decreasing per (branch, material) because
+ * invocation order follows the timeline dates.
+ */
 final class QaScenarioSeeder extends Seeder
 {
+    private const SIMULATION_SEED = 17;
+
+    private const CLOSED_SHIFT_NOTE = 'Selisih kas Rp5.000 ditemukan saat tutup shift';
+
     public function run(): void
     {
         if (app()->environment('production')) {
@@ -53,36 +63,45 @@ final class QaScenarioSeeder extends Seeder
         }
 
         $anchor = now('Asia/Jakarta');
-        $createdAt = $anchor->copy()->setTime(8, 0);
-        $paymentTime = $anchor->copy()->setTime(10, 0);
-        $audit = app(AuditLogger::class);
-        $password = Hash::make('password');
+        $owner = null;
 
-        DB::transaction(function () use ($anchor, $createdAt, $paymentTime, $audit, $password): void {
-            $branches = $this->seedBranches();
-            $users = $this->seedUsers($branches, $password);
-            $categories = $this->seedCategories();
-            $materials = $this->seedMaterials($categories, $branches, $anchor);
-            $attributes = $this->seedAttributes($branches, $materials);
-            $products = $this->seedProducts($branches, $categories, $materials, $attributes);
-            $customers = $this->seedCustomers();
+        DB::transaction(function () use ($anchor, &$owner): void {
+            $ledger = new LedgerRecorder;
+            $auditRecorder = new AuditRecorder;
+            $auditLogger = new AuditLogger;
 
-            $this->seedTransactions(
-                $branches['BDG'],
-                $users,
-                $products['BDG'],
-                $materials,
-                $customers,
-                $attributes['BDG'],
-                $anchor,
-                $createdAt,
-                $paymentTime,
-                $audit
+            $catalogBuilder = new CatalogBuilder($auditRecorder, $auditLogger);
+            $branches = $catalogBuilder->seedBranches(['BDG', 'JKT', 'SUB']);
+            $branches['SUB']->update(['is_active' => false]);
+
+            $users = $this->seedUsers($branches);
+            $owner = $users['qa.owner'];
+
+            $simulation = new SeedSimulation(75, $anchor->toDateString(), self::SIMULATION_SEED);
+            $catalog = $catalogBuilder->seedCatalog(
+                ['BDG', 'JKT'],
+                $anchor->copy()->subDays(75),
+                $ledger,
+                $simulation
             );
+            $branches = $catalog['branches'];
 
-            $this->seedExpensesAndPurchase($branches['BDG'], $users['qa.manager.bdg'], $materials['Art Carton 260gsm'], $anchor, $audit);
-            $this->seedWaste($branches['BDG'], $users, $materials, $anchor, $audit);
+            $inventory = new InventoryOpsBuilder($ledger, $auditRecorder, $auditLogger);
+            $sales = new SalesInvoiceBuilder($ledger, $inventory, $auditRecorder, $auditLogger);
+            $shifts = new CashierShiftBuilder($auditRecorder, $auditLogger);
+
+            $this->seedInventoryOps($inventory, $branches, $users, $catalog, $anchor);
+            $this->seedInvoices($sales, $branches, $users, $catalog, $anchor);
+            $this->seedExpenses($shifts, $branches, $users, $anchor);
+            $this->seedWasteAndOpnames($inventory, $branches, $users, $catalog, $anchor);
+            $this->seedOrderStatusLogs($sales, $branches, $users);
+            $this->seedShifts($shifts, $branches, $users, $anchor);
         });
+
+        // Outside the transaction: BackupSetting::current() inside
+        // BackupHistoryBuilder is not PostgreSQL-safe under an open
+        // transaction (its unique-violation catch would abort it).
+        (new BackupHistoryBuilder)->seed($owner, $anchor);
 
         $this->printLoginSummary();
     }
@@ -93,8 +112,9 @@ final class QaScenarioSeeder extends Seeder
             return;
         }
 
-        $rows = User::query()->with('branch')->orderBy('email')->get()->map(
+        $rows = User::query()->with('branch')->orderBy('username')->get()->map(
             static fn (User $user): array => [
+                $user->username,
                 $user->email,
                 $user->role,
                 $user->branch?->code ?? '-',
@@ -102,61 +122,29 @@ final class QaScenarioSeeder extends Seeder
             ]
         )->all();
 
-        $this->command->table(['Email', 'Role', 'Branch', 'Password'], $rows);
-    }
-
-    /**
-     * @return array<string, Branch>
-     */
-    private function seedBranches(): array
-    {
-        $definitions = [
-            'BDG' => ['name' => 'Bandung Branch', 'address' => 'Jl. Dago No. 10, Bandung', 'phone' => '087871577168', 'is_active' => true],
-            'JKT' => ['name' => 'Jakarta Branch', 'address' => 'Kp. Sawah Menes, Jakarta Barat', 'phone' => '087871577167', 'is_active' => true],
-            'SUB' => ['name' => 'Surabaya Branch', 'address' => 'Jl. Tunjungan No. 5, Surabaya', 'phone' => '087871577169', 'is_active' => false],
-        ];
-
-        $branches = [];
-        foreach ($definitions as $code => $definition) {
-            $branches[$code] = Branch::updateOrCreate(
-                ['code' => $code],
-                $definition + ['reseller_discount_percent' => '10.00']
-            );
-        }
-
-        return $branches;
+        $this->command->table(['Username', 'Email', 'Role', 'Branch', 'Password'], $rows);
     }
 
     /**
      * @param  array<string, Branch>  $branches
      * @return array<string, User>
      */
-    private function seedUsers(array $branches, string $password): array
+    private function seedUsers(array $branches): array
     {
-        $definitions = [
-            ['email' => 'owner@alja.test', 'username' => 'qa.owner', 'name' => 'QA Owner', 'role' => 'owner', 'branch' => null, 'active' => true],
-            ['email' => 'manager.bdg@alja.test', 'username' => 'qa.manager.bdg', 'name' => 'QA Manager Bandung', 'role' => 'manager', 'branch' => 'BDG', 'active' => true],
-            ['email' => 'manager.jkt@alja.test', 'username' => 'qa.manager.jkt', 'name' => 'QA Manager Jakarta', 'role' => 'manager', 'branch' => 'JKT', 'active' => true],
-            ['email' => 'designer1.bdg@alja.test', 'username' => 'qa.designer1.bdg', 'name' => 'QA Designer Satu', 'role' => 'designer', 'branch' => 'BDG', 'active' => true],
-            ['email' => 'designer2.bdg@alja.test', 'username' => 'qa.designer2.bdg', 'name' => 'QA Designer Dua', 'role' => 'designer', 'branch' => 'BDG', 'active' => true],
-            ['email' => 'cashier.bdg@alja.test', 'username' => 'qa.cashier.bdg', 'name' => 'QA Cashier Bandung', 'role' => 'cashier', 'branch' => 'BDG', 'active' => true],
-            ['email' => 'cashier.jkt@alja.test', 'username' => 'qa.cashier.jkt', 'name' => 'QA Cashier Jakarta', 'role' => 'cashier', 'branch' => 'JKT', 'active' => true],
-            ['email' => 'production.bdg@alja.test', 'username' => 'qa.production.bdg', 'name' => 'QA Production Bandung', 'role' => 'production', 'branch' => 'BDG', 'active' => true],
-            ['email' => 'production.jkt@alja.test', 'username' => 'qa.production.jkt', 'name' => 'QA Production Jakarta', 'role' => 'production', 'branch' => 'JKT', 'active' => true],
-            ['email' => 'inactive.sub@alja.test', 'username' => 'qa.inactive.sub', 'name' => 'QA Cashier Surabaya', 'role' => 'cashier', 'branch' => 'SUB', 'active' => false],
-        ];
-
+        $password = Hash::make('password');
         $users = [];
-        foreach ($definitions as $definition) {
-            $username = (string) $definition['username'];
-            $users[$username] = User::firstOrCreate(
-                ['username' => $username],
+
+        foreach (PrintShopCatalog::qaUsers() as $definition) {
+            $users[$definition['username']] = User::firstOrCreate(
+                ['username' => $definition['username']],
                 [
                     'name' => $definition['name'],
                     'email' => $definition['email'],
                     'role' => $definition['role'],
-                    'branch_id' => $definition['branch'] === null ? null : $branches[$definition['branch']]->id,
-                    'is_active' => $definition['active'],
+                    'branch_id' => $definition['branch_code'] === null ? null : $branches[$definition['branch_code']]->id,
+                    'phone' => $definition['phone'],
+                    'is_active' => $definition['is_active'],
+                    'must_change_password' => $definition['must_change_password'],
                     'password' => $password,
                 ]
             );
@@ -166,612 +154,964 @@ final class QaScenarioSeeder extends Seeder
     }
 
     /**
-     * @return array<string, ProductCategory>
+     * @param  array<string, mixed>  $catalog
      */
-    private function seedCategories(): array
+    private function customer(array $catalog, string $name): Customer
     {
-        $definitions = [
-            'Large Format' => 'Cetak spanduk, baliho, dan backdrop berukuran besar.',
-            'Print Kertas' => 'Cetak brosur, flyer, dan media promosi berbahan kertas.',
-            'Display' => 'Media promosi berdiri seperti X-Banner dan roll up.',
-        ];
-
-        $categories = [];
-        foreach ($definitions as $name => $description) {
-            $categories[$name] = ProductCategory::firstOrCreate(
-                ['name' => $name],
-                ['description' => $description, 'is_active' => true]
-            );
-        }
-
-        return $categories;
-    }
-
-    /**
-     * @param  array<string, ProductCategory>  $categories
-     * @param  array<string, Branch>  $branches
-     * @return array<string, Material>
-     */
-    private function seedMaterials(array $categories, array $branches, Carbon $anchor): array
-    {
-        $definitions = [
-            'Vinyl 440g' => ['category' => 'Large Format', 'type' => 'Outdoor', 'dimensions' => '1.52m', 'unit' => 'm2', 'cost' => '18000.00', 'price' => '32000.00', 'initial' => '100.00', 'min' => '10.00'],
-            'Art Carton 260gsm' => ['category' => 'Print Kertas', 'type' => 'Kertas', 'dimensions' => 'A3+', 'unit' => 'lembar', 'cost' => '2500.00', 'price' => '5000.00', 'initial' => '1000.00', 'min' => '100.00'],
-            'Laminasi Glossy' => ['category' => 'Print Kertas', 'type' => 'Finishing', 'dimensions' => 'Roll', 'unit' => 'm2', 'cost' => '15000.00', 'price' => '30000.00', 'initial' => '200.00', 'min' => '20.00'],
-            'Tinta DTF' => ['category' => 'Print Kertas', 'type' => 'Tinta', 'dimensions' => '1 liter', 'unit' => 'liter', 'cost' => '350000.00', 'price' => '600000.00', 'initial' => '50.00', 'min' => '5.00'],
-            'Kertas HVS 70g' => ['category' => 'Print Kertas', 'type' => 'Kertas', 'dimensions' => 'A4', 'unit' => 'lembar', 'cost' => '120.00', 'price' => '400.00', 'initial' => '2.00', 'min' => '50.00'],
-        ];
-
-        $materials = [];
-        foreach ($definitions as $name => $definition) {
-            $materials[$name] = Material::firstOrCreate(
-                ['name' => $name],
-                [
-                    'product_category_id' => $categories[$definition['category']]->id,
-                    'type' => $definition['type'],
-                    'dimensions' => $definition['dimensions'],
-                    'unit' => $definition['unit'],
-                    'cost' => $definition['cost'],
-                    'price' => $definition['price'],
-                ]
-            );
-        }
-
-        $softDefinition = ['category' => 'Print Kertas', 'type' => 'Finishing', 'dimensions' => 'Roll', 'unit' => 'm2', 'cost' => '20000.00', 'price' => '40000.00', 'initial' => '30.00', 'min' => '5.00'];
-        $softDeleted = Material::withTrashed()->firstOrCreate(
-            ['name' => 'Laminasi Doff QA'],
-            [
-                'product_category_id' => $categories[$softDefinition['category']]->id,
-                'type' => $softDefinition['type'],
-                'dimensions' => $softDefinition['dimensions'],
-                'unit' => $softDefinition['unit'],
-                'cost' => $softDefinition['cost'],
-                'price' => $softDefinition['price'],
-            ]
-        );
-        if (! $softDeleted->trashed()) {
-            $softDeleted->delete();
-        }
-        $materials['Laminasi Doff QA'] = $softDeleted;
-        $definitions['Laminasi Doff QA'] = $softDefinition;
-
-        foreach (['BDG', 'JKT'] as $code) {
-            foreach ($definitions as $name => $definition) {
-                $stock = MaterialBranchStock::firstOrCreate(
-                    ['material_id' => $materials[$name]->id, 'branch_id' => $branches[$code]->id],
-                    [
-                        'current_stock' => $definition['initial'],
-                        'min_stock' => $definition['min'],
-                    ]
-                );
-
-                $stock->update([
-                    'min_stock' => $definition['min'],
-                    'cost' => $definition['cost'],
-                    'price' => $definition['price'],
-                    'is_active' => true,
-                ]);
-
-                if ($stock->wasRecentlyCreated) {
-                    StockLedger::firstOrCreate(
-                        [
-                            'branch_id' => $branches[$code]->id,
-                            'material_id' => $materials[$name]->id,
-                            'type' => 'initial',
-                            'reason' => 'initial_stock',
-                            'reference_type' => 'initial',
-                            'reference_id' => $branches[$code]->id,
-                            'logged_at' => $anchor->toDateString(),
-                        ],
-                        [
-                            'initial_stock' => '0.00',
-                            'added_stock' => Decimal::money($definition['initial']),
-                            'used_stock' => '0.00',
-                            'wasted_stock' => '0.00',
-                            'remaining_stock' => Decimal::money($definition['initial']),
-                            'notes' => 'Stok awal skenario QA',
-                        ]
-                    );
-                }
+        foreach ($catalog['customers'] as $customer) {
+            if ($customer->name === $name) {
+                return $customer;
             }
         }
 
-        return $materials;
+        throw new \InvalidArgumentException("Unknown QA customer: {$name}");
     }
 
     /**
      * @param  array<string, Branch>  $branches
-     * @param  array<string, Material>  $materials
-     * @return array<string, array<string, Attribute>>
-     */
-    private function seedAttributes(array $branches, array $materials): array
-    {
-        AttributeTypeBackfill::run();
-        AttributeType::firstOrCreate(['slug' => 'finishing'], ['name' => 'Finishing', 'sort_order' => 1, 'is_active' => true]);
-        AttributeType::firstOrCreate(['slug' => 'laminating'], ['name' => 'Laminating', 'sort_order' => 4, 'is_active' => true]);
-
-        $definitions = [
-            'Mata Ayam' => ['type' => 'finishing', 'price' => '2000.00', 'cost' => '900.00', 'material' => null, 'pricing_unit' => 'per_pcs', 'usage' => null],
-            'Laminasi Glossy' => ['type' => 'laminating', 'price' => '3000.00', 'cost' => '1500.00', 'material' => 'Laminasi Glossy', 'pricing_unit' => 'per_m2', 'usage' => '0.1000'],
-        ];
-
-        $attributes = [];
-        foreach (['BDG', 'JKT'] as $code) {
-            foreach ($definitions as $name => $definition) {
-                $attributes[$code][$name] = Attribute::updateOrCreate(
-                    ['branch_id' => $branches[$code]->id, 'name' => $name],
-                    [
-                        'type' => $definition['type'],
-                        'price' => $definition['price'],
-                        'cost' => $definition['cost'],
-                        'material_id' => $definition['material'] === null ? null : $materials[$definition['material']]->id,
-                        'pricing_unit' => $definition['pricing_unit'],
-                        'material_usage_per_unit' => $definition['usage'],
-                        'is_active' => true,
-                    ]
-                );
-            }
-        }
-
-        return $attributes;
-    }
-
-    /**
-     * @param  array<string, Branch>  $branches
-     * @param  array<string, ProductCategory>  $categories
-     * @param  array<string, Material>  $materials
-     * @param  array<string, array<string, Attribute>>  $attributes
-     * @return array<string, array<string, Product>>
-     */
-    private function seedProducts(array $branches, array $categories, array $materials, array $attributes): array
-    {
-        $definitions = [
-            'Spanduk Outdoor' => ['category' => 'Large Format', 'selling_unit' => 'm2', 'price' => '25000.00', 'cost' => '12000.00', 'requires_design' => true, 'uses_attributes' => true],
-            'Brosur A5' => ['category' => 'Print Kertas', 'selling_unit' => 'lembar', 'price' => '3500.00', 'cost' => '1200.00', 'requires_design' => false, 'uses_attributes' => false],
-            'X-Banner 60x160' => ['category' => 'Display', 'selling_unit' => 'pcs', 'price' => '185000.00', 'cost' => '120000.00', 'requires_design' => false, 'uses_attributes' => false],
-        ];
-
-        $composition = new ProductComposition;
-        $products = [];
-
-        foreach (['BDG', 'JKT'] as $code) {
-            foreach ($definitions as $name => $definition) {
-                $product = Product::updateOrCreate(
-                    ['branch_id' => $branches[$code]->id, 'name' => $name],
-                    [
-                        'product_category_id' => $categories[$definition['category']]->id,
-                        'selling_unit' => $definition['selling_unit'],
-                        'price' => $definition['price'],
-                        'cost' => $definition['cost'],
-                        'requires_material' => true,
-                        'requires_design' => $definition['requires_design'],
-                        'uses_attributes' => $definition['uses_attributes'],
-                    ]
-                );
-                $products[$code][$name] = $product;
-            }
-
-            $vinyl = $materials['Vinyl 440g'];
-            $artCarton = $materials['Art Carton 260gsm'];
-            $mataAyam = $attributes[$code]['Mata Ayam'];
-            $glossy = $attributes[$code]['Laminasi Glossy'];
-
-            $composition->sync($products[$code]['Spanduk Outdoor'], [
-                'material_ids' => [$vinyl->id],
-                'material_yields' => [
-                    ['material_id' => $vinyl->id, 'yield_quantity' => '1.0000'],
-                ],
-                'attribute_ids' => [$mataAyam->id, $glossy->id],
-                'attribute_type_ids' => [
-                    AttributeType::query()->where('slug', 'finishing')->value('id'),
-                    AttributeType::query()->where('slug', 'laminating')->value('id'),
-                ],
-                'attribute_overrides' => [
-                    ['attribute_id' => $mataAyam->id, 'pricing_unit' => 'per_pcs', 'material_usage_per_unit' => null],
-                    ['attribute_id' => $glossy->id, 'pricing_unit' => 'per_m2', 'material_usage_per_unit' => '0.1000'],
-                ],
-            ]);
-
-            $composition->sync($products[$code]['Brosur A5'], [
-                'material_ids' => [$artCarton->id],
-                'material_yields' => [
-                    ['material_id' => $artCarton->id, 'yield_quantity' => '1.0000'],
-                ],
-                'attribute_ids' => [],
-                'attribute_type_ids' => [],
-            ]);
-
-            $composition->sync($products[$code]['X-Banner 60x160'], [
-                'material_ids' => [$vinyl->id],
-                'material_yields' => [
-                    ['material_id' => $vinyl->id, 'yield_quantity' => '1.5000'],
-                ],
-                'attribute_ids' => [],
-                'attribute_type_ids' => [],
-            ]);
-
-            ProductQuantityDiscount::firstOrCreate(
-                ['product_id' => $products[$code]['Brosur A5']->id, 'min_qty' => 100],
-                ['discount_percent' => '5.00']
-            );
-        }
-
-        return $products;
-    }
-
-    /**
-     * @return array<string, Customer>
-     */
-    private function seedCustomers(): array
-    {
-        return [
-            'Umum' => Customer::firstOrCreate(
-                ['phone' => '081200000001'],
-                [
-                    'name' => 'Umum',
-                    'address' => 'Bandung',
-                    'email' => 'umum@alja.test',
-                    'type' => 'Reguler',
-                    'institution' => 'Masyarakat/Retail',
-                    'institutions' => ['Masyarakat/Retail'],
-                ]
-            ),
-            'CV Mitra Grafika' => Customer::firstOrCreate(
-                ['phone' => '081200000002'],
-                [
-                    'name' => 'CV Mitra Grafika',
-                    'address' => 'Jakarta',
-                    'email' => 'mitra@alja.test',
-                    'type' => 'Reseller',
-                    'institution' => 'Bisnis/Perusahaan',
-                    'institutions' => ['Bisnis/Perusahaan'],
-                ]
-            ),
-        ];
-    }
-
-    /**
      * @param  array<string, User>  $users
-     * @param  array<string, Product>  $products
-     * @param  array<string, Material>  $materials
-     * @param  array<string, Customer>  $customers
-     * @param  array<string, Attribute>  $attributes
+     * @param  array<string, mixed>  $catalog
      */
-    private function seedTransactions(
-        Branch $branch,
-        array $users,
-        array $products,
-        array $materials,
-        array $customers,
-        array $attributes,
-        Carbon $anchor,
-        Carbon $createdAt,
-        Carbon $paymentTime,
-        AuditLogger $audit
-    ): void {
+    private function seedInventoryOps(InventoryOpsBuilder $inventory, array $branches, array $users, array $catalog, Carbon $anchor): void
+    {
+        $yesterday = $anchor->copy()->subDay();
+        $bdg = $branches['BDG'];
+        $jkt = $branches['JKT'];
+        $materials = $catalog['materials'];
+        $suppliers = $catalog['suppliers'];
+
+        // BDG-0001: direct Cash, roll→m2 and rim→lembar conversions. Flexi
+        // China is bought at 7280.00/m2 (global 6500.00 × 1.12 per m2 over
+        // 224 m2/roll) so BDG WAC visibly blends before any invoice pricing.
+        $inventory->seedPurchase([
+            'branch' => $bdg,
+            'actor' => $users['qa.manager.bdg'],
+            'supplier' => $suppliers['PT Graha Flexi Indonesia'],
+            'purchased_at' => $yesterday->copy()->setTime(8, 30),
+            'payment_method' => 'Cash',
+            'idempotency_key' => 'QA-PUR-BDG-0001',
+            'notes' => 'Pembelian flexi dan HVS untuk stok cabang',
+            'items' => [
+                ['material' => $materials['Flexi China 280g'], 'purchase_quantity' => 1, 'unit_cost_per_purchase_unit' => '1630720.00'],
+                ['material' => $materials['HVS 80g A4'], 'purchase_quantity' => 2, 'unit_cost_per_purchase_unit' => '60000.00'],
+            ],
+        ]);
+
+        // BDG-0002: Tempo unpaid, 14-day supplier term, due in the future.
+        $inventory->seedPurchase([
+            'branch' => $bdg,
+            'actor' => $users['qa.manager.bdg'],
+            'supplier' => $suppliers['PT Graha Flexi Indonesia'],
+            'purchased_at' => $yesterday->copy()->setTime(8, 40),
+            'payment_method' => 'Tempo',
+            'idempotency_key' => 'QA-PUR-BDG-0002',
+            'notes' => 'Pembelian flexi korea tempo 14 hari',
+            'items' => [
+                ['material' => $materials['Flexi Korea 440g'], 'purchase_quantity' => 1, 'unit_cost_per_purchase_unit' => '2400000.00'],
+            ],
+        ]);
+
+        // BDG-0003: Tempo partial with one supplier payment, then a return.
+        $tempoPartial = $inventory->seedPurchase([
+            'branch' => $bdg,
+            'actor' => $users['qa.manager.bdg'],
+            'supplier' => $suppliers['PT Kertas Nusantara Abadi'],
+            'purchased_at' => $yesterday->copy()->setTime(8, 50),
+            'payment_method' => 'Tempo',
+            'idempotency_key' => 'QA-PUR-BDG-0003',
+            'paid_amount' => '1400000.00',
+            'payment_at' => $yesterday->copy()->setTime(9, 5),
+            'payment_method_for_payment' => 'Transfer',
+            'notes' => 'Pembelian art paper tempo sebagian dibayar',
+            'items' => [
+                ['material' => $materials['Art Paper 150g A3+'], 'purchase_quantity' => 4, 'unit_cost_per_purchase_unit' => '700000.00'],
+            ],
+        ]);
+
+        $inventory->seedPurchaseReturn(
+            $tempoPartial,
+            [['material' => $materials['Art Paper 150g A3+'], 'quantity' => 100]],
+            $users['qa.manager.bdg'],
+            $yesterday->copy()->setTime(9, 30),
+            'Material cacat dari pemasok',
+            'Retur 100 lembar Art Paper cacat tepi'
+        );
+
+        // BDG-0004: direct Transfer purchase voided the same morning.
+        $inventory->seedPurchase([
+            'branch' => $bdg,
+            'actor' => $users['qa.manager.bdg'],
+            'supplier' => $suppliers['PT Tinta Warna Digital'],
+            'purchased_at' => $yesterday->copy()->setTime(9, 40),
+            'payment_method' => 'Transfer',
+            'idempotency_key' => 'QA-PUR-BDG-0004',
+            'notes' => 'Pembelian stiker vinil yang kemudian dibatalkan',
+            'items' => [
+                ['material' => $materials['Stiker Vinyl Ritrama Glossy'], 'purchase_quantity' => 1, 'unit_cost_per_purchase_unit' => '889000.00'],
+            ],
+            'void' => [
+                'reason' => 'Salah input jumlah roll',
+                'voided_at' => $yesterday->copy()->setTime(10, 0),
+                'voided_by' => $users['qa.manager.bdg'],
+            ],
+        ]);
+
+        // JKT-0001: direct QRIS rim conversion.
+        $inventory->seedPurchase([
+            'branch' => $jkt,
+            'actor' => $users['qa.manager.jkt'],
+            'supplier' => $suppliers['PT Kertas Nusantara Abadi'],
+            'purchased_at' => $yesterday->copy()->setTime(8, 35),
+            'payment_method' => 'QRIS',
+            'idempotency_key' => 'QA-PUR-JKT-0001',
+            'notes' => 'Pembelian kertas NCR untuk stok cabang Jakarta',
+            'items' => [
+                ['material' => $materials['Kertas NCR 55g Folio'], 'purchase_quantity' => 4, 'unit_cost_per_purchase_unit' => '125000.00'],
+            ],
+        ]);
+
+        // QA-TRF-0001: received JKT→BDG; blends BDG Flexi China WAC after
+        // the BDG purchase above and before QA-BDG-0001 is priced.
+        $inventory->seedStockTransfer([
+            'source_branch' => $jkt,
+            'destination_branch' => $bdg,
+            'actor' => $users['qa.manager.jkt'],
+            'sent_at' => $yesterday->copy()->setTime(9, 10),
+            'received_at' => $yesterday->copy()->setTime(11, 0),
+            'received_by' => $users['qa.manager.bdg'],
+            'status' => 'received',
+            'transfer_number' => 'QA-TRF-0001',
+            'notes' => 'Mutasi flexi china dari Jakarta ke Bandung',
+            'items' => [
+                ['material' => $materials['Flexi China 280g'], 'quantity' => 100],
+            ],
+        ]);
+
+        // QA-TRF-0002: in transit BDG→JKT.
+        $inventory->seedStockTransfer([
+            'source_branch' => $bdg,
+            'destination_branch' => $jkt,
+            'actor' => $users['qa.manager.bdg'],
+            'sent_at' => $yesterday->copy()->setTime(9, 20),
+            'status' => 'in_transit',
+            'transfer_number' => 'QA-TRF-0002',
+            'notes' => 'Mutasi art paper dari Bandung ke Jakarta',
+            'items' => [
+                ['material' => $materials['Art Paper 150g A3+'], 'quantity' => 250],
+            ],
+        ]);
+
+        // QA-TRF-0003: cancelled JKT→BDG with reversal back to Jakarta.
+        $inventory->seedStockTransfer([
+            'source_branch' => $jkt,
+            'destination_branch' => $bdg,
+            'actor' => $users['qa.manager.jkt'],
+            'sent_at' => $yesterday->copy()->setTime(9, 15),
+            'cancelled_at' => $anchor->copy()->setTime(8, 30),
+            'cancelled_by' => $users['qa.manager.jkt'],
+            'cancel_reason' => 'Kendaraan pengiriman tidak tersedia',
+            'status' => 'cancelled',
+            'transfer_number' => 'QA-TRF-0003',
+            'notes' => 'Mutasi HVS yang dibatalkan',
+            'items' => [
+                ['material' => $materials['HVS 80g A4'], 'quantity' => 500],
+            ],
+        ]);
+    }
+
+    /**
+     * @param  array<string, Branch>  $branches
+     * @param  array<string, User>  $users
+     * @param  array<string, mixed>  $catalog
+     */
+    private function seedInvoices(SalesInvoiceBuilder $sales, array $branches, array $users, array $catalog, Carbon $anchor): void
+    {
+        $bdg = $branches['BDG'];
+        $jkt = $branches['JKT'];
+        $productsBdg = $catalog['products']['BDG'];
+        $productsJkt = $catalog['products']['JKT'];
+        $materials = $catalog['materials'];
+        $designerBdg = $users['qa.designer1.bdg'];
+        $cashierBdg = $users['qa.cashier.bdg'];
+        $operatorBdg = $users['qa.production.bdg'];
+        $managerBdg = $users['qa.manager.bdg'];
+
+        $base = [
+            'branch' => $bdg,
+            'designer' => $designerBdg,
+            'cashier' => $cashierBdg,
+            'operator' => $operatorBdg,
+            'priority' => 1,
+            'discount' => '0.00',
+            'status' => 0,
+        ];
+
+        // Aged receivables first (order_status 0 writes zero ledger rows;
+        // all WAC purchases/transfers above already ran).
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0017',
+            'customer' => $this->customer($catalog, 'Yayasan Rahmat Ilmu'),
+            'created_at' => $anchor->copy()->subDays(70)->setTime(9, 0),
+            'deadline' => $anchor->copy()->subDays(67)->toDateString(),
+            'lines' => [[
+                'product' => $productsBdg['ID Card PVC + Tali Lanyard Printing'],
+                'material' => $materials['PVC ID Card Sheet 0.76mm'],
+                'variant' => 'Lanyard 2 Sisi + Stopper',
+                'quantity' => 50,
+                'selected_attributes' => ['Laminasi Glossy'],
+                'attribute_quantities' => ['Laminasi Glossy' => 50],
+                'design_mode' => 'design_service',
+                'design_fee' => '25000.00',
+                'design_status' => 2,
+                'file_name' => 'kartu_peserta_seminar.pdf',
+                'order_status' => 0,
+            ]],
+        ]));
+
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0016',
+            'customer' => $this->customer($catalog, 'Universitas Bangsa'),
+            'created_at' => $anchor->copy()->subDays(42)->setTime(9, 0),
+            'deadline' => $anchor->copy()->subDays(35)->toDateString(),
+            'follow_up' => true,
+            'follow_up_note' => 'Sudah ditagih ke bagian keuangan sekolah, menunggu pencairan dana BOS',
+            'lines' => [[
+                'product' => $productsBdg['Buku Modul / Laporan A5'],
+                'material' => $materials['HVS 80g A4'],
+                'quantity' => 20,
+                'sides' => 2,
+                'page_count' => 40,
+                'selected_attributes' => ['Jilid Spiral Kawat'],
+                'attribute_quantities' => ['Jilid Spiral Kawat' => 20],
+                'design_mode' => 'design_service',
+                'design_fee' => '50000.00',
+                'design_status' => 1,
+                'file_name' => 'buku_modul_siswa.pdf',
+                'order_status' => 0,
+            ]],
+        ]));
+
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0015',
+            'customer' => $this->customer($catalog, 'Sekolah Pelita Bangsa'),
+            'created_at' => $anchor->copy()->subDays(15)->setTime(9, 0),
+            'deadline' => $anchor->copy()->subDays(13)->toDateString(),
+            'follow_up' => true,
+            'follow_up_note' => 'Sudah diingatkan via WhatsApp, pelanggan meminta nota diterbitkan terlebih dahulu',
+            'lines' => [[
+                'product' => $productsBdg['Nota NCR 2 Ply (Buku Isi 50 Set)'],
+                'material' => $materials['Kertas NCR 55g Folio'],
+                'quantity' => 30,
+                'selected_attributes' => ['Perforasi & Numerator'],
+                'attribute_quantities' => ['Perforasi & Numerator' => 30],
+                'design_mode' => 'file_ready',
+                'design_fee' => '0.00',
+                'design_status' => 2,
+                'file_name' => 'nota_ncr_2ply.pdf',
+                'order_status' => 0,
+            ]],
+        ]));
+
+        $yesterday = $anchor->copy()->subDay();
+
+        // QA-BDG-0009: paid direct settlement, Express, variant kaos.
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0009',
+            'customer' => $this->customer($catalog, 'Dewi Anggraini'),
+            'created_at' => $yesterday->copy()->setTime(9, 0),
+            'deadline' => $anchor->toDateString(),
+            'priority' => 3,
+            'status' => 2,
+            'payment_method' => 'Cash',
+            'lines' => [[
+                'product' => $productsBdg['Kaos Custom Sablon DTF'],
+                'variant' => 'Ukuran L / XL',
+                'quantity' => 24,
+                'design_mode' => 'design_service',
+                'design_fee' => '25000.00',
+                'design_status' => 2,
+                'file_name' => 'kaos_gathering_komunitas.pdf',
+                'order_status' => 2,
+            ]],
+        ]));
+
+        // QA-BDG-0014: shop_fault cancel, Cash DP refunded yesterday inside
+        // the closed-shift window.
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0014',
+            'customer' => $this->customer($catalog, 'Putri Maharani'),
+            'created_at' => $yesterday->copy()->setTime(9, 30),
+            'deadline' => $anchor->toDateString(),
+            'status' => 3,
+            'payment_method' => 'Cash',
+            'cancel' => [
+                'fault' => 'shop_fault',
+                'refund_method' => 'Cash',
+                'cancelled_at' => $yesterday->copy()->setTime(16, 0),
+                'by' => $managerBdg,
+                'reason' => 'Kesalahan warna cetak dari percetakan, dana pelanggan dikembalikan penuh',
+            ],
+            'lines' => [[
+                'product' => $productsBdg['Cetak Poster A3+ Art Carton 260g'],
+                'material' => $materials['Art Carton 260g A3+'],
+                'quantity' => 25,
+                'selected_attributes' => ['Laminasi Glossy'],
+                'attribute_quantities' => ['Laminasi Glossy' => 25],
+                'design_mode' => 'design_service',
+                'design_fee' => '25000.00',
+                'design_status' => 2,
+                'file_name' => 'poster_pentas_seni.pdf',
+                'order_status' => 0,
+            ]],
+        ]));
+
+        // QA-BDG-0010: paid DP (Cash) + settlement (Transfer), picked up,
+        // GoSend delivery with discount. The explicit plan amounts are
+        // derived from the same quote/priority math the builder applies,
+        // at final (post-WAC) branch costs.
+        $grandTotal = $this->qa0010GrandTotal($bdg, $catalog);
+        $dpAmount = Decimal::money(round((float) $grandTotal * 0.6, 2));
+        $settlementAmount = Decimal::subtract($grandTotal, $dpAmount);
+
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0010',
+            'customer' => $this->customer($catalog, 'PT Grafika Media Abadi'),
+            'created_at' => $yesterday->copy()->setTime(10, 0),
+            'deadline' => $anchor->toDateString(),
+            'status' => 2,
+            'discount' => '20000.00',
+            'pickup_status' => 1,
+            'pickup_date' => $yesterday->copy()->setTime(16, 0),
+            'delivery' => [
+                'method' => 'delivery',
+                'fee' => '25000.00',
+                'courier' => 'GoSend Instant',
+                'tracking_number' => 'GS-QA-BDG-0010',
+                'address' => 'Jl. Asia Afrika No. 8, Bandung',
+            ],
+            'payments' => [
+                ['type' => 'down_payment', 'amount' => $dpAmount, 'payment_method' => 'Cash', 'created_at' => $yesterday->copy()->setTime(10, 5), 'cashier' => $cashierBdg],
+                ['type' => 'settlement', 'amount' => $settlementAmount, 'payment_method' => 'Transfer', 'created_at' => $yesterday->copy()->setTime(15, 0), 'cashier' => $cashierBdg],
+            ],
+            'lines' => [[
+                'product' => $productsBdg['Kartu Nama 9x5.5cm (Box Isi 100)'],
+                'material' => $materials['Art Carton 260g A3+'],
+                'quantity' => 10,
+                'sides' => 2,
+                'selected_attributes' => ['Laminasi Glossy'],
+                'attribute_quantities' => ['Laminasi Glossy' => 10],
+                'design_mode' => 'design_service',
+                'design_fee' => '25000.00',
+                'design_status' => 2,
+                'file_name' => 'kartu_nama_firma.pdf',
+                'order_status' => 2,
+            ], [
+                'product' => $productsBdg['Stempel Flash Otomatis'],
+                'variant' => 'Sedang',
+                'quantity' => 2,
+                'design_mode' => 'file_ready',
+                'design_fee' => '0.00',
+                'design_status' => 2,
+                'file_name' => 'stempel_firma.pdf',
+                'order_status' => 2,
+            ]],
+        ]));
+
+        // QA-BDG-0011: paid picked-up manual-price Mug line.
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0011',
+            'customer' => $this->customer($catalog, 'Siti Nurhaliza'),
+            'created_at' => $yesterday->copy()->setTime(11, 0),
+            'deadline' => $anchor->toDateString(),
+            'status' => 2,
+            'payment_method' => 'QRIS',
+            'pickup_status' => 1,
+            'pickup_date' => $yesterday->copy()->setTime(17, 0),
+            'lines' => [[
+                'product' => $productsBdg['Mug Keramik Custom Press'],
+                'variant' => 'Mug Putih Polos + Dus',
+                'quantity' => 36,
+                'is_manual_price' => true,
+                'manual_unit_price' => '45000.00',
+                'manual_cost' => '18000.00',
+                'design_mode' => 'design_service',
+                'design_fee' => '15000.00',
+                'design_status' => 2,
+                'file_name' => 'mug_souvenir_pernikahan.pdf',
+                'order_status' => 2,
+            ]],
+        ]));
+
+        $todayAt = static fn (int $minutes): Carbon => $anchor->copy()->setTime(9, 0)->addMinutes($minutes);
+
+        // QA-BDG-0001: unpaid, design pending, Spanduk Flexi China.
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0001',
+            'customer' => $this->customer($catalog, 'PT Nusantara Jaya'),
+            'created_at' => $todayAt(0),
+            'deadline' => $anchor->copy()->addDays(2)->toDateString(),
+            'lines' => [[
+                'product' => $productsBdg['Spanduk Flexi China 280g'],
+                'material' => $materials['Flexi China 280g'],
+                'quantity' => 2,
+                'width' => 3,
+                'length' => 1,
+                'selected_attributes' => ['Mata Ayam', 'Laminasi Glossy'],
+                'attribute_quantities' => ['Mata Ayam' => 8, 'Laminasi Glossy' => 6],
+                'design_mode' => 'design_service',
+                'design_fee' => '35000.00',
+                'design_status' => 0,
+                'file_name' => 'spanduk_grand_opening_toko.cdr',
+                'order_status' => 0,
+            ]],
+        ]));
+
+        // QA-BDG-0002: unpaid with 0.00% DP override, in design (designer1).
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0002',
+            'customer' => $this->customer($catalog, 'Sekolah Cendekia'),
+            'created_at' => $todayAt(10),
+            'deadline' => $anchor->copy()->addDays(7)->toDateString(),
+            'min_dp_override_percent' => '0.00',
+            'min_dp_override_reason' => 'PO korporat dari sekolah, pembayaran menyusul setelah invoice terbit',
+            'min_dp_override_by' => $managerBdg,
+            'lines' => [[
+                'product' => $productsBdg['Company Profile / Katalog A4'],
+                'material' => $materials['Art Paper 150g A3+'],
+                'quantity' => 10,
+                'sides' => 2,
+                'page_count' => 24,
+                'selected_attributes' => ['Jilid Lem Panas'],
+                'attribute_quantities' => ['Jilid Lem Panas' => 10],
+                'design_mode' => 'design_service',
+                'design_fee' => '75000.00',
+                'design_status' => 1,
+                'file_name' => 'company_profile_katalog.pdf',
+                'order_status' => 0,
+            ]],
+        ]));
+
+        // QA-BDG-0003: DP pending, X-Banner frame, Kilat flat (BDG).
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0003',
+            'customer' => $this->customer($catalog, 'CV Mandiri Sejahtera'),
+            'created_at' => $todayAt(20),
+            'deadline' => $anchor->copy()->addDay()->toDateString(),
+            'status' => 1,
+            'priority' => 2,
+            'payment_method' => 'Cash',
+            'lines' => [[
+                'product' => $productsBdg['X-Banner Standar + Cetak'],
+                'material' => $materials['Flexi China 280g'],
+                'quantity' => 5,
+                'selected_attributes' => ['Rangka X-Banner Fiber 60x160'],
+                'attribute_quantities' => ['Rangka X-Banner Fiber 60x160' => 5],
+                'design_mode' => 'design_service',
+                'design_fee' => '25000.00',
+                'design_status' => 2,
+                'file_name' => 'xbanner_promo_toko.pdf',
+                'order_status' => 0,
+            ]],
+        ]));
+
+        // QA-BDG-0004: DP pending file_ready, Brosur A5 fixed tier double-sided.
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0004',
+            'customer' => $this->customer($catalog, 'Rizky Pratama'),
+            'designer' => $users['qa.designer2.bdg'],
+            'created_at' => $todayAt(30),
+            'deadline' => $anchor->copy()->addDay()->toDateString(),
+            'status' => 1,
+            'payment_method' => 'Transfer',
+            'lines' => [[
+                'product' => $productsBdg['Cetak Brosur A5 Art Paper 150g'],
+                'material' => $materials['Art Paper 150g A3+'],
+                'quantity' => 500,
+                'sides' => 2,
+                'selected_attributes' => ['Lipat 2/3'],
+                'attribute_quantities' => ['Lipat 2/3' => 500],
+                'design_mode' => 'file_ready',
+                'design_fee' => '0.00',
+                'design_status' => 2,
+                'file_name' => 'brosur_ppdb_sekolah.pdf',
+                'order_status' => 0,
+            ]],
+        ]));
+
+        // QA-BDG-0005: DP processing, sticker meter lari kiss-cut + laminasi.
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0005',
+            'customer' => $this->customer($catalog, 'PT Batik Arum Nusantara'),
+            'created_at' => $todayAt(40),
+            'deadline' => $anchor->copy()->addDay()->toDateString(),
+            'status' => 1,
+            'payment_method' => 'Cash',
+            'lines' => [[
+                'product' => $productsBdg['Stiker Vinyl Ritrama Meter Lari (1.27m)'],
+                'material' => $materials['Stiker Vinyl Ritrama Glossy'],
+                'quantity' => 2,
+                'length' => 3,
+                'selected_attributes' => ['Kiss Cut (Half Cut Stiker)', 'Laminasi Glossy'],
+                'attribute_quantities' => ['Kiss Cut (Half Cut Stiker)' => 2, 'Laminasi Glossy' => 6],
+                'design_mode' => 'design_service',
+                'design_fee' => '25000.00',
+                'design_status' => 2,
+                'file_name' => 'stiker_vinyl_kemasan_kopi.pdf',
+                'order_status' => 1,
+            ]],
+        ]));
+
+        // QA-BDG-0006: DP failed DTF meter lari, reversal + waste.
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0006',
+            'customer' => $this->customer($catalog, 'Andi Wijaya'),
+            'created_at' => $todayAt(50),
+            'deadline' => $anchor->copy()->addDay()->toDateString(),
+            'status' => 1,
+            'payment_method' => 'QRIS',
+            'lines' => [[
+                'product' => $productsBdg['Cetak DTF Meter Lari 60cm'],
+                'material' => $materials['DTF PET Film 60cm'],
+                'quantity' => 2,
+                'length' => 2,
+                'selected_attributes' => ['Potong Jadi / Sisir'],
+                'attribute_quantities' => ['Potong Jadi / Sisir' => 2],
+                'design_mode' => 'design_service',
+                'design_fee' => '25000.00',
+                'design_status' => 2,
+                'file_name' => 'dtf_kaos_event.pdf',
+                'order_status' => 3,
+                'waste_on_fail' => 0.5,
+                'fail_note' => 'Hasil cetak DTF buram dan retak, film terbuang',
+            ]],
+        ]));
+
+        // QA-BDG-0007: DP outsource at_vendor (Neon Box to Bengkel Reklame).
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0007',
+            'customer' => $this->customer($catalog, 'PT Sinar Kemasan Indonesia'),
+            'created_at' => $todayAt(60),
+            'deadline' => $anchor->copy()->addDays(3)->toDateString(),
+            'status' => 1,
+            'payment_method' => 'Transfer',
+            'lines' => [[
+                'product' => $productsBdg['Neon Box Akrilik Custom'],
+                'quantity' => 1,
+                'design_mode' => 'design_service',
+                'design_fee' => '100000.00',
+                'design_status' => 2,
+                'file_name' => 'neon_box_toko.pdf',
+                'outsource' => [
+                    'status' => 'at_vendor',
+                    'supplier' => $catalog['suppliers']['Bengkel Reklame & Akrilik Jaya'],
+                    'cost' => '380000.00',
+                    'sent_at' => $todayAt(90),
+                    'notes' => 'Pembuatan rangka akrilik dan lampu neon di bengkel Gresik',
+                ],
+            ]],
+        ]));
+
+        // QA-BDG-0008: paid outsource received (Map Folder to Mitra Grafika).
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0008',
+            'customer' => $this->customer($catalog, 'Kantor Kelurahan Cibadak'),
+            'created_at' => $todayAt(70),
+            'deadline' => $anchor->copy()->addDays(2)->toDateString(),
+            'status' => 2,
+            'payment_method' => 'Transfer',
+            'lines' => [[
+                'product' => $productsBdg['Map Folder Perusahaan A4 (Ivory 310g)'],
+                'material' => $materials['Ivory 310g A3+'],
+                'quantity' => 100,
+                'design_mode' => 'file_ready',
+                'design_fee' => '0.00',
+                'design_status' => 2,
+                'file_name' => 'map_folder_kelurahan.pdf',
+                'outsource' => [
+                    'status' => 'received',
+                    'supplier' => $catalog['suppliers']['Percetakan Offset Mitra Grafika'],
+                    'cost' => '950000.00',
+                    'actual_cost' => '900000.00',
+                    'sent_at' => $todayAt(80),
+                    'received_at' => $todayAt(240),
+                    'notes' => 'Cetak offset dan pond map folder di Yogyakarta',
+                ],
+            ]],
+        ]));
+
+        // QA-BDG-0012: cancelled unpaid outsourced line. The 0.00% DP
+        // override makes payment-clearance legal without any payment.
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0012',
+            'customer' => $this->customer($catalog, 'Dinas Komunikasi dan Informatika'),
+            'created_at' => $todayAt(80),
+            'deadline' => $anchor->copy()->addDays(3)->toDateString(),
+            'status' => 3,
+            'min_dp_override_percent' => '0.00',
+            'min_dp_override_reason' => 'PO dinas dibatalkan sebelum pembayaran dilakukan',
+            'min_dp_override_by' => $managerBdg,
+            'cancel' => [
+                'fault' => null,
+                'cancelled_at' => $todayAt(300),
+                'by' => $managerBdg,
+                'reason' => 'Pesanan maklon dibatalkan pelanggan sebelum pembayaran',
+            ],
+            'lines' => [[
+                'product' => $productsBdg['Backdrop Kain Satin / Spandex'],
+                'material' => $materials['Kain Satin / Spandex Backdrop'],
+                'quantity' => 1,
+                'width' => 3,
+                'length' => 2.5,
+                'design_mode' => 'design_service',
+                'design_fee' => '50000.00',
+                'design_status' => 2,
+                'file_name' => 'backdrop_acara_dinas.pdf',
+                'outsource' => [
+                    'status' => 'cancelled',
+                    'supplier' => $catalog['suppliers']['Bengkel Reklame & Akrilik Jaya'],
+                    'cost' => '1500000.00',
+                    'sent_at' => $todayAt(100),
+                    'notes' => 'PO backdrop dibatalkan sebelum produksi di vendor',
+                ],
+            ]],
+        ]));
+
+        // QA-BDG-0013: cancelled customer_fault, DP forfeited, no refund.
+        $sales->createInvoice(array_merge($base, [
+            'invoice_number' => 'QA-BDG-0013',
+            'customer' => $this->customer($catalog, 'Bambang Susilo'),
+            'created_at' => $todayAt(90),
+            'deadline' => $anchor->copy()->addDays(2)->toDateString(),
+            'status' => 3,
+            'payment_method' => 'Cash',
+            'cancel' => [
+                'fault' => 'customer_fault',
+                'cancelled_at' => $todayAt(360),
+                'by' => $managerBdg,
+                'reason' => 'Pelanggan membatalkan pesanan tanpa kabar setelah DP masuk',
+            ],
+            'lines' => [[
+                'product' => $productsBdg['Stiker Chromo A3+ Print & Cut'],
+                'material' => $materials['Stiker Chromo Bontax A3+'],
+                'quantity' => 100,
+                'selected_attributes' => ['Kiss Cut (Half Cut Stiker)'],
+                'attribute_quantities' => ['Kiss Cut (Half Cut Stiker)' => 100],
+                'design_mode' => 'design_service',
+                'design_fee' => '25000.00',
+                'design_status' => 2,
+                'file_name' => 'stiker_chromo_label.pdf',
+                'order_status' => 0,
+            ]],
+        ]));
+
+        // QA-JKT-0001: paid Jakarta invoice, percent Kilat fee.
+        $sales->createInvoice([
+            'branch' => $jkt,
+            'invoice_number' => 'QA-JKT-0001',
+            'customer' => $this->customer($catalog, 'SMK Negeri 4 Jakarta'),
+            'designer' => $users['qa.designer.jkt'],
+            'cashier' => $users['qa.cashier.jkt'],
+            'operator' => $users['qa.production.jkt'],
+            'created_at' => $todayAt(100),
+            'deadline' => $anchor->copy()->addDay()->toDateString(),
+            'priority' => 2,
+            'discount' => '0.00',
+            'status' => 2,
+            'payment_method' => 'Transfer',
+            'lines' => [[
+                'product' => $productsJkt['Cetak Brosur A4 Art Paper 150g'],
+                'material' => $materials['Art Paper 150g A3+'],
+                'quantity' => 250,
+                'sides' => 2,
+                'selected_attributes' => ['Potong Jadi / Sisir'],
+                'attribute_quantities' => ['Potong Jadi / Sisir' => 250],
+                'design_mode' => 'design_service',
+                'design_fee' => '25000.00',
+                'design_status' => 2,
+                'file_name' => 'brosur_pendaftaran_siswa.pdf',
+                'order_status' => 2,
+            ]],
+        ]);
+    }
+
+    /**
+     * Grand total for QA-BDG-0010 computed with the exact quote parameters
+     * SalesInvoiceBuilder will use (same branch costs: every purchase and
+     * the received transfer already ran), so the explicit DP + settlement
+     * plan sums to the builder's grand total.
+     *
+     * @param  array<string, mixed>  $catalog
+     */
+    private function qa0010GrandTotal(Branch $bdg, array $catalog): string
+    {
+        $customer = $this->customer($catalog, 'PT Grafika Media Abadi');
+        $materials = $catalog['materials'];
+        $products = $catalog['products']['BDG'];
+        $laminasi = $catalog['attributes']['BDG']['Laminasi Glossy'];
+        $stempelVariant = ProductVariant::query()
+            ->where('product_id', $products['Stempel Flash Otomatis']->id)
+            ->where('name', 'Sedang')
+            ->sole();
+
         $pricing = new QuotePricingService;
-        $cashier = $users['qa.cashier.bdg'];
-        $designer = $users['qa.designer1.bdg'];
-        $operator = $users['qa.production.bdg'];
 
-        $specs = [
-            ['number' => 'QA-BDG-0001', 'product' => 'Spanduk Outdoor', 'material' => 'Vinyl 440g', 'customer' => 'Umum', 'quantity' => 1, 'width' => 2.0, 'length' => 1.0, 'attributes' => ['Mata Ayam' => 4, 'Laminasi Glossy' => 1], 'status' => 0, 'order_status' => 0, 'pickup' => 0, 'discount' => '0.00', 'design_mode' => 'design_service', 'requires_design' => true, 'design_status' => 0, 'design_fee' => '25000.00', 'payment' => null],
-            ['number' => 'QA-BDG-0002', 'product' => 'X-Banner 60x160', 'material' => 'Vinyl 440g', 'customer' => 'CV Mitra Grafika', 'quantity' => 1, 'width' => null, 'length' => null, 'attributes' => [], 'status' => 1, 'order_status' => 0, 'pickup' => 0, 'discount' => '0.00', 'design_mode' => 'design_service', 'requires_design' => true, 'design_status' => 2, 'design_fee' => '25000.00', 'payment' => 'down_payment'],
-            ['number' => 'QA-BDG-0003', 'product' => 'Brosur A5', 'material' => 'Art Carton 260gsm', 'customer' => 'Umum', 'quantity' => 100, 'width' => null, 'length' => null, 'attributes' => [], 'status' => 1, 'order_status' => 0, 'pickup' => 0, 'discount' => '0.00', 'design_mode' => 'file_ready', 'requires_design' => false, 'design_status' => 2, 'design_fee' => '0.00', 'payment' => 'down_payment'],
-            ['number' => 'QA-BDG-0004', 'product' => 'Spanduk Outdoor', 'material' => 'Vinyl 440g', 'customer' => 'Umum', 'quantity' => 1, 'width' => 1.0, 'length' => 1.0, 'attributes' => ['Mata Ayam' => 2], 'status' => 1, 'order_status' => 1, 'pickup' => 0, 'discount' => '0.00', 'design_mode' => 'design_service', 'requires_design' => true, 'design_status' => 2, 'design_fee' => '25000.00', 'payment' => 'down_payment'],
-            ['number' => 'QA-BDG-0005', 'product' => 'Spanduk Outdoor', 'material' => 'Vinyl 440g', 'customer' => 'Umum', 'quantity' => 1, 'width' => 2.0, 'length' => 2.0, 'attributes' => ['Laminasi Glossy' => 1], 'status' => 1, 'order_status' => 3, 'pickup' => 0, 'discount' => '0.00', 'design_mode' => 'design_service', 'requires_design' => true, 'design_status' => 2, 'design_fee' => '25000.00', 'payment' => 'down_payment'],
-            ['number' => 'QA-BDG-0006', 'product' => 'Brosur A5', 'material' => 'Art Carton 260gsm', 'customer' => 'Umum', 'quantity' => 200, 'width' => null, 'length' => null, 'attributes' => [], 'status' => 2, 'order_status' => 2, 'pickup' => 0, 'discount' => '0.00', 'design_mode' => 'design_service', 'requires_design' => true, 'design_status' => 2, 'design_fee' => '25000.00', 'payment' => 'settlement'],
-            ['number' => 'QA-BDG-0007', 'product' => 'Brosur A5', 'material' => 'Art Carton 260gsm', 'customer' => 'CV Mitra Grafika', 'quantity' => 200, 'width' => null, 'length' => null, 'attributes' => [], 'status' => 2, 'order_status' => 2, 'pickup' => 1, 'discount' => '10000.00', 'design_mode' => 'design_service', 'requires_design' => true, 'design_status' => 2, 'design_fee' => '25000.00', 'payment' => 'settlement'],
-            ['number' => 'QA-BDG-0008', 'product' => 'X-Banner 60x160', 'material' => 'Vinyl 440g', 'customer' => 'CV Mitra Grafika', 'quantity' => 1, 'width' => null, 'length' => null, 'attributes' => [], 'status' => 3, 'order_status' => 4, 'pickup' => 0, 'discount' => '0.00', 'design_mode' => 'design_service', 'requires_design' => true, 'design_status' => 2, 'design_fee' => '0.00', 'payment' => null],
+        $kartu = $pricing->calculate([
+            'product_id' => $products['Kartu Nama 9x5.5cm (Box Isi 100)']->id,
+            'material_id' => $materials['Art Carton 260g A3+']->id,
+            'branch_id' => $bdg->id,
+            'customer_type' => $customer->type ?: 'Reguler',
+            'quantity' => 10,
+            'width' => 0.0,
+            'length' => 0.0,
+            'selected_attributes' => [$laminasi->id],
+            'attribute_quantities' => [$laminasi->id => 10],
+            'variant_id' => null,
+            'sides' => 2,
+            'page_count' => null,
+        ]);
+
+        $stempel = $pricing->calculate([
+            'product_id' => $products['Stempel Flash Otomatis']->id,
+            'material_id' => null,
+            'branch_id' => $bdg->id,
+            'customer_type' => $customer->type ?: 'Reguler',
+            'quantity' => 2,
+            'width' => 0.0,
+            'length' => 0.0,
+            'selected_attributes' => [],
+            'attribute_quantities' => [],
+            'variant_id' => $stempelVariant->id,
+            'sides' => null,
+            'page_count' => null,
+        ]);
+
+        $itemsSubtotal = Decimal::add(Decimal::money($kartu['subtotal']), '25000.00');
+        $itemsSubtotal = Decimal::add($itemsSubtotal, Decimal::money($stempel['subtotal']));
+
+        $priorityFee = Decimal::money(PriorityPricing::forInvoice($bdg, 1, (float) $itemsSubtotal)['priority_fee']);
+
+        return Decimal::subtract(
+            Decimal::add(Decimal::add($itemsSubtotal, $priorityFee), '25000.00'),
+            '20000.00'
+        );
+    }
+
+    /**
+     * @param  array<string, Branch>  $branches
+     * @param  array<string, User>  $users
+     */
+    private function seedExpenses(CashierShiftBuilder $shifts, array $branches, array $users, Carbon $anchor): void
+    {
+        $yesterday = $anchor->copy()->subDay();
+        $bdg = $branches['BDG'];
+        $jkt = $branches['JKT'];
+        $cashierBdg = $users['qa.cashier.bdg'];
+        $cashierJkt = $users['qa.cashier.jkt'];
+        $managerBdg = $users['qa.manager.bdg'];
+
+        $yesterdayExpenses = [
+            ['category' => 'Utilities', 'description' => 'Listrik dan air studio percetakan', 'amount' => '150000.00', 'payment_method' => 'Cash', 'created_at_time' => '12:00'],
+            ['category' => 'Supplies', 'description' => 'Pembelian tinta dan kertas operasional', 'amount' => '450000.00', 'payment_method' => 'Transfer', 'created_at_time' => '12:30'],
+            ['category' => 'Transport', 'description' => 'Bensin dan tol kurir pengiriman', 'amount' => '75000.00', 'payment_method' => 'Cash', 'created_at_time' => '13:00'],
+            ['category' => 'Office', 'description' => 'ATK dan perlengkapan kebersihan kantor', 'amount' => '125000.00', 'payment_method' => 'QRIS', 'created_at_time' => '13:30'],
+            ['category' => 'Marketing', 'description' => 'Iklan media sosial dan promosi cabang', 'amount' => '300000.00', 'payment_method' => 'QRIS', 'created_at_time' => '14:00'],
+            ['category' => 'Maintenance', 'description' => 'Servis rutin printer outdoor dan mesin potong', 'amount' => '200000.00', 'payment_method' => 'Cash', 'created_at_time' => '14:30'],
         ];
 
-        foreach ($specs as $index => $spec) {
-            $product = $products[$spec['product']];
-            $material = $materials[$spec['material']];
-            $customer = $customers[$spec['customer']];
-            $selectedAttributes = [];
-            $attributeQuantities = [];
-
-            foreach ($spec['attributes'] as $name => $count) {
-                $attribute = $attributes[$name];
-                $selectedAttributes[] = $attribute->id;
-                $attributeQuantities[$attribute->id] = $count;
-            }
-
-            $quote = $pricing->calculate([
-                'product_id' => $product->id,
-                'material_id' => $material->id,
-                'branch_id' => $branch->id,
-                'customer_type' => $customer->type,
-                'quantity' => $spec['quantity'],
-                'width' => $spec['width'] ?? 0,
-                'length' => $spec['length'] ?? 0,
-                'selected_attributes' => $selectedAttributes,
-                'attribute_quantities' => $attributeQuantities,
+        foreach ($yesterdayExpenses as $expense) {
+            $shifts->seedExpense([
+                'branch' => $bdg,
+                'incurred_at' => $yesterday,
+                'created_at_time' => $expense['created_at_time'],
+                'category' => $expense['category'],
+                'description' => $expense['description'],
+                'amount' => $expense['amount'],
+                'payment_method' => $expense['payment_method'],
+                'cashier' => $cashierBdg,
             ]);
+        }
 
-            $discount = (float) $spec['discount'];
-            $grandTotal = round((float) $quote['subtotal'] - $discount, 2);
-            $dpRate = 0.7;
-            $dpAmount = $spec['status'] === 1 ? round($grandTotal * $dpRate, 2) : 0.0;
-            $receivable = $spec['status'] === 1 ? round($grandTotal - $dpAmount, 2) : 0.0;
-            $pickupDate = $spec['pickup'] === 1 ? $anchor->copy()->setTime(15, 0) : null;
+        // Monthly Salary/Rent backdated a month so the 15-day reporting
+        // window stays focused on operational days; both fall inside the
+        // 70-day report window used by the QA report test.
+        $shifts->seedExpense([
+            'branch' => $bdg,
+            'incurred_at' => $anchor->copy()->subDays(30),
+            'created_at_time' => '10:00',
+            'category' => 'Salary',
+            'description' => 'Gaji karyawan bulanan',
+            'amount' => '8500000.00',
+            'payment_method' => 'Transfer',
+            'cashier' => $cashierBdg,
+        ]);
 
-            $invoice = Invoice::firstOrCreate(
-                ['invoice_number' => $spec['number']],
-                [
-                    'branch_id' => $branch->id,
-                    'created_date' => $anchor->toDateString(),
-                    'payment_date' => $spec['status'] === 2 ? $anchor->toDateString() : null,
-                    'dp_date' => $spec['status'] === 1 ? $anchor->toDateString() : null,
-                    'customer_id' => $customer->id,
-                    'designer_id' => $designer->id,
-                    'status' => $spec['status'],
-                    'discount' => Decimal::money($discount),
-                    'dp_amount' => Decimal::money($dpAmount),
-                    'accounts_receivable' => Decimal::money($receivable),
-                    'grand_total' => Decimal::money($grandTotal),
-                    'total_cost' => $quote['cost'],
-                    'total_profit' => Decimal::money($grandTotal - (float) $quote['cost']),
-                    'deadline' => $anchor->copy()->addDays(2)->toDateString(),
-                    'pickup_status' => $spec['pickup'],
-                    'pickup_date' => $pickupDate,
-                    'institution' => $customer->institution,
-                    'cancelled_at' => $spec['status'] === 3 ? $anchor->copy()->setTime(17, 0) : null,
-                    'cancelled_by' => $spec['status'] === 3 ? $users['qa.manager.bdg']->id : null,
-                    'cancel_reason' => $spec['status'] === 3 ? 'Pelanggan membatalkan pesanan' : null,
-                ]
-            );
+        $shifts->seedExpense([
+            'branch' => $bdg,
+            'incurred_at' => $anchor->copy()->subDays(30),
+            'created_at_time' => '10:30',
+            'category' => 'Rent',
+            'description' => 'Sewa tempat cabang bulanan',
+            'amount' => '4500000.00',
+            'payment_method' => 'Transfer',
+            'cashier' => $cashierBdg,
+        ]);
 
-            $order = Order::firstOrCreate(
-                ['invoice_id' => $invoice->id, 'file_name' => 'qa-'.$spec['number'].'.pdf'],
-                [
-                    'product_id' => $product->id,
-                    'material_id' => $material->id,
-                    'customer_type' => $quote['customer_type'],
-                    'reseller_discount_percent' => $quote['reseller_discount_percent'],
-                    'quantity_discount_percent' => $quote['quantity_discount_percent'],
-                    'discount_amount' => $quote['discount_amount'],
-                    'operator_id' => $operator->id,
-                    'designer_id' => $designer->id,
-                    'area' => $quote['area'],
-                    'width' => $spec['width'],
-                    'length' => $spec['length'],
-                    'selected_attributes' => $selectedAttributes,
-                    'attribute_quantities' => $attributeQuantities,
-                    'quantity' => $spec['quantity'],
-                    'unit_price' => $quote['unit_price'],
-                    'subtotal' => $quote['subtotal'],
-                    'cost' => $quote['cost'],
-                    'profit' => $quote['profit'],
-                    'ordered_at' => $anchor->toDateString(),
-                    'status' => $spec['order_status'],
-                    'pickup_status' => 0,
-                    'pickup_date' => null,
-                    'requires_design' => $spec['requires_design'],
-                    'design_mode' => $spec['design_mode'],
-                    'design_fee' => $spec['design_fee'],
-                    'design_status' => $spec['design_status'],
-                    'design_approved_at' => $spec['design_status'] === 2 ? $createdAt : null,
-                    'priority' => ($index % 3) + 1,
-                ]
-            );
+        $shifts->seedExpense([
+            'branch' => $bdg,
+            'incurred_at' => $anchor,
+            'created_at_time' => '11:00',
+            'category' => 'Other',
+            'description' => 'Biaya operasional lainnya',
+            'amount' => '150000.00',
+            'payment_method' => 'Cash',
+            'cashier' => $cashierBdg,
+        ]);
 
-            if ($order->wasRecentlyCreated) {
-                $used = $product->selling_unit === 'm2'
-                    ? (float) $quote['area'] * (float) $spec['quantity']
-                    : (float) $spec['quantity'];
+        $shifts->seedExpense([
+            'branch' => $bdg,
+            'incurred_at' => $yesterday,
+            'created_at_time' => '15:00',
+            'category' => 'Marketing',
+            'description' => 'Iklan media sosial salah input',
+            'amount' => '75000.00',
+            'payment_method' => 'Cash',
+            'cashier' => $cashierBdg,
+            'voided_at' => $yesterday->copy()->setTime(16, 0),
+            'voided_by' => $managerBdg,
+            'void_reason' => 'Salah input nominal iklan',
+        ]);
 
-                $this->recordMovement($branch->id, $material, 'usage', 'bahan_cetak', 'order', $order->id, $anchor, 0.0, $used, 0.0);
+        $shifts->seedExpense([
+            'branch' => $jkt,
+            'incurred_at' => $yesterday,
+            'created_at_time' => '12:00',
+            'category' => 'Utilities',
+            'description' => 'Listrik dan air studio percetakan',
+            'amount' => '175000.00',
+            'payment_method' => 'Cash',
+            'cashier' => $cashierJkt,
+        ]);
 
-                if ($spec['order_status'] === 3) {
-                    $this->recordMovement($branch->id, $material, 'usage_reversal', 'koreksi_gagal_cetak', 'order', $order->id, $anchor, $used, 0.0, 0.0);
-                }
-            }
+        $shifts->seedExpense([
+            'branch' => $jkt,
+            'incurred_at' => $anchor,
+            'created_at_time' => '11:30',
+            'category' => 'Supplies',
+            'description' => 'Pembelian tinta dan kertas operasional',
+            'amount' => '300000.00',
+            'payment_method' => 'Transfer',
+            'cashier' => $cashierJkt,
+        ]);
+    }
 
-            if ($spec['payment'] !== null && $invoice->wasRecentlyCreated) {
-                $amount = $spec['payment'] === 'down_payment' ? $dpAmount : $grandTotal;
-                $payment = Payment::firstOrCreate(
-                    ['invoice_id' => $invoice->id, 'type' => $spec['payment']],
-                    [
-                        'branch_id' => $branch->id,
-                        'user_id' => $cashier->id,
-                        'amount' => Decimal::money($amount),
-                        'cash_received' => Decimal::money($amount),
-                        'payment_method' => 'Cash',
-                        'cashier_name' => $cashier->name,
-                    ]
-                );
+    /**
+     * @param  array<string, Branch>  $branches
+     * @param  array<string, User>  $users
+     * @param  array<string, mixed>  $catalog
+     */
+    private function seedWasteAndOpnames(InventoryOpsBuilder $inventory, array $branches, array $users, array $catalog, Carbon $anchor): void
+    {
+        $bdg = $branches['BDG'];
+        $managerBdg = $users['qa.manager.bdg'];
+        $materials = $catalog['materials'];
 
-                if ($payment->wasRecentlyCreated) {
-                    $payment->forceFill([
-                        'created_at' => $paymentTime,
-                        'updated_at' => $paymentTime,
-                    ])->saveQuietly();
-                }
-            }
+        $inventory->recordWaste([
+            'branch' => $bdg,
+            'material' => $materials['Flexi Frontlite 240g (Diskontinu)'],
+            'quantity' => 2,
+            'logged_at' => $anchor->copy()->setTime(15, 0),
+            'operator' => $users['qa.production.bdg'],
+            'designer' => $users['qa.designer1.bdg'],
+            'notes' => 'Sisa flexi era lama terbuang saat cleanup gudang',
+        ]);
 
-            $this->recordAuditIfMissing($audit, $designer, AuditLogger::CREATE, 'Invoice dibuat: '.$spec['number'], $invoice, $createdAt, $branch->id);
+        $artPaperStock = (float) MaterialBranchStock::query()
+            ->where('branch_id', $bdg->id)
+            ->where('material_id', $materials['Art Paper 150g A3+']->id)
+            ->value('current_stock');
+        $hvsStock = (float) MaterialBranchStock::query()
+            ->where('branch_id', $bdg->id)
+            ->where('material_id', $materials['HVS 80g A4']->id)
+            ->value('current_stock');
 
-            if ($spec['status'] === 3) {
-                $this->recordAuditIfMissing($audit, $users['qa.manager.bdg'], AuditLogger::UPDATE, 'Invoice dibatalkan: '.$spec['number'], $invoice, $anchor->copy()->setTime(17, 0), $branch->id);
-            }
+        $inventory->seedStockOpname([
+            'branch' => $bdg,
+            'actor' => $managerBdg,
+            'status' => 'finalized',
+            'opname_number' => 'QA-OPN-BDG-0001',
+            'created_at' => $anchor->copy()->subDay()->setTime(13, 0),
+            'finalized_at' => $anchor->copy()->setTime(16, 0),
+            'finalized_by' => $managerBdg,
+            'notes' => 'Opname mingguan gudang Bandung',
+            'items' => [
+                ['material' => $materials['Art Paper 150g A3+'], 'physical_quantity' => Decimal::money($artPaperStock - 25), 'notes' => 'Selisih kurang fisik gudang'],
+                ['material' => $materials['HVS 80g A4'], 'physical_quantity' => Decimal::money($hvsStock + 100), 'notes' => 'Selisih lebih ditemukan di rak kertas'],
+            ],
+        ]);
+
+        $inventory->seedStockOpname([
+            'branch' => $bdg,
+            'actor' => $managerBdg,
+            'status' => 'draft',
+            'opname_number' => 'QA-OPN-BDG-0002',
+            'created_at' => $anchor->copy()->setTime(9, 0),
+            'notes' => 'Opname hari ini belum selesai dihitung',
+            'items' => [
+                ['material' => $materials['Stiker Vinyl Ritrama Glossy'], 'physical_quantity' => '100.00', 'notes' => 'Sudah dihitung'],
+                ['material' => $materials['Flexi Korea 440g'], 'notes' => 'Belum dihitung'],
+            ],
+        ]);
+
+        $inventory->seedStockOpname([
+            'branch' => $bdg,
+            'actor' => $managerBdg,
+            'status' => 'cancelled',
+            'opname_number' => 'QA-OPN-BDG-0003',
+            'created_at' => $anchor->copy()->subDay()->setTime(10, 0),
+            'cancelled_at' => $anchor->copy()->subDay()->setTime(11, 0),
+            'notes' => 'Sesi opname dibatalkan karena jadwal padat',
+            'items' => [
+                ['material' => $materials['Art Carton 260g A3+'], 'physical_quantity' => '500.00'],
+            ],
+        ]);
+    }
+
+    /**
+     * @param  array<string, Branch>  $branches
+     * @param  array<string, User>  $users
+     */
+    private function seedOrderStatusLogs(SalesInvoiceBuilder $sales, array $branches, array $users): void
+    {
+        $jktId = $branches['JKT']->id;
+
+        foreach (Order::query()->with('invoice')->get() as $order) {
+            $actor = $order->invoice?->branch_id === $jktId ? $users['qa.cashier.jkt'] : $users['qa.cashier.bdg'];
+            $at = Carbon::parse((string) ($order->invoice?->created_date ?? now()->toDateString()))->setTime(9, 0);
+            $sales->seedOrderStatusLogs($order, $actor, $at);
         }
     }
 
     /**
+     * Closed yesterday shift is computed last (after every payment,
+     * expense, and refund exists); open shifts open today at 08:00.
+     *
+     * @param  array<string, Branch>  $branches
      * @param  array<string, User>  $users
-     * @param  array<string, Material>  $materials
      */
-    private function seedExpensesAndPurchase(Branch $branch, User $manager, Material $material, Carbon $anchor, AuditLogger $audit): void
+    private function seedShifts(CashierShiftBuilder $shifts, array $branches, array $users, Carbon $anchor): void
     {
-        $active = [
-            ['description' => 'Sewa tempat QA', 'amount' => '100000.00', 'category' => 'Rent'],
-            ['description' => 'Listrik toko QA', 'amount' => '50000.00', 'category' => 'Utilities'],
-        ];
+        $yesterday = $anchor->copy()->subDay();
 
-        foreach ($active as $expense) {
-            Expense::firstOrCreate(
-                ['branch_id' => $branch->id, 'incurred_at' => $anchor->toDateString(), 'description' => $expense['description']],
-                [
-                    'amount' => $expense['amount'],
-                    'cashier_name' => $manager->name,
-                    'category' => $expense['category'],
-                    'payment_method' => 'Cash',
-                ]
-            );
-        }
-
-        Expense::firstOrCreate(
-            ['branch_id' => $branch->id, 'incurred_at' => $anchor->toDateString(), 'description' => 'Iklan QA salah input'],
-            [
-                'amount' => '75000.00',
-                'cashier_name' => $manager->name,
-                'category' => 'Marketing',
-                'payment_method' => 'Cash',
-                'voided_at' => $anchor->copy()->setTime(16, 0),
-                'voided_by' => $manager->id,
-                'void_reason' => 'Salah input biaya',
-            ]
+        $shifts->seedClosedShifts(
+            $branches['BDG'],
+            $users['qa.cashier.bdg'],
+            $users['qa.manager.bdg'],
+            [$yesterday],
+            '500000.00',
+            [$yesterday->toDateString() => ['amount' => '-5000.00', 'note' => self::CLOSED_SHIFT_NOTE]]
         );
 
-        $purchase = Purchase::firstOrCreate(
-            ['branch_id' => $branch->id, 'idempotency_key' => 'QA-PUR-BDG-0001'],
-            [
-                'user_id' => $manager->id,
-                'purchased_at' => $anchor->copy()->setTime(9, 0),
-                'supplier' => 'CV Sumber Bahan',
-                'total_amount' => '250000.00',
-                'notes' => 'Pembelian bahan QA',
-            ]
-        );
-
-        $item = PurchaseItem::firstOrCreate(
-            ['purchase_id' => $purchase->id, 'material_id' => $material->id],
-            [
-                'quantity' => '100.00',
-                'unit_cost' => '2500.00',
-                'subtotal' => '250000.00',
-            ]
-        );
-
-        if ($item->wasRecentlyCreated) {
-            $this->recordMovement($branch->id, $material, 'purchase', 'pembelian_bahan', 'purchase', $purchase->id, $anchor, 100.0, 0.0, 0.0);
-            $this->recordAuditIfMissing($audit, $manager, AuditLogger::CREATE, 'Pembelian bahan cetak dari '.$purchase->supplier, $purchase, $anchor->copy()->setTime(9, 0), $branch->id);
-        }
-    }
-
-    /**
-     * @param  array<string, User>  $users
-     * @param  array<string, Material>  $materials
-     */
-    private function seedWaste(Branch $branch, array $users, array $materials, Carbon $anchor, AuditLogger $audit): void
-    {
-        $wastes = [
-            [
-                'material' => $materials['Vinyl 440g'],
-                'quantity' => 2.0,
-                'unit_cost' => '18000.00',
-                'dimensions' => '1.52m',
-                'notes' => 'Cetakan QA gagal',
-            ],
-            [
-                'material' => $materials['Laminasi Doff QA'],
-                'quantity' => 1.0,
-                'unit_cost' => '20000.00',
-                'dimensions' => 'Roll',
-                'notes' => 'Laminasi doff QA terbuang',
-            ],
-        ];
-
-        foreach ($wastes as $index => $waste) {
-            $row = WastedMaterial::firstOrCreate(
-                [
-                    'branch_id' => $branch->id,
-                    'logged_at' => $anchor->copy()->setTime(14, 0),
-                    'material_id' => $waste['material']->id,
-                    'notes' => $waste['notes'],
-                ],
-                [
-                    'designer_id' => $users['qa.designer1.bdg']->id,
-                    'operator_id' => $users['qa.production.bdg']->id,
-                    'quantity' => $waste['quantity'],
-                    'unit_cost' => $waste['unit_cost'],
-                    'dimensions' => $waste['dimensions'],
-                ]
-            );
-
-            if ($row->wasRecentlyCreated) {
-                $this->recordMovement($branch->id, $waste['material'], 'waste', 'cetakan_gagal', 'waste', $row->id, $anchor, 0.0, 0.0, (float) $waste['quantity']);
-                $this->recordAuditIfMissing($audit, $users['qa.manager.bdg'], AuditLogger::STOCK_USAGE, 'Bahan terbuang: '.$waste['notes'], $row, $anchor->copy()->setTime(14 + $index, 0), $branch->id);
-            }
-        }
-    }
-
-    private function recordMovement(
-        string $branchId,
-        Material $material,
-        string $type,
-        string $reason,
-        string $referenceType,
-        string $referenceId,
-        Carbon $loggedAt,
-        float $added,
-        float $used,
-        float $wasted
-    ): void {
-        $stock = MaterialBranchStock::firstOrCreate(
-            ['material_id' => $material->id, 'branch_id' => $branchId],
-            ['current_stock' => '0.00', 'min_stock' => '0.00']
-        );
-
-        $initialStock = (float) $stock->current_stock;
-        $used = (float) Decimal::money($used);
-        $remainingStock = $initialStock + $added - $used - $wasted;
-
-        $ledger = StockLedger::firstOrCreate(
-            [
-                'branch_id' => $branchId,
-                'material_id' => $material->id,
-                'type' => $type,
-                'reason' => $reason,
-                'reference_type' => $referenceType,
-                'reference_id' => $referenceId,
-                'logged_at' => $loggedAt->toDateString(),
-            ],
-            [
-                'initial_stock' => Decimal::money($initialStock),
-                'added_stock' => Decimal::money($added),
-                'used_stock' => Decimal::money($used),
-                'wasted_stock' => Decimal::money($wasted),
-                'remaining_stock' => Decimal::money($remainingStock),
-                'notes' => 'Stok historis skenario QA',
-            ]
-        );
-
-        if ($ledger->wasRecentlyCreated) {
-            $stock->increment('current_stock', $added - $used - $wasted);
-        }
-    }
-
-    private function recordAuditIfMissing(
-        AuditLogger $audit,
-        User $actor,
-        string $action,
-        string $description,
-        Model $subject,
-        Carbon $timestamp,
-        string $branchId
-    ): void {
-        if (ActivityLog::query()->where('description', $description)->exists()) {
-            return;
-        }
-
-        $audit->record($actor, $action, $description, $subject, [], $branchId)
-            ->forceFill([
-                'created_at' => $timestamp,
-                'updated_at' => $timestamp,
-            ])
-            ->saveQuietly();
+        $shifts->seedOpenShift($branches['BDG'], $users['qa.cashier.bdg'], $anchor->copy()->setTime(8, 0), '500000.00');
+        $shifts->seedOpenShift($branches['JKT'], $users['qa.cashier.jkt'], $anchor->copy()->setTime(8, 0), '500000.00');
     }
 }
