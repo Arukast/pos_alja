@@ -33,6 +33,7 @@ use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Modules\Reporting\Queries\CashflowQuery;
 use App\Modules\Reporting\Queries\NetProfitQuery;
+use App\Modules\Reporting\Queries\ReceivablesAgingQuery;
 use App\Modules\Sales\Support\CashierShiftSummary;
 use App\Services\AuditLogger;
 use App\Services\QuotePricingService;
@@ -54,6 +55,7 @@ use Database\Seeders\PrintShopCatalog;
 use Database\Seeders\QaScenarioSeeder;
 use Database\Seeders\SeededRandom;
 use Database\Seeders\SeedSimulation;
+use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -1965,13 +1967,16 @@ class SeedersTest extends TestCase
 
         $this->assertSame($before, $this->qaSnapshot());
         $this->assertSame(3, Branch::query()->count());
-        $this->assertSame(10, User::query()->count());
-        $this->assertSame(8, Invoice::query()->count());
-        $this->assertSame('10.00', Decimal::money(Branch::query()->where('code', 'BDG')->sole()->reseller_discount_percent));
+        $this->assertSame(11, User::query()->count());
+        $this->assertSame(18, Invoice::query()->count());
+        $this->assertSame('50.00', Decimal::money(Branch::query()->where('code', 'BDG')->sole()->min_dp_percent));
         $this->assertFalse((bool) Branch::query()->where('code', 'SUB')->sole()->is_active);
+        $this->assertSame(0, Product::query()->where('branch_id', Branch::query()->where('code', 'SUB')->sole()->id)->count());
         $this->assertNull(User::query()->where('email', 'owner@alja.test')->sole()->branch_id);
+        $this->assertFalse((bool) User::query()->where('username', 'qa.inactive.sub')->sole()->is_active);
         foreach (User::query()->get() as $user) {
             $this->assertTrue(Hash::check('password', $user->password), $user->email);
+            $this->assertFalse((bool) $user->must_change_password, $user->username);
         }
     }
 
@@ -1979,52 +1984,390 @@ class SeedersTest extends TestCase
     {
         (new QaScenarioSeeder)->run();
 
+        $anchor = now('Asia/Jakarta');
+        $yesterday = $anchor->copy()->subDay();
+        $bdg = Branch::query()->where('code', 'BDG')->sole();
+        $jkt = Branch::query()->where('code', 'JKT')->sole();
+
         $this->assertSame([0, 1, 2, 3], Invoice::query()->pluck('status')->unique()->sort()->values()->all());
-        $this->assertSame(8, Invoice::query()->count());
-        foreach (['QA-BDG-0001', 'QA-BDG-0002', 'QA-BDG-0003', 'QA-BDG-0004', 'QA-BDG-0005', 'QA-BDG-0006', 'QA-BDG-0007', 'QA-BDG-0008'] as $number) {
-            $this->assertTrue(Invoice::query()->where('invoice_number', $number)->exists());
+        $this->assertSame(18, Invoice::query()->count());
+        $numbers = [
+            'QA-BDG-0001', 'QA-BDG-0002', 'QA-BDG-0003', 'QA-BDG-0004', 'QA-BDG-0005', 'QA-BDG-0006',
+            'QA-BDG-0007', 'QA-BDG-0008', 'QA-BDG-0009', 'QA-BDG-0010', 'QA-BDG-0011', 'QA-BDG-0012',
+            'QA-BDG-0013', 'QA-BDG-0014', 'QA-BDG-0015', 'QA-BDG-0016', 'QA-BDG-0017', 'QA-JKT-0001',
+        ];
+        foreach ($numbers as $number) {
+            $this->assertTrue(Invoice::query()->where('invoice_number', $number)->exists(), $number);
         }
-        $unpaid = Invoice::query()->where('invoice_number', 'QA-BDG-0001')->sole();
-        $this->assertSame(0, $unpaid->status);
-        $this->assertSame('25000.00', Decimal::money($unpaid->orders()->sole()->design_fee));
-        $this->assertSame('design_service', $unpaid->orders()->sole()->design_mode);
-        $this->assertSame(0, $unpaid->orders()->sole()->design_status);
 
-        $fileReady = Invoice::query()->where('invoice_number', 'QA-BDG-0003')->sole()->orders()->sole();
-        $this->assertSame('file_ready', $fileReady->design_mode);
-        $this->assertFalse((bool) $fileReady->requires_design);
-        $this->assertSame(2, $fileReady->design_status);
-        $this->assertSame('0.00', Decimal::money($fileReady->design_fee));
+        $invoice = static fn (string $number): Invoice => Invoice::query()->where('invoice_number', $number)->sole();
+        $orderOf = static fn (Invoice $inv): Order => $inv->orders()->sole();
 
-        $this->assertSame(1, Order::query()->where('status', 1)->count());
-        $this->assertSame(1, Order::query()->where('status', 3)->count());
-        $this->assertSame(1, Invoice::query()->where('status', 2)->where('pickup_status', 0)->count());
-        $settled = Invoice::query()->where('invoice_number', 'QA-BDG-0007')->sole();
-        $this->assertSame(2, $settled->status);
-        $this->assertSame(1, $settled->pickup_status);
-        $this->assertGreaterThan(0.0, (float) $settled->discount);
-        $this->assertNotNull($settled->payment_date);
-        $this->assertNotNull($settled->pickup_date);
+        // QA-BDG-0001: unpaid design_service pending, Spanduk Flexi China.
+        $unpaid = $invoice('QA-BDG-0001');
+        $this->assertSame(0, (int) $unpaid->status);
+        $this->assertSame('35000.00', Decimal::money($orderOf($unpaid)->design_fee));
+        $this->assertSame('design_service', $orderOf($unpaid)->design_mode);
+        $this->assertSame(0, (int) $orderOf($unpaid)->design_status);
+        $this->assertSame('Spanduk Flexi China 280g', $orderOf($unpaid)->product->name);
+        $this->assertSame(0, (int) $orderOf($unpaid)->status);
 
-        $cancelled = Invoice::query()->where('invoice_number', 'QA-BDG-0008')->sole();
-        $this->assertSame(3, $cancelled->status);
-        $this->assertNotNull($cancelled->cancelled_at);
-        $this->assertNotNull($cancelled->cancel_reason);
+        // Post-seed quote parity for the flagship line (WAC-final costs).
+        $quote = (new QuotePricingService)->calculate([
+            'product_id' => $orderOf($unpaid)->product_id,
+            'material_id' => $orderOf($unpaid)->material_id,
+            'branch_id' => $bdg->id,
+            'customer_type' => $orderOf($unpaid)->customer_type,
+            'quantity' => (float) $orderOf($unpaid)->quantity,
+            'width' => (float) ($orderOf($unpaid)->width ?? 0),
+            'length' => (float) ($orderOf($unpaid)->length ?? 0),
+            'selected_attributes' => $orderOf($unpaid)->selected_attributes,
+            'attribute_quantities' => $orderOf($unpaid)->attribute_quantities,
+        ]);
+        $this->assertSame(Decimal::money($quote['unit_price']), Decimal::money($orderOf($unpaid)->unit_price));
+        $this->assertSame(
+            Decimal::money((float) $quote['subtotal']),
+            Decimal::money((float) $orderOf($unpaid)->subtotal - (float) $orderOf($unpaid)->design_fee)
+        );
+        $this->assertSame(Decimal::money($quote['cost']), Decimal::money($orderOf($unpaid)->cost));
 
-        $dp = Payment::query()->where('type', 'down_payment')->get();
-        $this->assertNotEmpty($dp);
-        foreach ($dp as $payment) {
-            $this->assertNotNull($payment->cash_received);
+        // QA-BDG-0002: unpaid DP-override 0.00%, in design, multi-page.
+        $override = $invoice('QA-BDG-0002');
+        $this->assertSame(0, (int) $override->status);
+        $this->assertSame('0.00', Decimal::money($override->min_dp_override_percent));
+        $this->assertTrue($override->isPaymentClearedForProduction());
+        $this->assertSame(1, (int) $orderOf($override)->design_status);
+        $this->assertSame('Company Profile / Katalog A4', $orderOf($override)->product->name);
+        $this->assertGreaterThan(1, (int) ($orderOf($override)->page_count ?? 1));
+
+        // QA-BDG-0003: DP pending, X-Banner display frame, Kilat flat.
+        $xbanner = $invoice('QA-BDG-0003');
+        $this->assertSame(1, (int) $xbanner->status);
+        $this->assertSame(0, (int) $orderOf($xbanner)->status);
+        $this->assertSame(2, (int) $orderOf($xbanner)->priority);
+        $this->assertSame('flat', $xbanner->priority_fee_type);
+        $this->assertSame('25000.00', Decimal::money($xbanner->priority_fee));
+        $displayAttributeId = Attribute::query()->where('branch_id', $bdg->id)->where('name', 'Rangka X-Banner Fiber 60x160')->value('id');
+        $this->assertContains($displayAttributeId, array_map('strval', (array) $orderOf($xbanner)->selected_attributes));
+
+        // QA-BDG-0004: DP pending file_ready, Brosur A5 double-sided.
+        $brosur = $orderOf($invoice('QA-BDG-0004'));
+        $this->assertSame('file_ready', $brosur->design_mode);
+        $this->assertSame(2, (int) $brosur->design_status);
+        $this->assertSame('0.00', Decimal::money($brosur->design_fee));
+        $this->assertSame(2, (int) $brosur->sides);
+        $this->assertSame('Cetak Brosur A5 Art Paper 150g', $brosur->product->name);
+        $this->assertSame(0, (int) $brosur->status);
+
+        // QA-BDG-0005: DP processing meter-lari sticker with kiss cut.
+        $stiker = $orderOf($invoice('QA-BDG-0005'));
+        $this->assertSame(1, (int) $stiker->status);
+        $this->assertSame('Stiker Vinyl Ritrama Meter Lari (1.27m)', $stiker->product->name);
+        $kissCutId = Attribute::query()->where('branch_id', $bdg->id)->where('name', 'Kiss Cut (Half Cut Stiker)')->value('id');
+        $this->assertContains($kissCutId, array_map('strval', (array) $stiker->selected_attributes));
+        $laminasiIds = Attribute::query()->where('branch_id', $bdg->id)->where('type', 'laminating')->pluck('id')->map('strval')->all();
+        $this->assertNotEmpty(array_intersect($laminasiIds, array_map('strval', (array) $stiker->selected_attributes)));
+
+        // QA-BDG-0006: DP failed DTF with usage reversal + waste.
+        $failed = $orderOf($invoice('QA-BDG-0006'));
+        $this->assertSame(3, (int) $failed->status);
+        $this->assertSame('Cetak DTF Meter Lari 60cm', $failed->product->name);
+        $usageCount = StockLedger::query()->where('reference_type', 'order')->where('reference_id', $failed->id)->where('type', 'usage')->count();
+        $this->assertGreaterThanOrEqual(1, $usageCount);
+        $this->assertSame($usageCount, StockLedger::query()->where('reference_type', 'order')->where('reference_id', $failed->id)->where('type', 'usage_reversal')->count());
+        $this->assertTrue(WastedMaterial::query()->where('order_id', $failed->id)->exists());
+
+        // QA-BDG-0007: DP outsource at_vendor to Bengkel Reklame.
+        $atVendor = $orderOf($invoice('QA-BDG-0007'));
+        $this->assertSame(1, (int) $invoice('QA-BDG-0007')->status);
+        $this->assertTrue((bool) $atVendor->is_outsourced);
+        $this->assertSame('at_vendor', $atVendor->outsource_status);
+        $this->assertSame(1, (int) $atVendor->status);
+        $this->assertStringContainsString('Bengkel Reklame', (string) $atVendor->outsource_vendor_name);
+        $this->assertSame(0, StockLedger::query()->where('reference_type', 'order')->where('reference_id', $atVendor->id)->count());
+
+        // QA-BDG-0008: paid outsource received, ready for pickup.
+        $received = $invoice('QA-BDG-0008');
+        $this->assertSame(2, (int) $received->status);
+        $this->assertSame(0, (int) $received->pickup_status);
+        $this->assertTrue((bool) $orderOf($received)->is_outsourced);
+        $this->assertSame('received', $orderOf($received)->outsource_status);
+        $this->assertSame(2, (int) $orderOf($received)->status);
+        $this->assertStringContainsString('Mitra Grafika', (string) $orderOf($received)->outsource_vendor_name);
+
+        // QA-BDG-0009: paid direct, completed ready-pickup, Kaos variant, Express.
+        $kaos = $invoice('QA-BDG-0009');
+        $this->assertSame(2, (int) $kaos->status);
+        $this->assertSame(0, (int) $kaos->pickup_status);
+        $this->assertSame(3, (int) $kaos->priority);
+        $this->assertSame('50000.00', Decimal::money($kaos->priority_fee));
+        $this->assertSame($yesterday->toDateString(), $kaos->created_date);
+        $kaosOrder = $orderOf($kaos);
+        $this->assertSame(2, (int) $kaosOrder->status);
+        $this->assertSame('Ukuran L / XL', $kaosOrder->variant?->name);
+        $this->assertSame(1, $kaos->payments()->count());
+
+        // QA-BDG-0010: paid DP+settlement, picked up, GoSend delivery, discount.
+        $delivered = $invoice('QA-BDG-0010');
+        $this->assertSame(2, (int) $delivered->status);
+        $this->assertSame(1, (int) $delivered->pickup_status);
+        $this->assertSame('delivery', $delivered->delivery_method);
+        $this->assertSame('25000.00', Decimal::money($delivered->delivery_fee));
+        $this->assertSame('GoSend Instant', $delivered->delivery_courier);
+        $this->assertNotEmpty($delivered->delivery_tracking_number);
+        $this->assertGreaterThan(0.0, (float) $delivered->discount);
+        $this->assertSame(2, $delivered->payments()->count());
+        $settlement = $delivered->payments()->where('type', 'settlement')->sole();
+        $this->assertSame('Transfer', $settlement->payment_method);
+        $this->assertNull($settlement->cash_received);
+        $this->assertSame($yesterday->toDateString(), Carbon::parse($settlement->created_at)->toDateString());
+        $productNames = $delivered->orders()->with('product')->get()->pluck('product.name')->all();
+        $this->assertContains('Kartu Nama 9x5.5cm (Box Isi 100)', $productNames);
+        $this->assertContains('Stempel Flash Otomatis', $productNames);
+        $stempel = $delivered->orders()->with('product')->get()->firstWhere('product.name', 'Stempel Flash Otomatis');
+        $this->assertSame('Sedang', $stempel->variant?->name);
+
+        // QA-BDG-0011: paid picked-up manual-price Mug line.
+        $manual = $invoice('QA-BDG-0011');
+        $this->assertSame(2, (int) $manual->status);
+        $this->assertSame(1, (int) $manual->pickup_status);
+        $this->assertTrue((bool) $orderOf($manual)->is_manual_price);
+        $this->assertSame('Mug Keramik Custom Press', $orderOf($manual)->product->name);
+        $this->assertSame(1, ActivityLog::query()->where('action', 'MANUAL_PRICE')->where('model_id', $orderOf($manual)->id)->count());
+
+        // QA-BDG-0012: cancelled unpaid outsourced line with 0.00% override.
+        $cancelledOutsource = $invoice('QA-BDG-0012');
+        $this->assertSame(3, (int) $cancelledOutsource->status);
+        $this->assertSame('0.00', Decimal::money($cancelledOutsource->min_dp_override_percent));
+        $this->assertSame('0.00', Decimal::money($cancelledOutsource->accounts_receivable));
+        $this->assertTrue((bool) $orderOf($cancelledOutsource)->is_outsourced);
+        $this->assertSame('cancelled', $orderOf($cancelledOutsource)->outsource_status);
+        $this->assertSame(4, (int) $orderOf($cancelledOutsource)->status);
+        $this->assertSame(0, $cancelledOutsource->payments()->count());
+
+        // QA-BDG-0013: cancelled customer_fault, DP forfeited, no refund.
+        $customerFault = $invoice('QA-BDG-0013');
+        $this->assertSame(3, (int) $customerFault->status);
+        $this->assertSame('customer_fault', $customerFault->cancel_fault);
+        $this->assertGreaterThan(0.0, (float) $customerFault->forfeited_amount);
+        $this->assertSame('0.00', Decimal::money($customerFault->refunded_amount));
+        $this->assertSame('0.00', Decimal::money($customerFault->accounts_receivable));
+        $this->assertSame(0, $customerFault->refunds()->count());
+        $this->assertSame(Decimal::money($customerFault->dp_amount), Decimal::money($customerFault->forfeited_amount));
+
+        // QA-BDG-0014: cancelled shop_fault, Cash DP refund inside yesterday window.
+        $shopFault = $invoice('QA-BDG-0014');
+        $this->assertSame(3, (int) $shopFault->status);
+        $this->assertSame('shop_fault', $shopFault->cancel_fault);
+        $this->assertGreaterThan(0.0, (float) $shopFault->refunded_amount);
+        $this->assertSame('0.00', Decimal::money($shopFault->accounts_receivable));
+        $refund = $shopFault->refunds()->sole();
+        $this->assertSame('Cash', $refund->refund_method);
+        $this->assertSame($yesterday->toDateString(), Carbon::parse($refund->refunded_at)->toDateString());
+        $refundTime = Carbon::parse($refund->refunded_at)->format('H:i:s');
+        $this->assertGreaterThanOrEqual('08:00:00', $refundTime);
+        $this->assertLessThanOrEqual('21:00:00', $refundTime);
+        $shopPayment = $shopFault->payments()->sole();
+        $this->assertSame('Cash', $shopPayment->payment_method);
+        $this->assertSame(Decimal::money($shopPayment->amount), Decimal::money($shopPayment->cash_received));
+        $this->assertSame($yesterday->toDateString(), Carbon::parse($shopPayment->created_at)->toDateString());
+
+        // Aged receivables: dates, follow-up flags, deadlines, aging buckets.
+        $aged15 = $invoice('QA-BDG-0015');
+        $this->assertSame(0, (int) $aged15->status);
+        $this->assertSame($anchor->copy()->subDays(15)->toDateString(), $aged15->created_date);
+        $this->assertTrue((bool) $aged15->follow_up);
+        $this->assertNotEmpty($aged15->follow_up_note);
+        $this->assertSame('Nota NCR 2 Ply (Buku Isi 50 Set)', $orderOf($aged15)->product->name);
+
+        $aged42 = $invoice('QA-BDG-0016');
+        $this->assertSame($anchor->copy()->subDays(42)->toDateString(), $aged42->created_date);
+        $this->assertTrue((bool) $aged42->follow_up);
+        $this->assertSame('Buku Modul / Laporan A5', $orderOf($aged42)->product->name);
+
+        $aged70 = $invoice('QA-BDG-0017');
+        $this->assertSame($anchor->copy()->subDays(70)->toDateString(), $aged70->created_date);
+        $this->assertSame('ID Card PVC + Tali Lanyard Printing', $orderOf($aged70)->product->name);
+
+        foreach ([$aged15, $aged42, $aged70] as $aged) {
+            $this->assertSame(0, (int) $aged->status);
+            $this->assertSame(0, (int) $orderOf($aged)->status);
+            $this->assertNotNull($aged->deadline);
+            $this->assertLessThan($anchor->toDateString(), (string) $aged->deadline);
         }
-        $this->assertGreaterThan(0, StockLedger::query()->where('type', 'usage')->count());
-        $this->assertGreaterThan(0, StockLedger::query()->where('type', 'usage_reversal')->count());
-        $this->assertSame(1, Expense::query()->whereNotNull('voided_at')->count());
-        $this->assertGreaterThan(0, Expense::query()->whereNull('voided_at')->count());
-        $this->assertSame(1, Purchase::query()->count());
-        $this->assertSame(2, WastedMaterial::query()->count());
+
+        $aging = (new ReceivablesAgingQuery)->get($bdg->id);
+        $this->assertGreaterThanOrEqual(1, $aging['summary']['buckets']['8_30']['count']);
+        $this->assertGreaterThanOrEqual(1, $aging['summary']['buckets']['31_60']['count']);
+        $this->assertGreaterThanOrEqual(1, $aging['summary']['buckets']['over_60']['count']);
+        $bucket15 = (new ReceivablesAgingQuery)->get($bdg->id, ['bucket' => '8_30']);
+        $this->assertContains('QA-BDG-0015', collect($bucket15['invoices']->items())->pluck('invoice_number')->all());
+
+        // QA-JKT-0001: paid JKT with percent Kilat fee.
+        $jktInvoice = $invoice('QA-JKT-0001');
+        $this->assertSame($jkt->id, $jktInvoice->branch_id);
+        $this->assertSame(2, (int) $jktInvoice->status);
+        $this->assertSame(2, (int) $jktInvoice->priority);
+        $this->assertSame('percent', $jktInvoice->priority_fee_type);
+        $itemsSubtotal = (float) $jktInvoice->orders()->sum('subtotal');
+        $this->assertEqualsWithDelta(round($itemsSubtotal * 15 / 100, 2), (float) $jktInvoice->priority_fee, 0.01);
+
+        // Every invoice reconciles; every payment obeys the cash invariant.
+        foreach (Invoice::query()->with('orders')->get() as $inv) {
+            $expected = (float) $inv->orders->sum('subtotal') + (float) $inv->priority_fee + (float) $inv->delivery_fee - (float) $inv->discount;
+            $this->assertEqualsWithDelta($expected, (float) $inv->grand_total, 0.01, $inv->invoice_number);
+        }
+        foreach (Payment::query()->get() as $payment) {
+            if ($payment->payment_method === 'Cash') {
+                $this->assertSame(Decimal::money($payment->amount), Decimal::money($payment->cash_received));
+            } else {
+                $this->assertNull($payment->cash_received);
+            }
+        }
+
+        // OrderStatusLog trail on every order.
+        $this->assertSame(0, Order::query()->whereDoesntHave('statusLogs')->count());
+        $this->assertSame(Order::query()->count(), DB::table('order_status_logs')->distinct()->count('order_id'));
+
+        // Purchases: BDG x4 + JKT x1, conversions, Tempo states, void, return.
+        $this->assertSame(5, Purchase::query()->count());
+        $this->assertSame(4, Purchase::query()->where('branch_id', $bdg->id)->count());
+        $this->assertSame(1, Purchase::query()->where('branch_id', $jkt->id)->count());
+        $this->assertSame(1, Purchase::query()->whereNotNull('voided_at')->count());
+        $this->assertTrue(StockLedger::query()->where('type', 'purchase_void')->exists());
+
+        $direct = Purchase::query()->where('idempotency_key', 'QA-PUR-BDG-0001')->sole();
+        $this->assertSame('paid', $direct->payment_status);
+        $this->assertSame(0, $direct->payments()->count());
+        $flexiItem = $direct->items()->whereHas('material', fn ($q) => $q->where('name', 'Flexi China 280g'))->sole();
+        $this->assertSame('224.00', Decimal::money($flexiItem->quantity));
+        $hvsItem = $direct->items()->whereHas('material', fn ($q) => $q->where('name', 'HVS 80g A4'))->sole();
+        $this->assertSame('1000.00', Decimal::money($hvsItem->quantity));
+
+        $tempoUnpaid = Purchase::query()->where('payment_method', 'Tempo')->where('payment_status', 'unpaid')->sole();
+        $this->assertGreaterThan($anchor->toDateString(), (string) $tempoUnpaid->due_date);
+        $this->assertSame(0, $tempoUnpaid->payments()->count());
+
+        $tempoPartial = Purchase::query()->where('payment_method', 'Tempo')->where('payment_status', 'partial')->sole();
+        $this->assertSame(1, $tempoPartial->payments()->count());
+        $this->assertSame(1, PurchasePayment::query()->count());
+        $this->assertSame(1, PurchaseReturn::query()->where('purchase_id', $tempoPartial->id)->count());
+        $this->assertTrue(StockLedger::query()->where('type', 'purchase_return')->exists());
+
+        // All purchases + the received transfer predate every invoice deduction
+        // date and blend BDG Flexi China WAC before any invoice was priced.
+        foreach (Purchase::query()->get() as $purchase) {
+            $this->assertLessThanOrEqual($anchor->toDateString(), Carbon::parse($purchase->purchased_at)->toDateString());
+        }
+        $receivedTransfer = StockTransfer::query()->where('transfer_number', 'QA-TRF-0001')->sole();
+        $this->assertSame('received', $receivedTransfer->status);
+        $this->assertSame('JKT', $receivedTransfer->sourceBranch->code);
+        $this->assertSame('BDG', $receivedTransfer->destinationBranch->code);
+        $this->assertSame($yesterday->toDateString(), Carbon::parse($receivedTransfer->received_at)->toDateString());
+
+        $flexiMaterial = Material::query()->where('name', 'Flexi China 280g')->sole();
+        $flexiStock = MaterialBranchStock::query()->where('branch_id', $bdg->id)->where('material_id', $flexiMaterial->id)->sole();
+        $expectedCost = WeightedAverageCost::blend(1200.0, 6500.0, 224.0, 7280.0);
+        $expectedCost = WeightedAverageCost::blend(1424.0, (float) $expectedCost, 100.0, 6500.0);
+        $this->assertSame(Decimal::money($expectedCost), Decimal::money($flexiStock->cost));
+
+        $this->qaAssertLedgerChains();
+
+        // Transfers: received / in_transit / cancelled with reversal ledger.
+        $this->assertSame(3, StockTransfer::query()->count());
+        $this->assertSame(['cancelled', 'in_transit', 'received'], StockTransfer::query()->pluck('status')->unique()->sort()->values()->all());
+        $cancelledTransfer = StockTransfer::query()->where('transfer_number', 'QA-TRF-0003')->sole();
+        $this->assertSame('cancelled', $cancelledTransfer->status);
+        $this->assertTrue(StockLedger::query()->where('type', 'transfer_reversal')->where('reference_id', $cancelledTransfer->id)->exists());
+        $inTransit = StockTransfer::query()->where('transfer_number', 'QA-TRF-0002')->sole();
+        $this->assertSame('BDG', $inTransit->sourceBranch->code);
+        $this->assertSame('JKT', $inTransit->destinationBranch->code);
+
+        // Opnames BDG: finalized with variance, draft, cancelled (no ledger).
+        $this->assertSame(3, StockOpname::query()->where('branch_id', $bdg->id)->count());
+        $finalized = StockOpname::query()->where('opname_number', 'QA-OPN-BDG-0001')->sole();
+        $this->assertSame('finalized', $finalized->status);
+        $this->assertNotSame('0.00', Decimal::money($finalized->total_variance_value));
+        $this->assertTrue(StockLedger::query()->where('type', 'opname')->where('reference_id', $finalized->id)->exists());
+        foreach (['QA-OPN-BDG-0002' => 'draft', 'QA-OPN-BDG-0003' => 'cancelled'] as $number => $status) {
+            $opname = StockOpname::query()->where('opname_number', $number)->sole();
+            $this->assertSame($status, $opname->status);
+            $this->assertSame(0, StockLedger::query()->where('reference_type', 'stock_opname')->where('reference_id', $opname->id)->count());
+        }
+
+        // Waste: failed-order waste + soft-deleted legacy material waste.
+        $this->assertGreaterThanOrEqual(2, WastedMaterial::query()->count());
         $this->assertTrue(WastedMaterial::query()->whereHas('material', fn ($q) => $q->whereNotNull('materials.deleted_at'))->exists());
-        $this->assertTrue(Material::withTrashed()->whereNotNull('deleted_at')->exists());
-        $this->assertTrue(MaterialBranchStock::query()->whereColumn('current_stock', '<', 'min_stock')->exists());
+        $legacy = Material::withTrashed()->where('name', 'Flexi Frontlite 240g (Diskontinu)')->sole();
+        $this->assertTrue($legacy->trashed());
+
+        // Simulation targets: BDG Concorde below min in both branches,
+        // deactivated attribute never selected, BDG soft-deleted product
+        // never ordered but still active in JKT.
+        $this->assertSame(2, MaterialBranchStock::query()
+            ->whereHas('material', fn ($q) => $q->where('name', 'Kertas Concorde 220g A3'))
+            ->whereColumn('current_stock', '<', 'min_stock')->count());
+
+        $deactivated = Attribute::query()->where('branch_id', $bdg->id)->where('is_active', false)->sole();
+        $this->assertSame('Laminasi Doff', $deactivated->name);
+        $this->assertTrue(Attribute::query()->where('branch_id', $jkt->id)->where('name', 'Laminasi Doff')->where('is_active', true)->exists());
+        foreach (Order::query()->whereHas('invoice', fn ($q) => $q->where('branch_id', $bdg->id))->get() as $bdgOrder) {
+            $this->assertNotContains($deactivated->id, array_map('strval', (array) $bdgOrder->selected_attributes));
+        }
+
+        $softBdg = Product::withTrashed()->where('branch_id', $bdg->id)->where('name', 'Spanduk Flexi Korea 440g')->sole();
+        $this->assertTrue($softBdg->trashed());
+        $this->assertSame(0, Order::query()->where('product_id', $softBdg->id)->count());
+        $this->assertTrue(Product::query()->where('branch_id', $jkt->id)->where('name', 'Spanduk Flexi Korea 440g')->exists());
+
+        // Expenses: >=6 BDG categories across Cash/Transfer/QRIS + 1 voided.
+        $bdgExpenses = Expense::query()->where('branch_id', $bdg->id)->whereNull('voided_at')->get();
+        $this->assertGreaterThanOrEqual(6, $bdgExpenses->pluck('category')->unique()->count());
+        $methods = $bdgExpenses->pluck('payment_method')->unique()->all();
+        foreach (['Cash', 'Transfer', 'QRIS'] as $method) {
+            $this->assertContains($method, $methods);
+        }
+        $this->assertSame(1, Expense::query()->whereNotNull('voided_at')->count());
+        $yesterdayExpense = $bdgExpenses->firstWhere('incurred_at', $yesterday->toDateString());
+        $this->assertNotNull($yesterdayExpense);
+        $this->assertSame($yesterday->toDateString(), Carbon::parse($yesterdayExpense->created_at)->toDateString());
+
+        // Shifts: closed yesterday reconciles, open today in BDG + JKT.
+        $closed = CashierShift::query()->where('branch_id', $bdg->id)->where('status', 'closed')->sole();
+        $this->assertSame($yesterday->toDateString().' 08:00:00', Carbon::parse($closed->opened_at)->format('Y-m-d H:i:s'));
+        $this->assertSame('-5000.00', Decimal::money($closed->variance));
+        $this->assertSame('Selisih kas Rp5.000 ditemukan saat tutup shift', $closed->notes);
+        $this->assertGreaterThan(0.0, (float) $closed->cash_refunds_total);
+        $totals = (new CashierShiftSummary)->summarize(
+            $bdg->id,
+            Carbon::parse($closed->opened_at)->format('Y-m-d H:i:s'),
+            Carbon::parse($closed->closed_at),
+            (string) $closed->opening_cash
+        );
+        foreach (['cash_payments_total', 'transfer_payments_total', 'qris_payments_total', 'cash_expenses_total', 'cash_refunds_total', 'expected_cash'] as $field) {
+            $this->assertSame(Decimal::money($totals[$field]), Decimal::money($closed->{$field}), $field);
+        }
+        $this->assertSame(
+            Decimal::money((float) $closed->expected_cash + (float) $closed->variance),
+            Decimal::money($closed->counted_cash)
+        );
+
+        $openBdg = CashierShift::query()->where('branch_id', $bdg->id)->where('status', 'open')->sole();
+        $this->assertSame($anchor->toDateString().' 08:00:00', Carbon::parse($openBdg->opened_at)->format('Y-m-d H:i:s'));
+        $this->assertSame('500000.00', Decimal::money($openBdg->opening_cash));
+        $openJkt = CashierShift::query()->where('branch_id', $jkt->id)->where('status', 'open')->sole();
+        $this->assertSame($anchor->toDateString().' 08:00:00', Carbon::parse($openJkt->opened_at)->format('Y-m-d H:i:s'));
+
+        // Backups: singleton plus three metadata rows, no local paths.
+        $this->assertSame(1, BackupSetting::query()->count());
+        $this->assertSame(3, Backup::query()->count());
+        $this->assertSame(0, Backup::query()->whereNotNull('local_path')->count());
+
+        // Key-action audits exist.
+        foreach (['CREATE', 'PAYMENT', 'ORDER_START', 'ORDER_FAIL', 'ORDER_OUTSOURCE', 'CANCEL_INVOICE', 'MANUAL_PRICE', 'PURCHASE_PAYMENT', 'PURCHASE_RETURN', 'STOCK_TRANSFER_RECEIVE', 'STOCK_TRANSFER_CANCEL', 'STOCK_OPNAME_FINALIZE', 'CASHIER_SHIFT_CLOSE', 'CASHIER_SHIFT_OPEN'] as $action) {
+            $this->assertTrue(ActivityLog::query()->where('action', $action)->exists(), $action);
+        }
+
         $this->assertSame(0, DB::table('attribute_product')
             ->join('products', 'products.id', '=', 'attribute_product.product_id')
             ->join('attributes', 'attributes.id', '=', 'attribute_product.attribute_id')
@@ -2034,16 +2377,76 @@ class SeedersTest extends TestCase
     public function test_qa_seeder_report_totals_and_exclusions(): void
     {
         (new QaScenarioSeeder)->run();
+        $anchor = now('Asia/Jakarta');
         $branch = Branch::query()->where('code', 'BDG')->sole();
-        $today = now()->toDateString();
-        $report = (new NetProfitQuery)->get($branch->id, $today, $today);
+        $start = $anchor->copy()->subDays(70)->toDateString();
+        $end = $anchor->toDateString();
+        $report = (new NetProfitQuery)->get($branch->id, $start, $end);
 
         $this->assertGreaterThan(0.0, $report['revenue']);
         $this->assertGreaterThan(0.0, $report['cash_collected']);
         $this->assertGreaterThan(0.0, $report['total_hpp']);
         $this->assertGreaterThan(0.0, $report['net_profit']);
-        $this->assertFalse($report['invoices']->pluck('id')->contains(Invoice::query()->where('status', 3)->sole()->id));
-        $this->assertFalse($report['expenses']->pluck('id')->contains(Expense::query()->whereNotNull('voided_at')->sole()->id));
+
+        $cancelledIds = Invoice::query()->where('status', 3)->pluck('id')->all();
+        $this->assertNotEmpty($cancelledIds);
+        foreach ($cancelledIds as $cancelledId) {
+            $this->assertFalse($report['invoices']->pluck('id')->contains($cancelledId));
+        }
+        $voidedExpense = Expense::query()->whereNotNull('voided_at')->sole();
+        $this->assertFalse($report['expenses']->pluck('id')->contains($voidedExpense->id));
+
+        $cashflow = (new CashflowQuery)->get($branch->id, $start, $end);
+        $this->assertGreaterThan(0.0, $cashflow['payments_total']);
+        $this->assertGreaterThan(0.0, $cashflow['refunds_total']);
+        $this->assertGreaterThan(0.0, $cashflow['expenses_total']);
+        $this->assertGreaterThan(0.0, $cashflow['direct_purchases_total']);
+        $this->assertGreaterThan(0.0, $cashflow['supplier_payments_total']);
+
+        // Direct purchases never create PurchasePayment rows (no double count);
+        // the single supplier payment belongs to the Tempo partial purchase.
+        $directPurchaseIds = Purchase::query()->whereIn('payment_method', ['Cash', 'Transfer', 'QRIS'])->pluck('id')->all();
+        $this->assertSame(0, PurchasePayment::query()->whereIn('purchase_id', $directPurchaseIds)->count());
+        $voidedPurchaseIds = Purchase::query()->whereNotNull('voided_at')->pluck('id')->all();
+        $this->assertSame(0, PurchasePayment::query()->whereIn('purchase_id', $voidedPurchaseIds)->count());
+    }
+
+    public function test_qa_seeder_login_table_username_first_column(): void
+    {
+        (new QaScenarioSeeder)->run();
+
+        $command = new class extends Command
+        {
+            /** @var list<string> */
+            public array $headers = [];
+
+            /** @var list<array<int, string>> */
+            public array $rows = [];
+
+            public function table($headers, $rows, $tableStyle = 'default', array $columnStyles = []): void
+            {
+                $this->headers = $headers;
+                $this->rows = $rows;
+            }
+        };
+
+        $seeder = new QaScenarioSeeder;
+        $seeder->setCommand($command);
+        $seeder->run();
+
+        $this->assertSame(['Username', 'Email', 'Role', 'Branch', 'Password'], $command->headers);
+        $this->assertCount(11, $command->rows);
+        $usernames = array_map(static fn (array $row): string => $row[0], $command->rows);
+        $sorted = $usernames;
+        sort($sorted);
+        $this->assertSame($sorted, $usernames);
+        foreach ($command->rows as $row) {
+            $this->assertStringNotContainsString('@', $row[0]);
+            $this->assertStringContainsString('@alja.test', $row[1]);
+            $this->assertSame('password', $row[4]);
+        }
+        $this->assertContains('qa.owner', $usernames);
+        $this->assertContains('qa.inactive.sub', $usernames);
     }
 
     public function test_database_seeder_honours_seed_mode_qa(): void
@@ -2054,6 +2457,8 @@ class SeedersTest extends TestCase
 
         $this->assertTrue(User::query()->where('email', 'cashier.jkt@alja.test')->exists());
         $this->assertTrue(Invoice::query()->where('invoice_number', 'QA-BDG-0007')->exists());
+        $this->assertSame(11, User::query()->count());
+        $this->assertSame(18, Invoice::query()->count());
     }
 
     public function test_qa_seeder_reuses_masters_created_by_original_seeder(): void
@@ -4405,6 +4810,75 @@ class SeedersTest extends TestCase
         return [$branch, $material];
     }
 
+    private function qaAssertLedgerChains(): void
+    {
+        $groups = StockLedger::query()->orderBy('logged_at')->get()
+            ->groupBy(static fn (StockLedger $row): string => $row->branch_id.'|'.$row->material_id);
+
+        foreach ($groups as $key => $rows) {
+            $list = $rows->values()->all();
+
+            foreach ($list as $row) {
+                $expected = Decimal::money((float) $row->initial_stock + (float) $row->added_stock - (float) $row->used_stock - (float) $row->wasted_stock);
+                $this->assertSame($expected, Decimal::money($row->remaining_stock), $key);
+                $this->assertGreaterThanOrEqual(0.0, (float) $row->remaining_stock);
+            }
+
+            $chain = $this->qaLedgerChainSearch($list, [], '0.00', null);
+            $this->assertNotNull($chain, "Ledger chain broken for {$key}");
+
+            $dates = array_map(static fn (StockLedger $row): string => Carbon::parse($row->logged_at)->toDateString(), $chain);
+            $sortedDates = $dates;
+            sort($sortedDates);
+            $this->assertSame($sortedDates, $dates, "logged_at not non-decreasing for {$key}");
+
+            $stock = MaterialBranchStock::query()
+                ->where('branch_id', $list[0]->branch_id)
+                ->where('material_id', $list[0]->material_id)
+                ->sole();
+            $last = $chain[array_key_last($chain)];
+            $this->assertSame(Decimal::money($last->remaining_stock), Decimal::money($stock->current_stock), $key);
+        }
+    }
+
+    /**
+     * @param  list<StockLedger>  $rows
+     * @param  list<int>  $used
+     * @return list<StockLedger>|null
+     */
+    private function qaLedgerChainSearch(array $rows, array $used, string $current, ?string $lastDate): ?array
+    {
+        if (count($used) === count($rows)) {
+            return [];
+        }
+
+        $candidates = [];
+        foreach ($rows as $index => $row) {
+            if (in_array($index, $used, true)) {
+                continue;
+            }
+            if (Decimal::money($row->initial_stock) !== $current) {
+                continue;
+            }
+            $date = Carbon::parse($row->logged_at)->toDateString();
+            if ($lastDate !== null && $date < $lastDate) {
+                continue;
+            }
+            $candidates[] = [$index, $row, $date];
+        }
+
+        usort($candidates, static fn (array $a, array $b): int => [$a[2], $a[1]->created_at, $a[1]->id] <=> [$b[2], $b[1]->created_at, $b[1]->id]);
+
+        foreach ($candidates as [$index, $row, $date]) {
+            $rest = $this->qaLedgerChainSearch($rows, [...$used, $index], Decimal::money($row->remaining_stock), $date);
+            if ($rest !== null) {
+                return [$row, ...$rest];
+            }
+        }
+
+        return null;
+    }
+
     private function qaSnapshot(): array
     {
         $rows = static fn (iterable $rows): array => array_map(
@@ -4413,20 +4887,28 @@ class SeedersTest extends TestCase
         );
 
         return [
-            'branches' => $rows(DB::table('branches')->orderBy('id')->get(['code', 'name', 'is_active', 'reseller_discount_percent'])),
-            'users' => $rows(DB::table('users')->orderBy('id')->get(['username', 'email', 'role', 'branch_id'])),
-            'invoices' => $rows(DB::table('invoices')->orderBy('id')->get(['invoice_number', 'status', 'discount', 'grand_total', 'pickup_status', 'cancelled_at'])),
+            'branches' => $rows(DB::table('branches')->orderBy('id')->get(['code', 'name', 'is_active', 'reseller_discount_percent', 'min_dp_percent'])),
+            'users' => $rows(DB::table('users')->orderBy('id')->get(['username', 'email', 'role', 'branch_id', 'is_active', 'must_change_password'])),
+            'invoices' => $rows(DB::table('invoices')->orderBy('id')->get(['invoice_number', 'status', 'discount', 'grand_total', 'pickup_status', 'cancelled_at', 'follow_up', 'follow_up_note', 'min_dp_override_percent', 'cancel_fault', 'forfeited_amount', 'refunded_amount', 'delivery_method', 'delivery_fee', 'delivery_tracking_number', 'priority', 'priority_fee'])),
             'orders' => $rows(DB::table('orders')
                 ->join('invoices', 'invoices.id', '=', 'orders.invoice_id')
                 ->orderBy('orders.id')
-                ->get(['invoices.invoice_number', 'orders.file_name', 'orders.status', 'orders.design_mode', 'orders.design_fee', 'orders.design_status'])),
-            'payments' => $rows(DB::table('payments')->orderBy('id')->get(['type', 'amount', 'cash_received'])),
+                ->get(['invoices.invoice_number', 'orders.file_name', 'orders.status', 'orders.design_mode', 'orders.design_fee', 'orders.design_status', 'orders.is_manual_price', 'orders.is_outsourced', 'orders.outsource_status', 'orders.subtotal', 'orders.cost'])),
+            'payments' => $rows(DB::table('payments')->orderBy('id')->get(['type', 'amount', 'payment_method', 'cash_received', 'created_at'])),
+            'invoice_refunds' => $rows(DB::table('invoice_refunds')->orderBy('id')->get(['amount', 'refund_method', 'refunded_at'])),
             'material_branch_stock' => $rows(DB::table('material_branch_stock')->orderBy('id')->get(['material_id', 'branch_id', 'current_stock', 'min_stock', 'cost', 'price'])),
-            'stock_ledgers' => $rows(DB::table('stock_ledgers')->orderBy('id')->get(['type', 'used_stock', 'added_stock', 'initial_stock', 'remaining_stock'])),
-            'expenses' => $rows(DB::table('expenses')->orderBy('id')->get(['description', 'amount', 'voided_at'])),
-            'wastes' => $rows(DB::table('wasted_materials')->orderBy('id')->get(['material_id', 'unit_cost'])),
-            'purchases' => $rows(DB::table('purchases')->orderBy('id')->get(['idempotency_key'])),
-            'activity_logs' => $rows(DB::table('activity_logs')->orderBy('id')->get(['description', 'model_id', 'created_at'])),
+            'stock_ledgers' => $rows(DB::table('stock_ledgers')->orderBy('id')->get(['branch_id', 'material_id', 'type', 'reason', 'reference_type', 'reference_id', 'logged_at', 'used_stock', 'added_stock', 'wasted_stock', 'initial_stock', 'remaining_stock'])),
+            'expenses' => $rows(DB::table('expenses')->orderBy('id')->get(['branch_id', 'description', 'category', 'payment_method', 'amount', 'incurred_at', 'created_at', 'voided_at'])),
+            'wastes' => $rows(DB::table('wasted_materials')->orderBy('id')->get(['branch_id', 'material_id', 'order_id', 'quantity', 'unit_cost', 'logged_at'])),
+            'purchases' => $rows(DB::table('purchases')->orderBy('id')->get(['branch_id', 'idempotency_key', 'payment_method', 'payment_status', 'paid_amount', 'total_amount', 'due_date', 'voided_at'])),
+            'purchase_payments' => $rows(DB::table('purchase_payments')->orderBy('id')->get(['purchase_id', 'amount', 'payment_method', 'paid_at'])),
+            'purchase_returns' => $rows(DB::table('purchase_returns')->orderBy('id')->get(['purchase_id', 'returned_at', 'total_amount', 'reason'])),
+            'stock_transfers' => $rows(DB::table('stock_transfers')->orderBy('id')->get(['transfer_number', 'status', 'sent_at', 'received_at', 'cancelled_at'])),
+            'stock_opnames' => $rows(DB::table('stock_opnames')->orderBy('id')->get(['opname_number', 'status', 'total_variance_value'])),
+            'cashier_shifts' => $rows(DB::table('cashier_shifts')->orderBy('id')->get(['branch_id', 'status', 'opened_at', 'closed_at', 'opening_cash', 'variance', 'notes', 'cash_refunds_total', 'expected_cash', 'counted_cash'])),
+            'backups' => $rows(DB::table('backups')->orderBy('id')->get(['filename', 'status', 'local_path', 'started_at'])),
+            'order_status_logs' => $rows(DB::table('order_status_logs')->orderBy('id')->get(['order_id', 'status', 'user_id', 'created_at'])),
+            'activity_logs' => $rows(DB::table('activity_logs')->orderBy('id')->get(['action', 'description', 'model_type', 'model_id', 'branch_id', 'created_at'])),
         ];
     }
 
