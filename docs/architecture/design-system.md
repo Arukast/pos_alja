@@ -95,25 +95,41 @@ Breakpoints and behavior (implemented in `AppShell`/`Sidebar`/`MobileDrawer` via
 | Viewport | Topbar | Left sidebar | Toggle |
 | :--- | :--- | :--- | :--- |
 | `< 768px` (`<md`) | Visible, 56px, hamburger opens `MobileDrawer` | Hidden | None (navigation in the drawer) |
-| `768–1279px` (`md`–`<xl`) | Hidden | Visible, default 64px icon rail | Visible; expansion is transient (`tabletExpanded`), never persisted |
-| `1280–1439px` (`xl`, incl. 1366) | Hidden | Visible, default 240px expanded | Visible; toggles and persists via `localStorage.sidebarCollapsed` (`true`/`false`; absent = expanded) |
-| `>= 1440px` (`2xl`) | Hidden | Fixed 240px expanded | Hidden; stored preference ignored while at this width, preserved for resize-down |
+| `768–1279px` (`md`–`<xl`) | Hidden | Visible, default 64px icon rail | Brand-header toggle; persists (see below) |
+| `>= 1280px` (`xl`/`2xl`, incl. 1366/1440/1600) | Hidden | Visible, default 240px expanded | Brand-header toggle; persists (see below) |
 
+- Resolver contract (2026-12-17 polish; supersedes the fixed-`2xl`/transient-tablet rules): the pure
+  `resolveSidebarState({ viewportWidth, storedCollapsed, rightDrawerOpen })` in
+  `frontend/src/components/shell/layout.ts` takes `storedCollapsed: boolean | null` and returns
+  `{visible, collapsed, canToggle}`. `<768px` is hidden/collapsed/no-toggle. At `>=768px` an absent
+  (`null`) preference means the width default (rail below 1280px, expanded at/above 1280px); a stored
+  boolean wins at **every** `>=768px` width, including `>=1440px`/`1600px` — there is no fixed-expanded
+  `2xl` override and no transient tablet expansion. Widths stay quantized to the `240px`/`64px` tokens.
+  `AppShell` is the sole `localStorage.sidebarCollapsed` writer (`'true'`/`'false'`; missing/invalid/
+  unreadable storage reads as `null`); `layout.ts` performs no storage access.
+- Brand-header toggle: the only collapse toggle lives in the `Sidebar` brand header — expanded: right
+  end of the single `h-16 px-3` row; collapsed: stacked under the logo in the `w-16` rail
+  (`flex-col items-center gap-1 py-2`, no text). It is 40px fine / 44px coarse
+  (`h-10 w-10 coarse:min-h-11 coarse:min-w-11`), labelled `Perluas`/`Sempitkan bilah sisi` with the
+  matching `title`, chevrons `aria-hidden`, and `disabled` when the resolver forbids toggling. The old
+  floating absolute edge button and the nav `pt-16` are deleted; the nav is `px-2 pb-3` only.
 - `MobileDrawer` remains a left navigation drawer (`w-[280px] max-w-[85vw]`, `md:hidden`), closed when
-  the viewport crosses into `md+`.
+  the viewport crosses into `md+`; it carries no theme toggle.
 - Right-drawer contract (state plumbing exists; the visual drawer is parked beyond Unit 2): `ShellContext`
   (`frontend/src/components/shell/ShellContext.tsx`) exposes only `rightDrawerOpen` /
   `setRightDrawerOpen` through `useShell()`; `AppShell` owns the state and provides it around the
   outlet. While a right drawer is open below 1440px the sidebar is forced to the 64px rail (toggle
-  disabled) without overwriting the stored/transient preference; closing restores it. At `>=1440px` the
-  sidebar stays 240px. The future right drawer is capped at 440px below 1440px and 540px at `>=1440px`
-  (`width = min(viewport, cap)`), at `z-40` (sidebar `z-20`, modal `z-50`, toast `z-60`), with flat
-  scrim, focus trap/return, Escape close, and 200ms/150ms motion. No visual right drawer ships in
-  Unit 1 or Unit 2; order detail stays a `Modal` (see Domain patterns below). `useMediaQuery` (`frontend/src/hooks/useMediaQuery.ts`) supplies the 768/1280/1440 viewport
+  disabled via `canToggle: false`) without ever writing storage; closing restores the stored-or-default
+  state. At `>=1440px` a right drawer never forces the rail. The future right drawer is capped at 440px
+  below 1440px and 540px at `>=1440px` (`width = min(viewport, cap)`), at `z-40` (sidebar `z-20`,
+  dropdown/menu `z-30`, modal `z-50`, toast `z-60`), with flat scrim, focus trap/return, Escape close,
+  and 200ms/150ms motion. No visual right drawer ships; order detail stays a `Modal` (see Domain patterns
+  below). `useMediaQuery` (`frontend/src/hooks/useMediaQuery.ts`) supplies the 768/1280/1440 viewport
   signals to the resolver.
 - Coarse pointers: every control is at least 44px (`coarse:min-h-11`); primary checkout submit and
-  print-floor primary status triggers are 48px (`coarse:min-h-12`). Fine-pointer desktop minimum stays
-  40px. Page canvas `surface-dim`, max width 1600px, page padding 20px (24px at `2xl`), 24px section gaps.
+  print-floor primary status triggers are 48px (`coarse:min-h-12`, or `RowAction.coarseSize: 'lg'` on
+  row actions). Fine-pointer desktop minimum stays 40px. Page canvas `surface-dim`, max width 1600px,
+  page padding 20px (24px at `2xl`), 24px section gaps.
 
 ## Components
 
@@ -121,15 +137,67 @@ Shared primitives (`frontend/src/components/ui/`): Button, Input (with optional 
 password toggle and optional `labelAccessory` in the label row), Select, Textarea, Checkbox (optional
 `variant="pill"`), Card/CardHeader/CardBody/CardFooter, Modal (native
 `<dialog>`, flat scrim), ConfirmDialog, EmptyState, Pagination, Spinner, StatCard, Table (optional
-`density`), Toast, Badge, Kbd, SearchInput, TruncatedText, PosSplitWorkspace. Domain display components
+`density`), Toast, Badge, Kbd, SearchInput, TruncatedText, PosSplitWorkspace, `FilterBar`/`FilterGrid`/
+`FilterCheck` (`FilterBar.tsx`), and `RowActions`/`IconActionButton`/`ActionMenu` (`RowActions.tsx`).
+`ResourceTable` (in `components/`) and `CrudPage` (in `components/admin/`) compose the row-action
+descriptors; `ThemeToggle` (`components/ThemeToggle.tsx`) is the profile-only theme control. Domain display components
 live in `frontend/src/components/orders/` (`PipelineStepper` + pure `pipelineState`, `FileProofCard`);
 global shortcuts live in `frontend/src/components/shortcuts/` (`GlobalShortcuts` + pure `shortcuts`);
 designer-only calculator pieces live in `frontend/src/features/designer/` (`DimensionCalculator`,
 `AreaBadge`/`formatArea`). See Domain patterns (Unit 2) below.
 Rules that hold across them:
 
-- Heights: 40px fine / 44px coarse (`coarse:min-h-11`); no undersized 32px controls remain. Labels use
-  `label-md`; hints and errors use `body-sm`; errors carry `role="alert"`.
+- Heights: 40px fine / 44px coarse (`coarse:min-h-11`); the only intentional sub-40px target is the
+  inset password eye (32px, below). Labels use `label-md`; hints and errors use `body-sm`; errors
+  carry `role="alert"`. `Input`/`Select`/`Textarea` label rows share one 20px row
+  (`min-h-5 flex items-center`); `Kbd` stays `h-5` (20px) and label rows normalize up to it, never
+  shrinking the badge.
+- Input `endAdornment`: rendered in an `absolute inset-y-0 right-0 flex items-center justify-center`
+  wrapper (no `h-full`/`bg-surface-container` fill) with `pr-11` clearance on the field. The Login
+  password eye inside it is an inset 32px target (`inline-flex h-8 w-8 mr-1` + `rounded-control`,
+  hover `hover:bg-surface-container hover:text-on-surface`, existing focus ring) for **both** fine and
+  coarse pointers (binding Task 6 touch decision — no `coarse:min-h-11` on the eye), keeping
+  `aria-label` `Tampilkan/Sembunyikan kata sandi`, `aria-pressed`, and `aria-controls="password"`.
+- Theme: the single theme control is the profile `Tampilan` card (`ThemeToggle` mounted only by
+  `ProfilePage`): a `role="group"` labelled `Tampilan` with two `aria-pressed` buttons, `Terang`
+  (Sun, `title="Mode Terang"`) and `Gelap` (Moon, `title="Mode Gelap"`), 40px/44px-coarse. Selecting
+  one toggles `.dark` on `<html>` and writes `localStorage.theme` (`dark`/`light`) — the same key/class
+  contract as before, with the `frontend/index.html` boot script (stored theme + `prefers-color-scheme`)
+  untouched. No shell, sidebar, mobile-topbar, or mobile-drawer copy remains (the mobile topbar keeps an
+  `aria-hidden` 40px spacer). The card renders for every role, including `must_change_password`.
+- Row actions (`RowActions`): callers pass `RowAction` descriptors (`key`, `label`, `icon` required;
+  optional `ariaLabel`, `tooltip`, `onSelect` or link `href`/`external`, `disabled`, `loading`,
+  `destructive`, `hidden`, plus the extensions `pressed` and `coarseSize: 'lg'`). At most 3
+  non-destructive actions render as visible `IconActionButton`s (40px/44px-coarse, `aria-label` +
+  native `title`, `h-4 w-4` `aria-hidden` icon, never a danger variant); all remaining actions and
+  **every destructive action** go to the `ActionMenu` overflow (`MoreHorizontal`, `Aksi lainnya` /
+  `Aksi lainnya untuk {rowLabel}`, `aria-haspopup`/`aria-expanded`/`aria-controls`) as `menuitem`s with
+  icon + short text, destructive items in error tokens. A destructive-only row renders only the trigger.
+  The menu is a portal to `document.body` with fixed positioning at `z-30`, flips/clamps at viewport
+  edges, and supports Enter/Space/Arrow open, Arrow/Home/End cycling, Escape with focus return, Tab
+  close, outside-`pointerdown` close, and one-open-at-a-time; the same node serves the sticky desktop
+  cell and the mobile inline fallback. Existing confirmation dialogs stay with the caller. `pressed`
+  renders `aria-pressed` on the visible icon only (never on menu items); `coarseSize: 'lg'` gives
+  48px coarse targets (visible icon and menu item). `CrudPage` composes `Lihat`/`Ubah` → caller
+  actions → destructive `Hapus` in overflow; `ResourceTable` renders descriptors in both placements.
+- Filter alignment: `FilterBar` (`flex … items-end gap-3`, `actions` slot bottom-aligned
+  `sm:ml-auto`), `FilterGrid` (`grid … items-end gap-3` + caller column classes), and `FilterCheck`
+  (40px/44px-coarse checkbox wrapper; no ad-hoc `sm:pb-1`) wrap every filter surface; field widths,
+  labels, and query params are unchanged. `ReportFilterBar` composes `FilterBar` (preset row kept,
+  `extraFilters` as direct row children, Apply/Export in the actions slot). `ResourceTable.cardActions`
+  is `items-end`.
+- Sortable headers: `SortableHeaderButton` is a bare `<button type="button">` (`inline-flex`, no extra
+  padding/min-height/typography classes) inheriting the `<th>` font/colour/casing
+  (`[text-transform:inherit]`) at both densities; only the arrow (`h-3.5 w-3.5`, `aria-hidden`,
+  `max-sm:hidden`) and clickability differ. `aria-sort` stays on the `<th>` and stacked `subHeader`
+  sorts keep their wrapper; right-aligned headers stay right-aligned.
+- Pagination: primary full-page record tables use the standard server envelope
+  (`{data, links, meta}`, default `per_page` 20, 1–100; `/backups` 1–50) with full-scope totals.
+  Intentionally unpaginated: dashboards/previews, modal/option pickers and select loaders (all-pages
+  helpers where the backing list paginates), detail-line tables, designer cart/edit line cards,
+  `GET /quotes/options`, `GET /attributes` (dual-shape), and exports. Multi-table reports nest
+  `Paginated` sections under existing keys (`<section>_page`/`<section>_per_page`; leaderboard standard
+  `page`/`per_page`). See `frontend-architecture.md`/`api-contracts.md` for the exact surface list.
 - Button variants keep their API (`primary`, `secondary`, `danger`, `danger-outline`, `ghost`; sizes
   `xs`/`sm`/`md`; `loading` disables and shows a spinner with `aria-busy`). Danger variants render a
   leading `TriangleAlert` icon automatically.
@@ -149,13 +217,21 @@ Rules that hold across them:
 - Table: `table-header` background, label headers, 1px `outline-variant` dividers, no zebra, `body-md`
   cells, numeric columns right-aligned + tabular (exceptions unchanged: production queue `Jml` and the
   manager materials movements panel stay left-aligned). The shared `CrudPage` action column does not
-  stick at any width (`CrudPage.test.tsx` asserts non-sticky after Task 13 removed `sticky right-0`
-  because it covered preceding values), and `ResourceTable` actions likewise do not stick (they render
-  inline in the first cell below the card breakpoint). Parked sticky observations, unchanged in Unit 1:
-  `CategoriesPage` keeps a hand-rolled `sticky right-0` Aksi column at every width and `PurchasesPage`
-  keeps its Total column sticky only below `lg:` (`max-lg:sticky`); both still need the same clipping
-  check that removed the CrudPage sticky column. Density modes (`compact`/`comfortable`) were added in
-  Unit 2; see Domain patterns below.
+  stick at any width (`CrudPage.test.tsx` asserts non-sticky after the Unit 1 audit removed
+  `sticky right-0` because it covered preceding values) — its actions render inline in the table body.
+  `ResourceTable` actions differ: they render the same `RowActions` node in a sticky trailing desktop
+  `Aksi` cell (`sticky right-0`; `right-16` when an expanded `Rincian` cell is present, preserving the
+  Rincian offset) from the card breakpoint up, and inline in the first cell below that breakpoint.
+  Parked sticky observations after the 2026-12-17 polish: `CategoriesPage` keeps its hand-rolled
+  `sticky right-0` Aksi column (now with `RowActions` and real server pagination) and `PurchasesPage`
+  keeps its Total column sticky only below `lg:` (`max-lg:sticky`, verified unchanged). Task 13 browser
+  audit sampled RowActions unclipped at 1440+390 (PASS); at 768px with the expanded 240px sidebar,
+  tables need inner horizontal scroll to reach `AKSI` (Minor F3, expected behavior, parked).
+  Density modes (`compact`/`comfortable`) were added in Unit 2; see Domain patterns below.
+- `ResourceTable.hideBanner` (default `false`): omits the internal `PageBanner`; `title` still drives
+  the table `aria-label`, loading/error copy, and the `Daftar …` fallback heading. `BackupPage` uses it
+  so the single `Backup Data` banner renders once at the page top, above the settings card and the
+  history table (settings load/error states no longer precede the banner).
 - PageBanner: role-tinted panel (`owner` → `primary-container`; manager/cashier/production →
   `info-container`; designer → `secondary-container`; neutral → `surface-container`), four 8px CMYK
   registration squares in `brand-reference-*`, `label-sm` uppercase eyebrow, `headline-lg` title,
@@ -195,8 +271,9 @@ Rebuilt per spec §8 (`frontend/src/features/auth/LoginPage.tsx`), real `/auth` 
 - States: empty/whitespace submit shows the `role="alert"` banner `Masukkan nama pengguna dan kata
   sandi untuk melanjutkan.` without calling `login` (valid submits keep raw untrimmed values); API
   failures show `errorMessage(...)` in the same banner and keep the form values; password visibility
-  toggle (`Tampilkan kata sandi`/`Sembunyikan kata sandi`, `aria-pressed`, `aria-controls`, Eye/EyeOff)
-  is local UI state only; remember starts unchecked and is sent as the third `login` argument; submit
+  toggle (`Tampilkan kata sandi`/`Sembunyikan kata sandi`, `aria-pressed`, `aria-controls`, Eye/EyeOff
+  at `h-[18px]`) is an inset 32px `h-8 w-8 mr-1` target inside the 40px field for both pointer types
+  (see Input `endAdornment` above) and is local UI state only; remember starts unchecked and is sent as the third `login` argument; submit
   is full-width, minimum 44px, disabled with spinner while submitting. Authenticated users redirect to
   their role home. Footer stacks at 390px and sits side-by-side from `sm`.
 - Seven unit tests pin static copy/no-external-URL, empty validation, toggle, remember + payload,
@@ -385,7 +462,9 @@ Same components, token pairs only: `surface` `#0F172A`, `surface-dim` `#020617`,
 `#1E293B`, `on-surface` `#F8FAFC`, `on-surface-variant` `#94A3B8`, `outline` `#475569`,
 `outline-variant` `#334155`, primary `#FF83B5` with dark on-primary/container pairs, `control-border`
 still `#6B7280`. Filled primary/danger controls keep their semantic pairs. Dark mode never changes
-composition, only colour. The print backdrop is forced white under `@media print`.
+composition, only colour. The mode is chosen only from the profile `Tampilan` card (`Terang`/`Gelap`);
+the `index.html` boot script still applies the stored theme (or `prefers-color-scheme`) before paint,
+and no shell surface renders a second toggle. The print backdrop is forced white under `@media print`.
 
 ## Print
 
