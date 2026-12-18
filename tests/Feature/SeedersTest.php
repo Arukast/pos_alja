@@ -1381,6 +1381,19 @@ class SeedersTest extends TestCase
         $this->assertSame([], $negativeStocks);
     }
 
+    public function test_huge_seeder_completes_for_december_anchor(): void
+    {
+        // Regression: with the default 30-day window ending 2026-12-18 the
+        // SUB Kain Satin balance ran out mid-window (routine replenishment
+        // could not match Backdrop consumption) and seeding threw.
+        (new HugeDatasetSeeder(days: 30, anchorDate: '2026-12-18', seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
+
+        $this->assertGreaterThan(0, Invoice::query()->count());
+        foreach (MaterialBranchStock::query()->get() as $stock) {
+            $this->assertGreaterThanOrEqual(0.0, (float) $stock->current_stock);
+        }
+    }
+
     public function test_huge_ledger_remaining_stock_tracks_running_balance(): void
     {
         (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();

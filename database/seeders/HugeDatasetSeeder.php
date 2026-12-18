@@ -532,6 +532,16 @@ class HugeDatasetSeeder extends Seeder
             $material = $this->materials[$name];
             $catalogStock = (float) ($this->materialDefinitions[$name]['current_stock'] ?? 100);
             $unitCost = MaterialPricing::effective((string) $material->id, (string) $branch->id)['cost'];
+            // Top up to 1.5x the catalog level instead of always adding half
+            // of it: high-usage materials (e.g. Kain Satin for Backdrop
+            // lines) can consume more than the fixed half-level replenishment
+            // between rotation cycles, which drove the ledger balance
+            // negative for some anchor dates.
+            $currentStock = (float) (MaterialBranchStock::query()
+                ->where('branch_id', $branch->id)
+                ->where('material_id', $material->id)
+                ->value('current_stock') ?? $catalogStock);
+            $quantity = max(1.0, round(max($catalogStock * 0.5, $catalogStock * 1.5 - $currentStock), 2));
 
             $this->inventory->seedPurchase([
                 'branch' => $branch,
@@ -543,7 +553,7 @@ class HugeDatasetSeeder extends Seeder
                 'notes' => 'Pembelian bahan cetak berkala',
                 'items' => [[
                     'material' => $material,
-                    'quantity' => Decimal::money(max(1.0, round($catalogStock * 0.5, 2))),
+                    'quantity' => Decimal::money($quantity),
                     'unit_cost' => Decimal::money($unitCost),
                 ]],
             ]);
