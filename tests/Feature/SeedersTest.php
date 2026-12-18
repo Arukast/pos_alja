@@ -19,17 +19,24 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductQuantityDiscount;
 use App\Models\Purchase;
+use App\Models\PurchasePayment;
+use App\Models\PurchaseReturn;
 use App\Models\StockLedger;
+use App\Models\StockOpname;
+use App\Models\StockTransfer;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Models\WastedMaterial;
+use App\Modules\Reporting\Queries\CashflowQuery;
 use App\Modules\Reporting\Queries\NetProfitQuery;
 use App\Services\AuditLogger;
 use App\Services\QuotePricingService;
 use App\Support\Decimal;
 use App\Support\ExpenseCategory;
+use App\Support\WeightedAverageCost;
 use Database\Seeders\Builders\AuditRecorder;
 use Database\Seeders\Builders\CatalogBuilder;
+use Database\Seeders\Builders\InventoryOpsBuilder;
 use Database\Seeders\Builders\LedgerRecorder;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\HugeDatasetSeeder;
@@ -2515,6 +2522,589 @@ class SeedersTest extends TestCase
                 ->sole()
                 ->trashed()
         );
+    }
+
+    public function test_inventory_ops_builder_direct_cash_roll_purchase_converts_blends_and_counts_once_in_cashflow(): void
+    {
+        [$ops, $catalog, $actors] = $this->inventoryOpsFixture(['BDG']);
+        $branch = $catalog['branches']['BDG'];
+        $actor = $actors['BDG'];
+        $material = $catalog['materials']['Flexi China 280g'];
+        $supplier = $catalog['suppliers']['PT Graha Flexi Indonesia'];
+
+        $spec = [
+            'branch' => $branch,
+            'actor' => $actor,
+            'supplier' => $supplier,
+            'purchased_at' => Carbon::parse('2026-01-02 09:00:00'),
+            'payment_method' => 'Cash',
+            'idempotency_key' => 'KB-ROLL-1',
+            'items' => [
+                ['material' => $material, 'purchase_quantity' => 1, 'unit_cost_per_purchase_unit' => '1600000.00'],
+            ],
+        ];
+
+        $purchase = $ops->seedPurchase($spec);
+
+        $this->assertSame('paid', $purchase->payment_status);
+        $this->assertSame('1600000.00', Decimal::money($purchase->paid_amount));
+        $this->assertSame('1600000.00', Decimal::money($purchase->total_amount));
+        $this->assertSame('0.00', Decimal::money($purchase->returned_amount));
+        $this->assertSame($supplier->id, $purchase->supplier_id);
+        $this->assertSame($supplier->name, $purchase->supplier);
+        $this->assertSame(0, PurchasePayment::query()->where('purchase_id', $purchase->id)->count());
+
+        $item = $purchase->items->sole();
+        $this->assertSame('224.00', Decimal::money($item->quantity));
+        $this->assertSame('7142.86', Decimal::money($item->unit_cost));
+        $this->assertSame('1600000.00', Decimal::money($item->subtotal));
+        $this->assertSame('roll', $item->purchase_unit);
+        $this->assertSame('1.00', Decimal::money($item->purchase_quantity));
+        $this->assertSame('1600000.00', Decimal::money($item->purchase_unit_cost));
+        $this->assertSame('224.0000', number_format((float) $item->conversion_factor, 4, '.', ''));
+        $this->assertSame('0.00', Decimal::money($item->returned_quantity));
+
+        $stock = $this->inventoryOpsStock($branch->id, $material->id);
+        $this->assertSame('1424.00', Decimal::money($stock->current_stock));
+        $this->assertSame(
+            WeightedAverageCost::blend(1200.0, 6500.0, 224.0, 7142.86),
+            Decimal::money($stock->cost)
+        );
+        $this->assertSame('6500.00', Decimal::money($material->fresh()->cost));
+
+        $ledger = StockLedger::query()
+            ->where('branch_id', $branch->id)
+            ->where('material_id', $material->id)
+            ->where('type', 'purchase')
+            ->sole();
+        $this->assertSame('', (string) $ledger->reason);
+        $this->assertSame('purchase', $ledger->reference_type);
+        $this->assertSame($purchase->id, $ledger->reference_id);
+        $this->assertSame('1200.00', Decimal::money($ledger->initial_stock));
+        $this->assertSame('224.00', Decimal::money($ledger->added_stock));
+        $this->assertSame('1424.00', Decimal::money($ledger->remaining_stock));
+
+        $cashflow = (new CashflowQuery)->get($branch->id, '2026-01-02', '2026-01-02');
+        $this->assertSame(1600000.0, $cashflow['direct_purchases_total']);
+        $this->assertSame(0.0, $cashflow['supplier_payments_total']);
+        $this->assertSame(1600000.0, $cashflow['total_out']);
+        $this->assertCount(1, $cashflow['entries']);
+        $this->assertSame('purchase', $cashflow['entries'][0]['category']);
+
+        $audit = ActivityLog::query()
+            ->where('action', 'CREATE')
+            ->where('description', 'Mencatat pembelian bahan')
+            ->where('model_type', Purchase::class)
+            ->where('model_id', $purchase->id)
+            ->sole();
+        $this->assertSame('2026-01-02', Carbon::parse($audit->created_at)->toDateString());
+
+        $ledgerCount = StockLedger::query()->where('material_id', $material->id)->count();
+        $byCodeSpec = $spec;
+        $byCodeSpec['branch'] = 'BDG';
+        $this->assertTrue($ops->seedPurchase($byCodeSpec)->is($purchase));
+
+        $replayed = $ops->seedPurchase($spec);
+
+        $this->assertTrue($replayed->is($purchase));
+        $this->assertSame(1, Purchase::query()->where('idempotency_key', 'KB-ROLL-1')->count());
+        $this->assertSame($ledgerCount, StockLedger::query()->where('material_id', $material->id)->count());
+        $this->assertSame('1424.00', Decimal::money($this->inventoryOpsStock($branch->id, $material->id)->current_stock));
+        $this->assertSame(1, ActivityLog::query()->where('model_id', $purchase->id)->where('action', 'CREATE')->count());
+    }
+
+    public function test_inventory_ops_builder_tempo_partial_uses_rim_conversion_and_single_payment(): void
+    {
+        [$ops, $catalog, $actors] = $this->inventoryOpsFixture(['BDG']);
+        $branch = $catalog['branches']['BDG'];
+        $actor = $actors['BDG'];
+        $material = $catalog['materials']['HVS 80g A4'];
+        $supplier = $catalog['suppliers']['PT Kertas Nusantara Abadi'];
+
+        $partial = $ops->seedPurchase([
+            'branch' => $branch,
+            'actor' => $actor,
+            'supplier' => $supplier,
+            'purchased_at' => Carbon::parse('2026-01-02 09:00:00'),
+            'payment_method' => 'Tempo',
+            'due_date' => '2026-02-01',
+            'paid_amount' => '50000.00',
+            'payment_at' => Carbon::parse('2026-01-10 11:00:00'),
+            'payment_method_for_payment' => 'Transfer',
+            'idempotency_key' => 'KB-TEMPO-PARTIAL',
+            'items' => [
+                ['material' => $material, 'purchase_quantity' => 2, 'unit_cost_per_purchase_unit' => '60000.00'],
+            ],
+        ]);
+
+        $item = $partial->items->sole();
+        $this->assertSame('1000.00', Decimal::money($item->quantity));
+        $this->assertSame('120.00', Decimal::money($item->unit_cost));
+        $this->assertSame('120000.00', Decimal::money($partial->total_amount));
+        $this->assertSame('partial', $partial->payment_status);
+        $this->assertSame('50000.00', Decimal::money($partial->paid_amount));
+        $this->assertSame('2026-02-01', Carbon::parse($partial->due_date)->toDateString());
+
+        $payment = PurchasePayment::query()->where('purchase_id', $partial->id)->sole();
+        $this->assertSame('50000.00', Decimal::money($payment->amount));
+        $this->assertSame('Transfer', $payment->payment_method);
+        $this->assertSame('2026-01-10', Carbon::parse($payment->paid_at)->toDateString());
+        $this->assertSame($branch->id, $payment->branch_id);
+        $this->assertSame($actor->id, $payment->user_id);
+
+        $paymentAudit = ActivityLog::query()
+            ->where('action', 'PURCHASE_PAYMENT')
+            ->where('description', 'Mencatat pembayaran pembelian')
+            ->where('model_type', PurchasePayment::class)
+            ->where('model_id', $payment->id)
+            ->sole();
+        $this->assertSame('2026-01-10', Carbon::parse($paymentAudit->created_at)->toDateString());
+
+        $unpaid = $ops->seedPurchase([
+            'branch' => $branch,
+            'actor' => $actor,
+            'supplier' => $supplier,
+            'purchased_at' => Carbon::parse('2026-01-11 09:00:00'),
+            'payment_method' => 'Tempo',
+            'idempotency_key' => 'KB-TEMPO-UNPAID',
+            'items' => [
+                ['material' => $material, 'purchase_quantity' => 1, 'unit_cost_per_purchase_unit' => '60000.00'],
+            ],
+        ]);
+
+        $this->assertSame('unpaid', $unpaid->payment_status);
+        $this->assertSame('0.00', Decimal::money($unpaid->paid_amount));
+        $this->assertSame('2026-02-10', Carbon::parse($unpaid->due_date)->toDateString());
+        $this->assertSame(0, PurchasePayment::query()->where('purchase_id', $unpaid->id)->count());
+
+        $paid = $ops->seedPurchase([
+            'branch' => $branch,
+            'actor' => $actor,
+            'supplier' => $supplier,
+            'purchased_at' => Carbon::parse('2026-01-12 09:00:00'),
+            'payment_method' => 'Tempo',
+            'paid_amount' => '60000.00',
+            'payment_at' => Carbon::parse('2026-01-12 15:00:00'),
+            'payment_method_for_payment' => 'Cash',
+            'idempotency_key' => 'KB-TEMPO-PAID',
+            'items' => [
+                ['material' => $material, 'purchase_quantity' => 1, 'unit_cost_per_purchase_unit' => '60000.00'],
+            ],
+        ]);
+
+        $this->assertSame('paid', $paid->payment_status);
+        $this->assertSame('60000.00', Decimal::money($paid->paid_amount));
+        $this->assertSame(1, PurchasePayment::query()->where('purchase_id', $paid->id)->count());
+        $this->assertSame('62000.00', Decimal::money($this->inventoryOpsStock($branch->id, $material->id)->current_stock));
+
+        $cashflow = (new CashflowQuery)->get($branch->id, '2026-01-02', '2026-01-12');
+        $this->assertSame(0.0, $cashflow['direct_purchases_total']);
+        $this->assertSame(110000.0, $cashflow['supplier_payments_total']);
+    }
+
+    public function test_inventory_ops_builder_purchase_return_and_voided_purchase_reverse_stock(): void
+    {
+        [$ops, $catalog, $actors] = $this->inventoryOpsFixture(['BDG']);
+        $branch = $catalog['branches']['BDG'];
+        $actor = $actors['BDG'];
+        $material = $catalog['materials']['Art Paper 150g A3+'];
+        $supplier = $catalog['suppliers']['PT Kertas Nusantara Abadi'];
+
+        $purchase = $ops->seedPurchase([
+            'branch' => $branch,
+            'actor' => $actor,
+            'supplier' => $supplier,
+            'purchased_at' => Carbon::parse('2026-01-02 09:00:00'),
+            'payment_method' => 'Cash',
+            'idempotency_key' => 'KB-RETURN-BUY',
+            'items' => [
+                ['material' => $material, 'purchase_quantity' => 2, 'unit_cost_per_purchase_unit' => '700000.00'],
+            ],
+        ]);
+        $this->assertSame('15500.00', Decimal::money($this->inventoryOpsStock($branch->id, $material->id)->current_stock));
+
+        $returnItems = [['material' => $material, 'quantity' => 100]];
+        $returnAt = Carbon::parse('2026-01-03 10:00:00');
+        $return = $ops->seedPurchaseReturn($purchase, $returnItems, $actor, $returnAt, 'Bahan rusak', 'Retur parsial');
+
+        $this->assertSame($purchase->id, $return->purchase_id);
+        $this->assertSame('280000.00', Decimal::money($return->total_amount));
+        $this->assertSame('Bahan rusak', $return->reason);
+        $this->assertSame('2026-01-03', Carbon::parse($return->returned_at)->toDateString());
+        $returnItem = $return->items->sole();
+        $this->assertSame('100.00', Decimal::money($returnItem->quantity));
+        $this->assertSame('2800.00', Decimal::money($returnItem->unit_cost));
+        $this->assertSame('280000.00', Decimal::money($returnItem->subtotal));
+        $this->assertSame('100.00', Decimal::money($purchase->fresh()->items->sole()->returned_quantity));
+        $this->assertSame('280000.00', Decimal::money($purchase->fresh()->returned_amount));
+        $this->assertSame('15400.00', Decimal::money($this->inventoryOpsStock($branch->id, $material->id)->current_stock));
+
+        $returnLedger = StockLedger::query()
+            ->where('branch_id', $branch->id)
+            ->where('material_id', $material->id)
+            ->where('type', 'purchase_return')
+            ->sole();
+        $this->assertSame('Bahan rusak', $returnLedger->reason);
+        $this->assertSame('purchase', $returnLedger->reference_type);
+        $this->assertSame($purchase->id, $returnLedger->reference_id);
+        $this->assertSame('100.00', Decimal::money($returnLedger->used_stock));
+
+        $returnAudit = ActivityLog::query()
+            ->where('action', 'PURCHASE_RETURN')
+            ->where('model_type', PurchaseReturn::class)
+            ->where('model_id', $return->id)
+            ->sole();
+        $this->assertSame('Mencatat retur pembelian bahan', $returnAudit->description);
+
+        $replayedReturn = $ops->seedPurchaseReturn($purchase, $returnItems, $actor, $returnAt, 'Bahan rusak', 'Retur parsial');
+        $this->assertTrue($replayedReturn->is($return));
+        $this->assertSame(1, PurchaseReturn::query()->where('purchase_id', $purchase->id)->count());
+        $this->assertSame(1, StockLedger::query()->where('material_id', $material->id)->where('type', 'purchase_return')->count());
+        $this->assertSame('15400.00', Decimal::money($this->inventoryOpsStock($branch->id, $material->id)->current_stock));
+
+        $voidSpec = [
+            'branch' => $branch,
+            'actor' => $actor,
+            'supplier' => $supplier,
+            'purchased_at' => Carbon::parse('2026-01-04 09:00:00'),
+            'payment_method' => 'Transfer',
+            'idempotency_key' => 'KB-VOID-BUY',
+            'items' => [
+                ['material' => $material, 'purchase_quantity' => 1, 'unit_cost_per_purchase_unit' => '700000.00'],
+            ],
+            'void' => [
+                'reason' => 'Salah input supplier',
+                'voided_at' => Carbon::parse('2026-01-05 09:00:00'),
+                'voided_by' => $actor,
+            ],
+        ];
+        $voided = $ops->seedPurchase($voidSpec);
+
+        $this->assertSame('2026-01-05', Carbon::parse($voided->voided_at)->toDateString());
+        $this->assertSame($actor->id, $voided->voided_by);
+        $this->assertSame('Salah input supplier', $voided->void_reason);
+        $this->assertSame('15400.00', Decimal::money($this->inventoryOpsStock($branch->id, $material->id)->current_stock));
+
+        $voidLedger = StockLedger::query()
+            ->where('branch_id', $branch->id)
+            ->where('material_id', $material->id)
+            ->where('type', 'purchase_void')
+            ->sole();
+        $this->assertSame('Salah input supplier', $voidLedger->reason);
+        $this->assertSame('purchase', $voidLedger->reference_type);
+        $this->assertSame($voided->id, $voidLedger->reference_id);
+        $this->assertSame('250.00', Decimal::money($voidLedger->used_stock));
+
+        $voidAudit = ActivityLog::query()
+            ->where('action', 'VOID_PURCHASE')
+            ->where('model_type', Purchase::class)
+            ->where('model_id', $voided->id)
+            ->sole();
+        $this->assertSame('Membatalkan pembelian bahan', $voidAudit->description);
+        $this->assertSame('2026-01-05', Carbon::parse($voidAudit->created_at)->toDateString());
+
+        $ops->seedPurchase($voidSpec);
+        $this->assertSame(1, StockLedger::query()->where('material_id', $material->id)->where('type', 'purchase_void')->count());
+        $this->assertSame('15400.00', Decimal::money($this->inventoryOpsStock($branch->id, $material->id)->current_stock));
+    }
+
+    public function test_inventory_ops_builder_received_transfer_blends_destination_and_cancelled_transfer_reverses_source(): void
+    {
+        [$ops, $catalog, $actors] = $this->inventoryOpsFixture(['BDG', 'JKT']);
+        $bdg = $catalog['branches']['BDG'];
+        $jkt = $catalog['branches']['JKT'];
+        $material = $catalog['materials']['Flexi Korea 440g'];
+        $supplier = $catalog['suppliers']['PT Graha Flexi Indonesia'];
+
+        $ops->seedPurchase([
+            'branch' => $bdg,
+            'actor' => $actors['BDG'],
+            'supplier' => $supplier,
+            'purchased_at' => Carbon::parse('2026-01-02 09:00:00'),
+            'payment_method' => 'Cash',
+            'idempotency_key' => 'KB-TRF-COST',
+            'items' => [
+                ['material' => $material, 'purchase_quantity' => 1, 'unit_cost_per_purchase_unit' => '2720000.00'],
+            ],
+        ]);
+        $bdgStock = $this->inventoryOpsStock($bdg->id, $material->id);
+        $this->assertSame('960.00', Decimal::money($bdgStock->current_stock));
+        $this->assertSame('15333.33', Decimal::money($bdgStock->cost));
+
+        $receivedSpec = [
+            'source_branch' => $bdg,
+            'destination_branch' => $jkt,
+            'actor' => $actors['BDG'],
+            'sent_at' => Carbon::parse('2026-01-03 09:00:00'),
+            'received_at' => Carbon::parse('2026-01-04 09:00:00'),
+            'status' => 'received',
+            'transfer_number' => 'TRF-20260103-9001',
+            'items' => [['material' => $material, 'quantity' => 160]],
+        ];
+        $received = $ops->seedStockTransfer($receivedSpec);
+
+        $this->assertSame('received', $received->status);
+        $this->assertSame('2026-01-03', Carbon::parse($received->created_at)->toDateString());
+        $this->assertSame('TRF-20260103-9001', $received->transfer_number);
+        $this->assertSame($actors['BDG']->id, $received->received_by);
+        $this->assertSame('15333.33', Decimal::money($received->items->sole()->unit_cost));
+        $this->assertSame('800.00', Decimal::money($this->inventoryOpsStock($bdg->id, $material->id)->current_stock));
+
+        $jktStock = $this->inventoryOpsStock($jkt->id, $material->id);
+        $this->assertSame('960.00', Decimal::money($jktStock->current_stock));
+        $this->assertSame(
+            WeightedAverageCost::blend(800.0, 15000.0, 160.0, 15333.33),
+            Decimal::money($jktStock->cost)
+        );
+
+        $outLedger = StockLedger::query()
+            ->where('branch_id', $bdg->id)
+            ->where('material_id', $material->id)
+            ->where('type', 'transfer_out')
+            ->where('reference_id', $received->id)
+            ->sole();
+        $this->assertSame('stock_transfer', $outLedger->reference_type);
+        $this->assertSame('160.00', Decimal::money($outLedger->used_stock));
+
+        $inLedger = StockLedger::query()
+            ->where('branch_id', $jkt->id)
+            ->where('material_id', $material->id)
+            ->where('type', 'transfer_in')
+            ->where('reference_id', $received->id)
+            ->sole();
+        $this->assertSame('160.00', Decimal::money($inLedger->added_stock));
+
+        $this->assertSame(1, ActivityLog::query()->where('action', 'STOCK_TRANSFER_CREATE')->where('model_id', $received->id)->count());
+        $receiveAudit = ActivityLog::query()
+            ->where('action', 'STOCK_TRANSFER_RECEIVE')
+            ->where('model_type', StockTransfer::class)
+            ->where('model_id', $received->id)
+            ->sole();
+        $this->assertSame("Menerima mutasi stok: {$received->transfer_number}", $receiveAudit->description);
+        $this->assertSame('2026-01-04', Carbon::parse($receiveAudit->created_at)->toDateString());
+
+        $cancelled = $ops->seedStockTransfer([
+            'source_branch' => $jkt,
+            'destination_branch' => $bdg,
+            'actor' => $actors['JKT'],
+            'sent_at' => Carbon::parse('2026-01-05 09:00:00'),
+            'cancelled_at' => Carbon::parse('2026-01-06 09:00:00'),
+            'status' => 'cancelled',
+            'transfer_number' => 'TRF-20260105-9002',
+            'cancel_reason' => 'Batal kirim',
+            'items' => [['material' => $material, 'quantity' => 80]],
+        ]);
+
+        $this->assertSame('cancelled', $cancelled->status);
+        $this->assertSame('Batal kirim', $cancelled->cancel_reason);
+        $this->assertSame($actors['JKT']->id, $cancelled->cancelled_by);
+        $this->assertSame('960.00', Decimal::money($this->inventoryOpsStock($jkt->id, $material->id)->current_stock));
+        $this->assertSame('800.00', Decimal::money($this->inventoryOpsStock($bdg->id, $material->id)->current_stock));
+
+        $reversal = StockLedger::query()
+            ->where('branch_id', $jkt->id)
+            ->where('material_id', $material->id)
+            ->where('type', 'transfer_reversal')
+            ->where('reference_id', $cancelled->id)
+            ->sole();
+        $this->assertSame('Batal kirim', $reversal->reason);
+        $this->assertSame('stock_transfer', $reversal->reference_type);
+        $this->assertSame('80.00', Decimal::money($reversal->added_stock));
+        $this->assertSame(1, ActivityLog::query()->where('action', 'STOCK_TRANSFER_CANCEL')->where('model_id', $cancelled->id)->count());
+
+        $inTransit = $ops->seedStockTransfer([
+            'source_branch' => $bdg,
+            'destination_branch' => $jkt,
+            'actor' => $actors['BDG'],
+            'sent_at' => Carbon::parse('2026-01-07 09:00:00'),
+            'status' => 'in_transit',
+            'transfer_number' => 'TRF-20260107-9003',
+            'items' => [['material' => $material, 'quantity' => 10]],
+        ]);
+
+        $this->assertSame('in_transit', $inTransit->status);
+        $this->assertNull($inTransit->received_at);
+        $this->assertSame(0, StockLedger::query()->where('reference_id', $inTransit->id)->where('type', 'transfer_in')->count());
+        $this->assertSame('790.00', Decimal::money($this->inventoryOpsStock($bdg->id, $material->id)->current_stock));
+        $this->assertSame('960.00', Decimal::money($this->inventoryOpsStock($jkt->id, $material->id)->current_stock));
+
+        $replayed = $ops->seedStockTransfer($receivedSpec);
+        $this->assertTrue($replayed->is($received));
+        $this->assertSame(3, StockTransfer::query()->count());
+        $this->assertSame(1, StockLedger::query()->where('reference_id', $received->id)->where('type', 'transfer_in')->count());
+        $this->assertSame('790.00', Decimal::money($this->inventoryOpsStock($bdg->id, $material->id)->current_stock));
+    }
+
+    public function test_inventory_ops_builder_opnames_and_waste_write_variance_ledgers_and_replay_as_no_ops(): void
+    {
+        [$ops, $catalog, $actors, $ledger] = $this->inventoryOpsFixture(['BDG']);
+        $branch = $catalog['branches']['BDG'];
+        $actor = $actors['BDG'];
+        $hvs = $catalog['materials']['HVS 80g A4'];
+        $artPaper = $catalog['materials']['Art Paper 150g A3+'];
+
+        $wasteSpec = [
+            'branch' => $branch,
+            'material' => $hvs,
+            'quantity' => 25,
+            'logged_at' => Carbon::parse('2026-01-02 15:00:00'),
+            'actor' => $actor,
+            'operator' => $actor,
+            'designer' => $actor,
+            'dimensions' => $hvs->dimensions,
+            'notes' => 'Cetakan gagal, warna tidak presisi',
+        ];
+        $waste = $ops->recordWaste($wasteSpec);
+
+        $this->assertSame('120.00', Decimal::money($waste->unit_cost));
+        $this->assertSame('25.00', Decimal::money($waste->quantity));
+        $this->assertSame('59975.00', Decimal::money($this->inventoryOpsStock($branch->id, $hvs->id)->current_stock));
+
+        $wasteLedger = StockLedger::query()
+            ->where('branch_id', $branch->id)
+            ->where('material_id', $hvs->id)
+            ->where('type', 'waste')
+            ->sole();
+        $this->assertSame('waste', $wasteLedger->reference_type);
+        $this->assertSame($waste->id, $wasteLedger->reference_id);
+        $this->assertSame('25.00', Decimal::money($wasteLedger->wasted_stock));
+        $this->assertSame(1, ActivityLog::query()->where('action', AuditLogger::STOCK_USAGE)->where('model_id', $hvs->id)->count());
+
+        $replayedWaste = $ops->recordWaste($wasteSpec);
+        $this->assertTrue($replayedWaste->is($waste));
+        $this->assertSame(1, WastedMaterial::query()->where('material_id', $hvs->id)->count());
+        $this->assertSame('59975.00', Decimal::money($this->inventoryOpsStock($branch->id, $hvs->id)->current_stock));
+
+        $legacy = $catalog['materials']['Flexi Frontlite 240g (Diskontinu)'];
+        $this->assertTrue($legacy->trashed());
+        $ledger->recordInitial($branch->id, $legacy->id, 25.0, '2026-01-01');
+        $legacyWaste = $ops->recordWaste([
+            'branch' => $branch,
+            'material' => $legacy,
+            'quantity' => 5,
+            'logged_at' => Carbon::parse('2026-01-02 16:00:00'),
+            'actor' => $actor,
+            'operator' => $actor,
+            'notes' => 'Sisa roll lama terbuang',
+        ]);
+        $this->assertSame('9000.00', Decimal::money($legacyWaste->unit_cost));
+        $this->assertSame('20.00', Decimal::money($this->inventoryOpsStock($branch->id, $legacy->id)->current_stock));
+
+        $finalizedSpec = [
+            'branch' => $branch,
+            'actor' => $actor,
+            'status' => 'finalized',
+            'created_at' => Carbon::parse('2026-01-03 08:00:00'),
+            'finalized_at' => Carbon::parse('2026-01-03 11:00:00'),
+            'opname_number' => 'OPN-20260103-9001',
+            'items' => [
+                ['material' => $hvs, 'physical_quantity' => 59875],
+                ['material' => $artPaper, 'physical_quantity' => 15100],
+            ],
+        ];
+        $opname = $ops->seedStockOpname($finalizedSpec);
+
+        $this->assertSame('finalized', $opname->status);
+        $this->assertSame('2026-01-03', Carbon::parse($opname->created_at)->toDateString());
+        $this->assertSame($actor->id, $opname->finalized_by);
+        $this->assertSame('2026-01-03', Carbon::parse($opname->finalized_at)->toDateString());
+        $this->assertSame('268000.00', Decimal::money($opname->total_variance_value));
+        $this->assertSame('59875.00', Decimal::money($this->inventoryOpsStock($branch->id, $hvs->id)->current_stock));
+        $this->assertSame('15100.00', Decimal::money($this->inventoryOpsStock($branch->id, $artPaper->id)->current_stock));
+
+        $hvsItem = $opname->items->firstWhere('material_id', $hvs->id);
+        $artItem = $opname->items->firstWhere('material_id', $artPaper->id);
+        $this->assertNotNull($hvsItem);
+        $this->assertNotNull($artItem);
+        $this->assertSame('59975.00', Decimal::money($hvsItem->system_quantity));
+        $this->assertSame('-100.00', Decimal::money($hvsItem->variance_quantity));
+        $this->assertSame('-12000.00', Decimal::money($hvsItem->variance_value));
+        $this->assertSame('15000.00', Decimal::money($artItem->system_quantity));
+        $this->assertSame('100.00', Decimal::money($artItem->variance_quantity));
+        $this->assertSame('280000.00', Decimal::money($artItem->variance_value));
+
+        $hvsLedger = StockLedger::query()
+            ->where('material_id', $hvs->id)
+            ->where('type', 'opname')
+            ->where('reference_id', $opname->id)
+            ->sole();
+        $this->assertSame("Stok Opname {$opname->opname_number}", $hvsLedger->reason);
+        $this->assertSame('stock_opname', $hvsLedger->reference_type);
+        $this->assertSame('100.00', Decimal::money($hvsLedger->used_stock));
+        $artLedger = StockLedger::query()
+            ->where('material_id', $artPaper->id)
+            ->where('type', 'opname')
+            ->where('reference_id', $opname->id)
+            ->sole();
+        $this->assertSame('100.00', Decimal::money($artLedger->added_stock));
+        $this->assertSame(1, ActivityLog::query()->where('action', 'STOCK_OPNAME_FINALIZE')->where('model_id', $opname->id)->count());
+
+        $draft = $ops->seedStockOpname([
+            'branch' => $branch,
+            'actor' => $actor,
+            'status' => 'draft',
+            'created_at' => Carbon::parse('2026-01-04 08:00:00'),
+            'opname_number' => 'OPN-20260104-9001',
+            'items' => [['material' => $hvs, 'physical_quantity' => 59000]],
+        ]);
+        $this->assertSame('draft', $draft->status);
+        $this->assertSame(0, StockLedger::query()->where('reference_id', $draft->id)->count());
+        $this->assertSame('59875.00', Decimal::money($this->inventoryOpsStock($branch->id, $hvs->id)->current_stock));
+        $this->assertSame(1, ActivityLog::query()->where('action', 'STOCK_OPNAME_CREATE')->where('model_id', $draft->id)->count());
+
+        $cancelled = $ops->seedStockOpname([
+            'branch' => $branch,
+            'actor' => $actor,
+            'status' => 'cancelled',
+            'created_at' => Carbon::parse('2026-01-05 08:00:00'),
+            'cancelled_at' => Carbon::parse('2026-01-05 12:00:00'),
+            'opname_number' => 'OPN-20260105-9001',
+            'items' => [['material' => $hvs, 'physical_quantity' => 1]],
+        ]);
+        $this->assertSame('cancelled', $cancelled->status);
+        $this->assertSame(0, StockLedger::query()->where('reference_id', $cancelled->id)->count());
+        $this->assertSame('59875.00', Decimal::money($this->inventoryOpsStock($branch->id, $hvs->id)->current_stock));
+        $this->assertSame(1, ActivityLog::query()->where('action', 'STOCK_OPNAME_CANCEL')->where('model_id', $cancelled->id)->count());
+
+        $unnumberedSpec = $finalizedSpec;
+        unset($unnumberedSpec['opname_number']);
+        $this->assertTrue($ops->seedStockOpname($unnumberedSpec)->is($opname));
+
+        $replayedOpname = $ops->seedStockOpname($finalizedSpec);
+        $this->assertTrue($replayedOpname->is($opname));
+        $this->assertSame(3, StockOpname::query()->count());
+        $this->assertSame(2, StockLedger::query()->where('type', 'opname')->count());
+        $this->assertSame('59875.00', Decimal::money($this->inventoryOpsStock($branch->id, $hvs->id)->current_stock));
+        $this->assertSame('15100.00', Decimal::money($this->inventoryOpsStock($branch->id, $artPaper->id)->current_stock));
+    }
+
+    /**
+     * @param  list<string>  $branchCodes
+     * @return array{InventoryOpsBuilder, array{branches: array<string, Branch>, materials: array<string, Material>, suppliers: array<string, Supplier>}, array<string, User>, LedgerRecorder}
+     */
+    private function inventoryOpsFixture(array $branchCodes): array
+    {
+        $ledger = new LedgerRecorder;
+        $catalog = (new CatalogBuilder(new AuditRecorder, app(AuditLogger::class)))->seedCatalog(
+            $branchCodes,
+            Carbon::parse('2026-01-01 08:00:00'),
+            $ledger,
+        );
+
+        $actors = [];
+        foreach ($catalog['branches'] as $code => $branch) {
+            $actors[$code] = User::factory()->create(['role' => 'manager', 'branch_id' => $branch->id]);
+        }
+
+        return [new InventoryOpsBuilder($ledger, new AuditRecorder, app(AuditLogger::class)), $catalog, $actors, $ledger];
+    }
+
+    private function inventoryOpsStock(string $branchId, string $materialId): MaterialBranchStock
+    {
+        return MaterialBranchStock::query()
+            ->where('branch_id', $branchId)
+            ->where('material_id', $materialId)
+            ->sole();
     }
 
     /**
