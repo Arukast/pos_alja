@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Archive, Eye, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 
 import { api } from '../../api/queries';
@@ -6,9 +7,9 @@ import type { Customer } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
 import { CrudPage } from '../../components/admin/CrudPage';
 import { Badge } from '../../components/ui/Badge';
-import { Button } from '../../components/ui/Button';
 import { Card, CardBody } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
+import { FilterBar, FilterCheck } from '../../components/ui/FilterBar';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { Select } from '../../components/ui/Select';
@@ -103,7 +104,7 @@ export function CustomerManagementPage() {
                 toolbar={
                     <Card>
                         <CardBody>
-                            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                            <FilterBar>
                                 <div className="w-full min-w-0 sm:max-w-xs">
                                     <SearchInput
                                         label="Cari"
@@ -125,15 +126,17 @@ export function CustomerManagementPage() {
                                     </Select>
                                 </div>
                                 {isOwner ? (
-                                    <Checkbox
-                                        label="Tampilkan arsip"
-                                        checked={includeArchived}
-                                        onChange={(event) =>
-                                            setIncludeArchived(event.target.checked)
-                                        }
-                                    />
+                                    <FilterCheck>
+                                        <Checkbox
+                                            label="Tampilkan arsip"
+                                            checked={includeArchived}
+                                            onChange={(event) =>
+                                                setIncludeArchived(event.target.checked)
+                                            }
+                                        />
+                                    </FilterCheck>
                                 ) : null}
-                            </div>
+                            </FilterBar>
                         </CardBody>
                     </Card>
                 }
@@ -167,42 +170,42 @@ export function CustomerManagementPage() {
                 rowActions={(customer) => {
                     const archived = customer.is_archived ?? false;
 
-                    return (
-                        <>
-                            <Button
-                                size="xs"
-                                variant="secondary"
-                                aria-label={`Detail ${customer.name}`}
-                                onClick={() => setDetailCustomer(customer)}
-                            >
-                                Detail
-                            </Button>
-                            {isOwner && !archived ? (
-                                <Button
-                                    size="xs"
-                                    variant="danger-outline"
-                                    loading={archive.isPending}
-                                    disabled={archive.isPending}
-                                    aria-label={`Arsipkan ${customer.name}`}
-                                    onClick={() => setArchiveTarget(customer)}
-                                >
-                                    Arsipkan
-                                </Button>
-                            ) : null}
-                            {isOwner && archived ? (
-                                <Button
-                                    size="xs"
-                                    variant="secondary"
-                                    loading={restore.isPending}
-                                    disabled={restore.isPending}
-                                    aria-label={`Pulihkan ${customer.name}`}
-                                    onClick={() => restore.mutate(customer.id)}
-                                >
-                                    Pulihkan
-                                </Button>
-                            ) : null}
-                        </>
-                    );
+                    return [
+                        {
+                            key: 'detail',
+                            label: 'Detail',
+                            ariaLabel: `Detail ${customer.name}`,
+                            icon: Eye,
+                            onSelect: () => setDetailCustomer(customer),
+                        },
+                        ...(isOwner && !archived
+                            ? [
+                                  {
+                                      key: 'arsipkan',
+                                      label: 'Arsipkan',
+                                      ariaLabel: `Arsipkan ${customer.name}`,
+                                      icon: Archive,
+                                      destructive: true,
+                                      loading: archive.isPending,
+                                      disabled: archive.isPending,
+                                      onSelect: () => setArchiveTarget(customer),
+                                  },
+                              ]
+                            : []),
+                        ...(isOwner && archived
+                            ? [
+                                  {
+                                      key: 'pulihkan',
+                                      label: 'Pulihkan',
+                                      ariaLabel: `Pulihkan ${customer.name}`,
+                                      icon: RotateCcw,
+                                      loading: restore.isPending,
+                                      disabled: restore.isPending,
+                                      onSelect: () => restore.mutate(customer.id),
+                                  },
+                              ]
+                            : []),
+                    ];
                 }}
                 createLabel="Tambah Pelanggan"
                 notice={notice}

@@ -1,3 +1,4 @@
+import { Eye } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { api } from '../../api/queries';
@@ -7,6 +8,8 @@ import { ResourceTable, type ResourceColumn } from '../../components/ResourceTab
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { SearchInput } from '../../components/ui/SearchInput';
+import { FilterGrid } from '../../components/ui/FilterBar';
+import { RowActions } from '../../components/ui/RowActions';
 import { Select } from '../../components/ui/Select';
 import { Toast, type ToastTone } from '../../components/ui/Toast';
 import { useBranches } from '../../hooks/useBranches';
@@ -114,17 +117,20 @@ export function AuditPage() {
         {
             header: 'Detail',
             cell: (log) => (
-                <Button
-                    size="sm"
-                    variant="secondary"
-                    aria-label={`Lihat detail ${auditActionLabel(log.action)} oleh ${usernameLabel(log.username)}`}
-                    onClick={() => {
-                        setSelectedLogId(log.id);
-                        setDetailOpen(true);
-                    }}
-                >
-                    Lihat
-                </Button>
+                <RowActions
+                    actions={[
+                        {
+                            key: 'lihat',
+                            label: 'Lihat',
+                            ariaLabel: `Lihat detail ${auditActionLabel(log.action)} oleh ${usernameLabel(log.username)}`,
+                            icon: Eye,
+                            onSelect: () => {
+                                setSelectedLogId(log.id);
+                                setDetailOpen(true);
+                            },
+                        },
+                    ]}
+                />
             ),
         },
     ];
@@ -151,7 +157,7 @@ export function AuditPage() {
                 columns={columns}
                 cardActions={
                     <div className="flex w-full min-w-0 flex-col gap-3">
-                        <div className="grid w-full min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+                        <FilterGrid className="gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
                             <SearchInput
                                 label="Cari"
                                 type="search"
@@ -209,7 +215,7 @@ export function AuditPage() {
                                     ))}
                                 </Select>
                             ) : null}
-                        </div>
+                        </FilterGrid>
                         <div className="flex flex-wrap items-center gap-2">
                             <Button
                                 size="sm"

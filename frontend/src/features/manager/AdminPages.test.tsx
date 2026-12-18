@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { UserRecord } from '../../api/types';
+import type { RowAction } from '../../components/ui/RowActions';
 import { formatLocalDateTime } from '../../lib/dates';
 
 type CapturedButton = {
@@ -413,7 +414,11 @@ describe('ManagerUsersPage', () => {
         state.users = [user({ id: 'm1', name: 'Manajer Cabang', role: 'manager' }), staff];
 
         renderManagerUsers();
-        findButton('Keluar paksa Staf Cabang').onClick?.();
+        const rowActions = state.crudProps!.rowActions as (row: UserRecord) => RowAction[];
+        const keluar = rowActions(staff).find((action) => action.label === 'Keluar Paksa');
+        expect(keluar?.ariaLabel).toBe('Keluar paksa Staf Cabang');
+        expect(keluar?.destructive).toBe(true);
+        keluar!.onSelect!();
 
         const revokeOverrides = Object.fromEntries(state.react.writes.entries());
         renderManagerUsers(revokeOverrides);

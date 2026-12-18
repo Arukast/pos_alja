@@ -106,6 +106,32 @@ describe('LoginPage static markup', () => {
         expect(html).toContain('required');
         expect(html).not.toContain('login-mesh');
     });
+
+    it('renders the password eye as an inset 32px target inside the field', () => {
+        const html = renderStatic(authValue(createLogin()));
+        const toggle = html.match(/<button[^>]*aria-label="Tampilkan kata sandi"[^>]*>/);
+
+        expect(toggle).not.toBeNull();
+        const tag = toggle![0];
+
+        expect(tag).toContain('type="button"');
+        expect(tag).toContain('aria-pressed="false"');
+        expect(tag).toContain('aria-controls="password"');
+        expect(tag).toContain('h-8');
+        expect(tag).toContain('w-8');
+        expect(tag).toContain('mr-1');
+        expect(tag).toContain('rounded-control');
+        expect(tag).toContain('hover:bg-surface-container');
+        expect(tag).toContain('hover:text-on-surface');
+        expect(tag).toContain('focus-visible:ring-2');
+        expect(tag).toContain('focus-visible:ring-focus-ring');
+        expect(tag).toContain('focus-visible:ring-offset-2');
+        expect(tag).toContain('focus-visible:ring-offset-surface');
+        expect(tag).toContain('focus-visible:outline-none');
+        expect(tag).not.toContain('h-10');
+        expect(tag).not.toContain('w-10');
+        expect(tag).not.toContain('h-full');
+    });
 });
 
 describe('LoginPage interactions', () => {

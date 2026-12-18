@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Copy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { api } from '../../api/queries';
+import { api, fetchAllAttributeTypes } from '../../api/queries';
 import { useAuth } from '../../auth/useAuth';
 import type {
     Attribute,
@@ -17,6 +18,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
+import { FilterBar } from '../../components/ui/FilterBar';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
@@ -264,9 +266,7 @@ export const attributeTypeFields: Array<CrudField<AttributeType>> = [
 ];
 
 export function fetchAttributeTypes({ page, sort, direction }: TableQueryParams) {
-    return api
-        .attributeTypes({ page, sort, direction })
-        .then((response) => collectionAsPage(response.data));
+    return api.attributeTypes({ page, sort, direction });
 }
 
 export function CopyAttributeModal({
@@ -413,7 +413,7 @@ export function AttributesPage({
 
     const attributeTypes = useQuery({
         queryKey: ['attribute-types'],
-        queryFn: () => api.attributeTypes(),
+        queryFn: () => fetchAllAttributeTypes(),
     });
 
     const materials = useQuery({
@@ -422,14 +422,14 @@ export function AttributesPage({
     });
 
     const typeOptions = (currentType?: string) =>
-        (attributeTypes.data?.data ?? [])
+        (attributeTypes.data ?? [])
             .filter((type) => type.is_active || type.slug === currentType)
             .map((type) => ({
                 value: type.slug,
                 label: type.is_active ? type.name : `${type.name} (nonaktif)`,
             }));
 
-    const typeFilterOptions = (attributeTypes.data?.data ?? []).map((type) => ({
+    const typeFilterOptions = (attributeTypes.data ?? []).map((type) => ({
         value: type.slug,
         label: type.is_active ? type.name : `${type.name} (nonaktif)`,
     }));
@@ -462,7 +462,7 @@ export function AttributesPage({
             label: 'Tipe',
             type: 'select',
             required: true,
-            defaultValue: (attributeTypes.data?.data ?? []).find((type) => type.is_active)?.slug ?? '',
+            defaultValue: (attributeTypes.data ?? []).find((type) => type.is_active)?.slug ?? '',
             options: (row) => typeOptions(row?.type),
             getValue: (attribute) => attribute.type,
             emptyOptionLabel: 'Pilih tipe',
@@ -569,8 +569,8 @@ export function AttributesPage({
     // The type route binds by slug, while CrudPage hands the update callback the row id.
     const resolveTypeSlug = async (id: string) => {
         const type =
-            (attributeTypes.data?.data ?? []).find((item) => item.id === id) ??
-            (await api.attributeTypes()).data.find((item) => item.id === id);
+            (attributeTypes.data ?? []).find((item) => item.id === id) ??
+            (await fetchAllAttributeTypes()).find((item) => item.id === id);
 
         if (!type) {
             throw new Error('Tipe atribut tidak ditemukan.');
@@ -645,7 +645,7 @@ export function AttributesPage({
                     summary={
                         <Card>
                             <CardBody>
-                                <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+                                <FilterBar>
                                     <div className="w-full sm:max-w-xs">
                                         <SearchInput
                                             label="Cari atribut"
@@ -696,7 +696,7 @@ export function AttributesPage({
                                             </Select>
                                         </div>
                                     ) : null}
-                                </div>
+                                </FilterBar>
                             </CardBody>
                         </Card>
                     }
@@ -706,19 +706,20 @@ export function AttributesPage({
                     notice={notice}
                     onNoticeChange={setNotice}
                     rowActions={(attribute) =>
-                        isManager ? null : (
-                            <Button
-                                size="sm"
-                                variant="secondary"
-                                aria-label={`Salin ${attribute.name}`}
-                                onClick={() => {
-                                    setNotice(null);
-                                    setCopyTarget(attribute);
-                                }}
-                            >
-                                Salin
-                            </Button>
-                        )
+                        isManager
+                            ? []
+                            : [
+                                  {
+                                      key: 'salin',
+                                      label: 'Salin',
+                                      ariaLabel: `Salin ${attribute.name}`,
+                                      icon: Copy,
+                                      onSelect: () => {
+                                          setNotice(null);
+                                          setCopyTarget(attribute);
+                                      },
+                                  },
+                              ]
                     }
                     footer={
                         <>
@@ -808,7 +809,6 @@ export function AttributesPage({
                     }
                     guardSave={(values, row, save) => guard(row?.is_active === true, values, save)}
                     createLabel="Tambah tipe atribut"
-                    paginated={false}
                 />
             )}
 

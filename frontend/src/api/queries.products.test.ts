@@ -5,8 +5,14 @@ vi.mock('../lib/api', () => ({
     apiFetch: vi.fn(),
 }));
 
-import { api } from './queries';
+import { api, fetchAllAttributeTypes, fetchAllCategories } from './queries';
 import { apiFetch } from '../lib/api';
+
+const paginatedPage = <T,>(data: T[], currentPage: number, lastPage: number) => ({
+    data,
+    links: { first: null, last: null, prev: null, next: null },
+    meta: { current_page: currentPage, last_page: lastPage, per_page: 100, total: data.length },
+});
 
 describe('api.products and admin product mutations', () => {
     const mockedApiFetch = vi.mocked(apiFetch);
@@ -61,6 +67,55 @@ describe('api.products and admin product mutations', () => {
         expect(
             urls.some((url) => url.includes('[object Object]') || url.includes('%5Bobject'))
         ).toBe(false);
+    });
+
+    it('fetchAllCategories requests pages with per_page 100 until last_page and concatenates in order', async () => {
+        const first = { id: 'c1', name: 'Banner', description: null, is_active: true };
+        const second = { id: 'c2', name: 'Kertas', description: null, is_active: true };
+        const third = { id: 'c3', name: 'Stiker', description: null, is_active: true };
+        mockedApiFetch
+            .mockResolvedValueOnce(paginatedPage([first, second], 1, 2))
+            .mockResolvedValueOnce(paginatedPage([third], 2, 2));
+
+        const rows = await fetchAllCategories();
+
+        expect(rows).toEqual([first, second, third]);
+        expect(mockedApiFetch.mock.calls.map(([url]) => url)).toEqual([
+            '/categories?page=1&per_page=100',
+            '/categories?page=2&per_page=100',
+        ]);
+    });
+
+    it('fetchAllAttributeTypes stops on empty data and when page exceeds last_page', async () => {
+        const first = { id: 'at1', name: 'Finishing', slug: 'finishing', sort_order: 1, is_active: true };
+        mockedApiFetch
+            .mockResolvedValueOnce(paginatedPage([first], 1, 5))
+            .mockResolvedValueOnce(paginatedPage([], 2, 5));
+
+        await expect(fetchAllAttributeTypes()).resolves.toEqual([first]);
+        expect(mockedApiFetch.mock.calls.map(([url]) => url)).toEqual([
+            '/attribute-types?page=1&per_page=100',
+            '/attribute-types?page=2&per_page=100',
+        ]);
+
+        mockedApiFetch.mockReset();
+        mockedApiFetch
+            .mockResolvedValueOnce(paginatedPage([first], 1, 3))
+            .mockResolvedValueOnce(paginatedPage([], 2, 1));
+
+        await expect(fetchAllAttributeTypes()).resolves.toEqual([first]);
+        expect(mockedApiFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('fetchAllCategories terminates when a later page reports a smaller last_page', async () => {
+        const first = { id: 'c1', name: 'Banner', description: null, is_active: true };
+        const second = { id: 'c2', name: 'Kertas', description: null, is_active: true };
+        mockedApiFetch
+            .mockResolvedValueOnce(paginatedPage([first], 1, 3))
+            .mockResolvedValueOnce(paginatedPage([second], 2, 1));
+
+        await expect(fetchAllCategories()).resolves.toEqual([first, second]);
+        expect(mockedApiFetch).toHaveBeenCalledTimes(2);
     });
 
     it('calls create, update, delete, and restore product endpoints with expected payloads', async () => {

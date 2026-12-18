@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { api } from '../../api/queries';
+import { api, fetchAllCategories } from '../../api/queries';
 import { useAuth } from '../../auth/useAuth';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -38,14 +38,14 @@ export function CreateStockOpnameModal({ onClose }: { onClose: () => void }) {
     const branchesQuery = useBranches(isOwner);
     const categoriesQuery = useQuery({
         queryKey: ['categories', 'opname-options'],
-        queryFn: () => api.categories(),
+        queryFn: () => fetchAllCategories(),
     });
 
     const branchId = isOwner ? form.branch_id : ownBranch?.id ?? '';
     const branchOptions = (branchesQuery.data?.data ?? []).filter(
         (branch) => branch.is_active
     );
-    const categories = categoriesQuery.data?.data ?? [];
+    const categories = categoriesQuery.data ?? [];
 
     const create = useMutation({
         mutationFn: () =>

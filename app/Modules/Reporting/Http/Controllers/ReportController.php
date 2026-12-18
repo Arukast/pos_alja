@@ -10,11 +10,15 @@ use App\Models\Payment;
 use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Modules\Reporting\Actions\ExportReport;
+use App\Modules\Reporting\Http\Requests\BaseCostReportRequest;
+use App\Modules\Reporting\Http\Requests\CashflowReportRequest;
 use App\Modules\Reporting\Http\Requests\DashboardRequest;
+use App\Modules\Reporting\Http\Requests\ExpenseReportRequest;
 use App\Modules\Reporting\Http\Requests\ExportReportRequest;
+use App\Modules\Reporting\Http\Requests\GrossRevenueReportRequest;
 use App\Modules\Reporting\Http\Requests\LeaderboardRequest;
+use App\Modules\Reporting\Http\Requests\NetProfitReportRequest;
 use App\Modules\Reporting\Http\Requests\ReceivablesAgingRequest;
-use App\Modules\Reporting\Http\Requests\ReportFilterRequest;
 use App\Modules\Reporting\Http\Requests\WasteReportRequest;
 use App\Modules\Reporting\Http\Resources\ReceivablesAgingInvoiceResource;
 use App\Modules\Reporting\Http\Resources\WasteReportItemResource;
@@ -27,6 +31,7 @@ use App\Modules\Reporting\Queries\NetProfitQuery;
 use App\Modules\Reporting\Queries\ReceivablesAgingQuery;
 use App\Modules\Reporting\Queries\SparklineQuery;
 use App\Modules\Reporting\Queries\WasteReportQuery;
+use App\Modules\Reporting\Support\ReportPage;
 use App\Modules\Reporting\Support\WasteCost;
 use App\Modules\Sales\Http\Resources\ExpenseResource;
 use App\Modules\Sales\Http\Resources\InvoiceResource;
@@ -41,11 +46,42 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 final class ReportController extends Controller
 {
     public function grossRevenue(
-        ReportFilterRequest $request,
+        GrossRevenueReportRequest $request,
         GrossRevenueQuery $query
     ): JsonResponse {
         [$startDate, $endDate] = $request->dateRange();
-        $data = $query->get($request->resolvedBranchId(), $startDate, $endDate);
+        $paymentsPagination = $request->sectionPagination('payments');
+        $refundsPagination = $request->sectionPagination('refunds');
+        $data = $query->paginated(
+            $request->resolvedBranchId(),
+            $startDate,
+            $endDate,
+            $paymentsPagination['page'],
+            $paymentsPagination['per_page'],
+            $refundsPagination['page'],
+            $refundsPagination['per_page'],
+        );
+
+        $paymentsData = $data['payments']->getCollection()->map(fn (Payment $payment): array => [
+            'id' => $payment->id,
+            'invoice_number' => $payment->invoice?->invoice_number,
+            'customer_name' => $payment->invoice?->customer?->name,
+            'branch_name' => $payment->branch?->name,
+            'payment_method' => $payment->payment_method,
+            'amount' => Decimal::money($payment->amount),
+            'created_at' => $payment->created_at,
+        ])->values()->all();
+
+        $refundsData = $data['refunds']->getCollection()->map(fn (InvoiceRefund $refund): array => [
+            'id' => $refund->id,
+            'invoice_number' => $refund->invoice?->invoice_number,
+            'customer_name' => $refund->invoice?->customer?->name,
+            'branch_name' => $refund->branch?->name,
+            'refund_method' => $refund->refund_method,
+            'amount' => Decimal::money($refund->amount),
+            'reason' => $refund->reason,
+            'refunded_at' => $refund->refunded_at,
+        ])->values()->all();
 
         return response()->json([
             'grand_total' => Decimal::money($data['grand_total']),
@@ -53,32 +89,28 @@ final class ReportController extends Controller
             'transfer_total' => Decimal::money($data['transfer_total']),
             'qris_total' => Decimal::money($data['qris_total']),
             'refunds_total' => Decimal::money($data['refunds_total']),
-            'payments' => $data['payments']->map(fn (Payment $payment): array => [
-                'id' => $payment->id,
-                'invoice_number' => $payment->invoice?->invoice_number,
-                'customer_name' => $payment->invoice?->customer?->name,
-                'branch_name' => $payment->branch?->name,
-                'payment_method' => $payment->payment_method,
-                'amount' => Decimal::money($payment->amount),
-                'created_at' => $payment->created_at,
-            ])->values(),
-            'refunds' => $data['refunds']->map(fn (InvoiceRefund $refund): array => [
-                'id' => $refund->id,
-                'invoice_number' => $refund->invoice?->invoice_number,
-                'customer_name' => $refund->invoice?->customer?->name,
-                'branch_name' => $refund->branch?->name,
-                'refund_method' => $refund->refund_method,
-                'amount' => Decimal::money($refund->amount),
-                'reason' => $refund->reason,
-                'refunded_at' => $refund->refunded_at,
-            ])->values(),
+            'payments' => ReportPage::fromPaginator($data['payments'], $paymentsData, $request, 'payments_page'),
+            'refunds' => ReportPage::fromPaginator($data['refunds'], $refundsData, $request, 'refunds_page'),
         ]);
     }
 
-    public function baseCost(ReportFilterRequest $request, BaseCostQuery $query): JsonResponse
+    public function baseCost(BaseCostReportRequest $request, BaseCostQuery $query): JsonResponse
     {
         [$startDate, $endDate] = $request->dateRange();
-        $data = $query->get($request->resolvedBranchId(), $startDate, $endDate);
+        $invoicesPagination = $request->sectionPagination('invoices');
+        $wastedPagination = $request->sectionPagination('wasted_materials');
+        $data = $query->paginated(
+            $request->resolvedBranchId(),
+            $startDate,
+            $endDate,
+            $invoicesPagination['page'],
+            $invoicesPagination['per_page'],
+            $wastedPagination['page'],
+            $wastedPagination['per_page'],
+        );
+
+        /** @var array{data?: array<int, mixed>} $invoiceResourceData */
+        $invoiceResourceData = InvoiceResource::collection($data['invoices'])->response($request)->getData(true);
 
         return response()->json([
             'total_hpp' => Decimal::money($data['total_hpp']),
@@ -86,15 +118,38 @@ final class ReportController extends Controller
             'wasted_cost_total' => Decimal::money($data['wasted_cost_total']),
             'outsource_cost_total' => Decimal::money($data['outsource_cost_total']),
             'inhouse_cost_total' => Decimal::money($data['inhouse_cost_total']),
-            'invoices' => InvoiceResource::collection($data['invoices']),
-            'wasted_materials' => $this->wastePayload($data['wasted_materials']),
+            'invoices' => ReportPage::fromPaginator($data['invoices'], $invoiceResourceData['data'] ?? [], $request, 'invoices_page'),
+            'wasted_materials' => ReportPage::fromPaginator(
+                $data['wasted_materials'],
+                $this->wastePayload($data['wasted_materials']->getCollection()),
+                $request,
+                'wasted_materials_page',
+            ),
         ]);
     }
 
-    public function netProfit(ReportFilterRequest $request, NetProfitQuery $query): JsonResponse
+    public function netProfit(NetProfitReportRequest $request, NetProfitQuery $query): JsonResponse
     {
         [$startDate, $endDate] = $request->dateRange();
-        $data = $query->get($request->resolvedBranchId(), $startDate, $endDate);
+        $invoicesPagination = $request->sectionPagination('invoices');
+        $wastedPagination = $request->sectionPagination('wasted_materials');
+        $expensesPagination = $request->sectionPagination('expenses');
+        $data = $query->paginated(
+            $request->resolvedBranchId(),
+            $startDate,
+            $endDate,
+            $invoicesPagination['page'],
+            $invoicesPagination['per_page'],
+            $wastedPagination['page'],
+            $wastedPagination['per_page'],
+            $expensesPagination['page'],
+            $expensesPagination['per_page'],
+        );
+
+        /** @var array{data?: array<int, mixed>} $invoiceResourceData */
+        $invoiceResourceData = InvoiceResource::collection($data['invoices'])->response($request)->getData(true);
+        /** @var array{data?: array<int, mixed>} $expenseResourceData */
+        $expenseResourceData = ExpenseResource::collection($data['expenses'])->response($request)->getData(true);
 
         return response()->json([
             'net_profit' => Decimal::money($data['net_profit']),
@@ -108,16 +163,32 @@ final class ReportController extends Controller
             'expenses_total' => Decimal::money($data['expenses_total']),
             'refunds_total' => Decimal::money($data['refunds_total']),
             'margin_rate' => round($data['margin_rate'], 2),
-            'invoices' => InvoiceResource::collection($data['invoices']),
-            'wasted_materials' => $this->wastePayload($data['wasted_materials']),
-            'expenses' => ExpenseResource::collection($data['expenses']),
+            'invoices' => ReportPage::fromPaginator($data['invoices'], $invoiceResourceData['data'] ?? [], $request, 'invoices_page'),
+            'wasted_materials' => ReportPage::fromPaginator(
+                $data['wasted_materials'],
+                $this->wastePayload($data['wasted_materials']->getCollection()),
+                $request,
+                'wasted_materials_page',
+            ),
+            'expenses' => ReportPage::fromPaginator($data['expenses'], $expenseResourceData['data'] ?? [], $request, 'expenses_page'),
         ]);
     }
 
-    public function expenses(ReportFilterRequest $request, ExpensesQuery $query): JsonResponse
+    public function expenses(ExpenseReportRequest $request, ExpensesQuery $query): JsonResponse
     {
         [$startDate, $endDate] = $request->dateRange();
-        $data = $query->get($request->resolvedBranchId(), $startDate, $endDate, $request->expenseFilters());
+        $pagination = $request->sectionPagination('expenses');
+        $data = $query->paginated(
+            $request->resolvedBranchId(),
+            $startDate,
+            $endDate,
+            $request->expenseFilters(),
+            $pagination['page'],
+            $pagination['per_page'],
+        );
+
+        /** @var array{data?: array<int, mixed>} $expenseResourceData */
+        $expenseResourceData = ExpenseResource::collection($data['expenses'])->response($request)->getData(true);
 
         return response()->json([
             'expenses_total' => Decimal::money($data['expenses_total']),
@@ -127,14 +198,21 @@ final class ReportController extends Controller
             'by_payment_method' => collect($data['by_payment_method'])
                 ->map(fn (float $total): string => Decimal::money($total))
                 ->all(),
-            'expenses' => ExpenseResource::collection($data['expenses']),
+            'expenses' => ReportPage::fromPaginator($data['expenses'], $expenseResourceData['data'] ?? [], $request, 'expenses_page'),
         ]);
     }
 
-    public function cashflow(ReportFilterRequest $request, CashflowQuery $query): JsonResponse
+    public function cashflow(CashflowReportRequest $request, CashflowQuery $query): JsonResponse
     {
         [$startDate, $endDate] = $request->dateRange();
-        $data = $query->get($request->resolvedBranchId(), $startDate, $endDate);
+        $pagination = $request->sectionPagination('entries');
+        $data = $query->paginated(
+            $request->resolvedBranchId(),
+            $startDate,
+            $endDate,
+            $pagination['page'],
+            $pagination['per_page'],
+        );
 
         return response()->json([
             'total_in' => Decimal::money($data['total_in']),
@@ -155,19 +233,26 @@ final class ReportController extends Controller
                     'purchases' => Decimal::money($method['purchases']),
                 ])
                 ->all(),
-            'entries' => collect($data['entries'])
-                ->map(fn (array $entry): array => [
-                    'date' => $entry['date'],
-                    'branch_name' => $entry['branch_name'],
-                    'direction' => $entry['direction'],
-                    'category' => $entry['category'],
-                    'reference' => $entry['reference'],
-                    'description' => $entry['description'],
-                    'payment_method' => $entry['payment_method'],
-                    'amount' => Decimal::money($entry['amount']),
-                ])
-                ->all(),
-            'truncated' => $data['truncated'],
+            'entries' => ReportPage::fromSlice(
+                collect($data['entries'])
+                    ->map(fn (array $entry): array => [
+                        'date' => $entry['date'],
+                        'branch_name' => $entry['branch_name'],
+                        'direction' => $entry['direction'],
+                        'category' => $entry['category'],
+                        'reference' => $entry['reference'],
+                        'description' => $entry['description'],
+                        'payment_method' => $entry['payment_method'],
+                        'amount' => Decimal::money($entry['amount']),
+                    ])
+                    ->values()
+                    ->all(),
+                $data['entries_total'],
+                $pagination['page'],
+                $pagination['per_page'],
+                $request,
+                'entries_page',
+            ),
         ]);
     }
 
@@ -275,9 +360,26 @@ final class ReportController extends Controller
     {
         Gate::authorize('viewLeaderboard');
 
-        return response()->json(
-            $query->forScope($request->resolvedBranchId(), ...$request->dateRange())
+        $pagination = $request->pagination();
+        [$startDate, $endDate] = $request->dateRange();
+        $data = $query->paginated(
+            $request->resolvedBranchId(),
+            $startDate,
+            $endDate,
+            $pagination['page'],
+            $pagination['per_page'],
         );
+
+        return response()->json([
+            'leaders' => ReportPage::fromSlice(
+                $data['leaders'],
+                $data['total'],
+                $pagination['page'],
+                $pagination['per_page'],
+                $request,
+                'page',
+            ),
+        ]);
     }
 
     public function export(

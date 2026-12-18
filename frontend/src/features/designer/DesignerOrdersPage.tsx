@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Ban, Eye, Ticket } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 
@@ -12,11 +13,13 @@ import { InvoiceStatusBadge, OrderStatusBadge, PickupStatusBadge, PriorityBadge 
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { FilterGrid } from '../../components/ui/FilterBar';
 import { Kbd } from '../../components/ui/Kbd';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
+import type { RowAction } from '../../components/ui/RowActions';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
 import { formatDate, formatDateTime } from '../../lib/dates';
 import { paymentMethodLabel, paymentTypeLabel } from '../../lib/labels';
@@ -109,33 +112,32 @@ export function DesignerOrdersPage() {
         );
     };
 
-    const renderActions = (invoice: Invoice) => (
-        <>
-            <button
-                type="button"
-                className="text-on-surface focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                onClick={() => setSelectedInvoiceId(invoice.id)}
-            >
-                Detail
-            </button>
-            <Link
-                className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                to={`/orders/${invoice.id}/ticket`}
-            >
-                Tiket
-            </Link>
-            {canCancel(invoice) ? (
-                <Button
-                    size="sm"
-                    variant="danger-outline"
-                    aria-label={`Batalkan ${invoice.invoice_number}`}
-                    onClick={() => setCancelTarget(invoice)}
-                >
-                    Batalkan
-                </Button>
-            ) : null}
-        </>
-    );
+    const renderActions = (invoice: Invoice): RowAction[] => [
+        {
+            key: 'detail',
+            label: 'Detail',
+            icon: Eye,
+            onSelect: () => setSelectedInvoiceId(invoice.id),
+        },
+        {
+            key: 'tiket',
+            label: 'Tiket',
+            icon: Ticket,
+            onSelect: () => navigate(`/orders/${invoice.id}/ticket`),
+        },
+        ...(canCancel(invoice)
+            ? [
+                  {
+                      key: 'batalkan',
+                      label: 'Batalkan',
+                      ariaLabel: `Batalkan ${invoice.invoice_number}`,
+                      icon: Ban,
+                      destructive: true,
+                      onSelect: () => setCancelTarget(invoice),
+                  },
+              ]
+            : []),
+    ];
 
     const columns: Array<ResourceColumn<Invoice>> = [
         {
@@ -255,11 +257,12 @@ export function DesignerOrdersPage() {
                 }
                 columns={columns}
                 actions={renderActions}
+                rowLabel={(invoice) => invoice.invoice_number}
                 cardBreakpoint="lg"
                 initialSort={{ sort: 'priority', direction: 'desc' }}
                 cardActions={
                     <>
-                        <div className="grid w-full gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
+                        <FilterGrid className="sm:grid-cols-[minmax(0,1fr)_220px]">
                             <SearchInput
                                 label="Cari invoice atau pelanggan"
                                 placeholder="Nomor invoice, nama, atau telepon..."
@@ -276,7 +279,7 @@ export function DesignerOrdersPage() {
                                 <option value="1">DP</option>
                                 <option value="2">Lunas</option>
                             </Select>
-                        </div>
+                        </FilterGrid>
                         <span className="inline-flex items-center gap-2">
                             <Button size="sm" aria-keyshortcuts="F2" onClick={() => navigate('/designer/new-order')}>
                                 Pesanan Baru

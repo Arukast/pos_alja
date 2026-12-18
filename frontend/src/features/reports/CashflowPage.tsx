@@ -10,6 +10,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { Pagination } from '../../components/ui/Pagination';
 import { Spinner } from '../../components/ui/Spinner';
 import { StatCard } from '../../components/ui/StatCard';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
@@ -57,6 +58,7 @@ export function CashflowPage() {
         branch: isOwner ? 'all' : '',
     });
     const [applied, setApplied] = useState(draft);
+    const [entriesPage, setEntriesPage] = useState(1);
 
     const reportParams = {
         period: applied.period,
@@ -66,8 +68,8 @@ export function CashflowPage() {
     };
 
     const query = useQuery({
-        queryKey: ['report', 'cashflow', role, applied],
-        queryFn: () => api.report.cashflow(reportParams),
+        queryKey: ['report', 'cashflow', role, applied, entriesPage],
+        queryFn: () => api.report.cashflow({ ...reportParams, entries_page: entriesPage }),
     });
 
     const showBranchColumn = isOwner && applied.branch === 'all';
@@ -99,7 +101,10 @@ export function CashflowPage() {
                 showBranch={isOwner}
                 exporting={exporting}
                 onChange={setDraft}
-                onApply={(next) => setApplied(next ?? draft)}
+                onApply={(next) => {
+                    setApplied(next ?? draft);
+                    setEntriesPage(1);
+                }}
                 onExport={(format) => void exportReport(format, reportParams)}
             />
 
@@ -222,14 +227,6 @@ export function CashflowPage() {
                         </CardHeader>
                         <CardBody>
                             <div className="space-y-3">
-                                {query.data.truncated ? (
-                                    <p
-                                        role="status"
-                                        className="rounded-button border border-warning/20 bg-warning-container px-3 py-2 text-body-sm text-on-warning-container"
-                                    >
-                                        Menampilkan 500 entri terbaru. Gunakan ekspor Excel untuk seluruh data.
-                                    </p>
-                                ) : null}
                                 <Table ariaLabel="Catatan Arus Kas">
                                     <TableHead>
                                         <TableRow>
@@ -244,12 +241,12 @@ export function CashflowPage() {
                                         </TableRow>
                                     </TableHead>
                                     <TableBody>
-                                        {query.data.entries.length === 0 ? (
+                                        {query.data.entries.data.length === 0 ? (
                                             <TableEmpty colSpan={columnCount}>
                                                 Belum ada arus kas pada periode ini.
                                             </TableEmpty>
                                         ) : (
-                                            query.data.entries.map((entry, index) => {
+                                            query.data.entries.data.map((entry, index) => {
                                                 const isIncoming = entry.direction === 'in';
 
                                                 return (
@@ -282,6 +279,13 @@ export function CashflowPage() {
                                         )}
                                     </TableBody>
                                 </Table>
+                                <Pagination
+                                    page={query.data.entries.meta.current_page}
+                                    lastPage={query.data.entries.meta.last_page}
+                                    total={query.data.entries.meta.total}
+                                    perPage={query.data.entries.meta.per_page}
+                                    onPageChange={setEntriesPage}
+                                />
                             </div>
                         </CardBody>
                     </Card>

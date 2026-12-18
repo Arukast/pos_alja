@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Branch, Category, StockOpname, StockOpnameItem } from '../../api/types';
+import type { RowAction } from '../../components/ui/RowActions';
 import { ApiError } from '../../lib/errors';
 import { formatMoney } from '../../lib/money';
 
@@ -19,7 +20,7 @@ type ResourceTableProps = {
         sortKey?: string;
         cell: (row: StockOpname) => ReactNode;
     }>;
-    actions?: (row: StockOpname) => ReactNode;
+    actions?: (row: StockOpname) => RowAction[];
     cardActions?: ReactNode;
     emptyMessage?: string;
 };
@@ -179,6 +180,8 @@ vi.mock('../../hooks/useBranches', () => ({
 
 vi.mock('../../api/queries', () => ({
     api: state.api,
+    fetchAllCategories: async () =>
+        (await state.api.categories({ page: 1, per_page: 100 })).data,
 }));
 
 vi.mock('@tanstack/react-query', async (importOriginal) => {
@@ -195,7 +198,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
 
             if (config.queryKey[0] === 'categories') {
                 return {
-                    data: { data: state.categories },
+                    data: state.categories,
                     isLoading: false,
                     isError: false,
                     refetch: vi.fn(),
@@ -450,14 +453,6 @@ function findFieldByAria(label: string): CapturedField {
     return field!;
 }
 
-function renderActionsCell(row: StockOpname): string {
-    const actions = state.table!.actions;
-    expect(actions).toBeDefined();
-    state.buttons = [];
-
-    return renderToStaticMarkup(<>{actions!(row)}</>);
-}
-
 function renderColumnCell(header: string, row: StockOpname): string {
     const column = state.table!.columns.find((item) => item.header === header);
     expect(column).toBeDefined();
@@ -569,7 +564,16 @@ beforeEach(() => {
         opname: opname({ status: 'cancelled' }),
     });
     state.api.categories.mockReset();
-    state.api.categories.mockResolvedValue({ data: state.categories });
+    state.api.categories.mockResolvedValue({
+        data: state.categories,
+        links: { first: null, last: null, prev: null, next: null },
+        meta: {
+            current_page: 1,
+            last_page: 1,
+            per_page: 100,
+            total: state.categories.length,
+        },
+    });
 });
 
 describe('StockOpnamesPage', () => {
@@ -616,8 +620,12 @@ describe('StockOpnamesPage', () => {
             renderColumnCell('Tanggal', opname({ finalized_at: '2026-12-15T10:00:00+00:00' }))
         ).toContain('15');
 
-        expect(renderActionsCell(opname())).toContain('/manager/stock-opnames/op1');
-        expect(renderActionsCell(opname())).toContain('Buka');
+        const buka = state.table!.actions!(opname()).find((action) => action.label === 'Buka');
+        expect(buka).toBeDefined();
+        expect(buka!.href).toBeUndefined();
+        state.navigate.mockClear();
+        buka!.onSelect!();
+        expect(state.navigate).toHaveBeenCalledWith('/manager/stock-opnames/op1');
     });
 
     it('renders owner branch filter and builds filter params per role', async () => {
@@ -709,7 +717,7 @@ describe('CreateStockOpnameModal', () => {
         );
         expect(categoriesQuery).toBeDefined();
         await categoriesQuery!.queryFn!();
-        expect(state.api.categories).toHaveBeenCalled();
+        expect(state.api.categories).toHaveBeenCalledWith({ page: 1, per_page: 100 });
 
         clickButton('Buat Sesi Opname');
         expect(state.api.createStockOpname).toHaveBeenCalledWith({

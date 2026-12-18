@@ -8,6 +8,7 @@ import { formatLocalDateTime } from '../../lib/dates';
 type CapturedButton = {
     children?: ReactNode;
     onClick?: () => void | Promise<void>;
+    'aria-label'?: string;
 };
 
 type ResourceColumn = {
@@ -447,7 +448,8 @@ describe('AuditPage export and detail', () => {
 
         renderToStaticMarkup(<>{detailColumn?.cell(log({ id: 'log-42' }))}</>);
         const detailButton = state.buttons.at(-1);
-        expect(detailButton?.children).toBe('Lihat');
+        expect(detailButton?.['aria-label']).toBe('Lihat detail Buat oleh staf');
+        expect(detailButton?.children).not.toBe('Lihat');
 
         detailButton?.onClick?.();
 

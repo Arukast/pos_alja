@@ -48,6 +48,29 @@ class ExpenseApiTest extends TestCase
         $this->expense($this->branchTwo, 'Ink', 40000, now()->toDateString());
     }
 
+    public function test_report_expenses_section_paginates_while_expense_list_shape_is_unchanged(): void
+    {
+        $today = now()->toDateString();
+        $paper = Expense::query()->where('branch_id', $this->branchOne->id)->firstOrFail();
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/expenses?branch_id={$this->branchOne->id}&start_date={$today}&end_date={$today}&expenses_page=1&expenses_per_page=1")
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '25000.00')
+            ->assertJsonPath('expenses.data.0.id', $paper->id)
+            ->assertJsonPath('expenses.meta.total', 1)
+            ->assertJsonPath('expenses.meta.per_page', 1);
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/expenses?branch_id={$this->branchOne->id}&start_date={$today}&end_date={$today}&expenses_page=2&expenses_per_page=1")
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '25000.00')
+            ->assertJsonPath('expenses.data', []);
+
+        $list = $this->actingAs($this->cashier)->getJson('/api/v1/expenses')->assertOk();
+        $this->assertContains('Paper', collect($list->json('data'))->pluck('description')->all());
+    }
+
     public function test_cashier_sees_only_own_branch_expenses(): void
     {
         $response = $this->actingAs($this->cashier)

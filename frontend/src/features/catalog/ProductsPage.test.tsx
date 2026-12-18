@@ -64,9 +64,17 @@ vi.mock('../../api/queries', () => ({
             links: { first: null, last: null, prev: null, next: null },
             meta: { current_page: 1, last_page: 1, per_page: 100, total: 0 },
         }),
-        categories: vi.fn().mockResolvedValue({ data: [] }),
+        categories: vi.fn().mockResolvedValue({
+            data: [],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 20, total: 0 },
+        }),
         materials: vi.fn().mockResolvedValue({ data: [], meta: { last_page: 1 } }),
-        attributeTypes: vi.fn().mockResolvedValue({ data: [] }),
+        attributeTypes: vi.fn().mockResolvedValue({
+            data: [],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 20, total: 0 },
+        }),
         attributes: vi.fn().mockResolvedValue({ data: [] }),
         products: vi.fn().mockResolvedValue({
             data: [],
@@ -82,6 +90,8 @@ vi.mock('../../api/queries', () => ({
             updateProduct: vi.fn().mockResolvedValue({}),
         },
     },
+    fetchAllCategories: vi.fn().mockResolvedValue([]),
+    fetchAllAttributeTypes: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock('../../components/admin/CrudPage', async (importOriginal) => {
@@ -106,6 +116,7 @@ vi.mock('../../components/ui/ConfirmDialog', () => ({
 }));
 
 import { api } from '../../api/queries';
+import type { RowAction } from '../../components/ui/RowActions';
 import type { Attribute, AttributeType, Branch, Material, Product } from '../../api/types';
 import { ProductAttributeOverridesField } from './ProductAttributeOverridesField';
 import { ProductMaterialYieldField } from './ProductMaterialYieldField';
@@ -271,11 +282,9 @@ function findButton(node: ReactNode, label: string): { onClick?: () => void } | 
 function renderWithOptions(role: 'owner' | 'manager') {
     authState.role = role;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(['categories'], { data: [] });
+    client.setQueryData(['categories'], []);
     client.setQueryData(['materials', 'all-options'], [laminatingMaterial, paperMaterial]);
-    client.setQueryData(['attribute-types', 'product-options'], {
-        data: [finishingType, cutType],
-    });
+    client.setQueryData(['attribute-types', 'product-options'], [finishingType, cutType]);
     client.setQueryData(['attributes', 'product-options'], {
         data: [glossyAttribute, cutAttribute, otherBranchAttribute],
     });
@@ -293,11 +302,9 @@ function renderWithOptions(role: 'owner' | 'manager') {
 function renderProductsPage(role: 'owner' | 'manager', branches: Branch[] = [branchOne, branchTwo]) {
     authState.role = role;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(['categories'], { data: [] });
+    client.setQueryData(['categories'], []);
     client.setQueryData(['materials', 'all-options'], [laminatingMaterial, paperMaterial]);
-    client.setQueryData(['attribute-types', 'product-options'], {
-        data: [finishingType, cutType],
-    });
+    client.setQueryData(['attribute-types', 'product-options'], [finishingType, cutType]);
     client.setQueryData(['attributes', 'product-options'], {
         data: [glossyAttribute, cutAttribute, otherBranchAttribute],
     });
@@ -344,7 +351,7 @@ describe('products page', () => {
         );
 
         expect(html).toContain('>Tambah produk</button>');
-        expect(html).toContain('>Ubah</button>');
+        expect(html).toContain('aria-label="Ubah Spanduk"');
         expect(html).not.toContain('>Lihat</button>');
         expect(html).toContain('>Simpan</button>');
         expect(html).toContain('>Tambah tier</button>');
@@ -1004,15 +1011,18 @@ describe('products page', () => {
     it('test_row_action_opens_simulator_for_owner_and_manager_even_when_inactive', () => {
         for (const role of ['owner', 'manager'] as const) {
             renderProductsPage(role);
-            const rowActions = crudProps.rowActions as (row: Product) => ReactNode;
+            const rowActions = crudProps.rowActions as (row: Product) => RowAction[];
             expect(rowActions).toBeTypeOf('function');
 
             const inactive = { ...productRow, is_active: false };
-            const button = findButton(rowActions(inactive), 'Simulasi Margin');
-            expect(button).not.toBeNull();
+            const actions = rowActions(inactive);
+            const simulator = actions.find((action) => action.label === 'Simulasi Margin');
+            expect(simulator).toBeDefined();
+            expect(simulator!.ariaLabel).toBe('Simulasi Margin Spanduk');
+            expect(simulator!.icon).toBeDefined();
 
             stateWrites.length = 0;
-            button!.onClick!();
+            simulator!.onSelect!();
 
             expect(stateWrites).toContainEqual({
                 productId: 'p1',
@@ -1026,17 +1036,17 @@ describe('products page', () => {
 
     it('test_row_action_passes_dimensional_context_to_simulator', () => {
         renderProductsPage('manager');
-        const rowActions = crudProps.rowActions as (row: Product) => ReactNode;
+        const rowActions = crudProps.rowActions as (row: Product) => RowAction[];
         const meterProduct = {
             ...productRow,
             selling_unit: 'meter_lari',
             fixed_roll_width: '0.60',
         };
-        const button = findButton(rowActions(meterProduct), 'Simulasi Margin');
-        expect(button).not.toBeNull();
+        const simulator = rowActions(meterProduct).find((action) => action.label === 'Simulasi Margin');
+        expect(simulator).toBeDefined();
 
         stateWrites.length = 0;
-        button!.onClick!();
+        simulator!.onSelect!();
 
         expect(stateWrites).toContainEqual({
             productId: 'p1',
@@ -1178,12 +1188,14 @@ describe('products page', () => {
 
     it('test_owner_product_rows_offer_copy_action_and_manager_rows_do_not', () => {
         renderProductsPage('owner');
-        const ownerActions = crudProps.rowActions as (row: Product) => ReactNode;
-        expect(findButton(ownerActions(productRow), 'Salin')).not.toBeNull();
+        const ownerActions = crudProps.rowActions as (row: Product) => RowAction[];
+        const salin = ownerActions(productRow).find((action) => action.label === 'Salin');
+        expect(salin).toBeDefined();
+        expect(salin!.ariaLabel).toBe('Salin Spanduk');
 
         renderProductsPage('manager');
-        const managerActions = crudProps.rowActions as (row: Product) => ReactNode;
-        expect(findButton(managerActions(productRow), 'Salin')).toBeNull();
+        const managerActions = crudProps.rowActions as (row: Product) => RowAction[];
+        expect(managerActions(productRow).find((action) => action.label === 'Salin')).toBeUndefined();
     });
 
     it('test_product_form_groups_fields_into_indonesian_tabs', () => {
@@ -1215,7 +1227,7 @@ describe('products page', () => {
         expect(html).toContain('hidden=""');
     });
 
-    it('test_product_row_actions_render_as_compact_horizontal_group', () => {
+    it('test_product_row_actions_render_as_icons', () => {
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         client.setQueryData(['manager', 'products', '', '', '', 'name', 'asc', 1], {
             data: [productRow],
@@ -1229,21 +1241,22 @@ describe('products page', () => {
             </QueryClientProvider>
         );
 
-        expect(html).toContain(
-            'flex-col items-stretch gap-1 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end sm:gap-1.5'
-        );
+        // Row actions render as icon buttons (RowActions), not stacked text buttons.
+        expect(html).not.toContain('>Simulasi Margin</button>');
+        expect(html).not.toContain('>Ubah</button>');
         const simulatorTag =
             html.match(/<button[^>]*aria-label="Simulasi Margin Spanduk"[^>]*>/)?.[0] ?? '';
-        expect(simulatorTag).toContain('px-2');
+        expect(simulatorTag).toContain('h-10');
+        expect(simulatorTag).toContain('w-10');
         const editTag = html.match(/<button[^>]*aria-label="Ubah Spanduk"[^>]*>/)?.[0] ?? '';
-        expect(editTag).toContain('px-2');
+        expect(editTag).toContain('h-10');
+        expect(editTag).toContain('w-10');
 
         renderProductsPage('owner');
-        const ownerActions = crudProps.rowActions as (row: Product) => ReactNode;
-        const ownerHtml = renderToStaticMarkup(<>{ownerActions(productRow)}</>);
-        const copyTag = ownerHtml.match(/<button[^>]*aria-label="Salin Spanduk"[^>]*>/)?.[0] ?? '';
-        expect(copyTag).toContain('px-2');
-        expect(ownerHtml).toContain('>Salin</button>');
+        const ownerActions = crudProps.rowActions as (row: Product) => RowAction[];
+        const copy = ownerActions(productRow).find((action) => action.label === 'Salin');
+        expect(copy).toBeDefined();
+        expect(copy!.ariaLabel).toBe('Salin Spanduk');
     });
 
     it.each(['designer', 'cashier', 'production'])(
@@ -1257,8 +1270,8 @@ describe('products page', () => {
                 </QueryClientProvider>
             );
 
-            const rowActions = crudProps.rowActions as (row: Product) => ReactNode;
-            expect(findButton(rowActions(productRow), 'Simulasi Margin')).toBeNull();
+            const rowActions = crudProps.rowActions as (row: Product) => RowAction[];
+            expect(rowActions(productRow).find((action) => action.label === 'Simulasi Margin')).toBeUndefined();
 
             const formFooter = crudProps.formFooter as (context: {
                 values: FormValues;

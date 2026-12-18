@@ -253,7 +253,9 @@ describe('ShiftHistoryPage rendering', () => {
         expect(html).toContain('+Rp 5.000');
         expect(html).toContain('>Buka</span>');
         expect(html).toContain('>Ditutup</span>');
-        expect(html).toContain('Tutup Paksa');
+        // Tutup Paksa is destructive: overflow-only behind the trigger.
+        expect(html).not.toContain('>Tutup Paksa</button>');
+        expect(html).toContain('aria-haspopup="menu"');
     });
 
     it('hides the Cabang column and branch filter for managers', () => {
@@ -423,14 +425,34 @@ describe('ShiftHistoryPage interactions', () => {
         });
     });
 
+    async function openForceCloseMenu(): Promise<void> {
+        const trigger = elementsOf(container).find(
+            (element) => element.getAttribute('aria-haspopup') === 'menu'
+        );
+        expect(trigger, 'overflow trigger').toBeDefined();
+
+        await act(async () => {
+            clickElement(trigger!);
+        });
+        const item = elementsOf(dom.document.body as unknown as MiniElement).find(
+            (element) =>
+                element.getAttribute('role') === 'menuitem'
+                && element.textContent.trim() === 'Tutup Paksa'
+        );
+        expect(item, 'menuitem Tutup Paksa').toBeDefined();
+        expect(item!.className).toContain('text-error');
+
+        await act(async () => {
+            clickElement(item!);
+        });
+    }
+
     it('validates and submits Tutup Paksa with counted_cash and notes, then invalidates queries', async () => {
         const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
         await mount({ user: ownerUser, shifts: [shift()] });
 
-        await act(async () => {
-            clickElement(findButton(container, 'Tutup Paksa'));
-        });
+        await openForceCloseMenu();
 
         expect(findField(container, 'Kas Fisik')).toBeDefined();
         expect(findField(container, 'Catatan')).toBeDefined();
@@ -464,9 +486,7 @@ describe('ShiftHistoryPage interactions', () => {
         vi.mocked(api.closeCashierShift).mockRejectedValueOnce(new Error('Gagal menutup paksa.'));
 
         await mount({ user: ownerUser, shifts: [shift()] });
-        await act(async () => {
-            clickElement(findButton(container, 'Tutup Paksa'));
-        });
+        await openForceCloseMenu();
         await act(async () => {
             setFieldValue(container, 'Kas Fisik', '480000');
         });

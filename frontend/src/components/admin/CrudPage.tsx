@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Eye, Pencil, Trash2 } from 'lucide-react';
 import {
     Fragment,
     useEffect,
@@ -22,6 +23,7 @@ import { Pagination } from '../ui/Pagination';
 import { Select } from '../ui/Select';
 import { Spinner } from '../ui/Spinner';
 import { Textarea } from '../ui/Textarea';
+import { RowActions, type RowAction } from '../ui/RowActions';
 import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow, type TableDensity } from '../ui/Table';
 import { Toast } from '../ui/Toast';
 import type { ResourceColumn } from '../ResourceTable';
@@ -132,7 +134,8 @@ export function CrudPage<T extends { id: string }>({
     remove?: (id: string) => Promise<unknown>;
     canEditRow?: (row: T) => boolean;
     pageResetKey?: unknown;
-    rowActions?: (row: T) => ReactNode;
+    /** Caller row actions composed after Lihat/Ubah and before Hapus, rendered via RowActions. */
+    rowActions?: (row: T) => RowAction[];
     rowLabel?: (row: T) => string;
     editTitle?: (row: T) => string;
     createLabel?: string;
@@ -657,6 +660,49 @@ export function CrudPage<T extends { id: string }>({
                                             const showEdit =
                                                 update !== undefined && (canEditRow?.(row) ?? true);
                                             const showDelete = remove !== undefined;
+                                            const callerDescriptors = rowActions?.(row) ?? [];
+                                            const openDelete = () => {
+                                                pendingDeleteId.current = row.id;
+                                                pendingDeleteLabel.current = label ?? null;
+                                                setDeleteOpen(true);
+                                            };
+                                            const composedActions: RowAction[] = [
+                                                ...(readOnly
+                                                    ? [
+                                                          {
+                                                              key: 'lihat',
+                                                              label: 'Lihat',
+                                                              ariaLabel: label ? `Lihat ${label}` : undefined,
+                                                              icon: Eye,
+                                                              onSelect: () => openEdit(row),
+                                                          } satisfies RowAction,
+                                                      ]
+                                                    : showEdit
+                                                      ? [
+                                                            {
+                                                                key: 'ubah',
+                                                                label: 'Ubah',
+                                                                ariaLabel: label ? `Ubah ${label}` : undefined,
+                                                                icon: Pencil,
+                                                                onSelect: () => openEdit(row),
+                                                            } satisfies RowAction,
+                                                        ]
+                                                      : []),
+                                                ...callerDescriptors,
+                                                ...(showDelete && !readOnly
+                                                    ? [
+                                                          {
+                                                              key: 'hapus',
+                                                              label: 'Hapus',
+                                                              ariaLabel: label ? `Hapus ${label}` : undefined,
+                                                              icon: Trash2,
+                                                              destructive: true,
+                                                              loading: destroy.isPending,
+                                                              onSelect: openDelete,
+                                                          } satisfies RowAction,
+                                                      ]
+                                                    : []),
+                                            ];
 
                                             return (
                                                 <TableRow key={row.id} className={rowClassName?.(row)}>
@@ -687,47 +733,7 @@ export function CrudPage<T extends { id: string }>({
                                                     ))}
                                                     {hasActions ? (
                                                         <TableCell className="border-l border-outline-variant bg-surface">
-                                                            <div className="flex flex-col items-stretch gap-1 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end sm:gap-1.5">
-                                                                {rowActions?.(row)}
-                                                                {readOnly ? (
-                                                                    <Button
-                                                                        size="xs"
-                                                                        variant="secondary"
-                                                                        aria-label={label ? `Lihat ${label}` : undefined}
-                                                                        onClick={() => openEdit(row)}
-                                                                    >
-                                                                        Lihat
-                                                                    </Button>
-                                                                ) : (
-                                                                    <>
-                                                                        {showEdit ? (
-                                                                            <Button
-                                                                                size="xs"
-                                                                                variant="secondary"
-                                                                                aria-label={label ? `Ubah ${label}` : undefined}
-                                                                                onClick={() => openEdit(row)}
-                                                                            >
-                                                                                Ubah
-                                                                            </Button>
-                                                                        ) : null}
-                                                                        {showDelete ? (
-                                                                            <Button
-                                                                                size="xs"
-                                                                                variant="danger-outline"
-                                                                                loading={destroy.isPending}
-                                                                                aria-label={label ? `Hapus ${label}` : undefined}
-                                                                                onClick={() => {
-                                                                                    pendingDeleteId.current = row.id;
-                                                                                    pendingDeleteLabel.current = label ?? null;
-                                                                                    setDeleteOpen(true);
-                                                                                }}
-                                                                            >
-                                                                                Hapus
-                                                                            </Button>
-                                                                        ) : null}
-                                                                    </>
-                                                                )}
-                                                            </div>
+                                                            <RowActions actions={composedActions} rowLabel={label} />
                                                         </TableCell>
                                                     ) : null}
                                                 </TableRow>

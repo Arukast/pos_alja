@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pin, PinOff } from 'lucide-react';
+import { Download, Pin, PinOff, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { api } from '../../api/queries';
 import type { Backup, BackupSettings } from '../../api/types';
+import { PageBanner } from '../../components/PageBanner';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -12,7 +13,9 @@ import { Checkbox } from '../../components/ui/Checkbox';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
+import { FilterGrid } from '../../components/ui/FilterBar';
 import { Modal } from '../../components/ui/Modal';
+import type { RowAction } from '../../components/ui/RowActions';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { Toast, type ToastTone } from '../../components/ui/Toast';
@@ -675,71 +678,76 @@ export function BackupPage() {
             className: 'whitespace-nowrap',
             cell: (backup) => formatBytes(backup.size_bytes),
         },
-        {
-            header: 'Aksi',
-            cell: (backup) => (
-                <div className="flex flex-wrap items-center gap-2">
-                    {backup.local_available || backup.remote_available ? (
-                        <Button
-                            size="sm"
-                            variant="secondary"
-                            loading={downloadingId === backup.id}
-                            disabled={downloadingId !== null && downloadingId !== backup.id}
-                            aria-label={`Unduh backup ${backupDisplayName(backup.filename, backup.created_at)}`}
-                            onClick={() => download(backup)}
-                        >
-                            Unduh
-                        </Button>
-                    ) : (
-                        <span className="text-on-surface-variant text-xs whitespace-nowrap">
-                            Tidak tersedia
-                        </span>
-                    )}
-                    <Button
-                        size="sm"
-                        variant="secondary"
-                        aria-label={pinActionLabel(backup)}
-                        aria-pressed={backup.is_pinned}
-                        title={
-                            canPinBackup(backup)
-                                ? pinActionLabel(backup)
-                                : 'Hanya backup berhasil dan tersedia yang dapat disematkan.'
-                        }
-                        disabled={!canPinBackup(backup)}
-                        loading={pin.isPending && pin.variables?.id === backup.id}
-                        onClick={() => {
-                            if (backup.is_pinned) {
-                                setUnpinTarget(backup);
-
-                                return;
-                            }
-
-                            pin.mutate({ id: backup.id, pinned: true });
-                        }}
-                    >
-                        {backup.is_pinned ? (
-                            <PinOff className="h-4 w-4" aria-hidden="true" />
-                        ) : (
-                            <Pin className="h-4 w-4" aria-hidden="true" />
-                        )}
-                    </Button>
-                    {canDeleteBackup(backup) ? (
-                        <Button
-                            size="sm"
-                            variant="danger-outline"
-                            aria-label={`Hapus backup ${backupDisplayName(backup.filename, backup.created_at)}`}
-                            onClick={() => setDeleteTarget(backup)}
-                        >
-                            Hapus
-                        </Button>
-                    ) : null}
-                </div>
-            ),
-        },
     ];
+
+    const rowActions = (backup: Backup): RowAction[] => {
+        const displayName = backupDisplayName(backup.filename, backup.created_at);
+        const pinable = canPinBackup(backup);
+
+        return [
+            backup.local_available || backup.remote_available
+                ? {
+                      key: 'unduh',
+                      label: 'Unduh',
+                      ariaLabel: `Unduh backup ${displayName}`,
+                      icon: Download,
+                      loading: downloadingId === backup.id,
+                      disabled: downloadingId !== null && downloadingId !== backup.id,
+                      onSelect: () => download(backup),
+                  }
+                : {
+                      key: 'unduh',
+                      label: 'Tidak tersedia',
+                      ariaLabel: 'Tidak tersedia',
+                      tooltip: 'Tidak tersedia',
+                      icon: Download,
+                      disabled: true,
+                  },
+            {
+                key: backup.is_pinned ? 'lepas-sematan' : 'sematkan',
+                label: backup.is_pinned ? 'Lepas sematan' : 'Sematkan',
+                ariaLabel: pinActionLabel(backup),
+                tooltip: pinable
+                    ? pinActionLabel(backup)
+                    : 'Hanya backup berhasil dan tersedia yang dapat disematkan.',
+                icon: backup.is_pinned ? PinOff : Pin,
+                pressed: backup.is_pinned,
+                destructive: backup.is_pinned || undefined,
+                disabled: !pinable,
+                loading: pin.isPending && pin.variables?.id === backup.id,
+                onSelect: () => {
+                    if (backup.is_pinned) {
+                        setUnpinTarget(backup);
+
+                        return;
+                    }
+
+                    pin.mutate({ id: backup.id, pinned: true });
+                },
+            },
+            ...(canDeleteBackup(backup)
+                ? [
+                      {
+                          key: 'hapus-backup',
+                          label: 'Hapus',
+                          ariaLabel: `Hapus backup ${displayName}`,
+                          icon: Trash2,
+                          destructive: true,
+                          onSelect: () => setDeleteTarget(backup),
+                      },
+                  ]
+                : []),
+        ];
+    };
 
     return (
         <div className="space-y-6">
+            <PageBanner
+                eyebrow="Administrasi"
+                title="Backup Data"
+                description="Jalankan backup manual, atur jadwal dan retensi, unduh arsip database."
+            />
+
             {settings.isLoading ? (
                 <Card>
                     <div role="status" className="flex items-center justify-center px-5 py-12">
@@ -784,14 +792,17 @@ export function BackupPage() {
             ) : null}
 
             <ResourceTable
-                eyebrow="Administrasi"
                 title="Backup Data"
-                description="Jalankan backup manual, atur jadwal dan retensi, unduh arsip database."
+                hideBanner
                 queryKey={['backups', statusFilter, triggerFilter, pinnedFilter]}
                 queryFn={({ page, sort, direction }) =>
                     api.backups({ page, sort, direction, ...filterParams })
                 }
                 columns={columns}
+                actions={rowActions}
+                rowLabel={(backup) =>
+                    backupDisplayName(backup.filename, backup.created_at)
+                }
                 cardActions={
                     <>
                         <div className="min-w-0">
@@ -803,7 +814,7 @@ export function BackupPage() {
                                 membuat backup ini dapat dihapus pada backup berikutnya.
                             </p>
                         </div>
-                        <div className="grid w-full gap-2 sm:grid-cols-3">
+                        <FilterGrid className="gap-2 sm:grid-cols-3">
                             <Select
                                 label="Status"
                                 value={statusFilter}
@@ -839,7 +850,7 @@ export function BackupPage() {
                                 <option value="true">Disematkan</option>
                                 <option value="false">Tidak disematkan</option>
                             </Select>
-                        </div>
+                        </FilterGrid>
                         {activeRows.length > 0 ? (
                             <p className="text-on-surface-variant text-xs">
                                 Memantau {activeRows.length} backup aktif.

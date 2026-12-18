@@ -10,7 +10,23 @@ import type {
     GrossRevenueReport,
     Invoice,
     NetProfitReport,
+    Paginated,
 } from '../../api/types';
+
+const paginated = <T,>(
+    data: T[],
+    meta: Partial<Paginated<T>['meta']> = {}
+): Paginated<T> => ({
+    data,
+    links: { first: null, last: null, prev: null, next: null },
+    meta: {
+        current_page: 1,
+        last_page: 1,
+        per_page: 20,
+        total: data.length,
+        ...meta,
+    },
+});
 import { todayIso } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
 
@@ -277,7 +293,7 @@ const grossReport = (overrides: Partial<GrossRevenueReport> = {}): GrossRevenueR
     transfer_total: '150000.00',
     qris_total: '50000.00',
     refunds_total: '75000.00',
-    payments: [
+    payments: paginated([
         {
             id: 'pay-1',
             invoice_number: 'INV-2026-001',
@@ -287,8 +303,8 @@ const grossReport = (overrides: Partial<GrossRevenueReport> = {}): GrossRevenueR
             amount: '300000.00',
             created_at: '2026-12-15T09:00:00Z',
         },
-    ],
-    refunds: [
+    ]),
+    refunds: paginated([
         {
             id: 'rf-1',
             invoice_number: 'INV-2026-001',
@@ -299,7 +315,7 @@ const grossReport = (overrides: Partial<GrossRevenueReport> = {}): GrossRevenueR
             reason: 'Salah cetak',
             refunded_at: '2026-12-15T10:00:00Z',
         },
-    ],
+    ]),
     ...overrides,
 });
 
@@ -309,8 +325,8 @@ const baseCostReport = (overrides: Partial<BaseCostReport> = {}): BaseCostReport
     wasted_cost_total: '50000.00',
     outsource_cost_total: '180000.00',
     inhouse_cost_total: '300000.00',
-    invoices: [invoice()],
-    wasted_materials: [waste],
+    invoices: paginated([invoice()]),
+    wasted_materials: paginated([waste]),
     ...overrides,
 });
 
@@ -326,9 +342,9 @@ const netProfitReport = (overrides: Partial<NetProfitReport> = {}): NetProfitRep
     inhouse_cost_total: '300000.00',
     expenses_total: '100000.00',
     margin_rate: 25,
-    invoices: [invoice()],
-    wasted_materials: [waste],
-    expenses: [expense()],
+    invoices: paginated([invoice()]),
+    wasted_materials: paginated([waste]),
+    expenses: paginated([expense()]),
     ...overrides,
 });
 
@@ -344,7 +360,7 @@ const expenseReport = (overrides: Partial<ExpenseReport> = {}): ExpenseReport =>
         Cash: '50000.00',
         Transfer: '305000.00',
     },
-    expenses: [expense()],
+    expenses: paginated([expense()]),
     ...overrides,
 });
 
@@ -455,7 +471,7 @@ describe('GrossRevenuePage branch column', () => {
 
         expect(html).not.toContain('>Cabang</th>');
         expect(html).not.toContain('>Cabang Satu</td>');
-        expect(reportQuery().queryKey).toEqual(['report', 'gross-revenue', 'owner', applied]);
+        expect(reportQuery().queryKey).toEqual(['report', 'gross-revenue', 'owner', applied, 1, 1]);
     });
 
     it('hides the Cabang column and branch filter for managers', () => {
@@ -471,7 +487,7 @@ describe('GrossRevenuePage branch column', () => {
     });
 
     it('uses a dynamic colSpan on the empty payments table when the branch column is hidden', () => {
-        state.report = grossReport({ payments: [], refunds: [] });
+        state.report = grossReport({ payments: paginated([]), refunds: paginated([]) });
         const applied = singleBranchApplied();
 
         const html = renderPage(<GrossRevenuePage />, { 0: applied, 1: applied });
@@ -521,7 +537,7 @@ describe('BaseCostPage HPP breakdown and branch column', () => {
     });
 
     it('uses dynamic colSpan on empty tables when the branch column is hidden', () => {
-        state.report = baseCostReport({ invoices: [], wasted_materials: [] });
+        state.report = baseCostReport({ invoices: paginated([]), wasted_materials: paginated([]) });
         const applied = singleBranchApplied();
 
         const html = renderPage(<BaseCostPage />, { 0: applied, 1: applied });
@@ -576,9 +592,9 @@ describe('NetProfitPage HPP reconciliation and branch columns', () => {
 
     it('uses dynamic colSpan on empty tables when the branch column is hidden', () => {
         state.report = netProfitReport({
-            invoices: [],
-            wasted_materials: [],
-            expenses: [],
+            invoices: paginated([]),
+            wasted_materials: paginated([]),
+            expenses: paginated([]),
         });
         const applied = singleBranchApplied();
 
@@ -649,7 +665,7 @@ describe('ExpensesPage categories, payment methods, branch column, and filters',
         expect(html).toContain('Semua metode');
     });
 
-    it('updates category and payment method filter state', () => {
+    it('updates category and payment method filter state and resets the expenses page', () => {
         state.report = expenseReport();
 
         renderPage(<ExpensesPage />);
@@ -658,22 +674,22 @@ describe('ExpensesPage categories, payment methods, branch column, and filters',
             captureWrites(() =>
                 findSelect('Kategori').onChange?.({ target: { value: 'Marketing' } })
             )
-        ).toEqual([[4, 'Marketing']]);
+        ).toEqual([[4, 'Marketing'], [6, 1]]);
         expect(
             captureWrites(() =>
                 findSelect('Kategori').onChange?.({ target: { value: '' } })
             )
-        ).toEqual([[4, null]]);
+        ).toEqual([[4, null], [6, 1]]);
         expect(
             captureWrites(() =>
                 findSelect('Metode Pembayaran').onChange?.({ target: { value: 'Transfer' } })
             )
-        ).toEqual([[5, 'Transfer']]);
+        ).toEqual([[5, 'Transfer'], [6, 1]]);
         expect(
             captureWrites(() =>
                 findSelect('Metode Pembayaran').onChange?.({ target: { value: '' } })
             )
-        ).toEqual([[5, null]]);
+        ).toEqual([[5, null], [6, 1]]);
     });
 
     it('sends active category and payment method filters to the query and export', async () => {
@@ -690,6 +706,7 @@ describe('ExpensesPage categories, payment methods, branch column, and filters',
             1: applied,
             4: 'Marketing',
             5: 'Transfer',
+            6: 2,
         });
 
         const expectedParams = {
@@ -708,11 +725,12 @@ describe('ExpensesPage categories, payment methods, branch column, and filters',
             applied,
             'Marketing',
             'Transfer',
+            2,
         ]);
 
         await reportQuery().queryFn();
 
-        expect(state.apiExpenses).toHaveBeenCalledWith(expectedParams);
+        expect(state.apiExpenses).toHaveBeenCalledWith({ ...expectedParams, expenses_page: 2 });
 
         findButton('Ekspor Excel').onClick?.();
 
@@ -733,7 +751,7 @@ describe('ExpensesPage categories, payment methods, branch column, and filters',
         };
 
         await reportQuery().queryFn();
-        expect(state.apiExpenses).toHaveBeenCalledWith(expectedParams);
+        expect(state.apiExpenses).toHaveBeenCalledWith({ ...expectedParams, expenses_page: 1 });
 
         findButton('Ekspor PDF').onClick?.();
         expect(state.exportReport).toHaveBeenCalledWith('pdf', expectedParams);
@@ -741,7 +759,7 @@ describe('ExpensesPage categories, payment methods, branch column, and filters',
 
     it('keeps voided badges, reasons, and actions after the polish', () => {
         state.report = expenseReport({
-            expenses: [
+            expenses: paginated([
                 expense(),
                 expense({
                     id: 'exp-voided',
@@ -750,7 +768,7 @@ describe('ExpensesPage categories, payment methods, branch column, and filters',
                     void_reason: 'Salah input',
                     voided_by: { id: 'u1', name: 'Pemilik' },
                 }),
-            ],
+            ]),
         });
 
         const html = renderPage(<ExpensesPage />);
@@ -759,8 +777,170 @@ describe('ExpensesPage categories, payment methods, branch column, and filters',
         expect(html).toContain('Alasan: Salah input');
         expect(html).toContain('Dibatalkan oleh Pemilik');
 
+        // Batalkan is destructive: overflow-only behind the trigger, never visible.
         const batalkanButtons = html.match(/>Batalkan<\/button>/g) ?? [];
-        expect(batalkanButtons).toHaveLength(1);
+        expect(batalkanButtons).toHaveLength(0);
+        expect(html).toContain('aria-haspopup="menu"');
+    });
+});
+
+describe('report section pagination', () => {
+    it('GrossRevenuePage sends distinct payments/refunds pages, renders both Paginations, and keeps totals page-independent', async () => {
+        state.report = grossReport({
+            payments: paginated(
+                [
+                    {
+                        id: 'pay-2',
+                        invoice_number: 'INV-2026-002',
+                        customer_name: 'Sari',
+                        branch_name: 'Cabang Satu',
+                        payment_method: 'Transfer',
+                        amount: '150000.00',
+                        created_at: '2026-12-15T08:00:00Z',
+                    },
+                ],
+                { current_page: 2, last_page: 3, per_page: 20, total: 45 }
+            ),
+            refunds: paginated(
+                [
+                    {
+                        id: 'rf-2',
+                        invoice_number: 'INV-2026-002',
+                        customer_name: 'Sari',
+                        branch_name: 'Cabang Satu',
+                        refund_method: 'Cash',
+                        amount: '25000.00',
+                        reason: 'Salah cetak',
+                        refunded_at: '2026-12-15T11:00:00Z',
+                    },
+                ],
+                { current_page: 3, last_page: 3, per_page: 20, total: 41 }
+            ),
+        });
+
+        const html = renderPage(<GrossRevenuePage />, { 2: 2, 3: 3 });
+
+        expect(html).toContain('Menampilkan 21–40 dari 45');
+        expect(html).toContain('Menampilkan 41 dari 41');
+        expect(html).toContain(formatMoney('500000.00'));
+        expect(html).toContain(formatMoney('75000.00'));
+
+        await reportQuery().queryFn();
+
+        expect(state.apiGrossRevenue).toHaveBeenCalledWith(
+            expect.objectContaining({ payments_page: 2, refunds_page: 3 })
+        );
+        expect(reportQuery().queryKey).toEqual([
+            'report',
+            'gross-revenue',
+            'owner',
+            expect.objectContaining({ period: 'daily' }),
+            2,
+            3,
+        ]);
+
+        const firstPageHtml = renderPage(<GrossRevenuePage />, { 2: 1, 3: 1 });
+        expect(firstPageHtml).toContain(formatMoney('500000.00'));
+        expect(firstPageHtml).toContain(formatMoney('75000.00'));
+    });
+
+    it('GrossRevenuePage hides the refunds card when refunds.meta.total is 0 and resets both pages on Apply', async () => {
+        state.report = grossReport({
+            refunds_total: '0.00',
+            refunds: paginated([], { current_page: 1, last_page: 1, per_page: 20, total: 0 }),
+        });
+
+        const html = renderPage(<GrossRevenuePage />, { 2: 2, 3: 3 });
+
+        expect(html).not.toContain('Catatan Pengembalian Dana');
+
+        await reportQuery().queryFn();
+        expect(state.apiGrossRevenue).toHaveBeenCalledWith(
+            expect.objectContaining({ payments_page: 2, refunds_page: 3 })
+        );
+
+        expect(
+            captureWrites(() => findButton('Terapkan').onClick?.())
+        ).toEqual(expect.arrayContaining([[2, 1], [3, 1]]));
+
+        findButton('Ekspor Excel').onClick?.();
+        expect(state.exportReport).toHaveBeenCalledWith(
+            'xlsx',
+            expect.not.objectContaining({ payments_page: expect.anything() })
+        );
+        expect(state.exportReport.mock.calls[0]?.[1]).not.toHaveProperty('refunds_page');
+    });
+
+    it('BaseCostPage sends distinct invoices/wasted pages, renders both Paginations, and resets on Apply', async () => {
+        state.report = baseCostReport({
+            invoices: paginated([invoice()], { current_page: 2, last_page: 2, per_page: 20, total: 21 }),
+            wasted_materials: paginated([waste], { current_page: 1, last_page: 4, per_page: 20, total: 61 }),
+        });
+
+        const html = renderPage(<BaseCostPage />, { 2: 2, 3: 1 });
+
+        expect(html).toContain('Menampilkan 21 dari 21');
+        expect(html).toContain('Menampilkan 1–20 dari 61');
+        expect(html).toContain(formatMoney('530000.00'));
+
+        await reportQuery().queryFn();
+        expect(state.apiBaseCost).toHaveBeenCalledWith(
+            expect.objectContaining({ invoices_page: 2, wasted_materials_page: 1 })
+        );
+
+        expect(
+            captureWrites(() => findButton('Terapkan').onClick?.())
+        ).toEqual(expect.arrayContaining([[2, 1], [3, 1]]));
+
+        const secondHtml = renderPage(<BaseCostPage />, { 2: 1, 3: 4 });
+        expect(secondHtml).toContain(formatMoney('530000.00'));
+    });
+
+    it('NetProfitPage sends distinct invoices/wasted/expenses pages, renders Paginations, and resets on Apply', async () => {
+        state.report = netProfitReport({
+            invoices: paginated([invoice()], { current_page: 2, last_page: 3, per_page: 20, total: 45 }),
+            wasted_materials: paginated([waste], { current_page: 3, last_page: 3, per_page: 20, total: 41 }),
+            expenses: paginated([expense()], { current_page: 2, last_page: 5, per_page: 20, total: 85 }),
+        });
+
+        const html = renderPage(<NetProfitPage />, { 2: 2, 3: 3, 4: 2 });
+
+        expect(html).toContain('Menampilkan 21–40 dari 45');
+        expect(html).toContain('Menampilkan 41 dari 41');
+        expect(html).toContain('Menampilkan 21–40 dari 85');
+        expect(html).toContain(formatMoney('250000.00'));
+
+        await reportQuery().queryFn();
+        expect(state.apiNetProfit).toHaveBeenCalledWith(
+            expect.objectContaining({ invoices_page: 2, wasted_materials_page: 3, expenses_page: 2 })
+        );
+
+        expect(
+            captureWrites(() => findButton('Terapkan').onClick?.())
+        ).toEqual(expect.arrayContaining([[2, 1], [3, 1], [4, 1]]));
+    });
+
+    it('ExpensesPage renders Pagination from expenses meta and resets the page on Apply without sending it to export', async () => {
+        state.report = expenseReport({
+            expenses: paginated([expense()], { current_page: 2, last_page: 3, per_page: 20, total: 45 }),
+        });
+
+        const html = renderPage(<ExpensesPage />, { 6: 2 });
+
+        expect(html).toContain('Menampilkan 21–40 dari 45');
+        expect(html).toContain(formatMoney('355000.00'));
+
+        await reportQuery().queryFn();
+        expect(state.apiExpenses).toHaveBeenCalledWith(
+            expect.objectContaining({ expenses_page: 2 })
+        );
+
+        expect(
+            captureWrites(() => findButton('Terapkan').onClick?.())
+        ).toEqual(expect.arrayContaining([[6, 1]]));
+
+        findButton('Ekspor Excel').onClick?.();
+        expect(state.exportReport.mock.calls[0]?.[1]).not.toHaveProperty('expenses_page');
     });
 });
 

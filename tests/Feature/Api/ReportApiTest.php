@@ -8,6 +8,7 @@ use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Expense;
 use App\Models\Invoice;
+use App\Models\InvoiceRefund;
 use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\Order;
@@ -19,6 +20,7 @@ use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Modules\Reporting\Actions\ExportReport;
 use App\Support\Decimal;
+use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use ReflectionMethod;
@@ -379,7 +381,7 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('transfer_total', '30000.00')
             ->assertJsonPath('qris_total', '30000.00');
 
-        $this->assertCount(3, $response->json('payments'));
+        $this->assertCount(3, $response->json('payments.data'));
     }
 
     public function test_manager_cannot_read_owner_reports(): void
@@ -427,7 +429,7 @@ class ReportApiTest extends TestCase
             ->getJson("/api/v1/reports/net-profit?{$range}")
             ->assertOk()
             ->assertJsonPath('net_profit', '10000.00')
-            ->assertJsonPath('wasted_materials.0.branch_name', 'Branch One');
+            ->assertJsonPath('wasted_materials.data.0.branch_name', 'Branch One');
 
         $this->actingAs($this->manager)
             ->getJson("/api/v1/reports/expenses?{$range}")
@@ -532,33 +534,33 @@ class ReportApiTest extends TestCase
         $today = now()->toDateString();
 
         $response = $this->actingAs($this->owner)
-            ->getJson("/api/v1/reports/net-profit?branch_id={$this->branchOne->id}&start_date={$today}&end_date={$today}")
+            ->getJson("/api/v1/reports/net-profit?branch_id={$this->branchOne->id}&start_date={$today}&end_date={$today}&invoices_per_page=100&wasted_materials_per_page=100&expenses_per_page=100")
             ->assertOk();
 
         $data = $response->json();
-        $invoiceIds = collect($data['invoices'])->pluck('id')->all();
+        $invoiceIds = collect($data['invoices']['data'])->pluck('id')->all();
 
         $this->assertContains($this->invoiceOne->id, $invoiceIds);
         $this->assertNotContains($cancelled->id, $invoiceIds);
         $this->assertNotContains($otherBranch->id, $invoiceIds);
-        $this->assertContains($waste->id, collect($data['wasted_materials'])->pluck('id')->all());
-        $this->assertNotContains($voided->id, collect($data['expenses'])->pluck('id')->all());
+        $this->assertContains($waste->id, collect($data['wasted_materials']['data'])->pluck('id')->all());
+        $this->assertNotContains($voided->id, collect($data['expenses']['data'])->pluck('id')->all());
 
         $revenue = array_sum(array_map(
             static fn (array $invoice): float => (float) $invoice['grand_total'],
-            $data['invoices']
+            $data['invoices']['data']
         ));
         $invoiceCost = array_sum(array_map(
             static fn (array $invoice): float => (float) $invoice['total_cost'],
-            $data['invoices']
+            $data['invoices']['data']
         ));
         $wasteCost = array_sum(array_map(
             static fn (array $row): float => (float) $row['wasted_cost'],
-            $data['wasted_materials']
+            $data['wasted_materials']['data']
         ));
         $expensesTotal = array_sum(array_map(
             static fn (array $expense): float => (float) $expense['amount'],
-            $data['expenses']
+            $data['expenses']['data']
         ));
         $cashCollected = (float) Payment::query()
             ->where('branch_id', $this->branchOne->id)
@@ -596,8 +598,8 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('wasted_cost_total', '20000.00')
             ->assertJsonPath('outsource_cost_total', '0.00')
             ->assertJsonPath('inhouse_cost_total', '60000.00')
-            ->assertJsonPath('wasted_materials.0.material.unit', 'm2')
-            ->assertJsonPath('wasted_materials.0.branch_name', 'Branch One');
+            ->assertJsonPath('wasted_materials.data.0.material.unit', 'm2')
+            ->assertJsonPath('wasted_materials.data.0.branch_name', 'Branch One');
 
         $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/expenses?branch_id='.$this->branchOne->id.'&start_date='.now()->toDateString().'&end_date='.now()->toDateString())
@@ -625,7 +627,7 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('by_category.Marketing', '17500.00')
             ->assertJsonPath('by_payment_method.Transfer', '17500.00');
 
-        $this->assertContains($expense->id, collect($response->json('expenses'))->pluck('id')->all());
+        $this->assertContains($expense->id, collect($response->json('expenses.data'))->pluck('id')->all());
 
         $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/net-profit?branch_id='.$this->branchOne->id.'&start_date=2026-05-12&end_date=2026-05-12')
@@ -646,8 +648,8 @@ class ReportApiTest extends TestCase
         $response = $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/base-cost?branch_id='.$this->branchOne->id.'&start_date='.now()->toDateString().'&end_date='.now()->toDateString())
             ->assertOk()
-            ->assertJsonPath('wasted_materials.0.material.cost', '90.00')
-            ->assertJsonPath('wasted_materials.0.wasted_cost', '180.00');
+            ->assertJsonPath('wasted_materials.data.0.material.cost', '90.00')
+            ->assertJsonPath('wasted_materials.data.0.wasted_cost', '180.00');
 
         $report = $response->json();
 
@@ -694,18 +696,18 @@ class ReportApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('total_hpp', '80000.00')
             ->assertJsonPath('wasted_cost_total', '20000.00')
-            ->assertJsonPath('wasted_materials.0.material.id', $this->material->id)
-            ->assertJsonPath('wasted_materials.0.material.name', 'Vinyl Roll')
-            ->assertJsonPath('wasted_materials.0.material.unit', 'm2')
-            ->assertJsonPath('wasted_materials.0.material.cost', '10000.00')
-            ->assertJsonPath('wasted_materials.0.wasted_cost', '20000.00');
+            ->assertJsonPath('wasted_materials.data.0.material.id', $this->material->id)
+            ->assertJsonPath('wasted_materials.data.0.material.name', 'Vinyl Roll')
+            ->assertJsonPath('wasted_materials.data.0.material.unit', 'm2')
+            ->assertJsonPath('wasted_materials.data.0.material.cost', '10000.00')
+            ->assertJsonPath('wasted_materials.data.0.wasted_cost', '20000.00');
 
         $this->actingAs($this->owner)
             ->getJson('/api/v1/reports/net-profit?branch_id='.$this->branchOne->id.'&start_date='.now()->toDateString().'&end_date='.now()->toDateString())
             ->assertOk()
             ->assertJsonPath('total_hpp', '80000.00')
             ->assertJsonPath('net_profit', '10000.00')
-            ->assertJsonPath('wasted_materials.0.wasted_cost', '20000.00');
+            ->assertJsonPath('wasted_materials.data.0.wasted_cost', '20000.00');
     }
 
     public function test_sparkline_returns_period_shapes(): void
@@ -854,12 +856,12 @@ class ReportApiTest extends TestCase
             ->getJson('/api/v1/reports/designer-leaderboard')
             ->assertOk();
 
-        $ids = collect($response->json('leaders'))->pluck('id')->all();
+        $ids = collect($response->json('leaders.data'))->pluck('id')->all();
 
         $this->assertSame([$this->designer->id], $ids);
-        $this->assertArrayHasKey('revenue', $response->json('leaders.0'));
-        $this->assertArrayHasKey('order_count', $response->json('leaders.0'));
-        $this->assertArrayNotHasKey('grand_total', $response->json('leaders.0'));
+        $this->assertArrayHasKey('revenue', $response->json('leaders.data.0'));
+        $this->assertArrayHasKey('order_count', $response->json('leaders.data.0'));
+        $this->assertArrayNotHasKey('grand_total', $response->json('leaders.data.0'));
     }
 
     public function test_manager_staff_count_excludes_inactive_users(): void
@@ -886,7 +888,7 @@ class ReportApiTest extends TestCase
 
         $this->assertContains(
             $this->designer->id,
-            collect($response->json('leaders'))->pluck('id')->all()
+            collect($response->json('leaders.data'))->pluck('id')->all()
         );
     }
 
@@ -926,9 +928,9 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('by_payment_method.Cash', '10000.00')
             ->assertJsonPath('by_payment_method.Transfer', '25000.00');
 
-        $this->assertContains($active->id, collect($response->json('expenses'))->pluck('id')->all());
+        $this->assertContains($active->id, collect($response->json('expenses.data'))->pluck('id')->all());
 
-        $detail = collect($response->json('expenses'))->firstWhere('id', $voided->id);
+        $detail = collect($response->json('expenses.data'))->firstWhere('id', $voided->id);
         $this->assertNotNull($detail);
         $this->assertSame($this->owner->id, $detail['voided_by']['id']);
         $this->assertSame('Salah input nominal', $detail['void_reason']);
@@ -1065,7 +1067,7 @@ class ReportApiTest extends TestCase
             ->assertJsonPath('by_category', ['Supplies' => '10000.00'])
             ->assertJsonPath('by_payment_method', ['Cash' => '10000.00']);
 
-        $ids = collect($response->json('expenses'))->pluck('id')->all();
+        $ids = collect($response->json('expenses.data'))->pluck('id')->all();
         $paper = Expense::query()->where('description', 'Paper')->firstOrFail();
 
         $this->assertCount(2, $ids);
@@ -1143,6 +1145,255 @@ class ReportApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('expenses_total', '10000.00')
             ->assertJsonPath('by_category', ['Supplies' => '10000.00']);
+    }
+
+    public function test_gross_revenue_paginates_payments_and_refunds_with_stable_tie_order_and_full_totals(): void
+    {
+        $branch = $this->branch('Gross Page Branch');
+        $designer = $this->user('designer', $branch);
+        $invoice = $this->invoice($branch, $designer);
+        $today = now()->toDateString();
+        $day = now()->startOfDay();
+
+        $oldest = $this->paymentAt($invoice, $branch, 1000, 'Cash', $day->copy()->addHours(1));
+        $tieA = $this->paymentAt($invoice, $branch, 2000, 'Cash', $day->copy()->addHours(2));
+        $tieB = $this->paymentAt($invoice, $branch, 3000, 'Transfer', $day->copy()->addHours(2));
+        $newest = $this->paymentAt($invoice, $branch, 4000, 'QRIS', $day->copy()->addHours(3));
+
+        $tieIds = [$tieA->id, $tieB->id];
+        sort($tieIds, SORT_STRING);
+        $expectedPaymentIds = array_merge([$newest->id], $tieIds, [$oldest->id]);
+
+        $refundOld = $this->refundAt($invoice, $branch, 500, 'Cash', $day->copy()->addHours(1)->addMinutes(30));
+        $refundNew = $this->refundAt($invoice, $branch, 700, 'Transfer', $day->copy()->addHours(2)->addMinutes(30));
+
+        $base = "/api/v1/reports/gross-revenue?branch_id={$branch->id}&start_date={$today}&end_date={$today}";
+
+        $page1 = $this->actingAs($this->owner)
+            ->getJson($base.'&payments_page=1&payments_per_page=2&refunds_page=1&refunds_per_page=1')
+            ->assertOk()
+            ->assertJsonPath('grand_total', '8800.00')
+            ->assertJsonPath('cash_total', '2500.00')
+            ->assertJsonPath('refunds_total', '1200.00')
+            ->assertJsonPath('payments.meta.current_page', 1)
+            ->assertJsonPath('payments.meta.last_page', 2)
+            ->assertJsonPath('payments.meta.per_page', 2)
+            ->assertJsonPath('payments.meta.total', 4)
+            ->assertJsonPath('refunds.meta.total', 2)
+            ->assertJsonPath('refunds.meta.per_page', 1)
+            ->assertJsonStructure([
+                'payments' => ['data', 'links' => ['first', 'last', 'prev', 'next'], 'meta' => ['current_page', 'last_page', 'per_page', 'total']],
+                'refunds' => ['data', 'links' => ['first', 'last', 'prev', 'next'], 'meta' => ['current_page', 'last_page', 'per_page', 'total']],
+            ]);
+
+        $this->assertSame([$newest->id, $tieIds[0]], collect($page1->json('payments.data'))->pluck('id')->all());
+        $this->assertSame([$refundNew->id], collect($page1->json('refunds.data'))->pluck('id')->all());
+        $this->assertStringContainsString('payments_page=2', (string) $page1->json('payments.links.next'));
+        $this->assertStringContainsString('branch_id='.$branch->id, (string) $page1->json('payments.links.next'));
+        $this->assertStringContainsString('refunds_per_page=1', (string) $page1->json('payments.links.next'));
+        $this->assertNull($page1->json('payments.links.prev'));
+
+        $page2 = $this->actingAs($this->owner)
+            ->getJson($base.'&payments_page=2&payments_per_page=2&refunds_page=2&refunds_per_page=1')
+            ->assertOk()
+            ->assertJsonPath('grand_total', '8800.00')
+            ->assertJsonPath('payments.meta.current_page', 2);
+
+        $this->assertSame([$tieIds[1], $oldest->id], collect($page2->json('payments.data'))->pluck('id')->all());
+        $this->assertSame($expectedPaymentIds, array_merge(
+            collect($page1->json('payments.data'))->pluck('id')->all(),
+            collect($page2->json('payments.data'))->pluck('id')->all()
+        ));
+        $this->assertSame([$refundOld->id], collect($page2->json('refunds.data'))->pluck('id')->all());
+        $this->assertNull($page2->json('payments.links.next'));
+        $this->assertStringContainsString('payments_page=1', (string) $page2->json('payments.links.prev'));
+
+        $default = $this->actingAs($this->owner)->getJson($base)->assertOk()
+            ->assertJsonPath('payments.meta.per_page', 20)
+            ->assertJsonPath('payments.meta.current_page', 1)
+            ->assertJsonPath('refunds.meta.per_page', 20);
+
+        $this->assertCount(4, $default->json('payments.data'));
+        $this->assertCount(2, $default->json('refunds.data'));
+    }
+
+    public function test_report_section_params_validate_bounds_keyed_by_exact_param(): void
+    {
+        $today = now()->toDateString();
+        $range = "start_date={$today}&end_date={$today}";
+
+        $cases = [
+            'gross-revenue' => ['payments_page', 'payments_per_page', 'refunds_page', 'refunds_per_page'],
+            'base-cost' => ['invoices_page', 'invoices_per_page', 'wasted_materials_page', 'wasted_materials_per_page'],
+            'net-profit' => ['invoices_page', 'invoices_per_page', 'wasted_materials_page', 'wasted_materials_per_page', 'expenses_page', 'expenses_per_page'],
+            'expenses' => ['expenses_page', 'expenses_per_page'],
+        ];
+
+        foreach ($cases as $endpoint => $params) {
+            foreach ($params as $param) {
+                foreach (['0', '-1', '101', 'abc'] as $value) {
+                    if ($value === '101' && str_ends_with($param, '_page') && ! str_ends_with($param, '_per_page')) {
+                        continue;
+                    }
+
+                    $this->actingAs($this->owner)
+                        ->getJson("/api/v1/reports/{$endpoint}?{$range}&{$param}={$value}")
+                        ->assertUnprocessable()
+                        ->assertJsonValidationErrors([$param]);
+                }
+            }
+        }
+
+        // Params belonging to other endpoints are not this endpoint's contract.
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/gross-revenue?{$range}&expenses_page=0&invoices_per_page=101")
+            ->assertOk();
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/gross-revenue?{$range}&payments_page=999")
+            ->assertOk()
+            ->assertJsonPath('payments.data', [])
+            ->assertJsonPath('payments.meta.current_page', 999);
+    }
+
+    public function test_base_cost_net_profit_and_expenses_paginate_with_full_scope_totals(): void
+    {
+        $branch = $this->branch('Page Branch');
+        $designer = $this->user('designer', $branch);
+        $today = now()->toDateString();
+        $day = now()->startOfDay();
+
+        $invA = $this->invoice($branch, $designer);
+        $invB = $this->invoice($branch, $designer);
+        $invC = $this->invoice($branch, $designer);
+        $invoiceIds = [$invA->id, $invB->id, $invC->id];
+        sort($invoiceIds, SORT_STRING);
+
+        $wasteOld = WastedMaterial::create([
+            'branch_id' => $branch->id, 'logged_at' => $day->copy()->addHours(1),
+            'material_id' => $this->material->id, 'designer_id' => $designer->id,
+            'operator_id' => $this->production->id, 'quantity' => 1, 'notes' => 'old',
+        ]);
+        $wasteNew = WastedMaterial::create([
+            'branch_id' => $branch->id, 'logged_at' => $day->copy()->addHours(2),
+            'material_id' => $this->material->id, 'designer_id' => $designer->id,
+            'operator_id' => $this->production->id, 'quantity' => 1, 'notes' => 'new',
+        ]);
+
+        $expOld = Expense::create([
+            'branch_id' => $branch->id, 'incurred_at' => $day->copy()->addHours(1)->toDateTimeString(),
+            'amount' => 1000, 'description' => 'old exp', 'cashier_name' => $this->cashier->name,
+            'category' => 'Supplies', 'payment_method' => 'Cash',
+        ]);
+        $expNew = Expense::create([
+            'branch_id' => $branch->id, 'incurred_at' => $day->copy()->addHours(2)->toDateTimeString(),
+            'amount' => 2000, 'description' => 'new exp', 'cashier_name' => $this->cashier->name,
+            'category' => 'Supplies', 'payment_method' => 'Cash',
+        ]);
+
+        $range = "branch_id={$branch->id}&start_date={$today}&end_date={$today}";
+
+        $base1 = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/base-cost?{$range}&invoices_page=1&invoices_per_page=2&wasted_materials_page=1&wasted_materials_per_page=1")
+            ->assertOk()
+            ->assertJsonPath('invoice_cost_total', '180000.00')
+            ->assertJsonPath('invoices.meta.total', 3)
+            ->assertJsonPath('wasted_materials.meta.total', 2);
+
+        $this->assertSame(array_slice($invoiceIds, 0, 2), collect($base1->json('invoices.data'))->pluck('id')->all());
+        $this->assertSame([$wasteNew->id], collect($base1->json('wasted_materials.data'))->pluck('id')->all());
+
+        $base2 = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/base-cost?{$range}&invoices_page=2&invoices_per_page=2&wasted_materials_page=2&wasted_materials_per_page=1")
+            ->assertOk()
+            ->assertJsonPath('invoice_cost_total', '180000.00')
+            ->assertJsonPath('total_hpp', $base1->json('total_hpp'));
+
+        $this->assertSame(array_slice($invoiceIds, 2), collect($base2->json('invoices.data'))->pluck('id')->all());
+        $this->assertSame([$wasteOld->id], collect($base2->json('wasted_materials.data'))->pluck('id')->all());
+
+        $net1 = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/net-profit?{$range}&invoices_per_page=2&expenses_per_page=1&wasted_materials_per_page=1")
+            ->assertOk()
+            ->assertJsonPath('expenses.meta.total', 2)
+            ->assertJsonPath('expenses_total', '3000.00');
+
+        $this->assertSame([$expNew->id], collect($net1->json('expenses.data'))->pluck('id')->all());
+
+        $net2 = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/net-profit?{$range}&invoices_page=2&invoices_per_page=2&expenses_page=2&expenses_per_page=1")
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '3000.00')
+            ->assertJsonPath('net_profit', $net1->json('net_profit'));
+
+        $this->assertSame([$expOld->id], collect($net2->json('expenses.data'))->pluck('id')->all());
+
+        $expPage1 = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/expenses?{$range}&category=Supplies&expenses_page=1&expenses_per_page=1")
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '3000.00')
+            ->assertJsonPath('expenses.meta.total', 2);
+
+        $expPage2 = $this->actingAs($this->owner)
+            ->getJson("/api/v1/reports/expenses?{$range}&category=Supplies&expenses_page=2&expenses_per_page=1")
+            ->assertOk()
+            ->assertJsonPath('expenses_total', '3000.00')
+            ->assertJsonPath('by_category.Supplies', '3000.00');
+
+        $this->assertSame([$expNew->id], collect($expPage1->json('expenses.data'))->pluck('id')->all());
+        $this->assertSame([$expOld->id], collect($expPage2->json('expenses.data'))->pluck('id')->all());
+    }
+
+    public function test_empty_report_sections_return_empty_envelopes(): void
+    {
+        $range = 'start_date=2020-01-01&end_date=2020-01-01';
+
+        foreach (['gross-revenue' => ['payments', 'refunds'], 'base-cost' => ['invoices', 'wasted_materials'], 'net-profit' => ['invoices', 'wasted_materials', 'expenses'], 'expenses' => ['expenses']] as $endpoint => $sections) {
+            $response = $this->actingAs($this->owner)->getJson("/api/v1/reports/{$endpoint}?{$range}")->assertOk();
+
+            foreach ($sections as $section) {
+                $response->assertJsonPath("{$section}.data", [])
+                    ->assertJsonPath("{$section}.meta.total", 0)
+                    ->assertJsonPath("{$section}.meta.current_page", 1)
+                    ->assertJsonPath("{$section}.meta.last_page", 1)
+                    ->assertJsonPath("{$section}.meta.per_page", 20)
+                    ->assertJsonPath("{$section}.links.prev", null)
+                    ->assertJsonPath("{$section}.links.next", null);
+                $this->assertNotNull($response->json("{$section}.links.first"));
+                $this->assertNotNull($response->json("{$section}.links.last"));
+            }
+        }
+    }
+
+    private function paymentAt(Invoice $invoice, Branch $branch, int $amount, string $method, CarbonInterface $at): Payment
+    {
+        $payment = Payment::create([
+            'branch_id' => $branch->id,
+            'invoice_id' => $invoice->id,
+            'user_id' => $this->cashier->id,
+            'amount' => $amount,
+            'payment_method' => $method,
+            'type' => 'settlement',
+            'cashier_name' => $this->cashier->name,
+        ]);
+        $payment->forceFill(['created_at' => $at])->saveQuietly();
+
+        return $payment;
+    }
+
+    private function refundAt(Invoice $invoice, Branch $branch, int $amount, string $method, CarbonInterface $at): InvoiceRefund
+    {
+        $refund = InvoiceRefund::create([
+            'invoice_id' => $invoice->id,
+            'branch_id' => $branch->id,
+            'user_id' => $this->cashier->id,
+            'amount' => $amount,
+            'refund_method' => $method,
+            'refunded_at' => $at,
+            'reason' => 'Kesalahan',
+        ]);
+
+        return $refund;
     }
 
     private function invoice(

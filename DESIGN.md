@@ -250,12 +250,12 @@ Alja POS is engineered to operate without horizontal page clipping on **`1366×7
 
 ### Responsive Breakpoints & Shell Behavior
 
-* **`< 768px` (`sm`):** Sidebar hidden behind top-bar hamburger (`drawer-mobile-nav`); KPI cards stack 1-column; drawers become full-width sheets (`100vw`).
-* **`768px – 1279px` (`md` / `lg` Tablet):** Sidebar collapses by default to a `64px` icon rail (expandable); KPI cards stack 2-column; touch targets automatically expand to `44px–48px` (`@media (pointer: coarse)`).
-* **`1280px – 1439px` (`xl` Standard `1366×768` POS Monitor):**
-  * Left sidebar defaults to `240px` expanded, with a persistent toggle to collapse into a **`64px` icon rail** (`localStorage` persisted).
-  * When a right slide-over drawer opens on viewports `< 1440px`, the drawer width is capped at **`440px`** AND the left sidebar auto-collapses to its `64px` icon rail (`1366 - 64 - 440 = 862px` of visible queue workspace).
-* **`>= 1440px` (`2xl` Full HD+):** `240px` persistent left sidebar + up to `540px` right slide-over drawer (`1920 - 240 - 540 = 1140px` of visible queue workspace).
+* **`< 768px` (`sm`):** Mobile topbar (56px) + left navigation drawer (`drawer-mobile-nav`, hamburger); sidebar hidden; KPI cards stack 1-column; drawers become full-width sheets (`100vw`).
+* **`768px – 1279px` (`md` / `lg` Tablet):** Sidebar visible, defaulting to a `64px` icon rail; the brand-header toggle expands it. KPI cards stack 2-column; touch targets automatically expand to `44px–48px` (`@media (pointer: coarse)`).
+* **`>= 1280px` (`xl`, incl. standard `1366×768` POS Monitor):** Sidebar visible, defaulting to `240px` expanded; the brand-header toggle collapses it to the `64px` rail.
+* **Persisted preference at all desktop widths:** `localStorage.sidebarCollapsed` (`storedCollapsed: boolean | null`; missing/invalid = absent = width default above) is honored at every `>= 768px` width, including `>= 1440px` and `1600px` — there is no fixed-expanded `2xl` override and no transient tablet expansion. Widths are quantized to the `240px`/`64px` sidebar tokens.
+* **Brand-header toggle:** The only collapse toggle lives in the sidebar brand header (expanded: right end of the `h-16 px-3` header row; collapsed: stacked under the logo in the `64px` rail) at `40px` fine / `44px` coarse, with `Perluas/Sempitkan bilah sisi` labels. The `64px` rail layout stays usable with the toggle visible. There is no floating edge button and no nav top gap (`pt-16` removed).
+* **Right drawer:** When a right slide-over drawer opens on viewports `< 1440px`, its width is capped at **`440px`** AND the left sidebar is forced to the `64px` rail with the toggle disabled, without writing storage (`1366 - 64 - 440 = 862px` of visible queue workspace); closing restores the stored-or-default state. At `>= 1440px` the drawer (up to `540px`) never forces the rail and the toggle stays enabled (`1920 - 240 - 540 = 1140px` of visible queue workspace when expanded).
 
 ```yaml
 breakpoints:
@@ -267,10 +267,12 @@ breakpoints:
 
 shell:
   topbar-height: 56px
-  sidebar-expanded: 240px
+  sidebar-expanded: 240px    # Default >= 1280px; rail default 768-1279px
   sidebar-collapsed: 64px
-  drawer-compact: 440px    # Used on viewports < 1440px
-  drawer-wide: 540px       # Used on viewports >= 1440px
+  sidebar-toggle: brand-header  # 40px fine / 44px coarse; no floating edge button, no nav pt-16
+  sidebar-preference: localStorage.sidebarCollapsed  # boolean|null; honored at all >= 768px incl. >= 1440px
+  drawer-compact: 440px    # Used on viewports < 1440px; forces rail + disables toggle while open
+  drawer-wide: 540px       # Used on viewports >= 1440px; never forces the rail
 
 spacing:
   gutter-xs: 4px
@@ -369,6 +371,10 @@ In addition to standard CRUD views, the coding agent MUST implement these six do
 * **Compact Queue Mode (Default for Cashier & Operator Queues):** `40px` row height, `8px 12px` cell padding—fits 10–12 visible rows above the fold on `1366×768`.
 * **Comfortable Mode (Invoices & Master Price Lists):** `52px` row height, `12px 16px` cell padding when multi-line item specs appear under the primary title.
 * **Truncation:** Item specs truncate to 1 line (`text-ellipsis overflow-hidden whitespace-nowrap`) with full spec visible on hover tooltip or inside the right drawer. Invoice IDs and numeric columns NEVER truncate.
+* **Table row actions (`RowActions`):** At most 3 visible icon-only actions (40px fine / 44px coarse, `aria-label` + native `title` tooltip, icon `aria-hidden`); every remaining action renders in an overflow `MoreHorizontal` menu (`Aksi lainnya` / `Aksi lainnya untuk {rowLabel}`) as icon + short text. Destructive actions are NEVER bare visible icons — they live only in the overflow menu and keep their existing confirmation dialog. The menu renders through a portal with fixed positioning at `z-30` (dropdown layer) so table scroll wrappers and sticky `Aksi` cells never clip it; it supports Arrow/Home/End/Escape/Tab keyboard navigation, outside-click close, and focus return to the trigger. The same pattern applies in the mobile card fallback. Optional descriptor extensions: `pressed` (visible-icon `aria-pressed` only) and `coarseSize: 'lg'` (48px coarse targets, e.g. production queue triggers). Inline edit controls (designer cart/line cards) are not row-action menus and get no invented confirmation.
+* **Sortable-header parity:** A sortable header is a bare button that inherits the `<th>` typography, padding, height, and alignment at both densities; only the arrow icon and clickability differ from a plain header label. `aria-sort` on the header cell and stacked `subHeader` sorts are preserved; right-aligned numeric headers stay right-aligned.
+* **Filter alignment:** Filter rows share one 20px label row (`min-h-5 flex items-center`; `Kbd` stays `h-5` at 20px and label rows normalize up to it), 40px controls (44px coarse), bottom alignment (`items-end`, consistent `gap-3`). Use the shared `FilterBar` / `FilterGrid` / `FilterCheck` primitives (and `ReportFilterBar` on reports) instead of per-page `items-center`/`sm:pb-1` workarounds; `ResourceTable.cardActions` is bottom-aligned the same way.
+* **Server pagination:** Every primary full-page record table uses server pagination with the standard envelope `{data, links: {first, last, prev, next}, meta: {current_page, last_page, per_page, total}}`, default `per_page` 20 (validated 1–100; `/backups` keeps 1–50), deterministic ordering with an `id` tiebreaker before slicing, and totals/stat cards computed over the full filtered scope — never the current page. Intentionally unpaginated: dashboards and embedded previews/queues, modal/option pickers and select loaders (fed by all-pages helpers where the backing list paginates), single-record detail-line tables, designer cart/edit line cards, `GET /quotes/options` (full active lists), `GET /attributes` (documented dual-shape), and all export endpoints (full data with their existing caps). Multi-table reports paginate each section as a nested `Paginated` envelope under its existing key with `<section>_page` / `<section>_per_page` params (single-table leaderboard uses standard `page`/`per_page`).
 
 ### 6.6 Keyboard-First POS Conventions & `kbd` Badges
 
@@ -410,9 +416,12 @@ Implement each component as modular, accessible HTML/JSX primitives adhering to 
 * **Badge** (`@components/badge.html`): `badge-success`, `badge-warning`, `badge-error` (with mandatory leading icon), `badge-info`, `badge-draft`, `kbd-shortcut`.
 * **Button** (`@components/button.html`): `button-primary`, `button-secondary`, `button-ghost`, `button-destructive` (modal only), `button-destructive-outline` (inline toolbars, with leading icon), `button-icon`, `button-with-icon`.
 * **Card** (`@components/card.html`): `card-bordered`, `card-kpi`, `card-action`, `card-interactive`.
-* **Drawer & Shell** (`@components/drawer.html`): `app-shell` (responsive `240px`/`64px` sidebar), `drawer-right` (`440px` `<1440px`, `540px` `>=1440px`), `drawer-mobile-nav`.
+* **Drawer & Shell** (`@components/drawer.html`): `app-shell` (responsive `240px`/`64px` sidebar, brand-header toggle, persisted `sidebarCollapsed` at all `>=768px` widths), `drawer-right` (`440px` `<1440px` forcing the rail, `540px` `>=1440px`), `drawer-mobile-nav`.
+* **Theme Setting** (`theme-setting`, profile only): `Tampilan` card on `/profile` with two `aria-pressed` options `Terang` / `Gelap` (titles `Mode Terang` / `Mode Gelap`); the single theme control — no shell, sidebar, topbar, or drawer copies. The `index.html` boot script (stored `theme` + `prefers-color-scheme`) is untouched.
 * **Feedback** (`@components/feedback.html`): `modal-confirm`, `toast`, `empty-state`.
-* **Form Controls** (`@components/form-controls.html`): `input-text`, `input-icon`, `input-currency` (`Rp` prefix, `tabular-nums`), `dimension-calculator` (`P × L × Qty` + `m²`), `select`, `combobox`, `textarea`.
+* **Form Controls** (`@components/form-controls.html`): `input-text`, `input-icon` (endAdornment inset: the password eye is a 32px `h-8 w-8 mr-1` target inside the 40px field for both fine and coarse pointers, keeping hover/focus tokens and `aria-pressed`; the adornment wrapper is `absolute inset-y-0 right-0 flex items-center justify-center` with `pr-11` clearance), `input-currency` (`Rp` prefix, `tabular-nums`), `dimension-calculator` (`P × L × Qty` + `m²`), `select`, `combobox`, `textarea`.
+* **Filters** (`filter-bar` / `filter-grid` / `filter-check`): shared bottom-aligned filter rows (`items-end`, `gap-3`, 20px label row, 40px/44px-coarse controls) for every list/report filter surface; `ReportFilterBar` composes `FilterBar`.
 * **POS Workflow** (`@components/pos-workflow.html`): `pos-split-workspace`, `pipeline-stepper`, `file-proof-card`.
-* **Table** (`@components/table.html`): `table-compact` (`40px` rows), `table-comfortable` (`52px` rows), `table-selectable` (active row highlighted with `table-row-selected`).
+* **Table** (`@components/table.html`): `table-compact` (`40px` rows), `table-comfortable` (`52px` rows), `table-selectable` (active row highlighted with `table-row-selected`), `ResourceTable` (`hideBanner` omits the internal banner — used by Backup so its single `Backup Data` banner sits at the page top above settings; `title` still drives the table `aria-label`), sortable headers with parity to plain headers, and server pagination per §6.5.
+* **Row Actions** (`row-actions` / `icon-action-button` / `action-menu`): descriptor-driven `RowActions` composing at most 3 visible `IconActionButton`s plus a portal/fixed `z-30` `ActionMenu` overflow (icon + text; destructive only inside, with confirmation); see §6.5. Used directly and through `CrudPage`/`ResourceTable` action columns.
 * **Print Templates** (`@components/print-templates.html`): `receipt-thermal-80mm`, `receipt-thermal-58mm`, `spk-job-ticket-a5`.

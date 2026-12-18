@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
+import { Copy } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -251,7 +252,9 @@ describe('CrudPage', () => {
             }
         );
 
-        expect(html).toContain('>Lihat</button>');
+        expect(html).toContain('aria-label="Lihat Spanduk"');
+        expect(html).toContain('title="Lihat"');
+        expect(html).not.toContain('>Lihat</button>');
         expect(html).toContain('Lihat data');
         expect(html).not.toContain('>Simpan</button>');
         expect(html).not.toContain('>Tambah data</button>');
@@ -452,7 +455,7 @@ describe('CrudPage', () => {
 
         renderPage(fields, extra);
 
-        const ubah = buttonProps.find((props) => props.children === 'Ubah');
+        const ubah = buttonProps.find((props) => props['aria-label'] === 'Ubah Spanduk');
         expect(ubah).toBeDefined();
 
         stateWrites.length = 0;
@@ -484,5 +487,55 @@ describe('CrudPage', () => {
         intercepted?.save();
 
         await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    });
+
+    it('test_descriptor_row_actions_compose_Ubah_then_caller_with_Hapus_in_overflow', () => {
+        const html = renderPage([{ key: 'name', label: 'Nama' }], {
+            update: () => Promise.resolve({}),
+            remove: () => Promise.resolve({}),
+            rowActions: () => [{ key: 'salin', label: 'Salin', icon: Copy }],
+        });
+
+        const ubahIndex = html.indexOf('aria-label="Ubah Spanduk"');
+        const salinIndex = html.indexOf('aria-label="Salin"');
+
+        expect(ubahIndex).toBeGreaterThan(-1);
+        expect(salinIndex).toBeGreaterThan(ubahIndex);
+        expect(html).toContain('aria-haspopup="menu"');
+        expect(html).toContain('aria-label="Aksi lainnya untuk Spanduk"');
+        expect(html).toContain('title="Ubah"');
+        expect(html).not.toContain('>Ubah</button>');
+        expect(html).not.toContain('>Hapus</button>');
+        expect(html).toContain('>Aksi</th>');
+    });
+
+    it('test_read_only_descriptor_row_actions_compose_Lihat_then_caller_without_overflow', () => {
+        const html = renderPage([{ key: 'name', label: 'Nama' }], {
+            readOnly: true,
+            update: () => Promise.resolve({}),
+            remove: () => Promise.resolve({}),
+            rowActions: () => [{ key: 'salin', label: 'Salin', icon: Copy }],
+        });
+
+        const lihatIndex = html.indexOf('aria-label="Lihat Spanduk"');
+        const salinIndex = html.indexOf('aria-label="Salin"');
+
+        expect(lihatIndex).toBeGreaterThan(-1);
+        expect(salinIndex).toBeGreaterThan(lihatIndex);
+        expect(html).not.toContain('aria-haspopup="menu"');
+        expect(html).not.toContain('aria-label="Ubah Spanduk"');
+    });
+
+    it('test_canEditRow_false_hides_Ubah_and_leaves_only_the_overflow_trigger_for_delete', () => {
+        const html = renderPage([{ key: 'name', label: 'Nama' }], {
+            update: () => Promise.resolve({}),
+            remove: () => Promise.resolve({}),
+            canEditRow: () => false,
+        });
+
+        expect(html).not.toContain('aria-label="Ubah Spanduk"');
+        expect(html).toContain('aria-haspopup="menu"');
+        expect(html).toContain('aria-label="Aksi lainnya untuk Spanduk"');
+        expect(html).not.toContain('>Hapus</button>');
     });
 });

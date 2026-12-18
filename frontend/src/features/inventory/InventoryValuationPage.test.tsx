@@ -45,6 +45,7 @@ const state = vi.hoisted(() => ({
     exporting: null as 'xlsx' | 'csv' | null,
     notice: null as { message: string; tone: 'success' | 'error' } | null,
     buttons: [] as CapturedButtonProps[],
+    sortHeaders: [] as Array<{ label: string; sortKey: string; onSort: (key: string) => void }>,
     queries: [] as QueryConfig[],
     runExport: vi.fn(),
     api: {
@@ -125,6 +126,8 @@ vi.mock('../../hooks/useTableExport', () => ({
 
 vi.mock('../../api/queries', () => ({
     api: state.api,
+    fetchAllCategories: async () =>
+        (await state.api.categories({ page: 1, per_page: 100 })).data,
 }));
 
 vi.mock('@tanstack/react-query', async (importOriginal) => {
@@ -137,7 +140,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
 
             if (config.queryKey[0] === 'categories') {
                 return {
-                    data: { data: state.categories },
+                    data: state.categories,
                     isLoading: false,
                     isError: false,
                     refetch: vi.fn(),
@@ -154,6 +157,24 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
             }
 
             return { data: undefined, isLoading: false, isError: false, refetch: vi.fn() };
+        },
+    };
+});
+
+vi.mock('../../components/ui/Table', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../components/ui/Table')>();
+
+    return {
+        ...actual,
+        SortableHeader: (props: {
+            label: string;
+            sortKey: string;
+            onSort: (key: string) => void;
+            [key: string]: unknown;
+        }) => {
+            state.sortHeaders.push(props);
+
+            return (actual.SortableHeader as (p: typeof props) => ReactNode)(props);
         },
     };
 });
@@ -267,6 +288,7 @@ function renderPage(
     hookState.writes = [];
     hookState.capture = false;
     state.buttons = [];
+    state.sortHeaders = [];
     state.queries = [];
     state.branchesCalls = [];
 
@@ -337,7 +359,16 @@ beforeEach(() => {
     state.api.exportInventoryValuation.mockReset();
     state.api.exportInventoryValuation.mockResolvedValue('valuasi-stok.xlsx');
     state.api.categories.mockReset();
-    state.api.categories.mockResolvedValue({ data: state.categories });
+    state.api.categories.mockResolvedValue({
+        data: state.categories,
+        links: { first: null, last: null, prev: null, next: null },
+        meta: {
+            current_page: 1,
+            last_page: 1,
+            per_page: 100,
+            total: state.categories.length,
+        },
+    });
     state.runExport.mockReset();
     state.runExport.mockImplementation(
         (_format: unknown, task: unknown) => {
@@ -373,6 +404,8 @@ describe('InventoryValuationPage', () => {
         expect(html).toContain('Semua cabang');
         expect(html).toContain('Cabang Dua');
         expect(html).toContain('Hanya stok menipis');
+        expect(html).toContain('items-end');
+        expect(html).not.toContain('sm:pb-1');
 
         expect(html).toContain('Bahan');
         expect(html).toContain('Kategori');
@@ -546,8 +579,9 @@ describe('InventoryValuationPage', () => {
     it('sorts via sortable headers and paginates using items.meta', async () => {
         renderPage('owner');
 
-        const sortButton = findButtonByAriaLabel('Urutkan Nilai Stok');
-        const sortWrites = captureWrites(() => sortButton.onClick?.());
+        const sortHeader = state.sortHeaders.find((header) => header.label === 'Nilai Stok');
+        expect(sortHeader, 'Nilai Stok sortable header').toBeDefined();
+        const sortWrites = captureWrites(() => sortHeader!.onSort(sortHeader!.sortKey));
 
         expect(sortWrites).toContainEqual([5, { sort: 'total_value', direction: 'asc' }]);
         expect(sortWrites).toContainEqual([4, 1]);

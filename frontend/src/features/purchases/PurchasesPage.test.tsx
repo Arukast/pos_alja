@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Branch, Material, Purchase, PurchaseSummary, Supplier } from '../../api/types';
+import type { RowAction } from '../../components/ui/RowActions';
 
 type ResourceTableProps = {
     title: string;
@@ -17,7 +18,7 @@ type ResourceTableProps = {
         sortKey?: string;
         cell: (row: Purchase) => ReactNode;
     }>;
-    actions?: (row: Purchase) => ReactNode;
+    actions?: (row: Purchase) => RowAction[];
     expandedRow?: (row: Purchase) => ReactNode;
     cardActions?: ReactNode;
     afterBanner?: ReactNode;
@@ -521,39 +522,24 @@ describe('PurchasesPage', () => {
         renderPage('manager');
         const actions = state.table!.actions!;
 
-        const renderActions = (row: Purchase) =>
-            renderToStaticMarkup(<>{actions(row)}</>);
+        const labelsOf = (row: Purchase) => actions(row).map((action) => action.label);
 
-        const tempoUnpaid = renderActions(
-            purchase({ payment_method: 'Tempo', payment_status: 'unpaid' })
-        );
-        expect(tempoUnpaid).toContain('Bayar Hutang');
-        expect(tempoUnpaid).toContain('Retur');
-        expect(tempoUnpaid).toContain('Batalkan');
+        const tempoUnpaid = purchase({ payment_method: 'Tempo', payment_status: 'unpaid' });
+        expect(labelsOf(tempoUnpaid)).toEqual(['Bayar Hutang', 'Retur', 'Batalkan']);
+        expect(actions(tempoUnpaid).find((action) => action.label === 'Batalkan')?.destructive).toBe(true);
 
-        const cashPaid = renderActions(
-            purchase({ payment_method: 'Cash', payment_status: 'paid' })
-        );
-        expect(cashPaid).not.toContain('Bayar Hutang');
-        expect(cashPaid).toContain('Retur');
-        expect(cashPaid).toContain('Batalkan');
+        const cashPaid = purchase({ payment_method: 'Cash', payment_status: 'paid' });
+        expect(labelsOf(cashPaid)).toEqual(['Retur', 'Batalkan']);
 
-        const tempoPaid = renderActions(
-            purchase({ payment_method: 'Tempo', payment_status: 'paid' })
-        );
-        expect(tempoPaid).not.toContain('Bayar Hutang');
-        expect(tempoPaid).toContain('Retur');
+        const tempoPaid = purchase({ payment_method: 'Tempo', payment_status: 'paid' });
+        expect(labelsOf(tempoPaid)).toEqual(['Retur', 'Batalkan']);
 
-        const voided = renderActions(
-            purchase({
-                payment_method: 'Tempo',
-                payment_status: 'unpaid',
-                voided_at: '2026-12-02T00:00:00Z',
-            })
-        );
-        expect(voided).not.toContain('Bayar Hutang');
-        expect(voided).not.toContain('Retur');
-        expect(voided).not.toContain('Batalkan');
+        const voided = purchase({
+            payment_method: 'Tempo',
+            payment_status: 'unpaid',
+            voided_at: '2026-12-02T00:00:00Z',
+        });
+        expect(labelsOf(voided)).toEqual([]);
     });
 
     it('exports Excel and CSV through the table export hook with current filters', () => {

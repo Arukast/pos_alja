@@ -6,6 +6,7 @@ import type { Material, StockLedger } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Button } from '../../components/ui/Button';
+import { FilterBar } from '../../components/ui/FilterBar';
 import { Input } from '../../components/ui/Input';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { Select } from '../../components/ui/Select';
@@ -213,7 +214,30 @@ export function StockLedgersPage() {
                 }
                 columns={columns}
                 cardActions={
-                    <div className="flex w-full min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
+                    <FilterBar
+                        actions={
+                            <>
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    loading={exporting === 'xlsx'}
+                                    disabled={exporting !== null && exporting !== 'xlsx'}
+                                    onClick={() => handleExport('xlsx')}
+                                >
+                                    Excel
+                                </Button>
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    loading={exporting === 'csv'}
+                                    disabled={exporting !== null && exporting !== 'csv'}
+                                    onClick={() => handleExport('csv')}
+                                >
+                                    CSV
+                                </Button>
+                            </>
+                        }
+                    >
                         <div className="w-full min-w-0 lg:max-w-xs">
                             <SearchInput
                                 label="Cari"
@@ -287,27 +311,7 @@ export function StockLedgersPage() {
                                 </Select>
                             </div>
                         ) : null}
-                        <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                loading={exporting === 'xlsx'}
-                                disabled={exporting !== null && exporting !== 'xlsx'}
-                                onClick={() => handleExport('xlsx')}
-                            >
-                                Excel
-                            </Button>
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                loading={exporting === 'csv'}
-                                disabled={exporting !== null && exporting !== 'csv'}
-                                onClick={() => handleExport('csv')}
-                            >
-                                CSV
-                            </Button>
-                        </div>
-                    </div>
+                    </FilterBar>
                 }
                 emptyMessage="Belum ada pergerakan stok yang cocok."
             />

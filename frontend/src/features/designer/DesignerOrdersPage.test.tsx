@@ -1,7 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import type { Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { clickElement, installMiniDom, MiniElement, type MiniDom } from '../../test/miniDom';
 
 import type { Attribute, Invoice, Order, Payment } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
@@ -14,6 +18,17 @@ const auth: { current: AuthUser | null } = { current: null };
 vi.mock('../../auth/useAuth', () => ({
     useAuth: () => ({ user: auth.current, loading: false, login: vi.fn(), logout: vi.fn(), refresh: vi.fn() }),
 }));
+
+const navigateSpy = vi.hoisted(() => vi.fn());
+
+vi.mock('react-router', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react-router')>();
+
+    return {
+        ...actual,
+        useNavigate: () => navigateSpy,
+    };
+});
 
 const invoice: Invoice = {
     id: 'inv-1',
@@ -321,7 +336,7 @@ describe('DesignerOrdersPage', () => {
         expect(footer).toBeGreaterThan(payments);
 
         expect(html).toContain('href="/orders/inv-1/ticket"');
-        expect(html).toContain('>Tiket</a>');
+        expect(html).toContain('aria-label="Tiket"');
 
         expect(html).toContain('>Pelanggan</dt>');
         expect(html).toContain('Budi');
@@ -700,8 +715,9 @@ describe('DesignerOrdersPage', () => {
 
         const html = renderOrdersPage(ownInvoice());
 
-        expect(html).toContain('>Batalkan<');
-        expect(html).toContain('aria-label="Batalkan INV-001"');
+        // Batalkan is destructive: overflow-only, behind the contextual trigger.
+        expect(html).not.toContain('>Batalkan<');
+        expect(html).toContain('aria-label="Aksi lainnya untuk INV-001"');
     });
 
     it('keeps Batalkan on a draft the designer claimed themselves', () => {
@@ -711,7 +727,8 @@ describe('DesignerOrdersPage', () => {
             ownInvoice({}, { designer_id: 'u-1', designer: { id: 'u-1', name: 'Dewi' }, design_status: 1 })
         );
 
-        expect(html).toContain('>Batalkan<');
+        expect(html).not.toContain('>Batalkan<');
+        expect(html).toContain('aria-label="Aksi lainnya untuk INV-001"');
     });
 
     it('hides Batalkan on another designers invoice', () => {
@@ -759,5 +776,89 @@ describe('DesignerOrdersPage', () => {
 
         expect(renderOrdersPage(ownInvoice())).not.toContain('>Batalkan<');
         expect(renderOrdersPage(invoice)).not.toContain('>Batalkan<');
+    });
+});
+
+describe('DesignerOrdersPage Tiket navigation', () => {
+    let dom: MiniDom;
+    let container: MiniElement;
+    let root: Root;
+    let createRootFn: typeof import('react-dom/client').createRoot;
+
+    beforeAll(async () => {
+        dom = installMiniDom();
+        const reactDomClient = await import('react-dom/client');
+        createRootFn = reactDomClient.createRoot;
+    });
+
+    beforeEach(() => {
+        auth.current = designerUser();
+        navigateSpy.mockClear();
+        container = dom.createContainer();
+        root = createRootFn(container as unknown as Element);
+    });
+
+    afterEach(async () => {
+        await act(async () => {
+            root.unmount();
+        });
+        container.remove();
+        for (const child of [...dom.document.body.childNodes]) {
+            dom.document.body.removeChild(child);
+        }
+    });
+
+    function elementsOf(node: MiniElement): MiniElement[] {
+        return [
+            node,
+            ...node.childNodes
+                .filter((child): child is MiniElement => child instanceof MiniElement)
+                .flatMap(elementsOf),
+        ];
+    }
+
+    async function mountPage(): Promise<void> {
+        const queryClient = new QueryClient({
+            defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+        });
+        queryClient.setQueryData(['designer', 'invoices', '', '', 'priority', 'desc', 1], {
+            data: [invoice],
+            links: { first: null, last: null, prev: null, next: null },
+            meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
+        });
+        queryClient.setQueryData(['quote-options', 'edit'], { attributes: [] });
+
+        await act(async () => {
+            root.render(
+                <QueryClientProvider client={queryClient}>
+                    <MemoryRouter initialEntries={['/designer/orders']}>
+                        <DesignerOrdersPage />
+                    </MemoryRouter>
+                </QueryClientProvider>
+            );
+        });
+    }
+
+    it('navigates client-side for the Tiket row action without a raw anchor', async () => {
+        await mountPage();
+
+        const ticketButton = elementsOf(container).find(
+            (element) =>
+                element.localName === 'button' && element.getAttribute('aria-label') === 'Tiket'
+        );
+        expect(ticketButton, 'Tiket icon button').toBeDefined();
+        expect(
+            elementsOf(container).some(
+                (element) =>
+                    element.localName === 'a'
+                    && element.getAttribute('aria-label') === 'Tiket'
+            )
+        ).toBe(false);
+
+        await act(async () => {
+            clickElement(ticketButton!);
+        });
+
+        expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/ticket');
     });
 });

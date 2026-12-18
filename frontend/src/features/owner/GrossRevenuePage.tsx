@@ -8,6 +8,7 @@ import { ReportFilterBar, type ReportDraft } from '../../components/ReportFilter
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { Pagination } from '../../components/ui/Pagination';
 import { Spinner } from '../../components/ui/Spinner';
 import { StatCard } from '../../components/ui/StatCard';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
@@ -31,6 +32,8 @@ export function GrossRevenuePage() {
         branch: isOwner ? 'all' : '',
     });
     const [applied, setApplied] = useState(draft);
+    const [paymentsPage, setPaymentsPage] = useState(1);
+    const [refundsPage, setRefundsPage] = useState(1);
 
     const reportParams = {
         period: applied.period,
@@ -40,12 +43,25 @@ export function GrossRevenuePage() {
     };
 
     const query = useQuery({
-        queryKey: ['report', 'gross-revenue', isOwner ? 'owner' : 'manager', applied],
-        queryFn: () => api.report.grossRevenue(reportParams),
+        queryKey: [
+            'report',
+            'gross-revenue',
+            isOwner ? 'owner' : 'manager',
+            applied,
+            paymentsPage,
+            refundsPage,
+        ],
+        queryFn: () =>
+            api.report.grossRevenue({
+                ...reportParams,
+                payments_page: paymentsPage,
+                refunds_page: refundsPage,
+            }),
     });
 
     const refundsTotal = query.data?.refunds_total;
-    const refunds = query.data?.refunds ?? [];
+    const refunds = query.data?.refunds?.data ?? [];
+    const showRefundsCard = (query.data?.refunds?.meta.total ?? 0) > 0;
     const showBranchColumn = isOwner && applied.branch === 'all';
 
     return (
@@ -62,7 +78,11 @@ export function GrossRevenuePage() {
                 showBranch={isOwner}
                 exporting={exporting}
                 onChange={setDraft}
-                onApply={(next) => setApplied(next ?? draft)}
+                onApply={(next) => {
+                    setApplied(next ?? draft);
+                    setPaymentsPage(1);
+                    setRefundsPage(1);
+                }}
                 onExport={(format) => void exportReport(format, reportParams)}
             />
 
@@ -123,12 +143,12 @@ export function GrossRevenuePage() {
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
-                                    {query.data.payments.length === 0 ? (
+                                    {query.data.payments.data.length === 0 ? (
                                         <TableEmpty colSpan={showBranchColumn ? 6 : 5}>
                                             Belum ada pembayaran pada periode ini.
                                         </TableEmpty>
                                     ) : (
-                                        query.data.payments.map((payment) => (
+                                        query.data.payments.data.map((payment) => (
                                             <TableRow key={payment.id}>
                                                 <TableCell>{formatDate(payment.created_at)}</TableCell>
                                                 <TableCell>{payment.invoice_number ?? '-'}</TableCell>
@@ -145,10 +165,17 @@ export function GrossRevenuePage() {
                                     )}
                                 </TableBody>
                             </Table>
+                            <Pagination
+                                page={query.data.payments.meta.current_page}
+                                lastPage={query.data.payments.meta.last_page}
+                                total={query.data.payments.meta.total}
+                                perPage={query.data.payments.meta.per_page}
+                                onPageChange={setPaymentsPage}
+                            />
                         </CardBody>
                     </Card>
 
-                    {refunds.length > 0 ? (
+                    {showRefundsCard ? (
                         <Card>
                             <CardHeader>
                                 <h2 className="font-semibold">Catatan Pengembalian Dana</h2>
@@ -188,6 +215,13 @@ export function GrossRevenuePage() {
                                         ))}
                                     </TableBody>
                                 </Table>
+                                <Pagination
+                                    page={query.data.refunds.meta.current_page}
+                                    lastPage={query.data.refunds.meta.last_page}
+                                    total={query.data.refunds.meta.total}
+                                    perPage={query.data.refunds.meta.per_page}
+                                    onPageChange={setRefundsPage}
+                                />
                             </CardBody>
                         </Card>
                     ) : null}

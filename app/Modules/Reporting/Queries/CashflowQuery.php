@@ -222,6 +222,48 @@ final class CashflowQuery
     }
 
     /**
+     * Paginated JSON path: entries are merged and deterministically
+     * sorted (timestamp DESC, id ASC) over the full scope, then sliced
+     * for the requested page. Totals/by_method stay full-scope and no
+     * JSON entry cap applies (the export 50,000 cap lives in get()).
+     *
+     * @return array{
+     *     payments_total: float,
+     *     refunds_total: float,
+     *     expenses_total: float,
+     *     direct_purchases_total: float,
+     *     supplier_payments_total: float,
+     *     total_in: float,
+     *     total_out: float,
+     *     net_cashflow: float,
+     *     by_method: array<string, array{in: float, out: float, net: float, refunds: float, expenses: float, purchases: float}>,
+     *     entries: list<array{date: string, branch_name: string, direction: string, category: string, reference: string, description: string, payment_method: string, amount: float}>,
+     *     entries_total: int
+     * }
+     */
+    public function paginated(?string $branchId, string $startDate, string $endDate, int $page, int $perPage): array
+    {
+        $page = max(1, $page);
+        $perPage = max(1, $perPage);
+        $data = $this->get($branchId, $startDate, $endDate, PHP_INT_MAX);
+        $entries = $data['entries'];
+
+        return [
+            'payments_total' => $data['payments_total'],
+            'refunds_total' => $data['refunds_total'],
+            'expenses_total' => $data['expenses_total'],
+            'direct_purchases_total' => $data['direct_purchases_total'],
+            'supplier_payments_total' => $data['supplier_payments_total'],
+            'total_in' => $data['total_in'],
+            'total_out' => $data['total_out'],
+            'net_cashflow' => $data['net_cashflow'],
+            'by_method' => $data['by_method'],
+            'entries' => array_slice($entries, ($page - 1) * $perPage, $perPage),
+            'entries_total' => count($entries),
+        ];
+    }
+
+    /**
      * @return array{
      *     date: string,
      *     branch_name: string,

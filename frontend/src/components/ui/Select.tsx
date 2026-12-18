@@ -17,7 +17,7 @@ export function Select({ label, error, hint, className, id, required, children, 
     return (
         <div className="min-w-0 space-y-1.5">
             {label ? (
-                <label htmlFor={selectId} className="block text-label-md text-on-surface">
+                <label htmlFor={selectId} className="min-h-5 flex items-center text-label-md text-on-surface">
                     {label}
                     {required ? (
                         <span aria-hidden="true" className="ml-0.5 text-error">

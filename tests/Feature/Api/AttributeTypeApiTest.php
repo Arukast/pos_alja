@@ -85,6 +85,41 @@ class AttributeTypeApiTest extends TestCase
         }
     }
 
+    public function test_attribute_types_list_is_paginated_with_default_per_page_twenty(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/attribute-types')
+            ->assertOk()
+            ->assertJsonStructure([
+                'data',
+                'links' => ['first', 'last', 'prev', 'next'],
+                'meta' => ['current_page', 'last_page', 'per_page', 'total'],
+            ])
+            ->assertJsonPath('meta.per_page', 20)
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.total', 3);
+
+        $pageTwo = $this->actingAs($this->owner)
+            ->getJson('/api/v1/attribute-types?per_page=2&page=2')
+            ->assertOk()
+            ->assertJsonPath('meta.current_page', 2)
+            ->assertJsonPath('meta.last_page', 2)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.slug', 'display');
+
+        $this->assertSame('display', $pageTwo->json('data.0.slug'));
+    }
+
+    public function test_attribute_types_list_rejects_out_of_bounds_pagination_params(): void
+    {
+        foreach (['page=0' => 'page', 'per_page=0' => 'per_page', 'per_page=101' => 'per_page', 'per_page=xyz' => 'per_page'] as $query => $key) {
+            $this->actingAs($this->owner)
+                ->getJson('/api/v1/attribute-types?'.$query)
+                ->assertStatus(422)
+                ->assertJsonValidationErrors($key);
+        }
+    }
+
     public function test_designer_and_cashier_cannot_list_types(): void
     {
         $this->actingAs($this->designer)

@@ -31,6 +31,8 @@ final class CategoryController extends Controller
         $filters = [
             'sort' => $validated['sort'] ?? null,
             'direction' => $validated['direction'] ?? null,
+            'page' => isset($validated['page']) && is_numeric($validated['page']) ? (int) $validated['page'] : null,
+            'per_page' => isset($validated['per_page']) && is_numeric($validated['per_page']) ? (int) $validated['per_page'] : null,
         ];
 
         $search = isset($validated['search']) && is_string($validated['search'])

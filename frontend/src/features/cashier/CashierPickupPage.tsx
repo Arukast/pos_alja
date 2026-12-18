@@ -1,15 +1,18 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { PackageCheck, ReceiptText } from 'lucide-react';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { useNavigate } from 'react-router';
 
 import { api } from '../../api/queries';
 import type { Invoice, Order } from '../../api/types';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { PickupStatusBadge } from '../../components/StatusBadge';
-import { WhatsAppButton } from '../../components/WhatsAppButton';
+import { whatsAppRowAction } from '../../components/WhatsAppButton';
+import type { RowAction } from '../../components/ui/RowActions';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Checkbox } from '../../components/ui/Checkbox';
+import { FilterGrid } from '../../components/ui/FilterBar';
 import { Input } from '../../components/ui/Input';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
@@ -121,6 +124,7 @@ export function CashierPickupPage({
 }: {
     initialPickupStatus?: 'pending' | 0 | 1 | 2;
 } = {}) {
+    const navigate = useNavigate();
     const queryClient = useQueryClient();
     const [search, setSearch] = useState('');
     const [pickupStatus, setPickupStatus] = useState<'pending' | 0 | 1 | 2>(initialPickupStatus);
@@ -241,6 +245,11 @@ export function CashierPickupPage({
                     <span className="text-on-surface-variant mt-1 block text-xs whitespace-nowrap sm:hidden">
                         Dibayar: {formatMoney(invoice.grand_total)}
                     </span>
+                    {!pickupEligibility(invoice).allowed && pickupEligibility(invoice).hint ? (
+                        <span className="mt-1 block">
+                            <Badge tone="warning">{pickupEligibility(invoice).hint}</Badge>
+                        </span>
+                    ) : null}
                 </>
             ),
         },
@@ -300,53 +309,61 @@ export function CashierPickupPage({
                     })
                 }
                 columns={columns}
-                actions={(invoice) => {
+                actions={(invoice): RowAction[] => {
                     const eligibility = pickupEligibility(invoice);
                     const orderReady = hasReadyOrder(invoice);
+                    const readyAction =
+                        orderReady && invoice.customer?.phone
+                            ? whatsAppRowAction({
+                                  phone: invoice.customer.phone,
+                                  label: 'Pesanan Selesai',
+                                  key: 'pesanan-selesai',
+                                  message: waOrderReadyMessage({
+                                      invoiceNumber: invoice.invoice_number,
+                                      customerName: invoice.customer.name,
+                                      deliveryMethod: invoice.delivery_method,
+                                      branchName: invoice.branch?.name,
+                                      deliveryCourier: invoice.delivery_courier,
+                                      deliveryTrackingNumber: invoice.delivery_tracking_number,
+                                  }),
+                              })
+                            : null;
 
-                    return (
-                        <>
-                            {eligibility.allowed ? (
-                                <Button
-                                    size="sm"
-                                    loading={pickup.isPending && pickup.variables?.id === invoice.id}
-                                    onClick={() => openConfirm(invoice)}
-                                >
-                                    Tandai diambil
-                                </Button>
-                            ) : eligibility.hint ? (
-                                <>
-                                    <Button size="sm" disabled>
-                                        Tandai diambil
-                                    </Button>
-                                    <Badge tone="warning">{eligibility.hint}</Badge>
-                                </>
-                            ) : null}
-                            {orderReady && invoice.customer?.phone ? (
-                                <WhatsAppButton
-                                    phone={invoice.customer.phone}
-                                    label="Pesanan Selesai"
-                                    message={waOrderReadyMessage({
-                                        invoiceNumber: invoice.invoice_number,
-                                        customerName: invoice.customer.name,
-                                        deliveryMethod: invoice.delivery_method,
-                                        branchName: invoice.branch?.name,
-                                        deliveryCourier: invoice.delivery_courier,
-                                        deliveryTrackingNumber: invoice.delivery_tracking_number,
-                                    })}
-                                />
-                            ) : null}
-                            <Link
-                                className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                                to={`/orders/${invoice.id}/receipt`}
-                            >
-                                Nota
-                            </Link>
-                        </>
-                    );
+                    return [
+                        ...(eligibility.allowed
+                            ? [
+                                  {
+                                      key: 'tandai-diambil',
+                                      label: 'Tandai diambil',
+                                      icon: PackageCheck,
+                                      loading:
+                                          pickup.isPending && pickup.variables?.id === invoice.id,
+                                      onSelect: () => openConfirm(invoice),
+                                  },
+                              ]
+                            : eligibility.hint
+                              ? [
+                                    {
+                                        key: 'tandai-diambil',
+                                        label: 'Tandai diambil',
+                                        tooltip: eligibility.hint,
+                                        icon: PackageCheck,
+                                        disabled: true,
+                                    },
+                                ]
+                              : []),
+                        ...(readyAction ? [readyAction] : []),
+                        {
+                            key: 'nota',
+                            label: 'Nota',
+                            icon: ReceiptText,
+                            onSelect: () => navigate(`/orders/${invoice.id}/receipt`),
+                        },
+                    ];
                 }}
+                rowLabel={(invoice) => invoice.invoice_number}
                 cardActions={
-                    <div className="grid w-full gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
+                    <FilterGrid className="sm:grid-cols-[minmax(0,1fr)_220px]">
                         <SearchInput
                             label="Cari invoice atau pelanggan"
                             placeholder="Nomor invoice, nama, atau telepon..."
@@ -375,7 +392,7 @@ export function CashierPickupPage({
                             <option value="2">Diambil Sebagian</option>
                             <option value="1">Sudah Diambil</option>
                         </Select>
-                    </div>
+                    </FilterGrid>
                 }
                 emptyMessage={
                     pickupStatus === 1

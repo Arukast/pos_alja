@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router';
 import { roleHome } from '../../auth/roleHome';
 import { useAuth } from '../../auth/useAuth';
 import { PageBanner } from '../../components/PageBanner';
+import { ThemeToggle } from '../../components/ThemeToggle';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
@@ -218,6 +219,15 @@ export function ProfilePage() {
                     <Button loading={passwordLoading} onClick={() => void savePassword()}>
                         Perbarui kata sandi
                     </Button>
+                </CardBody>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <h2 className="font-semibold">Tampilan</h2>
+                </CardHeader>
+                <CardBody>
+                    <ThemeToggle />
                 </CardBody>
             </Card>
 

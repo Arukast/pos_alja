@@ -255,6 +255,19 @@ describe('ShellContext and AppShell sidebar state', () => {
         return aside;
     }
 
+    function ancestorWithClass(element: MiniElement, token: string): MiniElement | null {
+        let current: MiniNode | null = element.parentNode;
+
+        while (current) {
+            if ('className' in current && (current as MiniElement).className.split(/\s+/).includes(token)) {
+                return current as MiniElement;
+            }
+            current = current.parentNode;
+        }
+
+        return null;
+    }
+
     async function renderShell(): Promise<void> {
         await act(async () => {
             root.render(<AppShell />);
@@ -345,15 +358,35 @@ describe('ShellContext and AppShell sidebar state', () => {
         expect(storage.getItem('sidebarCollapsed')).toBe('false');
     });
 
-    it('clears the sidebar toggle circle above the first nav item', async () => {
+    it('drops the nav pt-16 gap and places the toggle inside the brand header', async () => {
         await renderShell();
 
         const nav = collectElements(container).find((element) => element.localName === 'nav');
-        expect(nav?.className).toContain('pt-16');
+        expect(nav?.className).not.toContain('pt-16');
+        expect(nav?.className).toContain('px-2');
+        expect(nav?.className).toContain('pb-3');
+
+        const toggle = findButton(
+            (el) => el.getAttribute('aria-label') === 'Sempitkan bilah sisi'
+        );
+        expect(toggle.getAttribute('title')).toBe('Sempitkan bilah sisi');
+        expect(toggle.className).not.toContain('absolute');
+        expect(toggle.className).not.toContain('-right-3');
+        expect(toggle.className).not.toContain('2xl:hidden');
+        expect(toggle.className).toContain('h-10');
+        expect(toggle.className).toContain('w-10');
+
+        const header = ancestorWithClass(toggle, 'h-16');
+        expect(header).not.toBeNull();
+        expect(header?.className).toContain('px-3');
+        expect(toggle.className).toContain('ml-auto');
+
+        const aside = sidebarAside();
+        expect(collectElements(aside).includes(toggle)).toBe(true);
+        expect(collectElements(header as MiniElement).includes(toggle)).toBe(true);
     });
 
-    it('uses transient tablet expansion in the md band without overwriting the stored preference', async () => {
-        storage.setItem('sidebarCollapsed', 'true');
+    it('defaults to the rail at tablet width with absent storage, persists toggles there, and restores after a forced rail', async () => {
         viewportWidth = 1024;
 
         await renderShell();
@@ -361,40 +394,76 @@ describe('ShellContext and AppShell sidebar state', () => {
         expect(sidebarAside().className).toContain('hidden');
         expect(sidebarAside().className).toContain('md:flex');
         expect(sidebarAside().className).toContain('w-16');
+        expect(storage.getItem('sidebarCollapsed')).toBeNull();
 
         await click(findButton((el) => el.getAttribute('aria-label') === 'Perluas bilah sisi'));
 
         expect(sidebarAside().className).toContain('w-60');
-        expect(storage.getItem('sidebarCollapsed')).toBe('true');
+        expect(storage.getItem('sidebarCollapsed')).toBe('false');
 
         await click(findButton((el) => el.textContent.includes('toggle-right-drawer')));
 
         expect(sidebarAside().className).toContain('w-16');
-        expect(storage.getItem('sidebarCollapsed')).toBe('true');
+        expect(storage.getItem('sidebarCollapsed')).toBe('false');
+        expect(
+            findButton((el) => el.getAttribute('aria-label') === 'Perluas bilah sisi').disabled
+        ).toBe(true);
 
         await click(findButton((el) => el.textContent.includes('toggle-right-drawer')));
 
         expect(sidebarAside().className).toContain('w-60');
+        expect(storage.getItem('sidebarCollapsed')).toBe('false');
+
+        await click(findButton((el) => el.getAttribute('aria-label') === 'Sempitkan bilah sisi'));
+
+        expect(sidebarAside().className).toContain('w-16');
+        expect(storage.getItem('sidebarCollapsed')).toBe('true');
     });
 
-    it('forces expanded at 2xl regardless of the stored preference and hides the toggle', async () => {
+    it('honors the stored preference at 1600, keeps the toggle enabled there, and persists toggles at 1600', async () => {
         storage.setItem('sidebarCollapsed', 'true');
         viewportWidth = 1600;
 
         await renderShell();
 
-        expect(sidebarAside().className).toContain('w-60');
+        expect(sidebarAside().className).toContain('w-16');
+        expect(sidebarAside().className).not.toContain('w-60');
 
         const toggle = findButton(
-            (el) =>
-                el.getAttribute('aria-label') === 'Sempitkan bilah sisi' ||
-                el.getAttribute('aria-label') === 'Perluas bilah sisi'
+            (el) => el.getAttribute('aria-label') === 'Perluas bilah sisi'
         );
-        expect(toggle.className).toContain('2xl:hidden');
+        expect(toggle.disabled).toBe(false);
+        expect(toggle.getAttribute('title')).toBe('Perluas bilah sisi');
+        expect(toggle.className).not.toContain('2xl:hidden');
+        expect(toggle.className).not.toContain('absolute');
+
+        const collapsedHeader = ancestorWithClass(toggle, 'flex-col');
+        expect(collapsedHeader?.className).toContain('items-center');
+        expect(collapsedHeader?.className).toContain('gap-1');
+        expect(collapsedHeader?.className).toContain('py-2');
+
+        await click(toggle);
+
+        expect(sidebarAside().className).toContain('w-60');
+        expect(storage.getItem('sidebarCollapsed')).toBe('false');
+
+        await click(findButton((el) => el.getAttribute('aria-label') === 'Sempitkan bilah sisi'));
+
+        expect(sidebarAside().className).toContain('w-16');
+        expect(storage.getItem('sidebarCollapsed')).toBe('true');
+
+        // A right drawer never forces the rail at >=1440 and never disables the toggle.
+        await click(findButton((el) => el.textContent.includes('toggle-right-drawer')));
+
+        expect(sidebarAside().className).toContain('w-16');
+        expect(storage.getItem('sidebarCollapsed')).toBe('true');
+        expect(
+            findButton((el) => el.getAttribute('aria-label') === 'Perluas bilah sisi').disabled
+        ).toBe(false);
 
         await click(findButton((el) => el.textContent.includes('toggle-right-drawer')));
 
-        expect(sidebarAside().className).toContain('w-60');
+        expect(sidebarAside().className).toContain('w-16');
         expect(storage.getItem('sidebarCollapsed')).toBe('true');
     });
 
@@ -443,5 +512,67 @@ describe('ShellContext and AppShell sidebar state', () => {
             (element) => element.localName === 'aside'
         );
         expect(afterCrossing).toHaveLength(1);
+    });
+
+    it('renders no theme toggle in the shell, sidebar, or drawer while keeping account menus and topbar balance', async () => {
+        viewportWidth = 390;
+
+        await renderShell();
+
+        const isThemeButton = (element: MiniElement): boolean => {
+            if (element.localName !== 'button') {
+                return false;
+            }
+
+            const label = element.getAttribute('aria-label') ?? '';
+            const text = element.textContent.trim();
+
+            return (
+                label.startsWith('Ganti ke mode') ||
+                element.getAttribute('title') === 'Mode Terang' ||
+                element.getAttribute('title') === 'Mode Gelap' ||
+                text === 'Terang' ||
+                text === 'Gelap'
+            );
+        };
+        const accountButtons = (): MiniElement[] =>
+            collectElements(container).filter(
+                (element) =>
+                    element.localName === 'button' &&
+                    element.getAttribute('aria-label') === 'Buka menu akun'
+            );
+
+        expect(collectElements(container).some(isThemeButton)).toBe(false);
+        expect(accountButtons()).toHaveLength(1);
+
+        const topbar = collectElements(container).find(
+            (element) =>
+                element.localName === 'header' && element.className.includes('md:hidden')
+        );
+
+        expect(topbar).toBeDefined();
+        expect(topbar?.textContent).toContain('Alja POS');
+        expect(
+            collectElements(topbar as MiniElement).some(
+                (element) =>
+                    element.localName === 'button' &&
+                    element.getAttribute('aria-label') === 'Buka navigasi'
+            )
+        ).toBe(true);
+        expect(
+            collectElements(topbar as MiniElement).some(
+                (element) =>
+                    element.getAttribute('aria-hidden') === 'true' &&
+                    element.className.split(/\s+/).includes('w-10')
+            )
+        ).toBe(true);
+
+        await click(findButton((el) => el.getAttribute('aria-label') === 'Buka navigasi'));
+
+        expect(
+            collectElements(container).filter((element) => element.localName === 'aside')
+        ).toHaveLength(2);
+        expect(collectElements(container).some(isThemeButton)).toBe(false);
+        expect(accountButtons()).toHaveLength(2);
     });
 });

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../api/queries';
 import type { Invoice, Order } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
+import type { RowAction } from '../../components/ui/RowActions';
 import { formatDateTime } from '../../lib/dates';
 import { buildWhatsAppUrl, waOrderReadyMessage } from '../../lib/whatsapp';
 import {
@@ -104,6 +105,17 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
                 variables: undefined,
             };
         },
+    };
+});
+
+const navigateSpy = vi.hoisted(() => vi.fn());
+
+vi.mock('react-router', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react-router')>();
+
+    return {
+        ...actual,
+        useNavigate: () => navigateSpy,
     };
 });
 
@@ -224,7 +236,9 @@ const order = (overrides: Partial<Order>): Order => ({
 });
 
 function button(label: string): ButtonProps {
-    const found = buttons.find((props) => props.children === label);
+    const found = buttons.find(
+        (props) => props.children === label || props['aria-label'] === label
+    );
 
     expect(found, `button ${label}`).toBeDefined();
 
@@ -406,7 +420,9 @@ describe('CashierPickupPage pickup eligibility', () => {
         const html = renderPending(invoice({ pickup_status: 0, orders: [order({ status: 1 })] }));
 
         expect(html).toContain('Menunggu produksi selesai');
-        expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Tandai diambil<\/button>/);
+        expect(html).toContain('aria-label="Tandai diambil"');
+        expect(html).toContain('title="Menunggu produksi selesai"');
+        expect(button('Tandai diambil').disabled).toBe(true);
     });
 
     it('renders the pickup button once at least one order is completed', () => {
@@ -417,9 +433,9 @@ describe('CashierPickupPage pickup eligibility', () => {
             })
         );
 
-        expect(html).toContain('Tandai diambil');
+        expect(html).toContain('aria-label="Tandai diambil"');
         expect(html).not.toContain('Menunggu produksi selesai');
-        expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Tandai diambil<\/button>/);
+        expect(button('Tandai diambil').disabled).toBeFalsy();
     });
 
     it('shows the priority fee row above Total Lunas when the fee is positive', () => {
@@ -654,6 +670,7 @@ describe('CashierPickupPage WhatsApp ready action', () => {
             })
         );
 
+        expect(html).toContain('aria-label="Pesanan Selesai"');
         expect(html).toContain('Pesanan Selesai');
         expect(expected).not.toBeNull();
         expect(html).toContain(expected!);
@@ -677,6 +694,21 @@ describe('CashierPickupPage WhatsApp ready action', () => {
                 })
             )
         ).not.toContain('Pesanan Selesai');
+    });
+
+    it('navigates client-side for the Nota row action without a raw anchor', () => {
+        const ready = readyInvoice();
+        const html = renderPending(ready);
+        const actions = resourceTables.at(-1)!.actions as (row: Invoice) => RowAction[];
+        const nota = actions(ready).find((action) => action.label === 'Nota');
+
+        expect(nota).toBeDefined();
+        expect(nota!.href).toBeUndefined();
+        expect(html).not.toContain('href="/orders/inv-1/receipt"');
+
+        navigateSpy.mockClear();
+        nota!.onSelect!();
+        expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
     });
 
     it('includes delivery courier and tracking in the ready message', () => {

@@ -3,7 +3,6 @@ import { createContext, useContext, type ReactNode, type ThHTMLAttributes } from
 
 import { cn } from '../../lib/cn';
 import { ariaSort, type TableSort } from '../../lib/sorting';
-import { Button } from './Button';
 
 export type TableDensity = 'compact' | 'comfortable';
 
@@ -91,10 +90,15 @@ export function SortableHeaderButton({
     const Icon = direction === 'ascending' ? ArrowUp : direction === 'descending' ? ArrowDown : ArrowUpDown;
 
     return (
-        <Button type="button" variant="ghost" size="sm" className="uppercase max-lg:gap-1 max-lg:px-1" aria-label={`Urutkan ${label}`} onClick={() => onSort(sortKey)}>
+        <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-sm p-0 text-left [text-transform:inherit] hover:text-on-surface focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none"
+            aria-label={`Urutkan ${label}`}
+            onClick={() => onSort(sortKey)}
+        >
             {label}
             <Icon className="h-3.5 w-3.5 max-sm:hidden" aria-hidden="true" />
-        </Button>
+        </button>
     );
 }
 

@@ -2,7 +2,6 @@ import { X } from 'lucide-react';
 import { useEffect } from 'react';
 import { NavLink } from 'react-router';
 
-import { ThemeToggle } from './ThemeToggle';
 import { UserPopover } from './UserPopover';
 import { useAuth } from '../auth/useAuth';
 import { cn } from '../lib/cn';
@@ -96,7 +95,6 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
 
                 <div className="border-outline-variant flex shrink-0 flex-col gap-1 border-t p-2">
                     <UserPopover onNavigate={onClose} />
-                    <ThemeToggle />
                 </div>
             </aside>
         </div>

@@ -147,7 +147,9 @@ vi.mock('react', async (importOriginal) => {
     };
 });
 
-import { RestockMaterialButton } from './RestockMaterialButton';
+import { PackagePlus } from 'lucide-react';
+
+import { RestockMaterialButton, restockMaterialRowAction } from './RestockMaterialButton';
 
 const QUANTITY = 1;
 
@@ -318,5 +320,34 @@ describe('RestockMaterialButton', () => {
         mutations.at(-1)?.onSuccess();
 
         expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['materials'] });
+    });
+
+    it('test_restock_descriptor_keeps_label_aria_and_selects_through', () => {
+        const onSelect = vi.fn();
+        const action = restockMaterialRowAction({ materialName: 'Kain Katun', onSelect });
+
+        expect(action.label).toBe('Tambah Stok');
+        expect(action.ariaLabel).toBe('Tambah stok Kain Katun');
+        expect(action.icon).toBe(PackagePlus);
+        expect(action.destructive).toBeUndefined();
+
+        action.onSelect?.();
+        expect(onSelect).toHaveBeenCalledTimes(1);
+    });
+
+    it('test_hideTrigger_controlled_open_omits_the_trigger_button', () => {
+        auth.current = { role: 'manager', branch: null };
+        branchesData.length = 0;
+        state.call = 0;
+        state.overrides = {};
+        buttonProps.length = 0;
+        inputProps.length = 0;
+        mutations.length = 0;
+
+        renderToStaticMarkup(
+            <RestockMaterialButton material={material()} hideTrigger open onOpenChange={() => undefined} />
+        );
+
+        expect(buttonProps.some((props) => props['aria-label'] === 'Tambah stok Kain Katun')).toBe(false);
     });
 });

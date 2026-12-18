@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Pencil } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { api } from '../../api/queries';
@@ -8,10 +9,13 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
+import { FilterBar } from '../../components/ui/FilterBar';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { Modal } from '../../components/ui/Modal';
+import { Pagination } from '../../components/ui/Pagination';
+import { RowActions } from '../../components/ui/RowActions';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import {
@@ -78,6 +82,7 @@ export function CategoriesPage({
     const [searchInput, setSearchInput] = useState('');
     const [search, setSearch] = useState('');
     const [status, setStatus] = useState('');
+    const [page, setPage] = useState(1);
 
     useEffect(() => {
         const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
@@ -96,7 +101,7 @@ export function CategoriesPage({
             ...(filterSignature ? [filterSignature] : []),
             sort?.sort ?? '',
             sort?.direction ?? '',
-            1,
+            page,
         ],
         queryFn: () =>
             api.categories({
@@ -104,6 +109,7 @@ export function CategoriesPage({
                 ...(status !== '' ? { is_active: status } : {}),
                 sort: sort?.sort,
                 direction: sort?.direction,
+                page,
             }),
     });
 
@@ -162,6 +168,7 @@ export function CategoriesPage({
     };
 
     const rows = query.data?.data ?? [];
+    const meta = query.data?.meta;
 
     return (
         <div className="space-y-6">
@@ -173,28 +180,34 @@ export function CategoriesPage({
 
             <Card>
                 <CardBody>
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                    <FilterBar>
                         <div className="w-full sm:max-w-xs">
                             <SearchInput
                                 label="Cari kategori"
                                 type="search"
                                 placeholder="Nama atau deskripsi"
                                 value={searchInput}
-                                onChange={(event) => setSearchInput(event.target.value)}
+                                onChange={(event) => {
+                                    setSearchInput(event.target.value);
+                                    setPage(1);
+                                }}
                             />
                         </div>
                         <div className="w-full sm:w-44">
                             <Select
                                 label="Status"
                                 value={status}
-                                onChange={(event) => setStatus(event.target.value)}
+                                onChange={(event) => {
+                                    setStatus(event.target.value);
+                                    setPage(1);
+                                }}
                             >
                                 <option value="">Semua status</option>
                                 <option value="1">Aktif</option>
                                 <option value="0">Nonaktif</option>
                             </Select>
                         </div>
-                    </div>
+                    </FilterBar>
                 </CardBody>
             </Card>
 
@@ -223,6 +236,7 @@ export function CategoriesPage({
                             }
                         />
                     ) : (
+                        <>
                         <Table ariaLabel="Kategori Produk">
                             <TableHead>
                                 <TableRow>
@@ -233,7 +247,10 @@ export function CategoriesPage({
                                                 label={column.label}
                                                 sortKey={column.sortKey}
                                                 current={sort}
-                                                onSort={(key) => setSort((current) => nextSort(current, key))}
+                                                onSort={(key) => {
+                                                    setSort((current) => nextSort(current, key));
+                                                    setPage(1);
+                                                }}
                                                 className={column.className}
                                             />
                                         ) : (
@@ -272,14 +289,18 @@ export function CategoriesPage({
                                             </TableCell>
                                             {readOnly ? null : (
                                                 <TableCell className="sticky right-0 border-l border-outline-variant bg-surface">
-                                                    <Button
-                                                        size="sm"
-                                                        variant="secondary"
-                                                        aria-label={`Ubah ${category.name}`}
-                                                        onClick={() => openEdit(category)}
-                                                    >
-                                                        Ubah
-                                                    </Button>
+                                                    <RowActions
+                                                        actions={[
+                                                            {
+                                                                key: 'ubah',
+                                                                label: 'Ubah',
+                                                                ariaLabel: `Ubah ${category.name}`,
+                                                                icon: Pencil,
+                                                                onSelect: () => openEdit(category),
+                                                            },
+                                                        ]}
+                                                        rowLabel={category.name}
+                                                    />
                                                 </TableCell>
                                             )}
                                         </TableRow>
@@ -287,6 +308,14 @@ export function CategoriesPage({
                                 )}
                             </TableBody>
                         </Table>
+                        <Pagination
+                            page={meta?.current_page ?? page}
+                            lastPage={meta?.last_page ?? 1}
+                            total={meta?.total}
+                            perPage={meta?.per_page}
+                            onPageChange={setPage}
+                        />
+                        </>
                     )}
                 </CardBody>
             </Card>

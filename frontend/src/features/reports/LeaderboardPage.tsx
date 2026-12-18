@@ -8,6 +8,7 @@ import { ReportFilterBar, type ReportDraft } from '../../components/ReportFilter
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { Pagination } from '../../components/ui/Pagination';
 import { Spinner } from '../../components/ui/Spinner';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
 import { useBranches } from '../../hooks/useBranches';
@@ -27,6 +28,7 @@ export function LeaderboardPage() {
         branch: isOwner ? 'all' : '',
     });
     const [applied, setApplied] = useState(draft);
+    const [leadersPage, setLeadersPage] = useState(1);
 
     const reportParams = {
         period: applied.period,
@@ -36,8 +38,8 @@ export function LeaderboardPage() {
     };
 
     const query = useQuery({
-        queryKey: ['report', 'designer-leaderboard', role, applied],
-        queryFn: () => api.report.leaderboard(reportParams),
+        queryKey: ['report', 'designer-leaderboard', role, applied, leadersPage],
+        queryFn: () => api.report.leaderboard({ ...reportParams, page: leadersPage }),
     });
 
     const showBranchColumn = isOwner && applied.branch === 'all';
@@ -56,7 +58,10 @@ export function LeaderboardPage() {
                 loading={query.isFetching}
                 showBranch={isOwner}
                 onChange={setDraft}
-                onApply={(next) => setApplied(next ?? draft)}
+                onApply={(next) => {
+                    setApplied(next ?? draft);
+                    setLeadersPage(1);
+                }}
             />
             <Card>
                 <CardBody>
@@ -76,6 +81,7 @@ export function LeaderboardPage() {
                             }
                         />
                     ) : query.data ? (
+                        <>
                         <Table ariaLabel="Papan Peringkat Desainer">
                             <TableHead>
                                 <TableRow>
@@ -89,12 +95,12 @@ export function LeaderboardPage() {
                                 </TableRow>
                             </TableHead>
                             <TableBody>
-                                {query.data.leaders.length === 0 ? (
+                                {query.data.leaders.data.length === 0 ? (
                                     <TableEmpty colSpan={columnCount}>
                                         Belum ada aktivitas desainer pada periode ini.
                                     </TableEmpty>
                                 ) : (
-                                    query.data.leaders.map((leader) => (
+                                    query.data.leaders.data.map((leader) => (
                                         <TableRow key={leader.id}>
                                             <TableCell>{leader.name}</TableCell>
                                             {showBranchColumn ? (
@@ -118,6 +124,14 @@ export function LeaderboardPage() {
                                 )}
                             </TableBody>
                         </Table>
+                        <Pagination
+                            page={query.data.leaders.meta.current_page}
+                            lastPage={query.data.leaders.meta.last_page}
+                            total={query.data.leaders.meta.total}
+                            perPage={query.data.leaders.meta.per_page}
+                            onPageChange={setLeadersPage}
+                        />
+                        </>
                     ) : null}
                 </CardBody>
             </Card>

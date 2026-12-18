@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Ban, Undo2, Wallet } from 'lucide-react';
 import { useState } from 'react';
 
 import { api } from '../../api/queries';
@@ -7,9 +8,11 @@ import { useAuth } from '../../auth/useAuth';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { FilterBar } from '../../components/ui/FilterBar';
 import { Input } from '../../components/ui/Input';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { Select } from '../../components/ui/Select';
+import type { RowAction } from '../../components/ui/RowActions';
 import { StatCard } from '../../components/ui/StatCard';
 import { Toast } from '../../components/ui/Toast';
 import { useBranches } from '../../hooks/useBranches';
@@ -238,41 +241,66 @@ export function PurchasesPage() {
                         </div>
                     ) : null
                 }
-                actions={(purchase) => (
-                    <>
-                        {purchase.payment_method === 'Tempo' &&
-                        purchase.voided_at === null &&
-                        purchase.payment_status !== 'paid' ? (
-                            <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => setPaying(purchase)}
-                            >
-                                Bayar Hutang
-                            </Button>
-                        ) : null}
-                        {purchase.voided_at === null ? (
+                actions={(purchase): RowAction[] => [
+                    ...(purchase.payment_method === 'Tempo' &&
+                    purchase.voided_at === null &&
+                    purchase.payment_status !== 'paid'
+                        ? [
+                              {
+                                  key: 'bayar-hutang',
+                                  label: 'Bayar Hutang',
+                                  icon: Wallet,
+                                  onSelect: () => setPaying(purchase),
+                              },
+                          ]
+                        : []),
+                    ...(purchase.voided_at === null
+                        ? [
+                              {
+                                  key: 'retur',
+                                  label: 'Retur',
+                                  icon: Undo2,
+                                  onSelect: () => setReturning(purchase),
+                              },
+                              {
+                                  key: 'batalkan',
+                                  label: 'Batalkan',
+                                  icon: Ban,
+                                  destructive: true,
+                                  onSelect: () => setVoiding(purchase),
+                              },
+                          ]
+                        : []),
+                ]}
+                rowLabel={(purchase) => purchase.supplier ?? purchase.invoice_number ?? '-'}
+                cardActions={
+                    <FilterBar
+                        actions={
                             <>
-                                <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    onClick={() => setReturning(purchase)}
-                                >
-                                    Retur
+                                <Button size="sm" onClick={() => setOpen(true)}>
+                                    Catat Pembelian
                                 </Button>
                                 <Button
+                                    variant="secondary"
                                     size="sm"
-                                    variant="danger-outline"
-                                    onClick={() => setVoiding(purchase)}
+                                    loading={exporting === 'xlsx'}
+                                    disabled={exporting !== null && exporting !== 'xlsx'}
+                                    onClick={() => handleExport('xlsx')}
                                 >
-                                    Batalkan
+                                    Excel
+                                </Button>
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    loading={exporting === 'csv'}
+                                    disabled={exporting !== null && exporting !== 'csv'}
+                                    onClick={() => handleExport('csv')}
+                                >
+                                    CSV
                                 </Button>
                             </>
-                        ) : null}
-                    </>
-                )}
-                cardActions={
-                    <div className="flex w-full min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
+                        }
+                    >
                         <div className="w-full min-w-0 lg:max-w-xs">
                             <SearchInput
                                 label="Cari"
@@ -396,30 +424,7 @@ export function PurchasesPage() {
                                 />
                             </div>
                         </div>
-                        <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
-                            <Button size="sm" onClick={() => setOpen(true)}>
-                                Catat Pembelian
-                            </Button>
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                loading={exporting === 'xlsx'}
-                                disabled={exporting !== null && exporting !== 'xlsx'}
-                                onClick={() => handleExport('xlsx')}
-                            >
-                                Excel
-                            </Button>
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                loading={exporting === 'csv'}
-                                disabled={exporting !== null && exporting !== 'csv'}
-                                onClick={() => handleExport('csv')}
-                            >
-                                CSV
-                            </Button>
-                        </div>
-                    </div>
+                    </FilterBar>
                 }
                 emptyMessage="Belum ada pembelian yang cocok."
                 expandedRow={(purchase) => (

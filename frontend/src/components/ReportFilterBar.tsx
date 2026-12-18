@@ -4,6 +4,7 @@ import type { ReportExportFormat } from '../api/queries';
 import type { Branch } from '../api/types';
 import { periodRange, type Period } from '../lib/dates';
 import { Button } from './ui/Button';
+import { FilterBar } from './ui/FilterBar';
 import { Input } from './ui/Input';
 import { Select } from './ui/Select';
 
@@ -83,7 +84,35 @@ export function ReportFilterBar({
                 </div>
             ) : null}
 
-            <div className="flex flex-wrap items-end gap-3">
+            <FilterBar
+                actions={
+                    <>
+                        <Button loading={loading} onClick={() => onApply()}>
+                            Terapkan
+                        </Button>
+                        {onExport ? (
+                            <>
+                                <Button
+                                    variant="secondary"
+                                    loading={exporting === 'xlsx'}
+                                    disabled={exporting !== null && exporting !== 'xlsx'}
+                                    onClick={() => onExport('xlsx')}
+                                >
+                                    Ekspor Excel
+                                </Button>
+                                <Button
+                                    variant="secondary"
+                                    loading={exporting === 'pdf'}
+                                    disabled={exporting !== null && exporting !== 'pdf'}
+                                    onClick={() => onExport('pdf')}
+                                >
+                                    Ekspor PDF
+                                </Button>
+                            </>
+                        ) : null}
+                    </>
+                }
+            >
                 {showPeriod ? (
                     <>
                         <div className="w-full sm:w-40">
@@ -124,35 +153,8 @@ export function ReportFilterBar({
                         </Select>
                     </div>
                 ) : null}
-                {extraFilters ? (
-                    <div className="text-on-surface flex flex-wrap items-end gap-3">
-                        {extraFilters}
-                    </div>
-                ) : null}
-                <Button loading={loading} onClick={() => onApply()}>
-                    Terapkan
-                </Button>
-                {onExport ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                            variant="secondary"
-                            loading={exporting === 'xlsx'}
-                            disabled={exporting !== null && exporting !== 'xlsx'}
-                            onClick={() => onExport('xlsx')}
-                        >
-                            Ekspor Excel
-                        </Button>
-                        <Button
-                            variant="secondary"
-                            loading={exporting === 'pdf'}
-                            disabled={exporting !== null && exporting !== 'pdf'}
-                            onClick={() => onExport('pdf')}
-                        >
-                            Ekspor PDF
-                        </Button>
-                    </div>
-                ) : null}
-            </div>
+                {extraFilters}
+            </FilterBar>
         </div>
     );
 }

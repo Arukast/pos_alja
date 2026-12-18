@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Lock } from 'lucide-react';
 import { useState } from 'react';
 
 import { api } from '../../api/queries';
@@ -10,6 +11,7 @@ import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
 import { Pagination } from '../../components/ui/Pagination';
+import { RowActions } from '../../components/ui/RowActions';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import {
@@ -314,15 +316,23 @@ export function ShiftHistoryPage() {
                                                         </p>
                                                         {shift.status === 'open' ? (
                                                             <div className="pt-1">
-                                                                <Button
-                                                                    size="sm"
-                                                                    variant="danger-outline"
-                                                                    onClick={() =>
-                                                                        setCloseTarget(shift)
+                                                                <RowActions
+                                                                    actions={[
+                                                                        {
+                                                                            key: 'tutup-paksa',
+                                                                            label: 'Tutup Paksa',
+                                                                            icon: Lock,
+                                                                            destructive: true,
+                                                                            onSelect: () =>
+                                                                                setCloseTarget(shift),
+                                                                        },
+                                                                    ]}
+                                                                    rowLabel={
+                                                                        shift.cashier?.name ??
+                                                                        shift.branch?.name ??
+                                                                        undefined
                                                                     }
-                                                                >
-                                                                    Tutup Paksa
-                                                                </Button>
+                                                                />
                                                             </div>
                                                         ) : null}
                                                     </div>
@@ -366,13 +376,23 @@ export function ShiftHistoryPage() {
                                                 ) : null}
                                                 <TableCell className="hidden lg:table-cell">
                                                     {shift.status === 'open' ? (
-                                                        <Button
-                                                            size="sm"
-                                                            variant="danger-outline"
-                                                            onClick={() => setCloseTarget(shift)}
-                                                        >
-                                                            Tutup Paksa
-                                                        </Button>
+                                                        <RowActions
+                                                            actions={[
+                                                                {
+                                                                    key: 'tutup-paksa',
+                                                                    label: 'Tutup Paksa',
+                                                                    icon: Lock,
+                                                                    destructive: true,
+                                                                    onSelect: () =>
+                                                                        setCloseTarget(shift),
+                                                                },
+                                                            ]}
+                                                            rowLabel={
+                                                                shift.cashier?.name ??
+                                                                shift.branch?.name ??
+                                                                undefined
+                                                            }
+                                                        />
                                                     ) : null}
                                                 </TableCell>
                                             </TableRow>

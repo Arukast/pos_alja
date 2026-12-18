@@ -1039,31 +1039,45 @@ export type DashboardPayload =
     | DesignerDashboard
     | ProductionDashboard;
 
+export interface GrossRevenuePaymentRow {
+    id: string;
+    invoice_number: string | null;
+    customer_name: string | null;
+    branch_name: string | null;
+    payment_method: string;
+    amount: string;
+    created_at: string;
+}
+
+export interface GrossRevenueRefundRow {
+    id: string;
+    invoice_number: string | null;
+    customer_name: string | null;
+    branch_name: string | null;
+    refund_method: string;
+    amount: string;
+    reason: string;
+    refunded_at: string;
+}
+
+export interface WastedMaterialRow {
+    id: string;
+    branch_name?: string | null;
+    material: { id: string; name: string; unit: string; cost: string } | null;
+    quantity: string;
+    wasted_cost: string;
+    logged_at: string;
+    operator: string | null;
+}
+
 export interface GrossRevenueReport {
     grand_total: string;
     cash_total: string;
     transfer_total: string;
     qris_total: string;
     refunds_total?: string;
-    payments: Array<{
-        id: string;
-        invoice_number: string | null;
-        customer_name: string | null;
-        branch_name: string | null;
-        payment_method: string;
-        amount: string;
-        created_at: string;
-    }>;
-    refunds?: Array<{
-        id: string;
-        invoice_number: string | null;
-        customer_name: string | null;
-        branch_name: string | null;
-        refund_method: string;
-        amount: string;
-        reason: string;
-        refunded_at: string;
-    }>;
+    payments: Paginated<GrossRevenuePaymentRow>;
+    refunds: Paginated<GrossRevenueRefundRow>;
 }
 
 export interface BaseCostReport {
@@ -1072,16 +1086,8 @@ export interface BaseCostReport {
     wasted_cost_total: string;
     outsource_cost_total: string;
     inhouse_cost_total: string;
-    invoices: Invoice[];
-    wasted_materials: Array<{
-        id: string;
-        branch_name?: string | null;
-        material: { id: string; name: string; unit: string; cost: string } | null;
-        quantity: string;
-        wasted_cost: string;
-        logged_at: string;
-        operator: string | null;
-    }>;
+    invoices: Paginated<Invoice>;
+    wasted_materials: Paginated<WastedMaterialRow>;
 }
 
 export interface NetProfitReport {
@@ -1096,20 +1102,20 @@ export interface NetProfitReport {
     inhouse_cost_total: string;
     expenses_total: string;
     margin_rate: number;
-    invoices: Invoice[];
-    wasted_materials: BaseCostReport['wasted_materials'];
-    expenses: Expense[];
+    invoices: Paginated<Invoice>;
+    wasted_materials: Paginated<WastedMaterialRow>;
+    expenses: Paginated<Expense>;
 }
 
 export interface ExpenseReport {
     expenses_total: string;
     by_category: Record<string, string>;
     by_payment_method: Record<string, string>;
-    expenses: Expense[];
+    expenses: Paginated<Expense>;
 }
 
 export interface LeaderboardReport {
-    leaders: Leader[];
+    leaders: Paginated<Leader>;
 }
 
 export interface CashflowByMethod {
@@ -1142,8 +1148,7 @@ export interface CashflowReport {
     direct_purchases_total: string;
     supplier_payments_total: string;
     by_method: Record<string, CashflowByMethod>;
-    entries: CashflowEntry[];
-    truncated: boolean;
+    entries: Paginated<CashflowEntry>;
 }
 
 export type ReceivablesAgingBucketKey = '0_7' | '8_30' | '31_60' | 'over_60';

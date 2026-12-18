@@ -1,5 +1,6 @@
+import { FolderOpen } from 'lucide-react';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { useNavigate } from 'react-router';
 
 import { api } from '../../api/queries';
 import type { StockOpname } from '../../api/types';
@@ -7,6 +8,8 @@ import { useAuth } from '../../auth/useAuth';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { FilterBar } from '../../components/ui/FilterBar';
+import type { RowAction } from '../../components/ui/RowActions';
 import { Select } from '../../components/ui/Select';
 import { useBranches } from '../../hooks/useBranches';
 import { formatDate } from '../../lib/dates';
@@ -48,6 +51,7 @@ function opnameStatusTone(status: StockOpname['status']): BadgeTone {
 }
 
 export function StockOpnamesPage() {
+    const navigate = useNavigate();
     const { user } = useAuth();
     const isOwner = user?.role === 'owner';
     const rolePath = isOwner ? '/owner' : '/manager';
@@ -117,16 +121,22 @@ export function StockOpnamesPage() {
                     api.stockOpnames({ ...filterParams, page, sort, direction })
                 }
                 columns={columns}
-                actions={(opname) => (
-                    <Link
-                        className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-                        to={`${rolePath}/stock-opnames/${opname.id}`}
-                    >
-                        Buka
-                    </Link>
-                )}
+                actions={(opname): RowAction[] => [
+                    {
+                        key: 'buka',
+                        label: 'Buka',
+                        icon: FolderOpen,
+                        onSelect: () => navigate(`${rolePath}/stock-opnames/${opname.id}`),
+                    },
+                ]}
                 cardActions={
-                    <div className="flex w-full min-w-0 flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
+                    <FilterBar
+                        actions={
+                            <Button size="sm" onClick={() => setCreateOpen(true)}>
+                                Mulai Stok Opname
+                            </Button>
+                        }
+                    >
                         <div className="w-full sm:w-48">
                             <Select
                                 label="Status"
@@ -159,12 +169,7 @@ export function StockOpnamesPage() {
                                 </Select>
                             </div>
                         ) : null}
-                        <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
-                            <Button size="sm" onClick={() => setCreateOpen(true)}>
-                                Mulai Stok Opname
-                            </Button>
-                        </div>
-                    </div>
+                    </FilterBar>
                 }
                 emptyMessage="Belum ada sesi stok opname yang cocok."
             />

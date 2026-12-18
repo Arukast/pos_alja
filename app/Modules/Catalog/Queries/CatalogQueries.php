@@ -19,10 +19,9 @@ use Illuminate\Pagination\LengthAwarePaginator;
 final class CatalogQueries
 {
     /**
-     * @param  array{search?: string|null, is_active?: bool|null, sort?: mixed, direction?: mixed}  $filters
-     * @return Collection<int, ProductCategory>
+     * @param  array{search?: string|null, is_active?: bool|null, sort?: mixed, direction?: mixed, page?: int|null, per_page?: int|null}  $filters
      */
-    public function categories(User $actor, array $filters = []): Collection
+    public function categories(User $actor, array $filters = []): LengthAwarePaginator
     {
         $sort = Sorting::resolve($filters, '', ['name', 'description', 'is_active'], []);
 
@@ -54,31 +53,74 @@ final class CatalogQueries
         }
 
         if ($sort === null) {
-            $query->orderBy('name');
+            $query->orderBy('name')->orderBy('id');
         } else {
             Sorting::apply($query, $sort);
         }
 
-        return $query->get();
+        $page = (int) ($filters['page'] ?? 1);
+
+        if ($page < 1) {
+            $page = 1;
+        }
+
+        $perPage = (int) ($filters['per_page'] ?? 20);
+
+        if ($perPage < 1) {
+            $perPage = 20;
+        }
+
+        return $query->paginate($perPage, ['*'], 'page', $page)->withQueryString();
+    }
+
+    /**
+     * @param  array{sort?: mixed, direction?: mixed, page?: int|null, per_page?: int|null}  $filters
+     */
+    public function attributeTypes(array $filters = []): LengthAwarePaginator
+    {
+        $query = $this->attributeTypeQuery($filters);
+
+        $page = (int) ($filters['page'] ?? 1);
+
+        if ($page < 1) {
+            $page = 1;
+        }
+
+        $perPage = (int) ($filters['per_page'] ?? 20);
+
+        if ($perPage < 1) {
+            $perPage = 20;
+        }
+
+        return $query->paginate($perPage, ['*'], 'page', $page)->withQueryString();
     }
 
     /**
      * @param  array{sort?: mixed, direction?: mixed}  $filters
      * @return Collection<int, AttributeType>
      */
-    public function attributeTypes(array $filters = []): Collection
+    public function allAttributeTypes(array $filters = []): Collection
+    {
+        return $this->attributeTypeQuery($filters)->get();
+    }
+
+    /**
+     * @param  array{sort?: mixed, direction?: mixed}  $filters
+     * @return Builder<AttributeType>
+     */
+    private function attributeTypeQuery(array $filters = []): Builder
     {
         $sort = Sorting::resolve($filters, '', ['name', 'slug', 'sort_order', 'is_active'], []);
 
         $query = AttributeType::query();
 
         if ($sort === null) {
-            $query->orderBy('sort_order')->orderBy('name');
+            $query->orderBy('sort_order')->orderBy('name')->orderBy('id');
         } else {
             Sorting::apply($query, $sort);
         }
 
-        return $query->get();
+        return $query;
     }
 
     /**

@@ -16,6 +16,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Pagination\LengthAwarePaginator;
 
 final class NetProfitQuery
 {
@@ -94,6 +95,67 @@ final class NetProfitQuery
             'invoices' => $invoices,
             'wasted_materials' => $wastedMaterials,
             'expenses' => $expenses,
+        ];
+    }
+
+    /**
+     * Paginated JSON path: totals are full-scope aggregates computed
+     * independently of the requested pages; sections page with
+     * deterministic order (timestamp DESC, id ASC).
+     *
+     * @return array{revenue: float, cash_collected: float, total_hpp: float, invoice_cost_total: float, wasted_cost_total: float, outsource_cost_total: float, inhouse_cost_total: float, expenses_total: float, refunds_total: float, net_profit: float, margin_rate: float, invoices: LengthAwarePaginator<int, Invoice>, wasted_materials: LengthAwarePaginator<int, WastedMaterial>, expenses: LengthAwarePaginator<int, Expense>}
+     */
+    public function paginated(
+        ?string $branchId,
+        string $startDate,
+        string $endDate,
+        int $invoicesPage,
+        int $invoicesPerPage,
+        int $wastedMaterialsPage,
+        int $wastedMaterialsPerPage,
+        int $expensesPage,
+        int $expensesPerPage,
+    ): array {
+        $start = Carbon::parse($startDate)->startOfDay();
+        $end = Carbon::parse($endDate)->endOfDay();
+
+        $invoiceQuery = $this->invoicesInRange($branchId, $start, $end, true);
+        $wasteQuery = $this->wasteInRange($branchId, $start, $end);
+        $expenseQuery = $this->expensesInRange($branchId, $start, $end, true);
+
+        $revenue = (float) (clone $invoiceQuery)->sum('grand_total');
+        $invoiceCost = (float) (clone $invoiceQuery)->sum('total_cost');
+        $wasteCost = WasteCost::sum(
+            (clone $wasteQuery)->with($this->wasteMaterialRelations($branchId))->get()
+        );
+        $expensesTotal = (float) (clone $expenseQuery)->sum('amount');
+
+        $refundsTotal = (float) $this->refundsInRange($branchId, $start, $end)->sum('amount');
+        $cashCollected = (float) $this->paymentsInRange($branchId, $start, $end)->sum('amount') - $refundsTotal;
+
+        $outsourceCost = (float) Order::query()
+            ->where('is_outsourced', true)
+            ->where('status', '!=', 4)
+            ->whereIn('invoice_id', (clone $invoiceQuery)->select('id'))
+            ->sum('cost');
+        $inhouseCost = max(0.0, $invoiceCost - $outsourceCost);
+
+        return [
+            ...$this->buildTotals($revenue, $invoiceCost, $wasteCost, $cashCollected, $expensesTotal, $refundsTotal),
+            'invoice_cost_total' => $invoiceCost,
+            'wasted_cost_total' => $wasteCost,
+            'outsource_cost_total' => $outsourceCost,
+            'inhouse_cost_total' => $inhouseCost,
+            'invoices' => (clone $invoiceQuery)->with(['customer', 'branch'])
+                ->orderByDesc('created_date')->orderBy('id')
+                ->paginate($invoicesPerPage, ['*'], 'invoices_page', $invoicesPage)->withQueryString(),
+            'wasted_materials' => (clone $wasteQuery)
+                ->with(array_merge($this->wasteMaterialRelations($branchId), ['branch', 'operator']))
+                ->orderByDesc('logged_at')->orderBy('id')
+                ->paginate($wastedMaterialsPerPage, ['*'], 'wasted_materials_page', $wastedMaterialsPage)->withQueryString(),
+            'expenses' => (clone $expenseQuery)->with(['branch', 'voidedByUser'])
+                ->orderByDesc('incurred_at')->orderBy('id')
+                ->paginate($expensesPerPage, ['*'], 'expenses_page', $expensesPage)->withQueryString(),
         ];
     }
 

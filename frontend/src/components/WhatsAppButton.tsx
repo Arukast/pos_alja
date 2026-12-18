@@ -1,5 +1,42 @@
+import { MessageCircle } from 'lucide-react';
+
 import { cn } from '../lib/cn';
 import { buildWhatsAppUrl } from '../lib/whatsapp';
+import type { RowAction } from './ui/RowActions';
+
+/**
+ * Descriptor factory for table cells: reuses the same URL builder as the
+ * standalone WhatsAppButton and returns a link RowAction with external
+ * target/rel semantics (null when no valid phone maps to a URL).
+ */
+export function whatsAppRowAction({
+    phone,
+    message,
+    label = 'WhatsApp',
+    ariaLabel,
+    key,
+}: {
+    phone: string | null | undefined;
+    message: string;
+    label?: string;
+    ariaLabel?: string;
+    key?: string;
+}): RowAction | null {
+    const url = buildWhatsAppUrl(phone, message);
+
+    if (url === null) {
+        return null;
+    }
+
+    return {
+        key: key ?? 'whatsapp',
+        label,
+        ariaLabel,
+        icon: MessageCircle,
+        href: url,
+        external: true,
+    };
+}
 
 export interface WhatsAppButtonProps {
     phone: string | null | undefined;

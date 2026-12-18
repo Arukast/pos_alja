@@ -5,17 +5,26 @@ import { Outlet } from 'react-router';
 import { MobileDrawer } from './MobileDrawer';
 import { GlobalShortcuts } from './shortcuts/GlobalShortcuts';
 import { Sidebar } from './Sidebar';
-import { ThemeToggle } from './ThemeToggle';
 import { resolveSidebarState } from './shell/layout';
 import { ShellProvider, type ShellContextValue } from './shell/ShellContext';
 import { useOrderUpdates } from '../hooks/useOrderUpdates';
 import { useShellViewportWidth } from '../hooks/useMediaQuery';
 
-function readStoredCollapsed(): boolean {
+function readStoredCollapsed(): boolean | null {
     try {
-        return localStorage.getItem('sidebarCollapsed') === 'true';
+        const value = localStorage.getItem('sidebarCollapsed');
+
+        if (value === 'true') {
+            return true;
+        }
+
+        if (value === 'false') {
+            return false;
+        }
+
+        return null;
     } catch {
-        return false;
+        return null;
     }
 }
 
@@ -23,19 +32,16 @@ export function AppShell() {
     useOrderUpdates();
 
     const viewportWidth = useShellViewportWidth();
-    const [storedCollapsed, setStoredCollapsed] = useState(readStoredCollapsed);
-    const [tabletExpanded, setTabletExpanded] = useState(false);
+    const [storedCollapsed, setStoredCollapsed] = useState<boolean | null>(readStoredCollapsed);
     const [mobileOpen, setMobileOpen] = useState(false);
     const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
 
     const sidebarState = resolveSidebarState({
         viewportWidth,
-        tabletExpanded,
         storedCollapsed,
         rightDrawerOpen,
     });
-    const drawerForcesRail = rightDrawerOpen && viewportWidth < 1440 && viewportWidth >= 768;
-    const canToggle = sidebarState.canToggle && !drawerForcesRail;
+    const canToggle = sidebarState.canToggle;
 
     const isMdOrUp = viewportWidth >= 768;
     const [prevIsMdOrUp, setPrevIsMdOrUp] = useState(isMdOrUp);
@@ -58,21 +64,13 @@ export function AppShell() {
             return;
         }
 
-        if (sidebarState.persistence === 'stored') {
-            const next = !storedCollapsed;
-            setStoredCollapsed(next);
+        const next = !sidebarState.collapsed;
+        setStoredCollapsed(next);
 
-            try {
-                localStorage.setItem('sidebarCollapsed', String(next));
-            } catch {
-                // Persistence is best-effort; the in-memory state above still applies.
-            }
-
-            return;
-        }
-
-        if (sidebarState.persistence === 'tablet') {
-            setTabletExpanded((value) => !value);
+        try {
+            localStorage.setItem('sidebarCollapsed', String(next));
+        } catch {
+            // Persistence is best-effort; the in-memory state above still applies.
         }
     };
 
@@ -106,7 +104,7 @@ export function AppShell() {
                                 />
                                 <span className="text-title-md">Alja POS</span>
                             </div>
-                            <ThemeToggle compact />
+                            <span aria-hidden="true" className="h-10 w-10 shrink-0" />
                         </header>
 
                         <main className="min-h-0 flex-1 overflow-y-auto">

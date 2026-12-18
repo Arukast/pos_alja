@@ -136,7 +136,7 @@ export function LoginPage() {
                                         aria-pressed={showPassword}
                                         aria-controls="password"
                                         onClick={() => setShowPassword((visible) => !visible)}
-                                        className="inline-flex h-10 w-10 items-center justify-center rounded-control text-on-surface-variant transition duration-100 ease-state hover:bg-surface-container hover:text-on-surface focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none"
+                                        className="inline-flex h-8 w-8 items-center justify-center rounded-control mr-1 text-on-surface-variant transition duration-100 ease-state hover:bg-surface-container hover:text-on-surface focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none"
                                     >
                                         {showPassword ? (
                                             <EyeOff

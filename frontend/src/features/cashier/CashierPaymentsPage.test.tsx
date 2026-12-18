@@ -143,6 +143,8 @@ describe('CashierPaymentsPage payment queue', () => {
         );
 
         expect(expected).not.toBeNull();
+        expect(html).toContain('aria-label="Bayar"');
+        expect(html).toContain('aria-label="Pengingat Pembayaran"');
         expect(html).toContain('Pengingat Pembayaran');
         expect(html).toContain(expected!);
 

@@ -52,6 +52,39 @@ class ReportFilterRequest extends FormRequest
     }
 
     /**
+     * Shared section pagination rules for one report endpoint. Only the
+     * given sections' params are validated for that endpoint.
+     *
+     * @param  array<int, string>  $sections
+     * @return array<string, array<int, string>>
+     */
+    protected function sectionRules(array $sections): array
+    {
+        $rules = [];
+
+        foreach ($sections as $section) {
+            $rules[$section.'_page'] = ['nullable', 'integer', 'min:1'];
+            $rules[$section.'_per_page'] = ['nullable', 'integer', 'min:1', 'max:100'];
+        }
+
+        return $rules;
+    }
+
+    /**
+     * @return array{page: int, per_page: int}
+     */
+    public function sectionPagination(string $section): array
+    {
+        $page = $this->validated($section.'_page');
+        $perPage = $this->validated($section.'_per_page');
+
+        return [
+            'page' => is_numeric($page) ? max(1, (int) $page) : 1,
+            'per_page' => is_numeric($perPage) ? min(100, max(1, (int) $perPage)) : 20,
+        ];
+    }
+
+    /**
      * @return array{category?: string, payment_method?: string}
      */
     public function expenseFilters(): array

@@ -87,6 +87,44 @@ export interface ReportParams {
     payment_method?: string;
 }
 
+export interface GrossRevenueReportParams extends ReportParams {
+    payments_page?: number;
+    payments_per_page?: number;
+    refunds_page?: number;
+    refunds_per_page?: number;
+}
+
+export interface BaseCostReportParams extends ReportParams {
+    invoices_page?: number;
+    invoices_per_page?: number;
+    wasted_materials_page?: number;
+    wasted_materials_per_page?: number;
+}
+
+export interface NetProfitReportParams extends ReportParams {
+    invoices_page?: number;
+    invoices_per_page?: number;
+    wasted_materials_page?: number;
+    wasted_materials_per_page?: number;
+    expenses_page?: number;
+    expenses_per_page?: number;
+}
+
+export interface ExpenseReportParams extends ReportParams {
+    expenses_page?: number;
+    expenses_per_page?: number;
+}
+
+export interface CashflowReportParams extends ReportParams {
+    entries_page?: number;
+    entries_per_page?: number;
+}
+
+export interface LeaderboardReportParams extends Partial<ReportParams> {
+    page?: number;
+    per_page?: number;
+}
+
 export interface ReceivablesAgingParams {
     branch_id?: string;
     bucket?: ReceivablesAgingBucketKey;
@@ -232,13 +270,13 @@ export const api = {
         apiFetch<Paginated<UserRecord>>(`/users${queryString(params)}`),
 
     categories: (params: QueryParams = {}) =>
-        apiFetch<{ data: Category[] }>(`/categories${queryString(params)}`),
+        apiFetch<Paginated<Category>>(`/categories${queryString(params)}`),
 
     attributes: (params: QueryParams = {}) =>
         apiFetch<AttributeCollectionResponse>(`/attributes${queryString(params)}`),
 
     attributeTypes: (params: QueryParams = {}) =>
-        apiFetch<{ data: AttributeType[] }>(`/attribute-types${queryString(params)}`),
+        apiFetch<Paginated<AttributeType>>(`/attribute-types${queryString(params)}`),
 
     products: (params: QueryParams = {}) =>
         apiFetch<Paginated<Product>>(`/products${queryString(params)}`),
@@ -363,19 +401,19 @@ export const api = {
         mutate<{ ok: boolean; message: string }>('/backup-settings/test-r2', 'POST'),
 
     report: {
-        grossRevenue: (params: ReportParams) =>
+        grossRevenue: (params: GrossRevenueReportParams) =>
             apiFetch<GrossRevenueReport>(`/reports/gross-revenue${queryString(params)}`),
 
-        baseCost: (params: ReportParams) =>
+        baseCost: (params: BaseCostReportParams) =>
             apiFetch<BaseCostReport>(`/reports/base-cost${queryString(params)}`),
 
-        netProfit: (params: ReportParams) =>
+        netProfit: (params: NetProfitReportParams) =>
             apiFetch<NetProfitReport>(`/reports/net-profit${queryString(params)}`),
 
-        expenses: (params: ReportParams) =>
+        expenses: (params: ExpenseReportParams) =>
             apiFetch<ExpenseReport>(`/reports/expenses${queryString(params)}`),
 
-        cashflow: (params: ReportParams) =>
+        cashflow: (params: CashflowReportParams) =>
             apiFetch<CashflowReport>(`/reports/cashflow${queryString(params)}`),
 
         receivablesAging: (params: ReceivablesAgingParams = {}) =>
@@ -391,7 +429,7 @@ export const api = {
                 `/reports/sparkline${queryString(params)}`
             ),
 
-        leaderboard: (params: Partial<ReportParams> = {}) =>
+        leaderboard: (params: LeaderboardReportParams = {}) =>
             apiFetch<LeaderboardReport>(
                 `/reports/designer-leaderboard${queryString(params)}`
             ),
@@ -733,3 +771,38 @@ export const api = {
             mutate<void>(`/product-quantity-discounts/${id}`, 'DELETE'),
     },
 };
+
+async function fetchAllPages<T>(
+    fetchPage: (page: number) => Promise<Paginated<T>>
+): Promise<T[]> {
+    const rows: T[] = [];
+    let page = 1;
+
+    for (;;) {
+        const response = await fetchPage(page);
+
+        if (response.data.length === 0) {
+            break;
+        }
+
+        rows.push(...response.data);
+
+        const lastPage = response.meta?.last_page ?? page;
+
+        if (page >= lastPage) {
+            break;
+        }
+
+        page += 1;
+    }
+
+    return rows;
+}
+
+export function fetchAllCategories(params: QueryParams = {}): Promise<Category[]> {
+    return fetchAllPages((page) => api.categories({ ...params, page, per_page: 100 }));
+}
+
+export function fetchAllAttributeTypes(params: QueryParams = {}): Promise<AttributeType[]> {
+    return fetchAllPages((page) => api.attributeTypes({ ...params, page, per_page: 100 }));
+}

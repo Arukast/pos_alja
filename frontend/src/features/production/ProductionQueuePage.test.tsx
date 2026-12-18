@@ -143,7 +143,7 @@ describe('ProductionQueuePage tabs', () => {
         expect(html).toContain('banner_toko.pdf');
         expect(html).not.toContain('INV-002');
         expect(html).not.toContain('Menunggu pembayaran');
-        expect(html).toContain('>Mulai<');
+        expect(html).toContain('aria-label="Mulai ');
     });
 
     it('requests blocked=1 and renders waiting rows on the waiting tab', () => {
@@ -206,17 +206,26 @@ describe('ProductionQueuePage tabs', () => {
         expect(html).not.toContain(formatDate('2026-12-02'));
     });
 
-    it('gives the primary print-floor status triggers 48px coarse-pointer height', () => {
+    it('renders print-floor status triggers at 48px coarse size with Gagal in overflow', () => {
         const startHtml = renderQueue();
+        expect(buttonTagFor(startHtml, 'Mulai ')).toContain('h-10');
         expect(buttonTagFor(startHtml, 'Mulai ')).toContain('coarse:min-h-12');
+        expect(buttonTagFor(startHtml, 'Bahan Terbuang ')).toContain('h-10');
         expect(buttonTagFor(startHtml, 'Bahan Terbuang ')).not.toContain('coarse:min-h-12');
 
         const completeHtml = renderQueue({
             items: [{ ...actionable, id: 'order-4', status: 1 }],
         });
         expect(buttonTagFor(completeHtml, 'Selesaikan ')).toContain('coarse:min-h-12');
-        expect(buttonTagFor(completeHtml, 'Gagal ')).not.toContain('coarse:min-h-12');
+        // Gagal is destructive: overflow-only, never a visible bare icon.
+        expect(completeHtml).not.toContain('aria-label="Gagal ');
+        expect(completeHtml).toContain('aria-haspopup="menu"');
         expect(buttonTagFor(completeHtml, 'Bahan Terbuang ')).not.toContain('coarse:min-h-12');
+
+        const failedHtml = renderQueue({
+            items: [{ ...actionable, id: 'order-3', status: 3, has_waste: false }],
+        });
+        expect(buttonTagFor(failedHtml, 'Proses Ulang ')).toContain('coarse:min-h-12');
     });
 
     it('renders the summary error state for a paused summary query without cached data', () => {

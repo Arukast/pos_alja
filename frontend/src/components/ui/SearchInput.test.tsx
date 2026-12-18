@@ -26,6 +26,18 @@ describe('SearchInput', () => {
         expect(html).toContain('aria-hidden="true">/</span>');
     });
 
+    it('shares the 20px label row with plain fields while the kbd stays h-5 and the control stays h-10', () => {
+        const html = renderToStaticMarkup(<SearchInput label="Cari pesanan" />);
+
+        expect(html).toContain('class="min-h-5 flex items-center gap-2 text-label-md text-on-surface"');
+        expect(html).toContain(
+            'inline-flex h-5 min-w-5 items-center justify-center rounded-control border border-outline bg-surface-container px-1.5 font-mono text-mono-sm leading-none text-on-surface-variant'
+        );
+        expect(html).toContain('aria-hidden="true">/</span>');
+        expect(html).toContain('block h-10 w-full');
+        expect(html).toContain('coarse:min-h-11');
+    });
+
     it('keeps a caller-supplied label accessory alongside the kbd', () => {
         const html = renderToStaticMarkup(
             <SearchInput label="Cari pesanan" labelAccessory={<span>Opsional</span>} />

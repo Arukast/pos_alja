@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { PackagePlus } from 'lucide-react';
 import { useState } from 'react';
 
 import { api } from '../../api/queries';
@@ -7,6 +8,7 @@ import { useAuth } from '../../auth/useAuth';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
+import type { RowAction } from '../../components/ui/RowActions';
 import { Select } from '../../components/ui/Select';
 import { useBranches } from '../../hooks/useBranches';
 import { errorMessage } from '../../lib/errors';
@@ -14,15 +16,61 @@ import { unitLabel } from '../../lib/units';
 
 const MAX_RESTOCK = 999999.99;
 
-export function RestockMaterialButton({ material }: { material: Material }) {
+export function restockMaterialRowAction({
+    materialName,
+    onSelect,
+    key,
+}: {
+    materialName: string;
+    onSelect: () => void;
+    key?: string;
+}): RowAction {
+    return {
+        key: key ?? 'tambah-stok',
+        label: 'Tambah Stok',
+        ariaLabel: `Tambah stok ${materialName}`,
+        icon: PackagePlus,
+        onSelect,
+    };
+}
+
+export function RestockMaterialButton({
+    material,
+    hideTrigger = false,
+    open: controlledOpen,
+    onOpenChange,
+}: {
+    material: Material;
+    /** Render only the modal; the row trigger comes from RowActions via restockMaterialRowAction. */
+    hideTrigger?: boolean;
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
+}) {
     const { user } = useAuth();
     const queryClient = useQueryClient();
     const isOwner = user?.role === 'owner';
     const branches = useBranches(isOwner);
-    const [open, setOpen] = useState(false);
+    const [internalOpen, setInternalOpen] = useState(false);
+    const open = controlledOpen ?? internalOpen;
+    const setOpen = (next: boolean) => {
+        if (onOpenChange) {
+            onOpenChange(next);
+        } else {
+            setInternalOpen(next);
+        }
+    };
+
     const [quantity, setQuantity] = useState('1');
     const [branchId, setBranchId] = useState('');
     const [notice, setNotice] = useState<string | null>(null);
+    const [prevOpen, setPrevOpen] = useState(open);
+
+    if (open && !prevOpen) {
+        setPrevOpen(true);
+        setNotice(null);
+    } else if (!open && prevOpen) {
+        setPrevOpen(false);
+    }
 
     const branchList = branches.data?.data ?? [];
     const activeBranches = branchList.filter((branch) => branch.is_active);
@@ -77,17 +125,19 @@ export function RestockMaterialButton({ material }: { material: Material }) {
 
     return (
         <>
-            <Button
-                size="sm"
-                variant="secondary"
-                aria-label={`Tambah stok ${material.name}`}
-                onClick={() => {
-                    setNotice(null);
-                    setOpen(true);
-                }}
-            >
-                Tambah Stok
-            </Button>
+            {hideTrigger ? null : (
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-label={`Tambah stok ${material.name}`}
+                    onClick={() => {
+                        setNotice(null);
+                        setOpen(true);
+                    }}
+                >
+                    Tambah Stok
+                </Button>
+            )}
             <Modal
                 open={open}
                 onClose={close}

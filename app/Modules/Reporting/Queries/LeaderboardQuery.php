@@ -97,6 +97,25 @@ final class LeaderboardQuery
     }
 
     /**
+     * Paginated JSON path: full deterministic ordering
+     * (revenue DESC, name ASC, id ASC) then page slice. The full-array
+     * forScope/forManager contracts used by the dashboard are unchanged.
+     *
+     * @return array{leaders: array<int, array<string, mixed>>, total: int}
+     */
+    public function paginated(?string $branchId, string $startDate, string $endDate, int $page, int $perPage): array
+    {
+        $page = max(1, $page);
+        $perPage = max(1, $perPage);
+        $leaders = $this->forScope($branchId, $startDate, $endDate)['leaders'];
+
+        return [
+            'leaders' => array_slice($leaders, ($page - 1) * $perPage, $perPage),
+            'total' => count($leaders),
+        ];
+    }
+
+    /**
      * @return array{leaders: array<int, array<string, mixed>>}
      */
     public function forManager(User $actor): array
