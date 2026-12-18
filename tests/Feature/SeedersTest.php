@@ -11,6 +11,7 @@ use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Expense;
 use App\Models\Invoice;
+use App\Models\InvoiceRefund;
 use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\Order;
@@ -33,11 +34,13 @@ use App\Services\AuditLogger;
 use App\Services\QuotePricingService;
 use App\Support\Decimal;
 use App\Support\ExpenseCategory;
+use App\Support\MaterialPricing;
 use App\Support\WeightedAverageCost;
 use Database\Seeders\Builders\AuditRecorder;
 use Database\Seeders\Builders\CatalogBuilder;
 use Database\Seeders\Builders\InventoryOpsBuilder;
 use Database\Seeders\Builders\LedgerRecorder;
+use Database\Seeders\Builders\SalesInvoiceBuilder;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\HugeDatasetSeeder;
 use Database\Seeders\MinimalUserSeeder;
@@ -51,6 +54,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
@@ -3078,6 +3082,955 @@ class SeedersTest extends TestCase
         $this->assertSame('15100.00', Decimal::money($this->inventoryOpsStock($branch->id, $artPaper->id)->current_stock));
     }
 
+    public function test_sales_invoice_builder_unpaid_design_service_pending_matches_quote_parity(): void
+    {
+        [$builder, $catalog, $users] = $this->salesInvoiceFixture();
+        $branch = $catalog['branches']['BDG'];
+        $product = $catalog['products']['BDG']['Spanduk Flexi China 280g'];
+        $material = $catalog['materials']['Flexi China 280g'];
+        $customer = $this->salesCustomer($catalog, 'Sekolah Cendekia');
+        $createdAt = Carbon::parse('2026-01-10 09:00:00');
+
+        $invoice = $builder->createInvoice($this->salesSpec($catalog, $users, [
+            'invoice_number' => 'TEST-SALES-0001',
+            'customer' => $customer,
+            'created_at' => $createdAt,
+            'status' => 0,
+            'lines' => [[
+                'product' => $product,
+                'material' => $material,
+                'quantity' => 2,
+                'width' => 3,
+                'length' => 1,
+                'design_mode' => 'design_service',
+                'design_fee' => '35000.00',
+                'design_status' => 0,
+                'file_name' => 'spanduk_ppdb.cdr',
+            ]],
+        ]));
+
+        $order = $invoice->orders->sole();
+        $this->assertSame(0, (int) $invoice->status);
+        $this->assertSame($branch->id, $invoice->branch_id);
+        $this->assertSame($customer->id, $invoice->customer_id);
+        $this->assertSame('2026-01-10', $invoice->created_date);
+        $this->assertSame('2026-01-10', Carbon::parse($invoice->created_at)->toDateString());
+        $this->assertSame('0.00', Decimal::money($invoice->dp_amount));
+        $this->assertSame(Decimal::money($invoice->grand_total), Decimal::money($invoice->accounts_receivable));
+        $this->assertSame('0.00', Decimal::money($invoice->priority_fee));
+        $this->assertSame(Decimal::money($order->subtotal), Decimal::money($invoice->grand_total));
+        $this->assertSame(Decimal::money($order->cost), Decimal::money($invoice->total_cost));
+        $this->assertSame(
+            Decimal::money((float) $invoice->grand_total - (float) $invoice->total_cost),
+            Decimal::money($invoice->total_profit)
+        );
+        $this->assertSame(0, Payment::query()->where('invoice_id', $invoice->id)->count());
+        $this->assertSame(0, StockLedger::query()->where('reference_id', $order->id)->count());
+        $this->assertSame('1200.00', Decimal::money($this->inventoryOpsStock($branch->id, $material->id)->current_stock));
+
+        $this->assertSame('design_service', $order->design_mode);
+        $this->assertSame('35000.00', Decimal::money($order->design_fee));
+        $this->assertSame(0, (int) $order->design_status);
+        $this->assertNull($order->designer_id);
+        $this->assertSame(0, (int) $order->status);
+        $this->salesAssertQuoteParity($order, $branch, $customer, [
+            'product_id' => $product->id,
+            'material_id' => $material->id,
+            'quantity' => 2,
+            'width' => 3,
+            'length' => 1,
+        ], '35000.00');
+
+        $log = $order->statusLogs->sole();
+        $this->assertSame(0, (int) $log->status);
+        $this->assertSame('Order created', $log->notes);
+        $this->assertSame($users['designer']->id, $log->user_id);
+        $this->assertSame('2026-01-10', Carbon::parse($log->created_at)->toDateString());
+
+        $invoiceAudit = ActivityLog::query()
+            ->where('action', 'CREATE')
+            ->where('model_type', Invoice::class)
+            ->where('model_id', $invoice->id)
+            ->sole();
+        $this->assertSame('Membuat invoice TEST-SALES-0001', $invoiceAudit->description);
+        $this->assertSame('2026-01-10', Carbon::parse($invoiceAudit->created_at)->toDateString());
+        $orderAudit = ActivityLog::query()
+            ->where('action', 'CREATE')
+            ->where('model_type', Order::class)
+            ->where('model_id', $order->id)
+            ->sole();
+        $this->assertSame('Membuat pesanan spanduk_ppdb.cdr', $orderAudit->description);
+
+        $thrown = false;
+        try {
+            $builder->createInvoice($this->salesSpec($catalog, $users, [
+                'invoice_number' => 'TEST-SALES-0099',
+                'customer' => $customer,
+                'created_at' => $createdAt,
+                'status' => 0,
+                'lines' => [[
+                    'product' => $product,
+                    'quantity' => 1,
+                    'width' => 1,
+                    'length' => 1,
+                    'design_mode' => 'file_ready',
+                    'file_name' => 'spanduk_tanpa_bahan.pdf',
+                ]],
+            ]));
+        } catch (ValidationException) {
+            $thrown = true;
+        }
+        $this->assertTrue($thrown);
+        $this->assertSame(0, Invoice::query()->where('invoice_number', 'TEST-SALES-0099')->count());
+    }
+
+    public function test_sales_invoice_builder_dp_override_zero_unpaid_is_cleared_for_production(): void
+    {
+        [$builder, $catalog, $users] = $this->salesInvoiceFixture();
+        $branch = $catalog['branches']['BDG'];
+        $product = $catalog['products']['BDG']['Kartu Nama 9x5.5cm (Box Isi 100)'];
+        $material = $catalog['materials']['Art Carton 260g A3+'];
+        $customer = $this->salesCustomer($catalog, 'Sekolah Cendekia');
+
+        $invoice = $builder->createInvoice($this->salesSpec($catalog, $users, [
+            'invoice_number' => 'TEST-SALES-0002',
+            'customer' => $customer,
+            'min_dp_override_percent' => '0.00',
+            'min_dp_override_reason' => 'PO perusahaan tetap',
+            'min_dp_override_by' => $users['manager'],
+            'status' => 0,
+            'lines' => [[
+                'product' => $product,
+                'material' => $material,
+                'quantity' => 10,
+                'design_mode' => 'design_service',
+                'design_fee' => '25000.00',
+                'design_status' => 1,
+                'file_name' => 'kartu_nama_kantor.pdf',
+            ]],
+        ]));
+
+        $invoice->load('branch');
+        $this->assertSame(0, (int) $invoice->status);
+        $this->assertSame('0.00', Decimal::money($invoice->min_dp_override_percent));
+        $this->assertSame('PO perusahaan tetap', $invoice->min_dp_override_reason);
+        $this->assertSame($users['manager']->id, $invoice->min_dp_override_by);
+        $this->assertTrue($invoice->isPaymentClearedForProduction());
+        $this->assertSame(0, Payment::query()->where('invoice_id', $invoice->id)->count());
+        $this->assertSame(Decimal::money($invoice->grand_total), Decimal::money($invoice->accounts_receivable));
+
+        $order = $invoice->orders->sole();
+        $this->assertSame(1, (int) $order->design_status);
+        $this->assertSame($users['designer']->id, $order->designer_id);
+        $this->assertSame($branch->id, $invoice->branch_id);
+        $this->salesAssertQuoteParity($order, $branch, $customer, [
+            'product_id' => $product->id,
+            'material_id' => $material->id,
+            'quantity' => 10,
+        ], '25000.00');
+
+        $overrideAudit = ActivityLog::query()
+            ->where('action', 'DP_OVERRIDE')
+            ->where('model_type', Invoice::class)
+            ->where('model_id', $invoice->id)
+            ->sole();
+        $this->assertSame($users['manager']->id, $overrideAudit->user_id);
+        $this->assertSame(1, ActivityLog::query()
+            ->where('action', 'DESIGN_CLAIM')
+            ->where('model_type', Order::class)
+            ->where('model_id', $order->id)
+            ->count());
+    }
+
+    public function test_sales_invoice_builder_dp_pending_and_processing_deducts_stock_only_when_processing(): void
+    {
+        [$builder, $catalog, $users] = $this->salesInvoiceFixture();
+        $branch = $catalog['branches']['BDG'];
+        $customer = $this->salesCustomer($catalog, 'Sekolah Cendekia');
+        $createdAt = Carbon::parse('2026-01-11 09:00:00');
+
+        $brosur = $catalog['products']['BDG']['Cetak Brosur A5 Art Paper 150g'];
+        $artPaper = $catalog['materials']['Art Paper 150g A3+'];
+        $pending = $builder->createInvoice($this->salesSpec($catalog, $users, [
+            'invoice_number' => 'TEST-SALES-0003',
+            'customer' => $customer,
+            'created_at' => $createdAt,
+            'status' => 1,
+            'lines' => [[
+                'product' => $brosur,
+                'material' => $artPaper,
+                'quantity' => 100,
+                'design_mode' => 'file_ready',
+                'design_fee' => '0.00',
+                'design_status' => 2,
+                'file_name' => 'brosur_ppdb.pdf',
+                'order_status' => 0,
+            ]],
+        ]));
+
+        $pendingOrder = $pending->orders->sole();
+        $expectedDp = Decimal::money((float) $pending->grand_total * 50 / 100);
+        $this->assertSame(1, (int) $pending->status);
+        $this->assertSame($expectedDp, Decimal::money($pending->dp_amount));
+        $this->assertSame(
+            Decimal::money((float) $pending->grand_total - (float) $pending->dp_amount),
+            Decimal::money($pending->accounts_receivable)
+        );
+        $this->assertSame('2026-01-11', $pending->dp_date);
+        $payment = $pending->payments->sole();
+        $this->assertSame('down_payment', $payment->type);
+        $this->assertSame($expectedDp, Decimal::money($payment->amount));
+        $this->assertSame($expectedDp, Decimal::money($payment->cash_received));
+        $this->assertSame('Cash', $payment->payment_method);
+        $this->assertSame($users['cashier']->id, $payment->user_id);
+        $this->assertSame($users['cashier']->name, $payment->cashier_name);
+        $this->assertSame('2026-01-11', Carbon::parse($payment->created_at)->toDateString());
+        $this->assertSame(0, StockLedger::query()->where('reference_id', $pendingOrder->id)->count());
+        $this->salesAssertQuoteParity($pendingOrder, $branch, $customer, [
+            'product_id' => $brosur->id,
+            'material_id' => $artPaper->id,
+            'quantity' => 100,
+        ]);
+        $paymentAudit = ActivityLog::query()
+            ->where('action', 'PAYMENT')
+            ->where('model_type', Payment::class)
+            ->where('model_id', $payment->id)
+            ->sole();
+        $this->assertSame('Menerima down payment invoice TEST-SALES-0003', $paymentAudit->description);
+
+        $stiker = $catalog['products']['BDG']['Stiker Vinyl Ritrama Meter Lari (1.27m)'];
+        $vinyl = $catalog['materials']['Stiker Vinyl Ritrama Glossy'];
+        $stockBefore = (float) $this->inventoryOpsStock($branch->id, $vinyl->id)->current_stock;
+        $processing = $builder->createInvoice($this->salesSpec($catalog, $users, [
+            'invoice_number' => 'TEST-SALES-0004',
+            'customer' => $customer,
+            'created_at' => $createdAt->copy()->addDay(),
+            'status' => 1,
+            'lines' => [[
+                'product' => $stiker,
+                'material' => $vinyl,
+                'quantity' => 2,
+                'length' => 3,
+                'design_mode' => 'file_ready',
+                'design_status' => 2,
+                'file_name' => 'stiker_kopi.pdf',
+                'order_status' => 1,
+            ]],
+        ]));
+
+        $processingOrder = $processing->orders->sole();
+        $this->assertSame(1, (int) $processingOrder->status);
+        $this->assertSame($users['operator']->id, $processingOrder->operator_id);
+        $usage = StockLedger::query()
+            ->where('reference_type', 'order')
+            ->where('reference_id', $processingOrder->id)
+            ->where('type', 'usage')
+            ->where('material_id', $vinyl->id)
+            ->sole();
+        $this->assertSame('7.62', Decimal::money($usage->used_stock));
+        $this->assertSame('250.00', Decimal::money($usage->initial_stock));
+        $this->assertSame('242.38', Decimal::money($usage->remaining_stock));
+        $this->assertSame(
+            Decimal::money($stockBefore - 7.62),
+            Decimal::money($this->inventoryOpsStock($branch->id, $vinyl->id)->current_stock)
+        );
+        $this->assertSame([0, 1], $processingOrder->statusLogs->pluck('status')->map(static fn ($status): int => (int) $status)->all());
+        $this->assertSame(1, ActivityLog::query()
+            ->where('action', 'ORDER_START')
+            ->where('model_type', Order::class)
+            ->where('model_id', $processingOrder->id)
+            ->count());
+        $this->salesAssertQuoteParity($processingOrder, $branch, $customer, [
+            'product_id' => $stiker->id,
+            'material_id' => $vinyl->id,
+            'quantity' => 2,
+            'length' => 3,
+        ]);
+    }
+
+    public function test_sales_invoice_builder_failed_order_reverses_usage_and_records_waste_as_only_net_stock_effect(): void
+    {
+        [$builder, $catalog, $users] = $this->salesInvoiceFixture();
+        $branch = $catalog['branches']['BDG'];
+        $customer = $this->salesCustomer($catalog, 'Sekolah Cendekia');
+        $product = $catalog['products']['BDG']['Cetak DTF Meter Lari 60cm'];
+        $film = $catalog['materials']['DTF PET Film 60cm'];
+        $tinta = $catalog['materials']['Tinta DTF CMYK+White'];
+        $filmBefore = (float) $this->inventoryOpsStock($branch->id, $film->id)->current_stock;
+        $tintaBefore = (float) $this->inventoryOpsStock($branch->id, $tinta->id)->current_stock;
+
+        $invoice = $builder->createInvoice($this->salesSpec($catalog, $users, [
+            'invoice_number' => 'TEST-SALES-0005',
+            'customer' => $customer,
+            'created_at' => Carbon::parse('2026-01-12 09:00:00'),
+            'status' => 1,
+            'lines' => [[
+                'product' => $product,
+                'material' => $film,
+                'quantity' => 1,
+                'length' => 2,
+                'design_mode' => 'file_ready',
+                'design_status' => 2,
+                'file_name' => 'dtf_kaos.pdf',
+                'order_status' => 3,
+                'waste_on_fail' => 0.5,
+                'fail_note' => 'Cetakan gagal, warna tidak presisi',
+            ]],
+        ]));
+
+        $order = $invoice->orders->sole();
+        $this->assertSame(3, (int) $order->status);
+        $this->salesAssertQuoteParity($order, $branch, $customer, [
+            'product_id' => $product->id,
+            'material_id' => $film->id,
+            'quantity' => 1,
+            'length' => 2,
+        ]);
+
+        $usages = StockLedger::query()
+            ->where('reference_type', 'order')
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage')
+            ->orderBy('material_id')
+            ->get()
+            ->keyBy('material_id');
+        $this->assertCount(2, $usages);
+        $this->assertSame('1.20', Decimal::money($usages[$film->id]->used_stock));
+        $this->assertSame('0.03', Decimal::money($usages[$tinta->id]->used_stock));
+
+        $reversals = StockLedger::query()
+            ->where('reference_type', 'order')
+            ->where('reference_id', $order->id)
+            ->where('type', 'usage_reversal')
+            ->orderBy('material_id')
+            ->get()
+            ->keyBy('material_id');
+        $this->assertCount(2, $reversals);
+        $this->assertSame(Decimal::money($usages[$film->id]->used_stock), Decimal::money($reversals[$film->id]->added_stock));
+        $this->assertSame(Decimal::money($usages[$tinta->id]->used_stock), Decimal::money($reversals[$tinta->id]->added_stock));
+
+        $waste = WastedMaterial::query()->where('order_id', $order->id)->sole();
+        $this->assertSame($film->id, $waste->material_id);
+        $this->assertSame('0.50', Decimal::money($waste->quantity));
+        $this->assertSame(
+            Decimal::money(MaterialPricing::effective($film->id, $branch->id, true)['cost']),
+            Decimal::money($waste->unit_cost)
+        );
+        $this->assertSame('Cetakan gagal, warna tidak presisi', $waste->notes);
+        $wasteLedger = StockLedger::query()
+            ->where('type', 'waste')
+            ->where('reference_type', 'waste')
+            ->where('reference_id', $waste->id)
+            ->sole();
+        $this->assertSame('0.50', Decimal::money($wasteLedger->wasted_stock));
+
+        $this->assertSame(Decimal::money($filmBefore - 0.5), Decimal::money($this->inventoryOpsStock($branch->id, $film->id)->current_stock));
+        $this->assertSame(Decimal::money($tintaBefore), Decimal::money($this->inventoryOpsStock($branch->id, $tinta->id)->current_stock));
+        $this->assertSame([0, 1, 3], $order->statusLogs->pluck('status')->map(static fn ($status): int => (int) $status)->all());
+        $this->assertSame('Cetakan gagal, warna tidak presisi', $order->statusLogs->last()->notes);
+        $this->assertSame(1, ActivityLog::query()
+            ->where('action', 'ORDER_FAIL')
+            ->where('model_type', Order::class)
+            ->where('model_id', $order->id)
+            ->count());
+    }
+
+    public function test_sales_invoice_builder_outsource_at_vendor_and_received_overwrite_cost_with_quote_original(): void
+    {
+        [$builder, $catalog, $users] = $this->salesInvoiceFixture();
+        $branch = $catalog['branches']['BDG'];
+        $customer = $this->salesCustomer($catalog, 'Sekolah Cendekia');
+
+        $brosur = $catalog['products']['BDG']['Cetak Brosur A5 Art Paper 150g'];
+        $artPaper = $catalog['materials']['Art Paper 150g A3+'];
+        $atVendor = $builder->createInvoice($this->salesSpec($catalog, $users, [
+            'invoice_number' => 'TEST-SALES-0006',
+            'customer' => $customer,
+            'created_at' => Carbon::parse('2026-01-13 09:00:00'),
+            'status' => 1,
+            'lines' => [[
+                'product' => $brosur,
+                'material' => $artPaper,
+                'quantity' => 100,
+                'design_mode' => 'file_ready',
+                'design_status' => 2,
+                'file_name' => 'brosur_makloon.pdf',
+                'order_status' => 1,
+                'outsource' => [
+                    'status' => 'at_vendor',
+                    'supplier' => $catalog['suppliers']['Percetakan Offset Mitra Grafika'],
+                    'cost' => '200000.00',
+                    'sent_at' => Carbon::parse('2026-01-13 13:00:00'),
+                    'notes' => 'Kirim ke makloon offset',
+                ],
+            ]],
+        ]));
+
+        $vendorOrder = $atVendor->orders->sole();
+        $quote = $this->salesQuote($branch, $customer, [
+            'product_id' => $brosur->id,
+            'material_id' => $artPaper->id,
+            'quantity' => 100,
+        ]);
+        $this->assertTrue((bool) $vendorOrder->is_outsourced);
+        $this->assertSame('at_vendor', $vendorOrder->outsource_status);
+        $this->assertSame(1, (int) $vendorOrder->status);
+        $this->assertSame($catalog['suppliers']['Percetakan Offset Mitra Grafika']->id, $vendorOrder->outsource_supplier_id);
+        $this->assertSame('Percetakan Offset Mitra Grafika', $vendorOrder->outsource_vendor_name);
+        $this->assertSame(Decimal::money($quote['cost']), Decimal::money($vendorOrder->outsource_original_cost));
+        $this->assertSame('200000.00', Decimal::money($vendorOrder->outsource_cost));
+        $this->assertSame('200000.00', Decimal::money($vendorOrder->cost));
+        $this->assertSame(
+            Decimal::money((float) $vendorOrder->subtotal - 200000),
+            Decimal::money($vendorOrder->profit)
+        );
+        $this->assertSame('200000.00', Decimal::money($atVendor->total_cost));
+        $this->assertSame(
+            Decimal::money((float) $atVendor->grand_total - 200000),
+            Decimal::money($atVendor->total_profit)
+        );
+        $this->assertSame(0, StockLedger::query()->where('reference_id', $vendorOrder->id)->count());
+        $this->assertSame(1, ActivityLog::query()
+            ->where('action', 'ORDER_OUTSOURCE')
+            ->where('model_id', $vendorOrder->id)
+            ->count());
+        $this->salesAssertQuoteParity($vendorOrder, $branch, $customer, [
+            'product_id' => $brosur->id,
+            'material_id' => $artPaper->id,
+            'quantity' => 100,
+        ], '0.00', true);
+
+        $map = $catalog['products']['BDG']['Map Folder Perusahaan A4 (Ivory 310g)'];
+        $ivory = $catalog['materials']['Ivory 310g A3+'];
+        $received = $builder->createInvoice($this->salesSpec($catalog, $users, [
+            'invoice_number' => 'TEST-SALES-0007',
+            'customer' => $customer,
+            'created_at' => Carbon::parse('2026-01-14 09:00:00'),
+            'status' => 2,
+            'payment_method' => 'Transfer',
+            'lines' => [[
+                'product' => $map,
+                'material' => $ivory,
+                'quantity' => 20,
+                'design_mode' => 'file_ready',
+                'design_status' => 2,
+                'file_name' => 'map_folder.pdf',
+                'order_status' => 2,
+                'outsource' => [
+                    'status' => 'received',
+                    'supplier' => $catalog['suppliers']['Percetakan Offset Mitra Grafika'],
+                    'cost' => '250000.00',
+                    'actual_cost' => '260000.00',
+                    'sent_at' => Carbon::parse('2026-01-14 10:00:00'),
+                    'received_at' => Carbon::parse('2026-01-15 10:00:00'),
+                ],
+            ]],
+        ]));
+
+        $receivedOrder = $received->orders->sole();
+        $receivedQuote = $this->salesQuote($branch, $customer, [
+            'product_id' => $map->id,
+            'material_id' => $ivory->id,
+            'quantity' => 20,
+        ]);
+        $this->assertSame('received', $receivedOrder->outsource_status);
+        $this->assertSame(2, (int) $receivedOrder->status);
+        $this->assertSame(Decimal::money($receivedQuote['cost']), Decimal::money($receivedOrder->outsource_original_cost));
+        $this->assertSame('260000.00', Decimal::money($receivedOrder->outsource_cost));
+        $this->assertSame('260000.00', Decimal::money($receivedOrder->cost));
+        $this->assertSame(
+            Decimal::money((float) $receivedOrder->subtotal - 260000),
+            Decimal::money($receivedOrder->profit)
+        );
+        $this->assertSame('260000.00', Decimal::money($received->total_cost));
+        $this->assertSame(0, StockLedger::query()->where('reference_id', $receivedOrder->id)->count());
+        $settlement = $received->payments->sole();
+        $this->assertSame('settlement', $settlement->type);
+        $this->assertSame(Decimal::money($received->grand_total), Decimal::money($settlement->amount));
+        $this->assertNull($settlement->cash_received);
+        $this->assertSame(1, ActivityLog::query()
+            ->where('action', 'ORDER_OUTSOURCE_RECEIVE')
+            ->where('model_id', $receivedOrder->id)
+            ->count());
+        $this->salesAssertQuoteParity($receivedOrder, $branch, $customer, [
+            'product_id' => $map->id,
+            'material_id' => $ivory->id,
+            'quantity' => 20,
+        ], '0.00', true);
+    }
+
+    public function test_sales_invoice_builder_paid_pickup_with_delivery_discount_priority_and_explicit_dp_settlement(): void
+    {
+        [$builder, $catalog, $users] = $this->salesInvoiceFixture();
+        $branch = $catalog['branches']['BDG'];
+        $customer = $this->salesCustomer($catalog, 'Sekolah Cendekia');
+        $kartu = $catalog['products']['BDG']['Kartu Nama 9x5.5cm (Box Isi 100)'];
+        $artCarton = $catalog['materials']['Art Carton 260g A3+'];
+        $stempel = $catalog['products']['BDG']['Stempel Flash Otomatis'];
+        $variant = $stempel->variants()->where('name', 'Sedang')->sole();
+
+        $kartuQuote = $this->salesQuote($branch, $customer, [
+            'product_id' => $kartu->id,
+            'material_id' => $artCarton->id,
+            'quantity' => 10,
+        ]);
+        $stempelQuote = $this->salesQuote($branch, $customer, [
+            'product_id' => $stempel->id,
+            'material_id' => null,
+            'quantity' => 2,
+            'variant_id' => $variant->id,
+        ]);
+        $itemsSubtotal = (float) $kartuQuote['subtotal'] + (float) $stempelQuote['subtotal'];
+        $grandTotal = round($itemsSubtotal + 50000 + 25000 - 10000, 2);
+        $dpAmount = Decimal::money($grandTotal * 60 / 100);
+        $settlementAmount = Decimal::money($grandTotal - (float) $dpAmount);
+
+        $invoice = $builder->createInvoice($this->salesSpec($catalog, $users, [
+            'invoice_number' => 'TEST-SALES-0008',
+            'customer' => $customer,
+            'created_at' => Carbon::parse('2026-01-16 09:00:00'),
+            'deadline' => '2026-01-20',
+            'priority' => 3,
+            'discount' => '10000.00',
+            'delivery' => [
+                'method' => 'delivery',
+                'fee' => '25000.00',
+                'courier' => 'GoSend Instant',
+                'tracking_number' => 'GS-TEST-0008',
+                'address' => 'Jl. Asia Afrika No. 91, Bandung',
+            ],
+            'status' => 2,
+            'pickup_status' => 1,
+            'pickup_date' => Carbon::parse('2026-01-18 15:00:00'),
+            'payments' => [
+                [
+                    'type' => 'down_payment',
+                    'amount' => $dpAmount,
+                    'payment_method' => 'Cash',
+                    'created_at' => Carbon::parse('2026-01-16 10:00:00'),
+                ],
+                [
+                    'type' => 'settlement',
+                    'amount' => $settlementAmount,
+                    'payment_method' => 'Transfer',
+                    'created_at' => Carbon::parse('2026-01-18 11:00:00'),
+                ],
+            ],
+            'lines' => [
+                [
+                    'product' => $kartu,
+                    'material' => $artCarton,
+                    'quantity' => 10,
+                    'design_mode' => 'file_ready',
+                    'design_status' => 2,
+                    'file_name' => 'kartu_nama.pdf',
+                    'order_status' => 2,
+                ],
+                [
+                    'product' => $stempel,
+                    'variant' => $variant,
+                    'quantity' => 2,
+                    'design_mode' => 'file_ready',
+                    'design_status' => 2,
+                    'file_name' => 'stempel.pdf',
+                    'order_status' => 2,
+                ],
+            ],
+        ]));
+
+        $this->assertSame(Decimal::money($itemsSubtotal), Decimal::money(array_sum($invoice->orders->pluck('subtotal')->all()) ?: $itemsSubtotal));
+        $this->assertSame('flat', $invoice->priority_fee_type);
+        $this->assertSame('50000.00', Decimal::money($invoice->priority_fee_value));
+        $this->assertSame('50000.00', Decimal::money($invoice->priority_fee));
+        $this->assertSame('delivery', $invoice->delivery_method);
+        $this->assertSame('25000.00', Decimal::money($invoice->delivery_fee));
+        $this->assertSame('GoSend Instant', $invoice->delivery_courier);
+        $this->assertSame('GS-TEST-0008', $invoice->delivery_tracking_number);
+        $this->assertSame('10000.00', Decimal::money($invoice->discount));
+        $this->assertSame(Decimal::money($grandTotal), Decimal::money($invoice->grand_total));
+        $this->assertSame(
+            Decimal::money((float) $invoice->orders->sum('cost')),
+            Decimal::money($invoice->total_cost)
+        );
+        $this->assertSame($dpAmount, Decimal::money($invoice->dp_amount));
+        $this->assertSame('0.00', Decimal::money($invoice->accounts_receivable));
+        $this->assertSame(2, (int) $invoice->status);
+        $this->assertSame('2026-01-16', $invoice->dp_date);
+        $this->assertSame('2026-01-18', $invoice->payment_date);
+        $this->assertSame(1, (int) $invoice->pickup_status);
+        $this->assertSame('2026-01-18', Carbon::parse($invoice->pickup_date)->toDateString());
+
+        $payments = $invoice->payments->sortBy('created_at')->values();
+        $this->assertCount(2, $payments);
+        $this->assertSame('down_payment', $payments[0]->type);
+        $this->assertSame($dpAmount, Decimal::money($payments[0]->amount));
+        $this->assertSame($dpAmount, Decimal::money($payments[0]->cash_received));
+        $this->assertSame('2026-01-16', Carbon::parse($payments[0]->created_at)->toDateString());
+        $this->assertSame('settlement', $payments[1]->type);
+        $this->assertSame($settlementAmount, Decimal::money($payments[1]->amount));
+        $this->assertNull($payments[1]->cash_received);
+        $this->assertSame('2026-01-18', Carbon::parse($payments[1]->created_at)->toDateString());
+
+        foreach ($invoice->orders as $order) {
+            $this->assertSame(2, (int) $order->status);
+            $this->assertSame(1, (int) $order->pickup_status);
+            $this->assertSame('2026-01-18', Carbon::parse($order->pickup_date)->toDateString());
+        }
+        $this->salesAssertQuoteParity($invoice->orders[0], $branch, $customer, [
+            'product_id' => $kartu->id,
+            'material_id' => $artCarton->id,
+            'quantity' => 10,
+        ]);
+        $this->salesAssertQuoteParity($invoice->orders[1], $branch, $customer, [
+            'product_id' => $stempel->id,
+            'material_id' => null,
+            'quantity' => 2,
+            'variant_id' => $variant->id,
+        ]);
+        $this->assertSame(1, ActivityLog::query()
+            ->where('action', 'PICKUP')
+            ->where('model_type', Invoice::class)
+            ->where('model_id', $invoice->id)
+            ->count());
+        $this->assertSame(2, ActivityLog::query()
+            ->where('action', 'PAYMENT')
+            ->where('model_id', $invoice->id)
+            ->orWhereIn('model_id', $payments->pluck('id')->all())
+            ->count());
+    }
+
+    public function test_sales_invoice_builder_manual_price_line_writes_manual_price_audit(): void
+    {
+        [$builder, $catalog, $users] = $this->salesInvoiceFixture();
+        $branch = $catalog['branches']['BDG'];
+        $customer = $this->salesCustomer($catalog, 'Sekolah Cendekia');
+        $mug = $catalog['products']['BDG']['Mug Keramik Custom Press'];
+        $variant = $mug->variants()->where('name', 'Mug Putih Polos + Dus')->sole();
+
+        $invoice = $builder->createInvoice($this->salesSpec($catalog, $users, [
+            'invoice_number' => 'TEST-SALES-0009',
+            'customer' => $customer,
+            'created_at' => Carbon::parse('2026-01-19 09:00:00'),
+            'status' => 0,
+            'lines' => [[
+                'product' => $mug,
+                'variant' => $variant,
+                'quantity' => 4,
+                'design_mode' => 'file_ready',
+                'design_status' => 2,
+                'file_name' => 'mug_custom.pdf',
+                'order_status' => 0,
+                'is_manual_price' => true,
+                'manual_unit_price' => '40000.00',
+                'manual_cost' => '15000.00',
+            ]],
+        ]));
+
+        $order = $invoice->orders->sole();
+        $this->assertTrue((bool) $order->is_manual_price);
+        $this->assertSame('40000.00', Decimal::money($order->unit_price));
+        $this->assertSame('160000.00', Decimal::money($order->subtotal));
+        $this->assertSame('60000.00', Decimal::money($order->cost));
+        $this->assertSame('100000.00', Decimal::money($order->profit));
+        $this->assertSame('0.00', Decimal::money($order->discount_amount));
+        $this->assertSame('0.00', Decimal::money($order->reseller_discount_percent));
+        $this->assertSame('0.00', Decimal::money($order->quantity_discount_percent));
+        $this->assertSame('160000.00', Decimal::money($invoice->grand_total));
+        $this->assertSame('60000.00', Decimal::money($invoice->total_cost));
+        $this->assertSame($branch->id, $invoice->branch_id);
+
+        $audit = ActivityLog::query()
+            ->where('action', 'MANUAL_PRICE')
+            ->where('model_type', Order::class)
+            ->where('model_id', $order->id)
+            ->sole();
+        $this->assertSame('Harga manual diterapkan pada mug_custom.pdf', $audit->description);
+        $this->assertSame('2026-01-19', Carbon::parse($audit->created_at)->toDateString());
+    }
+
+    public function test_sales_invoice_builder_cancellations_cover_unpaid_customer_fault_and_shop_fault(): void
+    {
+        [$builder, $catalog, $users] = $this->salesInvoiceFixture();
+        $customer = $this->salesCustomer($catalog, 'Sekolah Cendekia');
+        $brosur = $catalog['products']['BDG']['Cetak Brosur A5 Art Paper 150g'];
+        $artPaper = $catalog['materials']['Art Paper 150g A3+'];
+        $line = [
+            'product' => $brosur,
+            'material' => $artPaper,
+            'quantity' => 100,
+            'design_mode' => 'file_ready',
+            'design_status' => 2,
+            'file_name' => 'brosur_batal.pdf',
+            'order_status' => 0,
+        ];
+
+        $unpaid = $builder->createInvoice($this->salesSpec($catalog, $users, [
+            'invoice_number' => 'TEST-SALES-0010',
+            'customer' => $customer,
+            'created_at' => Carbon::parse('2026-01-20 09:00:00'),
+            'status' => 3,
+            'cancel' => [
+                'fault' => null,
+                'reason' => 'Pelanggan membatalkan pesanan',
+                'cancelled_at' => Carbon::parse('2026-01-20 16:00:00'),
+                'by' => $users['manager'],
+            ],
+            'lines' => [$line],
+        ]));
+        $this->assertSame(3, (int) $unpaid->status);
+        $this->assertSame(4, (int) $unpaid->orders->sole()->status);
+        $this->assertNull($unpaid->cancel_fault);
+        $this->assertSame('0.00', Decimal::money($unpaid->forfeited_amount));
+        $this->assertSame('0.00', Decimal::money($unpaid->refunded_amount));
+        $this->assertSame('0.00', Decimal::money($unpaid->accounts_receivable));
+        $this->assertSame(0, Payment::query()->where('invoice_id', $unpaid->id)->count());
+        $this->assertSame(0, InvoiceRefund::query()->where('invoice_id', $unpaid->id)->count());
+        $this->assertSame(1, ActivityLog::query()
+            ->where('action', 'CANCEL_INVOICE')
+            ->where('model_id', $unpaid->id)
+            ->count());
+
+        $customerFault = $builder->createInvoice($this->salesSpec($catalog, $users, [
+            'invoice_number' => 'TEST-SALES-0011',
+            'customer' => $customer,
+            'created_at' => Carbon::parse('2026-01-21 09:00:00'),
+            'status' => 1,
+            'cancel' => [
+                'fault' => 'customer_fault',
+                'reason' => 'Pelanggan membatalkan sepihak',
+                'cancelled_at' => Carbon::parse('2026-01-21 16:00:00'),
+                'by' => $users['manager'],
+            ],
+            'lines' => [$line],
+        ]));
+        $customerDp = Decimal::money($customerFault->dp_amount);
+        $this->assertGreaterThan(0.0, (float) $customerDp);
+        $this->assertSame(3, (int) $customerFault->status);
+        $this->assertSame('customer_fault', $customerFault->cancel_fault);
+        $this->assertSame($customerDp, Decimal::money($customerFault->forfeited_amount));
+        $this->assertSame('0.00', Decimal::money($customerFault->refunded_amount));
+        $this->assertSame('0.00', Decimal::money($customerFault->accounts_receivable));
+        $this->assertSame(1, Payment::query()->where('invoice_id', $customerFault->id)->count());
+        $this->assertSame(0, InvoiceRefund::query()->where('invoice_id', $customerFault->id)->count());
+
+        $shopFault = $builder->createInvoice($this->salesSpec($catalog, $users, [
+            'invoice_number' => 'TEST-SALES-0012',
+            'customer' => $customer,
+            'created_at' => Carbon::parse('2026-01-22 09:00:00'),
+            'status' => 1,
+            'cancel' => [
+                'fault' => 'shop_fault',
+                'reason' => 'Kesalahan percetakan',
+                'refund_method' => 'Transfer',
+                'refund_amount' => '50000.00',
+                'cancelled_at' => Carbon::parse('2026-01-22 16:00:00'),
+                'by' => $users['manager'],
+            ],
+            'lines' => [$line],
+        ]));
+        $shopDp = (float) $shopFault->dp_amount;
+        $this->assertSame('shop_fault', $shopFault->cancel_fault);
+        $this->assertSame('50000.00', Decimal::money($shopFault->refunded_amount));
+        $this->assertSame(Decimal::money($shopDp - 50000), Decimal::money($shopFault->forfeited_amount));
+        $refund = InvoiceRefund::query()->where('invoice_id', $shopFault->id)->sole();
+        $this->assertSame('50000.00', Decimal::money($refund->amount));
+        $this->assertSame('Transfer', $refund->refund_method);
+        $this->assertSame('2026-01-22', Carbon::parse($refund->refunded_at)->toDateString());
+        $this->assertSame($users['manager']->id, $refund->user_id);
+    }
+
+    public function test_sales_invoice_builder_cancelled_outsource_only_when_payment_cleared_before_cancellation(): void
+    {
+        [$builder, $catalog, $users] = $this->salesInvoiceFixture();
+        $branch = $catalog['branches']['BDG'];
+        $customer = $this->salesCustomer($catalog, 'Sekolah Cendekia');
+        $brosur = $catalog['products']['BDG']['Cetak Brosur A5 Art Paper 150g'];
+        $artPaper = $catalog['materials']['Art Paper 150g A3+'];
+        $cancelledLine = [
+            'product' => $brosur,
+            'material' => $artPaper,
+            'quantity' => 100,
+            'design_mode' => 'file_ready',
+            'design_status' => 2,
+            'file_name' => 'brosur_makloon_batal.pdf',
+            'order_status' => 1,
+            'outsource' => [
+                'status' => 'cancelled',
+                'supplier' => $catalog['suppliers']['Percetakan Offset Mitra Grafika'],
+                'cost' => '180000.00',
+            ],
+        ];
+
+        $cleared = $builder->createInvoice($this->salesSpec($catalog, $users, [
+            'invoice_number' => 'TEST-SALES-0013',
+            'customer' => $customer,
+            'created_at' => Carbon::parse('2026-01-23 09:00:00'),
+            'status' => 0,
+            'min_dp_override_percent' => '0.00',
+            'min_dp_override_reason' => 'PO perusahaan tetap',
+            'min_dp_override_by' => $users['manager'],
+            'cancel' => [
+                'fault' => null,
+                'reason' => 'Pesanan makloon dibatalkan',
+                'cancelled_at' => Carbon::parse('2026-01-23 17:00:00'),
+                'by' => $users['manager'],
+            ],
+            'lines' => [$cancelledLine],
+        ]));
+        $clearedOrder = $cleared->orders->sole();
+        $quote = $this->salesQuote($branch, $customer, [
+            'product_id' => $brosur->id,
+            'material_id' => $artPaper->id,
+            'quantity' => 100,
+        ]);
+        $this->assertSame(3, (int) $cleared->status);
+        $this->assertSame(4, (int) $clearedOrder->status);
+        $this->assertTrue((bool) $clearedOrder->is_outsourced);
+        $this->assertSame('cancelled', $clearedOrder->outsource_status);
+        $this->assertSame(Decimal::money($quote['cost']), Decimal::money($clearedOrder->outsource_original_cost));
+        $this->assertSame('180000.00', Decimal::money($clearedOrder->cost));
+        $this->assertSame(1, ActivityLog::query()
+            ->where('action', 'ORDER_OUTSOURCE')
+            ->where('model_id', $clearedOrder->id)
+            ->count());
+        $this->assertSame(0, ActivityLog::query()
+            ->where('action', 'ORDER_OUTSOURCE_CANCEL')
+            ->where('model_id', $clearedOrder->id)
+            ->count());
+
+        $thrown = false;
+        try {
+            $builder->createInvoice($this->salesSpec($catalog, $users, [
+                'invoice_number' => 'TEST-SALES-0014',
+                'customer' => $customer,
+                'created_at' => Carbon::parse('2026-01-24 09:00:00'),
+                'status' => 0,
+                'cancel' => [
+                    'fault' => null,
+                    'reason' => 'Pesanan makloon dibatalkan',
+                    'cancelled_at' => Carbon::parse('2026-01-24 17:00:00'),
+                    'by' => $users['manager'],
+                ],
+                'lines' => [$cancelledLine],
+            ]));
+        } catch (ValidationException) {
+            $thrown = true;
+        }
+        $this->assertTrue($thrown);
+        $this->assertSame(0, Invoice::query()->where('invoice_number', 'TEST-SALES-0014')->count());
+
+        $thrown = false;
+        try {
+            $builder->createInvoice($this->salesSpec($catalog, $users, [
+                'invoice_number' => 'TEST-SALES-0015',
+                'customer' => $customer,
+                'created_at' => Carbon::parse('2026-01-25 09:00:00'),
+                'status' => 1,
+                'payments' => [[
+                    'type' => 'down_payment',
+                    'amount' => '1.00',
+                    'payment_method' => 'Cash',
+                    'created_at' => Carbon::parse('2026-01-25 10:00:00'),
+                ]],
+                'lines' => [[
+                    'product' => $brosur,
+                    'material' => $artPaper,
+                    'quantity' => 100,
+                    'design_mode' => 'file_ready',
+                    'design_status' => 2,
+                    'file_name' => 'brosur_dp_kurang.pdf',
+                    'order_status' => 0,
+                ]],
+            ]));
+        } catch (ValidationException) {
+            $thrown = true;
+        }
+        $this->assertTrue($thrown);
+        $this->assertSame(0, Invoice::query()->where('invoice_number', 'TEST-SALES-0015')->count());
+    }
+
+    public function test_sales_invoice_builder_idempotent_replay_with_explicit_partial_follow_up_payment(): void
+    {
+        [$builder, $catalog, $users] = $this->salesInvoiceFixture();
+        $branch = $catalog['branches']['BDG'];
+        $customer = $this->salesCustomer($catalog, 'Sekolah Cendekia');
+        $brosur = $catalog['products']['BDG']['Cetak Brosur A5 Art Paper 150g'];
+        $artPaper = $catalog['materials']['Art Paper 150g A3+'];
+        $quote = $this->salesQuote($branch, $customer, [
+            'product_id' => $brosur->id,
+            'material_id' => $artPaper->id,
+            'quantity' => 100,
+        ]);
+        $grandTotal = (float) $quote['subtotal'];
+        $dpAmount = Decimal::money($grandTotal * 60 / 100);
+        $partialAmount = Decimal::money($grandTotal * 10 / 100);
+
+        $spec = $this->salesSpec($catalog, $users, [
+            'invoice_number' => 'TEST-SALES-0016',
+            'customer' => $customer,
+            'created_at' => Carbon::parse('2026-01-26 09:00:00'),
+            'status' => 1,
+            'payments' => [
+                [
+                    'type' => 'down_payment',
+                    'amount' => $dpAmount,
+                    'payment_method' => 'Cash',
+                    'created_at' => Carbon::parse('2026-01-26 10:00:00'),
+                ],
+                [
+                    'type' => 'partial',
+                    'amount' => $partialAmount,
+                    'payment_method' => 'QRIS',
+                    'created_at' => Carbon::parse('2026-01-27 10:00:00'),
+                ],
+            ],
+            'lines' => [[
+                'product' => $brosur,
+                'material' => $artPaper,
+                'quantity' => 100,
+                'design_mode' => 'file_ready',
+                'design_status' => 2,
+                'file_name' => 'brosur_cicilan.pdf',
+                'order_status' => 1,
+            ]],
+        ]);
+
+        $invoice = $builder->createInvoice($spec);
+        $order = $invoice->orders->sole();
+        $this->assertSame($dpAmount, Decimal::money($invoice->dp_amount));
+        $this->assertSame(
+            Decimal::money($grandTotal - (float) $dpAmount - (float) $partialAmount),
+            Decimal::money($invoice->accounts_receivable)
+        );
+        $this->assertSame(1, (int) $invoice->status);
+        $payments = $invoice->payments->sortBy('created_at')->values();
+        $this->assertSame('down_payment', $payments[0]->type);
+        $this->assertSame($dpAmount, Decimal::money($payments[0]->cash_received));
+        $this->assertSame('partial', $payments[1]->type);
+        $this->assertNull($payments[1]->cash_received);
+
+        $ledgerCount = StockLedger::query()->where('reference_id', $order->id)->count();
+        $logCount = $order->statusLogs()->count();
+        $auditCount = ActivityLog::query()->where('model_id', $order->id)->count();
+        $stockAfter = Decimal::money($this->inventoryOpsStock($branch->id, $artPaper->id)->current_stock);
+
+        $replayed = $builder->createInvoice($spec);
+
+        $this->assertTrue($replayed->is($invoice));
+        $this->assertSame(1, Invoice::query()->where('invoice_number', 'TEST-SALES-0016')->count());
+        $this->assertSame(1, Order::query()->where('invoice_id', $invoice->id)->count());
+        $this->assertSame(2, Payment::query()->where('invoice_id', $invoice->id)->count());
+        $this->assertSame($ledgerCount, StockLedger::query()->where('reference_id', $order->id)->count());
+        $this->assertSame($logCount, $order->fresh()->statusLogs()->count());
+        $this->assertSame($auditCount, ActivityLog::query()->where('model_id', $order->id)->count());
+        $this->assertSame($stockAfter, Decimal::money($this->inventoryOpsStock($branch->id, $artPaper->id)->current_stock));
+        $this->salesAssertQuoteParity($order, $branch, $customer, [
+            'product_id' => $brosur->id,
+            'material_id' => $artPaper->id,
+            'quantity' => 100,
+        ]);
+    }
+
     /**
      * @param  list<string>  $branchCodes
      * @return array{InventoryOpsBuilder, array{branches: array<string, Branch>, materials: array<string, Material>, suppliers: array<string, Supplier>}, array<string, User>, LedgerRecorder}
@@ -3105,6 +4058,111 @@ class SeedersTest extends TestCase
             ->where('branch_id', $branchId)
             ->where('material_id', $materialId)
             ->sole();
+    }
+
+    /**
+     * @return array{SalesInvoiceBuilder, array{branches: array<string, Branch>, categories: array<string, ProductCategory>, materials: array<string, Material>, products: array<string, array<string, Product>>, attributes: array<string, array<string, Attribute>>, suppliers: array<string, Supplier>, customers: list<Customer>}, array<string, User>, LedgerRecorder}
+     */
+    private function salesInvoiceFixture(): array
+    {
+        $ledger = new LedgerRecorder;
+        $catalog = (new CatalogBuilder(new AuditRecorder, app(AuditLogger::class)))->seedCatalog(
+            ['BDG'],
+            Carbon::parse('2026-01-01 08:00:00'),
+            $ledger,
+        );
+        $branch = $catalog['branches']['BDG'];
+        $users = [
+            'manager' => User::factory()->create(['role' => 'manager', 'branch_id' => $branch->id]),
+            'designer' => User::factory()->create(['role' => 'designer', 'branch_id' => $branch->id]),
+            'cashier' => User::factory()->create(['role' => 'cashier', 'branch_id' => $branch->id]),
+            'operator' => User::factory()->create(['role' => 'production', 'branch_id' => $branch->id]),
+        ];
+        $builder = new SalesInvoiceBuilder($ledger, new InventoryOpsBuilder($ledger, new AuditRecorder, app(AuditLogger::class)));
+
+        return [$builder, $catalog, $users, $ledger];
+    }
+
+    /**
+     * @param  array{branches: array<string, Branch>, customers: list<Customer>}  $catalog
+     */
+    private function salesCustomer(array $catalog, string $name): Customer
+    {
+        foreach ($catalog['customers'] as $customer) {
+            if ($customer->name === $name) {
+                return $customer;
+            }
+        }
+
+        throw new RuntimeException("Customer {$name} not found.");
+    }
+
+    /**
+     * @param  array{branches: array<string, Branch>}  $catalog
+     * @param  array<string, User>  $users
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function salesSpec(array $catalog, array $users, array $overrides): array
+    {
+        return array_merge([
+            'branch' => $catalog['branches']['BDG'],
+            'customer' => $catalog['customers'][0],
+            'designer' => $users['designer'],
+            'cashier' => $users['cashier'],
+            'operator' => $users['operator'],
+            'created_at' => Carbon::parse('2026-01-10 09:00:00'),
+            'deadline' => '2026-01-14',
+            'priority' => 1,
+            'discount' => '0.00',
+            'delivery' => ['method' => 'pickup'],
+            'status' => 0,
+            'pickup_status' => 0,
+            'lines' => [],
+        ], $overrides);
+    }
+
+    /**
+     * @param  array<string, mixed>  $params
+     * @return array<string, mixed>
+     */
+    private function salesQuote(Branch $branch, Customer $customer, array $params): array
+    {
+        return app(QuotePricingService::class)->calculate(array_merge([
+            'branch_id' => $branch->id,
+            'customer_type' => $customer->type,
+            'width' => 0,
+            'length' => 0,
+            'selected_attributes' => [],
+            'attribute_quantities' => [],
+            'variant_id' => null,
+            'sides' => null,
+            'page_count' => null,
+        ], $params));
+    }
+
+    /**
+     * @param  array<string, mixed>  $params
+     */
+    private function salesAssertQuoteParity(Order $order, Branch $branch, Customer $customer, array $params, string $designFee = '0.00', bool $outsourced = false): void
+    {
+        $quote = $this->salesQuote($branch, $customer, $params);
+        $this->assertSame(Decimal::money($quote['unit_price']), Decimal::money($order->unit_price));
+        $this->assertSame(
+            Decimal::money((float) $quote['subtotal']),
+            Decimal::money((float) $order->subtotal - (float) $designFee)
+        );
+        $this->assertSame(
+            Decimal::money($quote['cost']),
+            Decimal::money($outsourced ? $order->outsource_original_cost : $order->cost)
+        );
+        $this->assertSame(
+            Decimal::money((float) $order->subtotal - (float) $order->cost),
+            Decimal::money($order->profit)
+        );
+        $this->assertSame(Decimal::money($quote['discount_amount']), Decimal::money($order->discount_amount));
+        $this->assertSame(Decimal::money($quote['reseller_discount_percent']), Decimal::money($order->reseller_discount_percent));
+        $this->assertSame(Decimal::money($quote['quantity_discount_percent']), Decimal::money($order->quantity_discount_percent));
     }
 
     /**
