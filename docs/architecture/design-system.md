@@ -222,6 +222,22 @@ Rules that hold across them:
   `ResourceTable` actions differ: they render the same `RowActions` node in a sticky trailing desktop
   `Aksi` cell (`sticky right-0`; `right-16` when an expanded `Rincian` cell is present, preserving the
   Rincian offset) from the card breakpoint up, and inline in the first cell below that breakpoint.
+  Every `Aksi` column — `CrudPage` (non-sticky retained), `ResourceTable` (sticky retained, `Rincian`
+  `w-16 px-3!` retained), and hand-rolled tables (`CategoriesPage`, `ExpensesPage`,
+  `ReceivablesAgingPage`, `CustomerDetailModal`, `ShiftHistoryPage`, designer cart) — is
+  content-sized, right-aligned, and single-line (`w-px whitespace-nowrap text-right` on header and
+  body cells), so leftover table width never inflates it and icons never wrap; `RowActions` renders
+  `flex flex-nowrap items-center gap-1 justify-end` (max-3-plus-overflow, portal `z-30`, and
+  destructive-in-overflow rules unchanged). Selection columns use `Checkbox variant="bare"`: a 16px
+  block-flex layout box with no visible label and an invisible absolutely-positioned 40px
+  fine-pointer / 44px coarse-pointer hit area, so selectable headers/rows keep the standard density
+  heights (40px/32px headers, 52px/40px row minimums) at both densities. The owner materials
+  `Stok per cabang` cell is a compact summary (`-`, or one branch name/quantity/badges, or a safe
+  total with `{n} cabang` and aggregate `{n} menipis`/`{n} nonaktif`/`{n} override` badges — amounts
+  never render in the cell) plus a `Kelola stok` button opening a `size="lg"` modal listing every
+  `stocks[]` row with its active/`Menipis` badges, branch toggle, inline minimum editor, and
+  read-only conditional `Harga:`/`Biaya:` override lines; `Atur harga` remains the row action for
+  price/cost editing.
   Parked sticky observations after the 2026-12-17 polish: `CategoriesPage` keeps its hand-rolled
   `sticky right-0` Aksi column (now with `RowActions` and real server pagination) and `PurchasesPage`
   keeps its Total column sticky only below `lg:` (`max-lg:sticky`, verified unchanged). Task 13 browser
@@ -390,7 +406,10 @@ cannot state a design-source pattern truthfully, the pattern is adapted or parke
   numeric values are never truncated. On the production queue `Area` is merged under `Jml` and
   `Diterima` under `Tenggat` as fully visible sub-lines, each with a stacked `ResourceTable`
   `subHeader` sort button (`Urutkan Area`, `Urutkan Diterima`) in the same header cell, so merging
-  a column away never drops its Unit 1 sort affordance.
+  a column away never drops its Unit 1 sort affordance. Selectable tables keep these same standard
+  heights through the bare selection checkbox (16px layout, 40px/44px invisible hit area, no visible
+  label): comfortable headers measure 40px and compact headers 32px with or without a selection
+  column, and row minimums stay 52px/40px unless other cell content is legitimately taller.
 - Screen mapping: `compact` on `CashierPaymentsPage` (`Antrean Pembayaran`), `CashierPickupPage`
   (`Antrean Pengambilan`), `ProductionQueuePage` (`Antrean Cetak`), `DesignQueuePage`
   (`Antrean Desain`), `OutsourceQueuePage` (`Makloon / Vendor Luar`), and the cart item table in the

@@ -416,6 +416,8 @@ describe('ReceivablesAgingPage', () => {
         expect(html).toContain('>Sisa Piutang</th>');
         expect(html).toContain('>Tindak Lanjut</th>');
         expect(html).toContain('>Aksi</th>');
+        expect(html).toMatch(/<th[^>]*class="(?=[^"]*w-px)(?=[^"]*whitespace-nowrap)(?=[^"]*text-right)[^"]*"[^>]*>Aksi<\/th>/);
+        expect(html).toMatch(/<td[^>]*class="(?=[^"]*w-px)(?=[^"]*whitespace-nowrap)(?=[^"]*text-right)[^"]*"[^>]*>\s*<div class="flex flex-nowrap/);
         expect(html).toContain('INV-2026-001');
         expect(html).toContain('INV-2026-002');
         expect(html).toContain('Cabang Satu');

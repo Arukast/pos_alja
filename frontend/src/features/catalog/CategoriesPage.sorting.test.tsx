@@ -56,6 +56,10 @@ describe('CategoriesPage sorting', () => {
         expect(html).not.toContain('Urutkan Aksi');
         expect(html).toMatch(/>Produk<\/th>/);
         expect(html).toMatch(/>Aksi<\/th>/);
+        expect(categoryColumns(false).at(-1)?.className).toContain('sticky right-0');
+        expect(categoryColumns(false).at(-1)?.className).toContain('w-px');
+        expect(categoryColumns(false).at(-1)?.className).toContain('whitespace-nowrap');
+        expect(categoryColumns(false).at(-1)?.className).toContain('text-right');
         expect(html.match(/aria-sort=/g)).toHaveLength(3);
 
         expect(renderCategories('manager')).toMatch(/<button[^>]*aria-label="Urutkan Nama"/);

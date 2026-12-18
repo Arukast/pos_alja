@@ -216,7 +216,7 @@ export function ExpensesPage() {
                                         <TableHeaderCell>Metode</TableHeaderCell>
                                         <TableHeaderCell>Deskripsi</TableHeaderCell>
                                         <TableHeaderCell className="text-right">Jumlah</TableHeaderCell>
-                                        <TableHeaderCell>Aksi</TableHeaderCell>
+                                        <TableHeaderCell className="w-px whitespace-nowrap text-right">Aksi</TableHeaderCell>
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
@@ -259,7 +259,7 @@ export function ExpensesPage() {
                                                 <TableCell className="text-right tabular-nums whitespace-nowrap">
                                                     {formatMoney(expense.amount)}
                                                 </TableCell>
-                                                <TableCell>
+                                                <TableCell className="w-px whitespace-nowrap text-right">
                                                     {expense.voided_at === null ? (
                                                         <RowActions
                                                             actions={[

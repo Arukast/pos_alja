@@ -51,7 +51,7 @@ export function categoryColumns(readOnly: boolean): CategoryColumn[] {
                   {
                       label: 'Aksi',
                       className:
-                          'sticky right-0 border-l border-outline-variant bg-surface',
+                          'sticky right-0 border-l border-outline-variant bg-surface w-px whitespace-nowrap text-right',
                   },
               ]),
     ];
@@ -288,7 +288,7 @@ export function CategoriesPage({
                                                 </Badge>
                                             </TableCell>
                                             {readOnly ? null : (
-                                                <TableCell className="sticky right-0 border-l border-outline-variant bg-surface">
+                                                <TableCell className="sticky right-0 border-l border-outline-variant bg-surface w-px whitespace-nowrap text-right">
                                                     <RowActions
                                                         actions={[
                                                             {

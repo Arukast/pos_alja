@@ -204,7 +204,7 @@ export function ResourceTable<T extends { id: string }>({
                                         })}
                                         {actions ? (
                                             <TableHeaderCell
-                                                className={`sticky ${actionsStickyOffset} z-20 hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell`}
+                                                className={`sticky ${actionsStickyOffset} z-20 hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell w-px whitespace-nowrap text-right`}
                                             >
                                                 Aksi
                                             </TableHeaderCell>
@@ -238,7 +238,7 @@ export function ResourceTable<T extends { id: string }>({
                                                                 {column.cell(row)}
                                                                 {hasActionContent && index === 0 ? (
                                                                     <div
-                                                                        className={`mt-3 flex flex-wrap items-center gap-2 ${cardBreakpointClass}:hidden`}
+                                                                        className={`mt-3 flex flex-nowrap items-center gap-2 ${cardBreakpointClass}:hidden`}
                                                                     >
                                                                         {actionNode}
                                                                     </div>
@@ -247,9 +247,9 @@ export function ResourceTable<T extends { id: string }>({
                                                         ))}
                                                         {actions ? (
                                                             <TableCell
-                                                                className={`sticky ${actionsStickyOffset} z-10 hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell`}
+                                                                className={`sticky ${actionsStickyOffset} z-10 hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell w-px whitespace-nowrap text-right`}
                                                             >
-                                                                <div className="flex flex-wrap items-center gap-2">
+                                                                <div className="flex flex-nowrap items-center justify-end gap-2">
                                                                     {actionNode}
                                                                 </div>
                                                             </TableCell>

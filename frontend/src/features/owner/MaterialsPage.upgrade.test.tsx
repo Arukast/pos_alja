@@ -513,7 +513,7 @@ describe('OwnerMaterialsPage upgrades', () => {
         expect(state.queries.at(-1)?.enabled).toBe(false);
     });
 
-    it('shows branch price and cost overrides with a muted Override badge', () => {
+    it('shows a compact stock summary with an Override badge and no amounts in the cell', () => {
         renderToStaticMarkup(<OwnerMaterialsPage />);
         const stocks = state.crud!.columns.find((column) => column.header === 'Stok per cabang');
         expect(stocks).toBeDefined();
@@ -525,15 +525,17 @@ describe('OwnerMaterialsPage upgrades', () => {
                 })
             )
         );
-        expect(overrideHtml).toContain('Rp 90.000');
-        expect(overrideHtml).toContain('Rp 60.000');
         expect(overrideHtml).toContain('Override');
+        expect(overrideHtml).toContain('Kelola stok');
+        expect(overrideHtml).not.toContain('Rp 90.000');
+        expect(overrideHtml).not.toContain('Rp 60.000');
+        expect(overrideHtml).not.toContain('Biaya:');
 
         const priceOnly = renderToStaticMarkup(
             stocks!.cell(material({ stocks: [stock('b1', { price: '90000' })] }))
         );
-        expect(priceOnly).toContain('Rp 90.000');
         expect(priceOnly).toContain('Override');
+        expect(priceOnly).toContain('Kelola stok');
         expect(priceOnly).not.toContain('Biaya:');
 
         const plain = renderToStaticMarkup(

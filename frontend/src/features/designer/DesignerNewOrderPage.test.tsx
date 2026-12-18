@@ -1804,6 +1804,7 @@ describe('DesignerNewOrderPage POS split workspace', () => {
             emptyHtml.indexOf('Tenggat selesai')
         );
         expect(emptyHtml.indexOf('>Subtotal</th>')).toBeLessThan(emptyHtml.indexOf('>Prioritas<'));
+        expect(emptyHtml).toMatch(/<th[^>]*class="(?=[^"]*w-px)(?=[^"]*whitespace-nowrap)(?=[^"]*text-right)[^"]*"[^>]*>Aksi<\/th>/);
         // Pinned footer still present after both.
         expect(emptyHtml.indexOf('Total Tagihan')).toBeGreaterThan(emptyHtml.indexOf('Prioritas'));
     });
@@ -1842,6 +1843,7 @@ describe('DesignerNewOrderPage POS split workspace', () => {
         });
         expect(buttonProps.find((props) => props.children === 'Buat invoice')?.className).toContain('w-full');
         expect(html).toContain('h-10 px-3 py-2');
+        expect(html).toMatch(/<td[^>]*class="(?=[^"]*w-px)(?=[^"]*whitespace-nowrap)(?=[^"]*text-right)[^"]*"[^>]*>\s*<button[^>]*>Hapus<\/button>/);
     });
 
     it('shows the server area badge when the quote is current and no badge for pcs products', () => {

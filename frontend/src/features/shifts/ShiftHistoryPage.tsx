@@ -250,7 +250,7 @@ export function ShiftHistoryPage() {
                                                 Cabang
                                             </TableHeaderCell>
                                         ) : null}
-                                        <TableHeaderCell className="hidden lg:table-cell">
+                                        <TableHeaderCell className="hidden lg:table-cell w-px whitespace-nowrap text-right">
                                             Aksi
                                         </TableHeaderCell>
                                     </TableRow>
@@ -374,7 +374,7 @@ export function ShiftHistoryPage() {
                                                         {shift.branch?.name ?? '-'}
                                                     </TableCell>
                                                 ) : null}
-                                                <TableCell className="hidden lg:table-cell">
+                                                <TableCell className="hidden lg:table-cell w-px whitespace-nowrap text-right">
                                                     {shift.status === 'open' ? (
                                                         <RowActions
                                                             actions={[

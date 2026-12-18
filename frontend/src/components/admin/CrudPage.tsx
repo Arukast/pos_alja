@@ -613,6 +613,7 @@ export function CrudPage<T extends { id: string }>({
                                             <TableHeaderCell className="w-10">
                                                 <Checkbox
                                                     label=""
+                                                    variant="bare"
                                                     aria-label="Pilih semua item di halaman ini"
                                                     checked={allVisibleSelected}
                                                     disabled={!onSelectionChange || rows.length === 0}
@@ -637,7 +638,7 @@ export function CrudPage<T extends { id: string }>({
                                             </TableHeaderCell>
                                         ))}
                                         {hasActions ? (
-                                            <TableHeaderCell className="border-l border-outline-variant bg-surface">
+                                            <TableHeaderCell className="border-l border-outline-variant bg-surface w-px whitespace-nowrap text-right">
                                                 Aksi
                                             </TableHeaderCell>
                                         ) : null}
@@ -710,6 +711,7 @@ export function CrudPage<T extends { id: string }>({
                                                         <TableCell className="w-10">
                                                             <Checkbox
                                                                 label=""
+                                                                variant="bare"
                                                                 aria-label={
                                                                     label
                                                                         ? `Pilih ${label}`
@@ -732,7 +734,7 @@ export function CrudPage<T extends { id: string }>({
                                                         </TableCell>
                                                     ))}
                                                     {hasActions ? (
-                                                        <TableCell className="border-l border-outline-variant bg-surface">
+                                                        <TableCell className="border-l border-outline-variant bg-surface w-px whitespace-nowrap text-right">
                                                             <RowActions actions={composedActions} rowLabel={label} />
                                                         </TableCell>
                                                     ) : null}

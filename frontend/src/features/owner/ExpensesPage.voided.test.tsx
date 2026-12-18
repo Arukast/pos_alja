@@ -83,5 +83,7 @@ describe('Owner ExpensesPage void visibility', () => {
         const batalkanButtons = html.match(/>Batalkan<\/button>/g) ?? [];
         expect(batalkanButtons).toHaveLength(0);
         expect(html).toContain('aria-haspopup="menu"');
+        expect(html).toMatch(/<th[^>]*class="(?=[^"]*w-px)(?=[^"]*whitespace-nowrap)(?=[^"]*text-right)[^"]*"[^>]*>Aksi<\/th>/);
+        expect(html).toMatch(/<td[^>]*class="(?=[^"]*w-px)(?=[^"]*whitespace-nowrap)(?=[^"]*text-right)[^"]*"[^>]*>\s*<div class="flex flex-nowrap/);
     });
 });

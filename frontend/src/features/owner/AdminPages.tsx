@@ -20,11 +20,10 @@ import {
 } from '../catalog/BulkPriceUpdateModal';
 import { AdjustMaterialModal, adjustMaterialRowAction } from '../catalog/AdjustMaterialModal';
 import {
-    MaterialActiveToggle,
     materialActiveToggleListRowAction,
     useMaterialActiveToggleController,
 } from '../catalog/MaterialActiveToggle';
-import { MinimumStockInline } from '../catalog/MinimumStockInline';
+import { MaterialStocksSummary } from '../catalog/MaterialStocksSummary';
 import { RestockMaterialButton, restockMaterialRowAction } from '../catalog/RestockMaterialButton';
 import { SimilarMaterialHint } from '../catalog/SimilarMaterialHint';
 import { Badge } from '../../components/ui/Badge';
@@ -48,7 +47,6 @@ import { DEFAULT_RECEIPT_SETTINGS, formatTermsText, parseTermsText } from '../..
 import {
     purchaseUnitLabel,
     purchaseUnitOptions,
-    quantityWithUnit,
     unitLabel,
     unitOptions,
 } from '../../lib/units';
@@ -1148,65 +1146,6 @@ export function OwnerMaterialsPage() {
     const filterParams = materialFilterParams(filterState, true);
     const filtersSignature = JSON.stringify(filterParams);
 
-    const renderStocks = (material: Material) =>
-        material.stocks.length === 0 ? (
-            '-'
-        ) : (
-            <ul className="min-w-[9rem] space-y-2">
-                {material.stocks.map((stock) => (
-                    <li key={stock.branch_id}>
-                        <span className="block font-medium">
-                            {stock.branch_name ?? '-'}
-                        </span>
-                        <span className="block tabular-nums">
-                            {quantityWithUnit(stock.current_stock, material.unit)}
-                        </span>
-                        {stock.price !== null || stock.cost !== null ? (
-                            <div className="mt-1 space-y-0.5 text-xs tabular-nums">
-                                {stock.price !== null ? (
-                                    <span className="block">Harga: {formatMoney(stock.price)}</span>
-                                ) : null}
-                                {stock.cost !== null ? (
-                                    <span className="block">Biaya: {formatMoney(stock.cost)}</span>
-                                ) : null}
-                                <Badge tone="neutral" className="mt-1">
-                                    Override
-                                </Badge>
-                            </div>
-                        ) : null}
-                        <div className="mt-1 flex flex-wrap items-center gap-2">
-                            <Badge tone={stock.is_active ? 'success' : 'danger'}>
-                                {stock.is_active ? 'Aktif' : 'Nonaktif'}
-                            </Badge>
-                            <MaterialActiveToggle
-                                scope="branch"
-                                materialId={material.id}
-                                isActive={stock.is_active}
-                                branchId={stock.branch_id}
-                                branchName={stock.branch_name ?? 'cabang'}
-                                materialName={material.name}
-                            />
-                        </div>
-                        <div className="text-on-surface-variant flex flex-wrap items-center gap-1 text-xs">
-                            <span>min</span>
-                            <MinimumStockInline
-                                materialId={material.id}
-                                branchId={stock.branch_id}
-                                label={stock.branch_name ?? 'cabang'}
-                                value={stock.min_stock}
-                                unit={material.unit}
-                            />
-                        </div>
-                        {stock.is_low_stock ? (
-                            <span className="block font-semibold text-warning">
-                                menipis
-                            </span>
-                        ) : null}
-                    </li>
-                ))}
-            </ul>
-        );
-
     return (
         <CrudPage
             eyebrow="Administrasi"
@@ -1347,7 +1286,7 @@ export function OwnerMaterialsPage() {
                                     {note}
                                 </p>
                             ) : null}
-                            <div className="mt-2 sm:hidden">{renderStocks(material)}</div>
+                            <div className="mt-2 sm:hidden"><MaterialStocksSummary material={material} /></div>
                         </div>
                     );
                 } },
@@ -1355,7 +1294,7 @@ export function OwnerMaterialsPage() {
                 {
                     header: 'Stok per cabang',
                     className: 'hidden sm:table-cell',
-                    cell: (material) => renderStocks(material),
+                    cell: (material) => <MaterialStocksSummary material={material} />,
                 },
                 {
                     header: 'Biaya',

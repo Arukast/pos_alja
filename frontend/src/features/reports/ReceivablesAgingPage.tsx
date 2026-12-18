@@ -453,7 +453,7 @@ export function ReceivablesAgingPage() {
                                             Sisa Piutang
                                         </TableHeaderCell>
                                         <TableHeaderCell>Tindak Lanjut</TableHeaderCell>
-                                        <TableHeaderCell>Aksi</TableHeaderCell>
+                                        <TableHeaderCell className="w-px whitespace-nowrap text-right">Aksi</TableHeaderCell>
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
@@ -530,7 +530,7 @@ export function ReceivablesAgingPage() {
                                                             '-'
                                                         )}
                                                     </TableCell>
-                                                    <TableCell>
+                                                    <TableCell className="w-px whitespace-nowrap text-right">
                                                         {reminderAction ? (
                                                             <RowActions
                                                                 actions={[reminderAction]}
