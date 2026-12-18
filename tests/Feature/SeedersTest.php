@@ -7,7 +7,10 @@ namespace Tests\Feature;
 use App\Models\ActivityLog;
 use App\Models\Attribute;
 use App\Models\AttributeType;
+use App\Models\Backup;
+use App\Models\BackupSetting;
 use App\Models\Branch;
+use App\Models\CashierShift;
 use App\Models\Customer;
 use App\Models\Expense;
 use App\Models\Invoice;
@@ -30,6 +33,7 @@ use App\Models\User;
 use App\Models\WastedMaterial;
 use App\Modules\Reporting\Queries\CashflowQuery;
 use App\Modules\Reporting\Queries\NetProfitQuery;
+use App\Modules\Sales\Support\CashierShiftSummary;
 use App\Services\AuditLogger;
 use App\Services\QuotePricingService;
 use App\Support\Decimal;
@@ -37,6 +41,8 @@ use App\Support\ExpenseCategory;
 use App\Support\MaterialPricing;
 use App\Support\WeightedAverageCost;
 use Database\Seeders\Builders\AuditRecorder;
+use Database\Seeders\Builders\BackupHistoryBuilder;
+use Database\Seeders\Builders\CashierShiftBuilder;
 use Database\Seeders\Builders\CatalogBuilder;
 use Database\Seeders\Builders\InventoryOpsBuilder;
 use Database\Seeders\Builders\LedgerRecorder;
@@ -4029,6 +4035,218 @@ class SeedersTest extends TestCase
             'material_id' => $artPaper->id,
             'quantity' => 100,
         ]);
+    }
+
+    public function test_cashier_shift_builder_closed_shift_reconciles_summary_with_cash_refund_expense_and_variance(): void
+    {
+        [$builder, $branch, $cashier, $closer] = $this->cashierShiftBuilderFixture();
+        $customer = Customer::create(['name' => 'Toko Berkah', 'type' => 'retail', 'institution' => 'Masyarakat/Retail']);
+        $designer = User::factory()->create(['role' => 'designer', 'branch_id' => $branch->id]);
+        $invoice = Invoice::create([
+            'invoice_number' => 'TEST-SHIFT-0001',
+            'branch_id' => $branch->id,
+            'created_date' => '2026-01-02',
+            'customer_id' => $customer->id,
+            'designer_id' => $designer->id,
+            'status' => 2,
+            'discount' => 0,
+            'dp_amount' => 0,
+            'accounts_receivable' => 0,
+            'grand_total' => 225000,
+            'total_cost' => 60000,
+            'total_profit' => 165000,
+            'deadline' => '2026-01-05',
+            'pickup_status' => 0,
+            'source' => 0,
+        ]);
+
+        $this->cashierShiftBuilderPayment($invoice, $cashier, '150000.00', 'Cash', '2026-01-02 10:00:00');
+        $this->cashierShiftBuilderPayment($invoice, $cashier, '50000.00', 'Transfer', '2026-01-02 11:00:00');
+        $this->cashierShiftBuilderPayment($invoice, $cashier, '25000.00', 'QRIS', '2026-01-02 12:00:00');
+
+        $cashExpense = $builder->seedExpense([
+            'branch' => $branch,
+            'incurred_at' => '2026-01-02',
+            'created_at_time' => '13:00:00',
+            'category' => ExpenseCategory::VALUES[1],
+            'description' => 'Beli tinta dan kertas cadangan',
+            'amount' => '30000.00',
+            'payment_method' => 'Cash',
+            'cashier_name' => $cashier->name,
+        ]);
+        $builder->seedExpense([
+            'branch' => $branch,
+            'incurred_at' => '2026-01-02',
+            'created_at_time' => '13:30:00',
+            'category' => ExpenseCategory::VALUES[6],
+            'description' => 'Kirim berkas ke cabang',
+            'amount' => '99999.00',
+            'payment_method' => 'Transfer',
+            'cashier_name' => $cashier->name,
+        ]);
+        $voidedExpense = $builder->seedExpense([
+            'branch' => $branch,
+            'incurred_at' => '2026-01-02',
+            'created_at_time' => '14:00:00',
+            'category' => ExpenseCategory::VALUES[1],
+            'description' => 'Beli tinta dibatalkan',
+            'amount' => '20000.00',
+            'payment_method' => 'Cash',
+            'cashier_name' => $cashier->name,
+            'voided_at' => Carbon::parse('2026-01-02 16:00:00'),
+            'voided_by' => $closer,
+            'void_reason' => 'Salah catat',
+        ]);
+
+        InvoiceRefund::create([
+            'invoice_id' => $invoice->id,
+            'branch_id' => $branch->id,
+            'user_id' => $cashier->id,
+            'amount' => '10000.00',
+            'refund_method' => 'Cash',
+            'refunded_at' => Carbon::parse('2026-01-02 15:00:00'),
+            'reason' => 'Batalkan sebagian pekerjaan',
+        ]);
+
+        $this->assertSame('2026-01-02', Carbon::parse($cashExpense->created_at)->toDateString());
+        $this->assertSame('2026-01-02', Carbon::parse($cashExpense->incurred_at)->toDateString());
+        $this->assertNotNull($voidedExpense->voided_at);
+
+        $builder->seedClosedShifts($branch, $cashier, $closer, [Carbon::parse('2026-01-02')], '100000.00', [
+            '2026-01-02' => '-5000.00',
+        ]);
+
+        $shift = CashierShift::query()->where('branch_id', $branch->id)->where('status', 'closed')->sole();
+        $summary = (new CashierShiftSummary)->summarize(
+            $branch->id,
+            '2026-01-02 08:00:00',
+            Carbon::parse('2026-01-02 21:00:00'),
+            '100000.00',
+        );
+
+        $this->assertSame($summary['cash_payments_total'], Decimal::money($shift->cash_payments_total));
+        $this->assertSame($summary['transfer_payments_total'], Decimal::money($shift->transfer_payments_total));
+        $this->assertSame($summary['qris_payments_total'], Decimal::money($shift->qris_payments_total));
+        $this->assertSame($summary['cash_expenses_total'], Decimal::money($shift->cash_expenses_total));
+        $this->assertSame($summary['cash_refunds_total'], Decimal::money($shift->cash_refunds_total));
+        $this->assertSame($summary['expected_cash'], Decimal::money($shift->expected_cash));
+        $this->assertSame('150000.00', $summary['cash_payments_total']);
+        $this->assertSame('30000.00', $summary['cash_expenses_total']);
+        $this->assertSame('10000.00', $summary['cash_refunds_total']);
+        $this->assertGreaterThan(0.0, (float) $summary['cash_refunds_total']);
+        $this->assertSame('210000.00', $summary['expected_cash']);
+        $this->assertSame('-5000.00', Decimal::money($shift->variance));
+        $this->assertSame(
+            Decimal::subtract(Decimal::money($shift->counted_cash), Decimal::money($shift->expected_cash)),
+            Decimal::money($shift->variance),
+        );
+        $this->assertSame('205000.00', Decimal::money($shift->counted_cash));
+        $this->assertSame($closer->id, $shift->closed_by);
+        $this->assertSame('2026-01-02 08:00:00', Carbon::parse($shift->opened_at)->toDateTimeString());
+        $this->assertSame('2026-01-02 21:00:00', Carbon::parse($shift->closed_at)->toDateTimeString());
+        $this->assertSame('2026-01-02', Carbon::parse($shift->created_at)->toDateString());
+
+        $builder->seedClosedShifts($branch, $cashier, $closer, [Carbon::parse('2026-01-02')], '100000.00', [
+            '2026-01-02' => '-5000.00',
+        ]);
+
+        $this->assertSame(1, CashierShift::query()->where('branch_id', $branch->id)->where('status', 'closed')->count());
+    }
+
+    public function test_cashier_shift_builder_open_shift_on_anchor_is_idempotent_with_zero_totals(): void
+    {
+        [$builder, $branch, $cashier] = $this->cashierShiftBuilderFixture();
+
+        $shift = $builder->seedOpenShift($branch, $cashier, Carbon::parse('2026-01-03 08:00:00'), '500000.00');
+
+        $this->assertSame('open', $shift->status);
+        $this->assertSame($cashier->id, $shift->cashier_id);
+        $this->assertSame('500000.00', Decimal::money($shift->opening_cash));
+        $this->assertSame('0.00', Decimal::money($shift->cash_payments_total));
+        $this->assertSame('0.00', Decimal::money($shift->transfer_payments_total));
+        $this->assertSame('0.00', Decimal::money($shift->qris_payments_total));
+        $this->assertSame('0.00', Decimal::money($shift->cash_expenses_total));
+        $this->assertSame('0.00', Decimal::money($shift->cash_refunds_total));
+        $this->assertSame('0.00', Decimal::money($shift->expected_cash));
+        $this->assertNull($shift->counted_cash);
+        $this->assertNull($shift->variance);
+        $this->assertNull($shift->closed_at);
+        $this->assertNull($shift->closed_by);
+        $this->assertSame('2026-01-03 08:00:00', Carbon::parse($shift->opened_at)->toDateTimeString());
+        $this->assertSame('2026-01-03', Carbon::parse($shift->created_at)->toDateString());
+
+        $replayed = $builder->seedOpenShift($branch, $cashier, Carbon::parse('2026-01-03 08:00:00'), '500000.00');
+
+        $this->assertTrue($replayed->is($shift));
+        $this->assertSame(1, CashierShift::query()->where('branch_id', $branch->id)->where('status', 'open')->count());
+    }
+
+    public function test_backup_history_builder_seeds_singleton_and_three_metadata_rows_idempotently(): void
+    {
+        $actor = User::factory()->create(['role' => 'owner']);
+        $builder = new BackupHistoryBuilder;
+
+        $builder->seed($actor, Carbon::parse('2026-01-10 08:00:00'));
+
+        $this->assertTrue(BackupSetting::query()->whereKey(BackupSetting::SINGLETON_ID)->exists());
+        $this->assertSame(1, BackupSetting::query()->count());
+        $this->assertSame(3, Backup::query()->count());
+
+        $backups = Backup::query()->orderBy('started_at')->get();
+        $this->assertSame(['success', 'success', 'failed'], $backups->pluck('status')->all());
+        $this->assertSame(['manual', 'scheduled', 'scheduled'], $backups->pluck('trigger')->all());
+        foreach ($backups as $backup) {
+            $this->assertSame('local', $backup->destination);
+            $this->assertNotEmpty($backup->filename);
+            $this->assertNull($backup->local_path);
+            $this->assertNull($backup->remote_path);
+            $this->assertNotNull($backup->started_at);
+            $this->assertNotNull($backup->finished_at);
+            $this->assertTrue(Carbon::parse($backup->finished_at)->gte(Carbon::parse($backup->started_at)));
+            $this->assertTrue(Carbon::parse($backup->started_at)->lt(Carbon::parse('2026-01-10 08:00:00')));
+        }
+        $this->assertNull($backups[0]->error);
+        $this->assertSame($actor->id, $backups[0]->user_id);
+        $this->assertNotNull($backups[2]->error);
+
+        $builder->seed($actor, Carbon::parse('2026-01-10 08:00:00'));
+
+        $this->assertSame(1, BackupSetting::query()->count());
+        $this->assertSame(3, Backup::query()->count());
+    }
+
+    /**
+     * @return array{CashierShiftBuilder, Branch, User, User}
+     */
+    private function cashierShiftBuilderFixture(): array
+    {
+        $branch = Branch::create(['name' => 'Branch TEST', 'code' => 'TEST']);
+        $cashier = User::factory()->create(['role' => 'cashier', 'branch_id' => $branch->id]);
+        $closer = User::factory()->create(['role' => 'manager', 'branch_id' => $branch->id]);
+        $builder = new CashierShiftBuilder(new AuditRecorder, app(AuditLogger::class));
+
+        return [$builder, $branch, $cashier, $closer];
+    }
+
+    private function cashierShiftBuilderPayment(Invoice $invoice, User $cashier, string $amount, string $method, string $createdAt): Payment
+    {
+        $payment = Payment::create([
+            'branch_id' => $invoice->branch_id,
+            'invoice_id' => $invoice->id,
+            'user_id' => $cashier->id,
+            'amount' => $amount,
+            'cash_received' => $method === 'Cash' ? $amount : null,
+            'payment_method' => $method,
+            'type' => 'settlement',
+            'cashier_name' => $cashier->name,
+        ]);
+
+        DB::table('payments')->where('id', $payment->id)->update([
+            'created_at' => $createdAt,
+            'updated_at' => $createdAt,
+        ]);
+
+        return $payment->refresh();
     }
 
     /**
