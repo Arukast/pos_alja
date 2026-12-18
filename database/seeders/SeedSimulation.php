@@ -50,13 +50,21 @@ final class SeedSimulation
         $this->random = new SeededRandom($seed);
         $branchCodes = array_keys(PrintShopCatalog::branches());
 
+        // Guaranteed below-min stock must use a specialty/low-volume material
+        // so it can never drive a ledger balance negative. The designated
+        // low-stock material is excluded from the cost-override pool so the
+        // WAC purchase/transfer can never raise it back above its minimum.
+        $lowStockMaterial = 'Kertas Concorde 220g A3';
+        $costOverrideMaterialNames = array_filter(
+            array_column(PrintShopCatalog::materials(), 'name'),
+            static fn (string $name): bool => $name !== $lowStockMaterial
+        );
+
         $this->costOverrideCode = (string) $this->random()->pick($branchCodes);
-        $this->costOverrideMaterial = (string) $this->random()->pick(array_column(PrintShopCatalog::materials(), 'name'));
+        $this->costOverrideMaterial = (string) $this->random()->pick($costOverrideMaterialNames);
 
         $this->lowStockCode = (string) $this->random()->pick($branchCodes);
-        // Guaranteed below-min stock must use a specialty/low-volume material
-        // so it can never drive a ledger balance negative.
-        $this->lowStockMaterial = 'Kertas Concorde 220g A3';
+        $this->lowStockMaterial = $lowStockMaterial;
 
         $this->deactivatedAttributeCode = (string) $this->random()->pick($branchCodes);
         $displayAttributeNames = [];

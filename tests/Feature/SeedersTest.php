@@ -2081,21 +2081,28 @@ class SeedersTest extends TestCase
 
     public function test_huge_cost_override_survives_collision_with_the_low_stock_pair(): void
     {
-        // The low-stock material is fixed, so scan simulation seeds (cheap,
-        // no DB writes) for one whose cost-override pair collides with it.
+        // Replay the pre-fix first three draws (cost-override code, cost-
+        // override material, low-stock code) to find a seed that used to
+        // collide with the fixed low-stock pair; the fix must keep that
+        // seed's designated low stock below its minimum.
+        $branchCodes = array_keys(PrintShopCatalog::branches());
+        $materialNames = array_column(PrintShopCatalog::materials(), 'name');
         $seed = null;
-        $simulation = null;
         for ($candidate = 1; $candidate <= 1000; $candidate++) {
-            $candidateSimulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, $candidate);
-            if ($candidateSimulation->lowStockCode === $candidateSimulation->costOverrideCode
-                && $candidateSimulation->lowStockMaterial === $candidateSimulation->costOverrideMaterial) {
+            $random = new SeededRandom($candidate);
+            $costOverrideCode = (string) $random->pick($branchCodes);
+            $costOverrideMaterial = (string) $random->pick($materialNames);
+            $lowStockCode = (string) $random->pick($branchCodes);
+            if ($costOverrideCode === $lowStockCode
+                && $costOverrideMaterial === 'Kertas Concorde 220g A3') {
                 $seed = $candidate;
-                $simulation = $candidateSimulation;
                 break;
             }
         }
-        $this->assertNotNull($seed, 'No colliding seed found in 1..1000');
-        $this->assertNotNull($simulation);
+        $this->assertNotNull($seed, 'No pre-fix colliding seed found in 1..1000');
+
+        $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, $seed);
+        $this->assertNotSame($simulation->lowStockMaterial, $simulation->costOverrideMaterial);
 
         (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: $seed))->run();
 
@@ -2106,14 +2113,65 @@ class SeedersTest extends TestCase
             ->where('branch_id', $branch->id)
             ->sole();
 
-        // The x1.12 purchase still lands and blends the colliding branch
-        // stock above the global cost.
+        // The x1.12 purchase still lands and blends the branch stock cost
+        // above the global cost for the (non-Concorde) override material.
         $purchase = Purchase::query()->where('idempotency_key', 'HUGE-WAC-PUR-'.$simulation->costOverrideCode)->sole();
         $this->assertSame(
             Decimal::money($simulation->purchaseUnitCost($simulation->costOverrideCode, $simulation->costOverrideMaterial, (float) $material->cost)),
             Decimal::money($purchase->items()->sole()->unit_cost),
         );
         $this->assertGreaterThan((float) $material->cost, (float) $stock->cost);
+
+        // The designated low-stock pair stays below its minimum despite the
+        // seed that used to route the WAC purchase/transfer into Concorde.
+        $lowMaterial = Material::query()->where('name', $simulation->lowStockMaterial)->sole();
+        $lowBranch = Branch::query()->where('code', $simulation->lowStockCode)->sole();
+        $lowStock = MaterialBranchStock::query()
+            ->where('material_id', $lowMaterial->id)
+            ->where('branch_id', $lowBranch->id)
+            ->sole();
+        $this->assertLessThan((float) $lowStock->min_stock, (float) $lowStock->current_stock);
+        $this->assertGreaterThanOrEqual(0.0, (float) $lowStock->current_stock);
+    }
+
+    public function test_huge_transfer_refund_showcase_survives_soft_deleted_kartu_nama(): void
+    {
+        // Scan simulation seeds (cheap, no DB writes) for one that
+        // soft-deletes Kartu Nama in some branch, then run a capped huge
+        // seed to completion: the transfer-refund showcase must fall
+        // back to an active product instead of pricing the trashed one.
+        $seed = null;
+        $simulation = null;
+        for ($candidate = 1; $candidate <= 1000; $candidate++) {
+            $candidateSimulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, $candidate);
+            if ($candidateSimulation->softDeletedProduct === 'Kartu Nama 9x5.5cm (Box Isi 100)') {
+                $seed = $candidate;
+                $simulation = $candidateSimulation;
+                break;
+            }
+        }
+        $this->assertNotNull($seed, 'No seed soft-deleting Kartu Nama found in 1..1000');
+        $this->assertNotNull($simulation);
+
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: $seed))->run();
+
+        $branch = Branch::query()->where('code', $simulation->softDeletedProductBranchCode)->sole();
+        $trashedProduct = Product::withTrashed()
+            ->where('branch_id', $branch->id)
+            ->where('name', 'Kartu Nama 9x5.5cm (Box Isi 100)')
+            ->sole();
+        $this->assertTrue($trashedProduct->trashed());
+
+        $invoice = Invoice::query()
+            ->where('invoice_number', 'HUGE-'.$simulation->softDeletedProductBranchCode.'-CAN-SHOP-TRANSFER')
+            ->sole();
+        $this->assertSame(3, (int) $invoice->status);
+
+        $order = $invoice->orders()->sole();
+        $this->assertNotSame($trashedProduct->id, $order->product_id);
+        $this->assertNotNull($order->product);
+        $this->assertFalse($order->product->trashed());
+        $this->assertSame($branch->id, $order->product->branch_id);
     }
 
     public function test_huge_settlement_audit_uses_the_settlement_payment_timestamp(): void

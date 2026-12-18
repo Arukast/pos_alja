@@ -1627,7 +1627,14 @@ class HugeDatasetSeeder extends Seeder
         ]));
 
         // Shop-fault cancellation refunded by Transfer on the anchor day.
-        $kartuAttributes = $this->safeAttributes($code, 'Kartu Nama 9x5.5cm (Box Isi 100)', ['Laminasi Glossy'], 10);
+        // Kartu Nama may be the seeded soft-deleted product in this branch,
+        // so resolve an active showcase product (never the trashed one).
+        $kartu = $this->firstAvailableProduct($code, [
+            'Kartu Nama 9x5.5cm (Box Isi 100)',
+            'Cetak Brosur A5 Art Paper 150g',
+            'Cetak Poster A3+ Art Carton 260g',
+        ]);
+        $kartuAttributes = $this->safeAttributes($code, $kartu->name, ['Laminasi Glossy'], 10);
         $this->sales->createInvoice(array_merge($base, [
             'invoice_number' => "HUGE-{$code}-CAN-SHOP-TRANSFER",
             'customer' => $this->customerByName('Dewi Anggraini', $branchIndex),
@@ -1643,8 +1650,8 @@ class HugeDatasetSeeder extends Seeder
                 'reason' => 'Hasil cetak buram dari percetakan, dana dikembalikan via transfer',
             ],
             'lines' => [[
-                'product' => $this->products[$code]['Kartu Nama 9x5.5cm (Box Isi 100)'],
-                'material' => $this->materials['Art Carton 260g A3+'],
+                'product' => $kartu,
+                'material' => $this->primaryMaterial($kartu),
                 'quantity' => 10,
                 'sides' => 2,
                 'selected_attributes' => $kartuAttributes['selected'],
