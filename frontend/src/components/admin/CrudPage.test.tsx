@@ -118,6 +118,7 @@ describe('CrudPage', () => {
         );
 
         expect(html).not.toContain('sticky right-0');
+        expect(html).toMatch(/<th[^>]*class="(?=[^"]*w-px)(?=[^"]*whitespace-nowrap)(?=[^"]*text-right)(?=[^"]*border-l border-outline-variant bg-surface)[^"]*"[^>]*>Aksi<\/th>/);
         expect(html).toContain('border-l border-outline-variant bg-surface');
         expect(html).not.toContain('shadow-[');
         expect(html).not.toContain('text-brand-primary');
@@ -388,6 +389,8 @@ describe('CrudPage', () => {
         const rowCheckbox = checkboxProps.find((props) => props['aria-label'] === 'Pilih Spanduk');
         expect(header?.checked).toBe(true);
         expect(rowCheckbox?.checked).toBe(true);
+        expect(header?.variant).toBe('bare');
+        expect(rowCheckbox?.variant).toBe('bare');
 
         (rowCheckbox?.onChange as ((event: { target: { checked: boolean } }) => void) | undefined)?.({
             target: { checked: false },

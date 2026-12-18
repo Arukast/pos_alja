@@ -156,6 +156,10 @@ describe('ResourceTable responsive layout', () => {
         expect(html).toContain('sticky right-0 z-20');
         expect(html).toContain('sticky right-0 z-10');
         expect(html).toContain('>Aksi</th>');
+        expect(html).toMatch(/<th[^>]*class="[^"]*sticky right-0 z-20[^"]*w-px[^"]*whitespace-nowrap[^"]*text-right[^"]*"[^>]*>Aksi<\/th>/);
+        expect(html).toMatch(/<td[^>]*class="[^"]*sticky right-0 z-10[^"]*w-px[^"]*whitespace-nowrap[^"]*text-right[^"]*"/);
+        expect(html).toContain('flex flex-nowrap items-center justify-end gap-2');
+        expect(html).not.toContain('flex flex-wrap items-center gap-2');
     });
 
     it('pins Aksi left of a fixed-width sticky Rincian column when expanded rows exist', () => {

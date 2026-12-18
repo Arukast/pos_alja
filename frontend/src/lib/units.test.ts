@@ -6,6 +6,7 @@ import {
     purchaseUnitLabel,
     purchaseUnitOptions,
     quantityWithUnit,
+    sumQuantities,
     unitLabel,
     unitOptions,
     wasteByUnitLabel,
@@ -141,6 +142,30 @@ describe('quantityWithUnit', () => {
         expect(quantityWithUnit(undefined, 'pcs')).toBe('-');
         expect(quantityWithUnit('', 'kg')).toBe('-');
         expect(quantityWithUnit('not-a-number', 'roll')).toBe('-');
+    });
+});
+
+describe('sumQuantities', () => {
+    it('sums decimal strings in integer hundredths without float error', () => {
+        expect(sumQuantities(['0.1', '0.2'])).toBe('0.30');
+        expect(quantityWithUnit(sumQuantities(['0.1', '0.2']), 'm2')).toBe('0,3 m²');
+        expect(sumQuantities(['2.50', '1.5'])).toBe('4.00');
+    });
+
+    it('treats null, blank, and non-finite values as zero', () => {
+        expect(sumQuantities([])).toBe('0.00');
+        expect(sumQuantities([null, undefined, '', '  ', 'abc', Number.NaN, Number.POSITIVE_INFINITY])).toBe('0.00');
+        expect(sumQuantities(['1.00', null, 'junk'])).toBe('1.00');
+    });
+
+    it('keeps large quantities exact and rounds beyond two decimals to hundredths', () => {
+        expect(sumQuantities(['999999.99', '0.01'])).toBe('1000000.00');
+        expect(sumQuantities(['1.234'])).toBe('1.23');
+        expect(sumQuantities(['1.236'])).toBe('1.24');
+    });
+
+    it('accepts number inputs through the same decimal path', () => {
+        expect(sumQuantities([0.1, 0.2])).toBe('0.30');
     });
 });
 

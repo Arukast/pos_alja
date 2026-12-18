@@ -349,6 +349,8 @@ describe('CustomerDetailModal summary and recent invoices', () => {
         expect(html).toContain('>Total</th>');
         expect(html).toContain('>Sisa Piutang</th>');
         expect(html).toContain('>Aksi</th>');
+        expect(html).toMatch(/<th[^>]*class="(?=[^"]*w-px)(?=[^"]*whitespace-nowrap)(?=[^"]*text-right)[^"]*"[^>]*>Aksi<\/th>/);
+        expect(html).toMatch(/<td[^>]*class="(?=[^"]*w-px)(?=[^"]*whitespace-nowrap)(?=[^"]*text-right)[^"]*"[^>]*>\s*<div class="flex flex-nowrap/);
 
         expect(html).toContain('INV-001');
         expect(html).toContain(formatDate('2026-12-10'));

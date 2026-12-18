@@ -139,6 +139,14 @@ describe('RowActions / ActionMenu', () => {
         }
     });
 
+    it('renders a single-line non-wrapping right-aligned container', async () => {
+        await renderActions(fiveActions);
+
+        const root = walk(container, (element) => element.localName === 'div' && classTokens(element).includes('gap-1'))[0];
+        expect(classTokens(root)).toEqual(expect.arrayContaining(['flex', 'flex-nowrap', 'items-center', 'gap-1', 'justify-end']));
+        expect(classTokens(root)).not.toContain('flex-wrap');
+    });
+
     it('hard-caps maxVisible at 3 even when a larger value is passed', async () => {
         await renderActions(fiveActions, { maxVisible: 10 });
 

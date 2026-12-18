@@ -1026,7 +1026,7 @@ export function DesignerNewOrderPage() {
                                     <TableHeaderCell>Item</TableHeaderCell>
                                     <TableHeaderCell className="text-right">Jml</TableHeaderCell>
                                     <TableHeaderCell className="text-right">Subtotal</TableHeaderCell>
-                                    <TableHeaderCell>Aksi</TableHeaderCell>
+                                    <TableHeaderCell className="w-px whitespace-nowrap text-right">Aksi</TableHeaderCell>
                                 </TableRow>
                             </TableHead>
                             <TableBody>
@@ -1069,7 +1069,7 @@ export function DesignerNewOrderPage() {
                                                 <TableCell className="text-right whitespace-nowrap tabular-nums">
                                                     {formatMoney(cartLineTotal(line))}
                                                 </TableCell>
-                                                <TableCell>
+                                                <TableCell className="w-px whitespace-nowrap text-right">
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"

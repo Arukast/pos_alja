@@ -598,7 +598,7 @@ export function RowActions({
     const overflow = listed.filter((item) => !visibleSet.has(item));
 
     return (
-        <div className={cn('flex flex-wrap items-center gap-1 justify-end', className)}>
+        <div className={cn('flex flex-nowrap items-center gap-1 justify-end', className)}>
             {visible.map((item) => (
                 <IconActionButton key={item.key} action={item} />
             ))}

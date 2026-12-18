@@ -256,6 +256,8 @@ describe('ShiftHistoryPage rendering', () => {
         // Tutup Paksa is destructive: overflow-only behind the trigger.
         expect(html).not.toContain('>Tutup Paksa</button>');
         expect(html).toContain('aria-haspopup="menu"');
+        expect(html).toMatch(/<th[^>]*class="(?=[^"]*hidden lg:table-cell)(?=[^"]*w-px)(?=[^"]*whitespace-nowrap)(?=[^"]*text-right)[^"]*"[^>]*>Aksi<\/th>/);
+        expect(html).toMatch(/<td[^>]*class="(?=[^"]*hidden lg:table-cell)(?=[^"]*w-px)(?=[^"]*whitespace-nowrap)(?=[^"]*text-right)[^"]*"[^>]*>\s*<div class="flex flex-nowrap/);
     });
 
     it('hides the Cabang column and branch filter for managers', () => {

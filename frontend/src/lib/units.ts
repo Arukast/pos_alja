@@ -54,6 +54,37 @@ export function quantityWithUnit(
     return quantity === '-' ? '-' : `${quantity} ${unitLabel(unit)}`;
 }
 
+export function sumQuantities(
+    values: ReadonlyArray<string | number | null | undefined>,
+): string {
+    let total = 0n;
+
+    for (const value of values) {
+        if (value === null || value === undefined) {
+            continue;
+        }
+        const text = typeof value === 'number' ? (Number.isFinite(value) ? String(value) : '') : value.trim();
+        const match = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))$/.exec(text);
+        if (!match) {
+            continue;
+        }
+        const negative = match[1] === '-';
+        const intPart = match[2] ?? '0';
+        const fracPart = match[3] ?? match[4] ?? '';
+        let hundredths = BigInt(intPart) * 100n + BigInt((fracPart + '00').slice(0, 2));
+        if ((fracPart[2] ?? '0') >= '5') {
+            hundredths += 1n;
+        }
+        total += negative ? -hundredths : hundredths;
+    }
+
+    const negative = total < 0n;
+    const absolute = negative ? -total : total;
+    const whole = absolute / 100n;
+    const fraction = (absolute % 100n).toString().padStart(2, '0');
+    return `${negative ? '-' : ''}${whole.toString()}.${fraction}`;
+}
+
 export function ledgerQuantity(
     value: string | number | null | undefined,
     unit: string | null | undefined,

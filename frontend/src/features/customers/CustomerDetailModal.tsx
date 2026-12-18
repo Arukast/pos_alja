@@ -124,7 +124,7 @@ export function CustomerDetailModal({
                                         <TableHeaderCell className="text-right whitespace-nowrap">
                                             Sisa Piutang
                                         </TableHeaderCell>
-                                        <TableHeaderCell>Aksi</TableHeaderCell>
+                                        <TableHeaderCell className="w-px whitespace-nowrap text-right">Aksi</TableHeaderCell>
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
@@ -182,7 +182,7 @@ export function CustomerDetailModal({
                                                     <TableCell className="text-right tabular-nums whitespace-nowrap">
                                                         {formatMoney(invoice.accounts_receivable)}
                                                     </TableCell>
-                                                    <TableCell>
+                                                    <TableCell className="w-px whitespace-nowrap text-right">
                                                         {reminderAction ? (
                                                             <RowActions
                                                                 actions={[reminderAction]}
