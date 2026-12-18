@@ -12,10 +12,14 @@ use App\Models\MaterialBranchStock;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductQuantityDiscount;
-use Database\Seeders\DatabaseSeeder;
+use App\Services\AuditLogger;
+use Database\Seeders\Builders\AuditRecorder;
+use Database\Seeders\Builders\CatalogBuilder;
+use Database\Seeders\Builders\LedgerRecorder;
 use Database\Seeders\PrintShopCatalog;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -40,37 +44,53 @@ final class BranchScopedCatalogMigrationTest extends TestCase
         $this->assertTrue($stock['cost']['nullable']);
     }
 
-    public function test_original_seeder_copies_products_and_stock_per_branch(): void
+    public function test_catalog_builder_copies_products_and_stock_per_branch(): void
     {
-        (new DatabaseSeeder)->seedOriginal();
+        $builder = new CatalogBuilder(new AuditRecorder, app(AuditLogger::class));
+        $result = $builder->seedCatalog(
+            ['BDG', 'JKT'],
+            Carbon::parse('2026-01-01 08:00:00'),
+            new LedgerRecorder,
+        );
 
-        $branchCodes = collect(array_keys(PrintShopCatalog::branches()))->sort()->values()->all();
-        $branches = Branch::query()->orderBy('code')->get();
+        $branches = collect($result['branches'])->sortBy('code')->values();
 
-        $this->assertSame($branchCodes, $branches->pluck('code')->all());
+        $this->assertSame(['BDG', 'JKT'], $branches->pluck('code')->all());
+
+        // The builder also stocks the soft-deleted legacy material, so each
+        // branch holds one stock row per catalog material plus that legacy row.
+        $expectedStockRows = count(PrintShopCatalog::materials()) + 1;
+        $expectedTierCount = 0;
+        foreach (PrintShopCatalog::products() as $productDefinition) {
+            $expectedTierCount += count($productDefinition['tiers']);
+        }
 
         foreach ($branches as $branch) {
             $this->assertSame(
-                count(PrintShopCatalog::materials()),
-                MaterialBranchStock::query()->where('branch_id', $branch->id)->count()
+                $expectedStockRows,
+                MaterialBranchStock::query()->where('branch_id', $branch->id)->count(),
+                $branch->code.' stock rows',
+            );
+            $this->assertSame(
+                count(PrintShopCatalog::products()),
+                Product::query()->where('branch_id', $branch->id)->count(),
+                $branch->code.' products',
+            );
+            $this->assertSame(
+                count(PrintShopCatalog::attributes()),
+                Attribute::query()->where('branch_id', $branch->id)->count(),
+                $branch->code.' attributes',
+            );
+            $this->assertSame(
+                $expectedTierCount,
+                ProductQuantityDiscount::query()
+                    ->whereHas('product', static fn ($query) => $query->where('branch_id', $branch->id))
+                    ->count(),
+                $branch->code.' tiers',
             );
         }
 
-        $mainBranchId = $branches->firstWhere('code', 'JKT')->id;
-
-        $this->assertSame(count(PrintShopCatalog::products()), Product::query()->count());
-        $this->assertSame(
-            count(PrintShopCatalog::products()),
-            Product::query()->where('branch_id', $mainBranchId)->count()
-        );
-        $this->assertSame(
-            count(PrintShopCatalog::attributes()),
-            Attribute::query()->where('branch_id', $mainBranchId)->count()
-        );
-        $this->assertSame(count(PrintShopCatalog::quantityDiscounts()), ProductQuantityDiscount::query()
-            ->whereIn('product_id', Product::query()->where('branch_id', $mainBranchId)->pluck('id'))
-            ->count());
-
+        $this->assertSame($expectedTierCount * 2, ProductQuantityDiscount::query()->count());
         $this->assertSame(0, MaterialBranchStock::query()->whereNotNull('price')->count());
         $this->assertSame(0, MaterialBranchStock::query()->whereNotNull('cost')->count());
     }

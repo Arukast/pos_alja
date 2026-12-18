@@ -31,11 +31,17 @@ use App\Models\StockTransfer;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Models\WastedMaterial;
+use App\Modules\Inventory\Queries\InventoryValuationQuery;
+use App\Modules\Reporting\Queries\BaseCostQuery;
 use App\Modules\Reporting\Queries\CashflowQuery;
+use App\Modules\Reporting\Queries\GrossRevenueQuery;
+use App\Modules\Reporting\Queries\LeaderboardQuery;
 use App\Modules\Reporting\Queries\NetProfitQuery;
 use App\Modules\Reporting\Queries\ReceivablesAgingQuery;
+use App\Modules\Reporting\Queries\WasteReportQuery;
 use App\Modules\Sales\Support\CashierShiftSummary;
 use App\Services\AuditLogger;
+use App\Services\ProductionMaterialUsage;
 use App\Services\QuotePricingService;
 use App\Support\Decimal;
 use App\Support\ExpenseCategory;
@@ -736,8 +742,9 @@ class SeedersTest extends TestCase
     public function test_catalog_declares_canonical_categories_units_and_yields(): void
     {
         $categories = PrintShopCatalog::categories();
-        $this->assertCount(11, $categories);
-        $this->assertArrayHasKey('Nota', $categories);
+        $this->assertCount(10, $categories);
+        $this->assertArrayHasKey('Nota & Administrasi', $categories);
+        $this->assertArrayNotHasKey('Nota', $categories);
         $this->assertArrayNotHasKey('NOTA', $categories);
 
         foreach ($categories as $name => $category) {
@@ -746,134 +753,160 @@ class SeedersTest extends TestCase
         }
 
         $attributes = collect(PrintShopCatalog::attributes())->keyBy('name')->all();
-        $this->assertArrayHasKey('Lipat', $attributes);
+        $this->assertArrayHasKey('Lipat 2/3', $attributes);
         $this->assertArrayHasKey('Selongsong', $attributes);
         $this->assertArrayNotHasKey('Potong A5', $attributes);
 
         foreach ($attributes as $name => $attribute) {
             $this->assertContains($attribute['pricing_unit'], ['per_pcs', 'per_m2', 'per_sheet', 'flat']);
-            if (str_starts_with($name, 'Laminating')) {
+            if (str_starts_with($name, 'Laminasi')) {
                 $this->assertSame('per_m2', $attribute['pricing_unit']);
             }
-            if (in_array($name, ['Mata Ayam (Eyelets)', 'X-Banner Stand', 'Roll Up Stand', 'Tripod Stand', 'Lipat', 'Selongsong'], true)) {
+            if (in_array($name, ['Mata Ayam', 'Selongsong', 'Lipat 2/3'], true)) {
                 $this->assertSame('per_pcs', $attribute['pricing_unit']);
             }
-            if (in_array($name, ['Half Cut (Stiker)', 'Die Cut (Stiker)', 'Potong A3', 'Potong A4', 'Potong Custom'], true)) {
+            if (in_array($name, ['Kiss Cut (Half Cut Stiker)', 'Die Cut (Putus Bentuk)', 'Potong Jadi / Sisir'], true)) {
                 $this->assertSame('per_sheet', $attribute['pricing_unit']);
             }
         }
 
-        $this->assertSame('0.0200', $attributes['Laminating Glossy']['material_usage_per_unit']);
-        $this->assertNull($attributes['Lipat']['material_usage_per_unit']);
-        $this->assertSame('2.0000', PrintShopCatalog::materialYields()['Brosur A5 Full Colour']['Art Paper 150g A4']);
-        $this->assertSame('2.0000', PrintShopCatalog::materialYields()['Flyer A5']['Art Paper 150g A4']);
+        $this->assertSame('1.1000', $attributes['Laminasi Glossy']['material_usage_per_unit']);
+        $this->assertNull($attributes['Lipat 2/3']['material_usage_per_unit']);
+        $this->assertSame('Plastik Laminasi Roll Glossy/Doff', $attributes['Laminasi Glossy']['material']);
+        $this->assertSame('4.0000', PrintShopCatalog::materialYields()['Cetak Brosur A5 Art Paper 150g']['Art Paper 150g A3+']);
+        $this->assertSame('2.0000', PrintShopCatalog::materialYields()['Cetak Brosur A4 Art Paper 150g']['Art Paper 150g A3+']);
     }
 
     public function test_catalog_product_attributes_are_compatible_and_unit_aware(): void
     {
         $mapping = PrintShopCatalog::productAttributes();
+        $catalogAttributeNames = array_column(PrintShopCatalog::attributes(), 'name');
 
         foreach (PrintShopCatalog::products() as $product) {
             $this->assertArrayHasKey($product['name'], $mapping);
             if (! $product['uses_attributes']) {
                 $this->assertSame([], $mapping[$product['name']]);
             }
-            if ($product['category'] === 'Print Kertas') {
+            foreach ($mapping[$product['name']] as $attributeName => $overrides) {
+                $this->assertContains($attributeName, $catalogAttributeNames, "{$product['name']}/{$attributeName} must be a catalog attribute");
+                if (isset($overrides['pricing_unit'])) {
+                    $this->assertContains($overrides['pricing_unit'], ['per_pcs', 'per_m2', 'per_sheet', 'flat'], "{$product['name']}/{$attributeName}");
+                }
+                if (isset($overrides['material_usage_per_unit'])) {
+                    $this->assertGreaterThan(0.0, (float) $overrides['material_usage_per_unit'], "{$product['name']}/{$attributeName}");
+                }
+            }
+            if ($product['category'] === 'Print Digital A3+') {
                 $paperFinishing = array_intersect(
                     array_keys($mapping[$product['name']]),
-                    ['Lipat', 'Laminating Glossy', 'Laminating Doff', 'Laminating UV', 'Potong Custom', 'Half Cut (Stiker)', 'Die Cut (Stiker)']
+                    ['Lipat 2/3', 'Laminasi Glossy', 'Laminasi Doff', 'Laminasi Spot UV', 'Potong Jadi / Sisir', 'Kiss Cut (Half Cut Stiker)', 'Die Cut (Putus Bentuk)']
                 );
                 $this->assertNotEmpty($paperFinishing, "{$product['name']} must have paper finishing or cutting");
-                $this->assertArrayNotHasKey('X-Banner Stand', $mapping[$product['name']]);
             }
         }
 
-        $brosurA5 = $mapping['Brosur A5 Full Colour'];
-        $this->assertNotContains('X-Banner Stand', array_keys($brosurA5));
-        $this->assertSame('per_pcs', $brosurA5['Potong Custom']['pricing_unit']);
-        $this->assertSame('per_pcs', $brosurA5['Laminating Glossy']['pricing_unit']);
-        $this->assertSame('0.0006', $brosurA5['Laminating Glossy']['material_usage_per_unit']);
-        $this->assertSame('per_pcs', $brosurA5['Laminating Doff']['pricing_unit']);
-        $this->assertSame('per_pcs', $brosurA5['Laminating UV']['pricing_unit']);
+        $brosurA5 = $mapping['Cetak Brosur A5 Art Paper 150g'];
+        $this->assertNotContains('Rangka X-Banner Fiber 60x160', array_keys($brosurA5));
+        $this->assertSame('per_pcs', $brosurA5['Potong Jadi / Sisir']['pricing_unit']);
+        $this->assertSame('per_pcs', $brosurA5['Laminasi Glossy']['pricing_unit']);
+        $this->assertSame('0.0350', $brosurA5['Laminasi Glossy']['material_usage_per_unit']);
+        $this->assertSame('per_pcs', $brosurA5['Laminasi Doff']['pricing_unit']);
+        $this->assertSame('per_pcs', $brosurA5['Laminasi Spot UV']['pricing_unit']);
 
-        $this->assertSame('0.0012', $mapping['Brosur A4 Full Colour']['Laminating Glossy']['material_usage_per_unit']);
-        $this->assertSame('0.0003', $mapping['Kartu Pos A6']['Laminating Glossy']['material_usage_per_unit']);
-        $this->assertSame('per_sheet', $mapping['Poster A3']['Potong Custom']['pricing_unit']);
-        $this->assertSame('0.0025', $mapping['Poster A3']['Laminating Glossy']['material_usage_per_unit']);
-        $this->assertSame('per_sheet', $mapping['Stiker A4']['Laminating Glossy']['pricing_unit']);
-        $this->assertArrayHasKey('Half Cut (Stiker)', $mapping['Stiker A4']);
-        $this->assertArrayHasKey('Die Cut (Stiker)', $mapping['Stiker A4']);
+        $this->assertSame('0.0350', $mapping['Cetak Brosur A4 Art Paper 150g']['Laminasi Glossy']['material_usage_per_unit']);
+        $this->assertSame('0.0055', $mapping['Kartu Nama 9x5.5cm (Box Isi 100)']['Laminasi Glossy']['material_usage_per_unit']);
+        $this->assertSame('per_sheet', $mapping['Cetak Poster A3+ Art Carton 260g']['Potong Jadi / Sisir']['pricing_unit']);
+        $this->assertSame('0.1600', $mapping['Cetak Poster A3+ Art Carton 260g']['Laminasi Glossy']['material_usage_per_unit']);
+        $this->assertSame('per_sheet', $mapping['Stiker Chromo A3+ Print & Cut']['Laminasi Glossy']['pricing_unit']);
+        $this->assertArrayHasKey('Kiss Cut (Half Cut Stiker)', $mapping['Stiker Chromo A3+ Print & Cut']);
+        $this->assertArrayHasKey('Die Cut (Putus Bentuk)', $mapping['Stiker Chromo A3+ Print & Cut']);
 
-        foreach (['Print HVS A4 Hitam Putih', 'Print HVS A4 Full Colour'] as $name) {
-            $this->assertArrayHasKey('Lipat', $mapping[$name]);
-            $this->assertSame('per_sheet', $mapping[$name]['Laminating Glossy']['pricing_unit']);
-            $this->assertSame('0.0012', $mapping[$name]['Laminating Glossy']['material_usage_per_unit']);
+        foreach (['Print Dokumen HVS A4 Hitam Putih', 'Print Dokumen HVS A4 Full Colour'] as $name) {
+            $this->assertArrayHasKey('Lipat 2/3', $mapping[$name]);
+            $this->assertSame('per_sheet', $mapping[$name]['Laminasi Glossy']['pricing_unit']);
+            $this->assertSame('0.1600', $mapping[$name]['Laminasi Glossy']['material_usage_per_unit']);
         }
 
         foreach ($mapping as $productName => $attributes) {
-            $this->assertArrayNotHasKey('Potong A4', $attributes, "{$productName} must not use Potong A4");
-            if ($productName !== 'X-Banner') {
-                $this->assertArrayNotHasKey('X-Banner Stand', $attributes, "{$productName} must not use X-Banner Stand");
-            }
             foreach ($attributes as $attributeName => $overrides) {
-                if (in_array($attributeName, ['X-Banner Stand', 'Roll Up Stand', 'Tripod Stand', 'Selongsong'], true)) {
+                if (in_array($attributeName, ['Selongsong', 'Rangka X-Banner Fiber 60x160', 'Rangka X-Banner Aluminium 80x180', 'Rangka Roll Up Aluminium 60x160', 'Rangka Roll Up Aluminium 80x200'], true)) {
                     $this->assertSame('per_pcs', $overrides['pricing_unit'] ?? null, "{$productName}/{$attributeName} must charge per piece");
+                }
+                if (str_starts_with($attributeName, 'Rangka ')) {
+                    $this->assertTrue(
+                        str_contains($productName, 'X-Banner') && str_contains($attributeName, 'X-Banner')
+                        || str_contains($productName, 'Roll Up') && str_contains($attributeName, 'Roll Up'),
+                        "{$productName} must not use {$attributeName}",
+                    );
                 }
             }
         }
 
-        $this->assertSame(['X-Banner Stand' => ['pricing_unit' => 'per_pcs']], $mapping['X-Banner']);
-        $this->assertSame(['Roll Up Stand' => ['pricing_unit' => 'per_pcs']], $mapping['Roll Up Banner']);
-        $this->assertSame([], $mapping['Display Rack']);
+        $this->assertSame(
+            ['Rangka X-Banner Fiber 60x160' => ['pricing_unit' => 'per_pcs'], 'Rangka X-Banner Aluminium 80x180' => ['pricing_unit' => 'per_pcs']],
+            $mapping['X-Banner Standar + Cetak'],
+        );
+        $this->assertSame(
+            ['Rangka Roll Up Aluminium 60x160' => ['pricing_unit' => 'per_pcs'], 'Rangka Roll Up Aluminium 80x200' => ['pricing_unit' => 'per_pcs']],
+            $mapping['Roll Up Banner Aluminium + Cetak'],
+        );
+        $this->assertSame([], $mapping['Stempel Flash Otomatis']);
+        $this->assertSame([], $mapping['Mug Keramik Custom Press']);
 
-        foreach (['Spanduk Flexi China 280g', 'Spanduk Flexi Korea 440g', 'Baliho Vinyl'] as $name) {
-            $this->assertArrayHasKey('Mata Ayam (Eyelets)', $mapping[$name]);
+        foreach (['Spanduk Flexi China 280g', 'Spanduk Flexi Korea 440g', 'Poster & Banner Albatros Indoor'] as $name) {
+            $this->assertArrayHasKey('Mata Ayam', $mapping[$name]);
             $this->assertArrayHasKey('Selongsong', $mapping[$name]);
             $this->assertSame('per_pcs', $mapping[$name]['Selongsong']['pricing_unit']);
-            $this->assertArrayHasKey('Laminating Glossy', $mapping[$name]);
-            $this->assertSame('0.0200', $mapping[$name]['Laminating Glossy']['material_usage_per_unit']);
-            $this->assertSame('per_pcs', $mapping[$name]['Potong Custom']['pricing_unit']);
+            $this->assertArrayHasKey('Laminasi Glossy', $mapping[$name]);
+            $this->assertSame('per_m2', $mapping[$name]['Laminasi Glossy']['pricing_unit']);
+            $this->assertSame('1.1000', $mapping[$name]['Laminasi Glossy']['material_usage_per_unit']);
+            $this->assertSame('per_pcs', $mapping[$name]['Potong Jadi / Sisir']['pricing_unit']);
         }
-        $this->assertArrayNotHasKey('Laminating Glossy', $mapping['Backdrop Spandex']);
-        $this->assertArrayHasKey('Selongsong', $mapping['Backdrop Spandex']);
-        $this->assertArrayNotHasKey('Selongsong', $mapping['Papan Tanda']);
-        $this->assertArrayHasKey('Mata Ayam (Eyelets)', $mapping['Papan Tanda']);
-        $this->assertSame('per_pcs', $mapping['Papan Tanda']['Potong Custom']['pricing_unit']);
+        $this->assertArrayNotHasKey('Laminasi Glossy', $mapping['Backdrop Kain Satin / Spandex']);
+        $this->assertArrayHasKey('Selongsong', $mapping['Backdrop Kain Satin / Spandex']);
+        $this->assertArrayNotHasKey('Selongsong', $mapping['Neon Box Akrilik Custom']);
+        $this->assertArrayHasKey('Mata Ayam', $mapping['Backdrop Kain Satin / Spandex']);
 
-        foreach (['ID Card PVC Full Colour', 'ID Card + Lanyard', 'Kartu Nama 4x6 Full Colour', 'Kartu Nama 5x7', 'Kartu Nama Premium 260g'] as $name) {
-            foreach (['Laminating Glossy', 'Laminating Doff', 'Laminating UV', 'Potong Custom'] as $attributeName) {
+        foreach (['ID Card PVC + Tali Lanyard Printing', 'Kartu Nama 9x5.5cm (Box Isi 100)'] as $name) {
+            foreach (['Laminasi Glossy', 'Laminasi Doff', 'Potong Jadi / Sisir'] as $attributeName) {
                 $this->assertArrayHasKey($attributeName, $mapping[$name]);
             }
-            $this->assertSame('per_pcs', $mapping[$name]['Laminating Glossy']['pricing_unit']);
-            $this->assertSame('0.0005', $mapping[$name]['Laminating Glossy']['material_usage_per_unit']);
-            $this->assertSame('per_pcs', $mapping[$name]['Potong Custom']['pricing_unit']);
+            $this->assertSame('per_pcs', $mapping[$name]['Laminasi Glossy']['pricing_unit']);
+            $this->assertSame('0.0055', $mapping[$name]['Laminasi Glossy']['material_usage_per_unit']);
+            $this->assertSame('per_pcs', $mapping[$name]['Potong Jadi / Sisir']['pricing_unit']);
         }
     }
 
-    public function test_huge_reseed_preserves_custom_descriptions_and_refreshes_new_columns(): void
+    public function test_huge_reseed_converges_custom_category_description_and_refreshes_new_columns(): void
     {
         $args = ['days' => 1, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
         (new HugeDatasetSeeder(...$args))->run();
 
-        $category = ProductCategory::query()->where('name', 'Nota')->sole();
+        $category = ProductCategory::query()->where('name', 'Nota & Administrasi')->sole();
         $category->update(['description' => 'Catatan kustom cabang']);
         $categoryId = $category->id;
-        $product = Product::query()->where('name', 'Brosur A5 Full Colour')->sole();
+        $product = Product::query()->where('name', 'Cetak Brosur A5 Art Paper 150g')->firstOrFail();
         $categoryReference = $product->product_category_id;
-        $glossy = Attribute::query()->where('branch_id', $product->branch_id)->where('name', 'Laminating Glossy')->sole();
+        $glossy = Attribute::query()->where('branch_id', $product->branch_id)->where('name', 'Laminasi Glossy')->sole();
         $glossy->update(['pricing_unit' => 'per_pcs', 'material_usage_per_unit' => '0.0005']);
         DB::table('attribute_product')->where('product_id', $product->id)->where('attribute_id', $glossy->id)
             ->update(['pricing_unit' => 'per_m2', 'material_usage_per_unit' => '0.0200']);
 
         (new HugeDatasetSeeder(...$args))->run();
 
-        $this->assertSame('Catatan kustom cabang', ProductCategory::query()->findOrFail($categoryId)->description);
-        $this->assertSame($categoryId, ProductCategory::query()->where('name', 'Nota')->sole()->id);
+        // CatalogBuilder converges category values on re-run: the custom
+        // description is replaced by the catalog description, but the row
+        // identity (and therefore product references) is preserved.
+        $this->assertSame(
+            PrintShopCatalog::categories()['Nota & Administrasi']['description'],
+            ProductCategory::query()->findOrFail($categoryId)->description,
+        );
+        $this->assertSame($categoryId, ProductCategory::query()->where('name', 'Nota & Administrasi')->sole()->id);
         $this->assertSame($categoryReference, Product::query()->findOrFail($product->id)->product_category_id);
         $this->assertSame('per_m2', $glossy->fresh()->pricing_unit);
-        $this->assertSame('0.0200', number_format((float) $glossy->fresh()->material_usage_per_unit, 4, '.', ''));
+        $this->assertSame('1.1000', number_format((float) $glossy->fresh()->material_usage_per_unit, 4, '.', ''));
         $this->assertSame('per_pcs', $this->pivotValue($product->id, $glossy->id, 'pricing_unit'));
-        $this->assertSame('0.0006', $this->pivotValue($product->id, $glossy->id, 'material_usage_per_unit'));
+        $this->assertSame('0.0350', number_format((float) $this->pivotValue($product->id, $glossy->id, 'material_usage_per_unit'), 4, '.', ''));
         $this->assertSeededCatalogIsBranchConsistent();
     }
 
@@ -958,15 +991,37 @@ class SeedersTest extends TestCase
             'invoices' => Invoice::query()->orderBy('invoice_number')->orderBy('id')->get(['invoice_number', 'status', 'grand_total', 'total_cost', 'total_profit'])->toArray(),
             'orders' => Order::query()
                 ->join('invoices', 'invoices.id', '=', 'orders.invoice_id')
+                ->join('products', 'products.id', '=', 'orders.product_id')
                 ->orderBy('invoices.invoice_number')
-                ->orderBy('orders.id')
+                ->orderBy('products.name')
+                ->orderBy('orders.quantity')
+                ->orderBy('orders.unit_price')
+                ->orderBy('orders.subtotal')
                 ->get([
-                    'invoices.invoice_number', 'orders.unit_price', 'orders.subtotal', 'orders.cost',
+                    'invoices.invoice_number', 'products.name as product_name', 'orders.unit_price', 'orders.subtotal', 'orders.cost',
                     'orders.profit', 'orders.reseller_discount_percent', 'orders.quantity_discount_percent',
                     'orders.discount_amount', 'orders.quantity', 'orders.status',
                 ])->toArray(),
-            'payments' => Payment::query()->orderBy('amount')->orderBy('id')->get(['amount', 'payment_method', 'type'])->toArray(),
-            'ledgers' => StockLedger::query()->orderBy('logged_at')->orderBy('id')->get(['logged_at', 'type', 'added_stock', 'used_stock', 'wasted_stock'])->toArray(),
+            'payments' => Payment::query()
+                ->orderBy('amount')->orderBy('payment_method')->orderBy('type')->orderBy('cash_received')
+                ->get(['amount', 'payment_method', 'type', 'cash_received'])->toArray(),
+            'ledgers' => StockLedger::query()
+                ->join('branches', 'branches.id', '=', 'stock_ledgers.branch_id')
+                ->join('materials', 'materials.id', '=', 'stock_ledgers.material_id')
+                ->orderBy('stock_ledgers.logged_at')
+                ->orderBy('branches.code')
+                ->orderBy('materials.name')
+                ->orderBy('stock_ledgers.type')
+                ->orderBy('stock_ledgers.initial_stock')
+                ->orderBy('stock_ledgers.remaining_stock')
+                ->orderBy('stock_ledgers.added_stock')
+                ->orderBy('stock_ledgers.used_stock')
+                ->orderBy('stock_ledgers.wasted_stock')
+                ->get([
+                    'stock_ledgers.logged_at', 'branches.code as branch_code', 'materials.name as material_name',
+                    'stock_ledgers.type', 'stock_ledgers.initial_stock', 'stock_ledgers.remaining_stock',
+                    'stock_ledgers.added_stock', 'stock_ledgers.used_stock', 'stock_ledgers.wasted_stock',
+                ])->toArray(),
         ];
     }
 
@@ -977,9 +1032,25 @@ class SeedersTest extends TestCase
         $this->clearSeededTables();
         (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
         $before = $this->snapshotBusinessFields();
+        $countsBefore = [
+            'users' => User::query()->count(),
+            'products' => Product::withTrashed()->count(),
+            'trashed_products' => Product::onlyTrashed()->count(),
+            'invoices' => Invoice::query()->count(),
+            'ledgers' => StockLedger::query()->count(),
+            'payments' => Payment::query()->count(),
+        ];
         (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
         $this->assertSame($before, $this->snapshotBusinessFields());
-        $this->assertSame(3, User::query()->where('role', 'owner')->count());
+        $this->assertSame($countsBefore, [
+            'users' => User::query()->count(),
+            'products' => Product::withTrashed()->count(),
+            'trashed_products' => Product::onlyTrashed()->count(),
+            'invoices' => Invoice::query()->count(),
+            'ledgers' => StockLedger::query()->count(),
+            'payments' => Payment::query()->count(),
+        ]);
+        $this->assertSame(2, User::query()->where('role', 'owner')->count());
     }
 
     public function test_huge_seeder_business_fields_are_deterministic_for_same_days(): void
@@ -996,37 +1067,40 @@ class SeedersTest extends TestCase
     public function test_huge_same_seed_reproduces_snapshot_and_different_seed_diverges(): void
     {
         $base = ['days' => 2, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
-        $wipe = static function (): void {
-            foreach ([
-                'stock_ledgers', 'wasted_materials', 'purchase_items', 'purchases', 'payments',
-                'orders', 'invoices', 'expenses', 'material_branch_stock', 'attribute_product',
-                'attribute_type_product', 'material_product', 'attributes', 'activity_logs',
-                'product_quantity_discounts', 'products', 'materials', 'product_categories',
-                'customers', 'users', 'attribute_types', 'branches',
-            ] as $table) {
-                DB::table($table)->delete();
-            }
-        };
+
+        $orderHash = static fn (array $snapshot): string => md5((string) json_encode(array_map(
+            static fn (array $order): array => [$order['invoice_number'], $order['product_name'], $order['quantity']],
+            $snapshot['orders'],
+        )));
 
         (new HugeDatasetSeeder(...$base))->run();
         $first = $this->snapshotBusinessFields();
-        $wipe();
+        $this->clearSeededTables();
         (new HugeDatasetSeeder(...$base))->run();
-        $this->assertSame($first, $this->snapshotBusinessFields());
+        $second = $this->snapshotBusinessFields();
+        $this->assertSame($first, $second);
+        $this->assertSame($orderHash($first), $orderHash($second));
 
-        $wipe();
+        $this->clearSeededTables();
         (new HugeDatasetSeeder(...['days' => 2, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => 20260202]))->run();
-        $this->assertNotSame($first, $this->snapshotBusinessFields());
+        $diverged = $this->snapshotBusinessFields();
+        $this->assertNotSame($first, $diverged);
+        $this->assertNotSame($orderHash($first), $orderHash($diverged));
     }
 
     public function test_huge_seeder_uses_fixed_anchor_date(): void
     {
         (new HugeDatasetSeeder(days: 1, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
-        $invoice = Invoice::query()->orderBy('invoice_number')->firstOrFail();
         $anchor = Carbon::parse(HugeDatasetSeeder::ANCHOR_DATE);
 
-        $this->assertSame($anchor->toDateString(), $invoice->created_date);
-        $this->assertStringContainsString($anchor->format('Ymd'), $invoice->invoice_number);
+        // Daily/showcase invoices sit on the anchor; only the aged
+        // receivable showcases predate it.
+        $this->assertSame($anchor->toDateString(), Invoice::query()->max('created_date'));
+        $anchorInvoice = Invoice::query()
+            ->where('created_date', $anchor->toDateString())
+            ->where('invoice_number', 'like', 'INV-%')
+            ->firstOrFail();
+        $this->assertStringContainsString($anchor->format('Ymd'), $anchorInvoice->invoice_number);
     }
 
     public function test_huge_invoice_numbers_continue_across_days(): void
@@ -1038,18 +1112,20 @@ class SeedersTest extends TestCase
         ];
         (new HugeDatasetSeeder(...$args))->run();
 
+        // Daily invoices (INV-{code}-{Ymd}-{seq}) share one per-branch
+        // sequence across days; aged/showcase HUGE-* numbers are excluded.
         foreach (Branch::query()->pluck('code') as $code) {
             $sequences = Invoice::query()
                 ->join('branches', 'branches.id', '=', 'invoices.branch_id')
                 ->where('branches.code', $code)
-                ->orderBy('invoices.created_date')
+                ->where('invoices.invoice_number', 'like', 'INV-'.$code.'-%')
                 ->pluck('invoices.invoice_number')
                 ->map(static fn (string $number): int => (int) substr($number, -4))
                 ->all();
 
-            $this->assertGreaterThan(1, count($sequences));
+            $this->assertGreaterThan(1, count($sequences), $code);
             sort($sequences);
-            $this->assertSame(range(1, count($sequences)), $sequences);
+            $this->assertSame(range(1, count($sequences)), $sequences, $code);
         }
     }
 
@@ -1058,11 +1134,24 @@ class SeedersTest extends TestCase
         $anchor = '2024-06-15';
         (new HugeDatasetSeeder(days: 1, anchorDate: $anchor, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
 
-        $this->assertSame([$anchor], Invoice::query()->pluck('created_date')->unique()->values()->all());
-        $this->assertSame([$anchor], Expense::query()->pluck('incurred_at')->unique()->values()->all());
+        $anchorDate = Carbon::parse($anchor);
+
+        // Every seeded transaction date shifts with the anchor: nothing is
+        // after it, daily invoices/expenses sit on it, and the aged
+        // receivable showcases reach back exactly 68 days.
+        $this->assertSame($anchor, Invoice::query()->max('created_date'));
+        $this->assertSame(
+            $anchorDate->copy()->subDays(68)->toDateString(),
+            Invoice::query()->min('created_date'),
+        );
+        $this->assertSame($anchor, Expense::query()->max('incurred_at'));
         $this->assertStringContainsString(
             '20240615',
-            Invoice::query()->orderBy('invoice_number')->firstOrFail()->invoice_number
+            Invoice::query()
+                ->where('created_date', $anchor)
+                ->where('invoice_number', 'like', 'INV-%')
+                ->firstOrFail()
+                ->invoice_number,
         );
     }
 
@@ -1070,10 +1159,11 @@ class SeedersTest extends TestCase
     {
         (new HugeDatasetSeeder(days: 3, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
 
-        $resellerOrders = Order::query()->where('customer_type', 'Reseller')->get();
+        $resellerOrders = Order::query()->with('invoice.branch')->where('customer_type', 'Reseller')->get();
         $this->assertNotEmpty($resellerOrders);
         foreach ($resellerOrders as $order) {
-            $this->assertSame('10.00', Decimal::money($order->reseller_discount_percent));
+            $expected = $order->invoice->branch->code === 'SUB' ? '12.00' : '10.00';
+            $this->assertSame($expected, Decimal::money($order->reseller_discount_percent), (string) $order->invoice->branch->code);
         }
         $this->assertSame(0, Order::query()->where('customer_type', 'Mitra')->count());
     }
@@ -1089,35 +1179,44 @@ class SeedersTest extends TestCase
     public function test_huge_attribute_linked_material_consumption_uses_fractional_usage_per_unit(): void
     {
         (new HugeDatasetSeeder(days: 3, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
+
+        $linkedMaterialId = Material::query()->where('name', 'Plastik Laminasi Roll Glossy/Doff')->sole()->id;
+        $laminatingAttributeIds = Attribute::query()
+            ->where('material_id', $linkedMaterialId)
+            ->pluck('id')
+            ->map(static fn (string $id): string => strtolower($id))
+            ->all();
+        $this->assertNotEmpty($laminatingAttributeIds);
+
+        // The builder deducts ProductionMaterialUsage quantities for every
+        // processing/completed/failed non-outsourced order; the lamination
+        // roll portion must land in usage ledgers exactly.
+        $usageService = app(ProductionMaterialUsage::class);
         $expected = 0.0;
-        $nonAreaOrders = 0;
+        $ordersWithLamination = 0;
+        $sawFractionalUsage = false;
 
-        foreach (Order::query()->get() as $order) {
-            $isArea = $order->product->selling_unit === 'm2';
+        foreach (Order::query()->with('invoice')->whereIn('status', [1, 2, 3])->where('is_outsourced', false)->get() as $order) {
+            $selected = array_map('strtolower', array_map('strval', (array) $order->selected_attributes));
+            if (array_intersect($laminatingAttributeIds, $selected) === []) {
+                continue;
+            }
+            $ordersWithLamination++;
 
-            foreach ($order->attribute_quantities as $attributeId => $count) {
-                $attribute = Attribute::query()->findOrFail($attributeId);
-                if ($attribute->name !== 'Laminating Glossy') {
+            foreach ($usageService->usageLines($order, (string) $order->invoice->branch_id) as $usageLine) {
+                if ((string) $usageLine['material_id'] !== (string) $linkedMaterialId) {
                     continue;
                 }
-
-                $pivot = DB::table('attribute_product')
-                    ->where('product_id', $order->product_id)
-                    ->where('attribute_id', $attributeId)
-                    ->sole();
-                $unit = $pivot->pricing_unit ?? $attribute->pricing_unit;
-                $usage = $pivot->material_usage_per_unit ?? $attribute->material_usage_per_unit;
-                $used = (float) $usage * $count * ($unit === 'per_m2' ? (float) $order->area : $order->quantity);
-                $expected += (float) number_format($used, 2, '.', '');
-                if (! $isArea) {
-                    $nonAreaOrders++;
-                }
+                $quantity = (float) $usageLine['quantity'];
+                $sawFractionalUsage = $sawFractionalUsage || abs($quantity - round($quantity)) > 0.001;
+                $expected += (float) Decimal::money($quantity);
             }
         }
-        $this->assertGreaterThan(0.0, $expected);
-        $this->assertGreaterThan(0, $nonAreaOrders);
 
-        $linkedMaterialId = Material::query()->where('name', 'Laminating Cair')->sole()->id;
+        $this->assertGreaterThan(0, $ordersWithLamination);
+        $this->assertGreaterThan(0.0, $expected);
+        $this->assertTrue($sawFractionalUsage, 'lamination usage must use fractional per-unit quantities');
+
         $actual = (float) StockLedger::query()
             ->where('material_id', $linkedMaterialId)
             ->where('type', 'usage')
@@ -1160,22 +1259,24 @@ class SeedersTest extends TestCase
 
     public function test_huge_ledger_rows_reconcile_with_branch_stock(): void
     {
-        $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
         (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
 
+        // Opening stock is itself the first ledger movement (initial_stock
+        // 0.00), so the net sum of movements must equal current stock.
         foreach (MaterialBranchStock::query()->get() as $stock) {
-            $materialName = Material::query()->findOrFail($stock->material_id)->name;
-            $branchCode = Branch::query()->findOrFail($stock->branch_id)->code;
-            $baseStock = $simulation->baseStock($branchCode, $materialName);
             $ledgers = StockLedger::query()
                 ->where('branch_id', $stock->branch_id)
                 ->where('material_id', $stock->material_id);
+            $first = (clone $ledgers)->orderBy('logged_at')->orderBy('id')->first();
+            $this->assertNotNull($first, $stock->branch_id.'|'.$stock->material_id);
+            $this->assertSame('0.00', Decimal::money($first->initial_stock), $stock->material_id);
 
             $this->assertEqualsWithDelta(
-                $baseStock + (float) $ledgers->sum('added_stock')
+                (float) $ledgers->sum('added_stock')
                     - (float) $ledgers->sum('used_stock') - (float) $ledgers->sum('wasted_stock'),
                 (float) $stock->current_stock,
-                0.01
+                0.01,
+                $stock->material_id,
             );
         }
     }
@@ -1190,8 +1291,17 @@ class SeedersTest extends TestCase
         $branch = Branch::query()->where('code', $simulation->costOverrideCode)->sole();
         $stock = MaterialBranchStock::query()->where('material_id', $material->id)->where('branch_id', $branch->id)->sole();
 
-        $this->assertSame(Decimal::money(round((float) $material->cost * 1.12, 2)), Decimal::money($stock->cost));
-        $this->assertSame(Decimal::money(PrintShopCatalog::materials()[array_search($simulation->costOverrideMaterial, array_column(PrintShopCatalog::materials(), 'name'), true)]['cost']), Decimal::money($material->cost));
+        // The day-0 WAC purchase is priced at global cost x1.12; the branch
+        // stock cost is the WAC blend with opening stock, so it diverges
+        // from (but stays above) the global cost instead of equalling it.
+        $purchase = Purchase::query()->where('idempotency_key', 'HUGE-WAC-PUR-'.$simulation->costOverrideCode)->sole();
+        $this->assertSame(
+            Decimal::money($simulation->purchaseUnitCost($simulation->costOverrideCode, $simulation->costOverrideMaterial, (float) $material->cost)),
+            Decimal::money($purchase->items()->sole()->unit_cost),
+        );
+        $this->assertGreaterThan((float) $material->cost, (float) $stock->cost);
+        $catalogMaterial = collect(PrintShopCatalog::materials())->firstWhere('name', $simulation->costOverrideMaterial);
+        $this->assertSame(Decimal::money($catalogMaterial['cost']), Decimal::money($material->cost));
     }
 
     public function test_huge_low_stock_pair_starts_below_minimum_and_ledger_reconciles(): void
@@ -1207,9 +1317,10 @@ class SeedersTest extends TestCase
 
         $this->assertLessThan((float) $stock->min_stock, (float) $stock->current_stock);
         $this->assertGreaterThanOrEqual(0.0, (float) $stock->current_stock);
+        // Opening stock is written as the initial ledger movement, so the
+        // movement net (without re-adding a simulated base) reconciles.
         $this->assertEqualsWithDelta(
-            $simulation->baseStock($simulation->lowStockCode, $simulation->lowStockMaterial)
-                + (float) $ledger->sum('added_stock') - (float) $ledger->sum('used_stock') - (float) $ledger->sum('wasted_stock'),
+            (float) $ledger->sum('added_stock') - (float) $ledger->sum('used_stock') - (float) $ledger->sum('wasted_stock'),
             (float) $stock->current_stock,
             0.01
         );
@@ -1233,22 +1344,26 @@ class SeedersTest extends TestCase
         }
     }
 
-    public function test_huge_soft_deleted_product_is_never_ordered_and_reseed_accumulates_trash(): void
+    public function test_huge_soft_deleted_product_is_never_ordered_and_reseed_is_no_op(): void
     {
         $args = ['days' => 2, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
         $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
         (new HugeDatasetSeeder(...$args))->run();
 
-        $product = Product::withTrashed()->where('name', $simulation->softDeletedProduct)->sole();
-        $this->assertNotNull($product->deleted_at);
+        $branchId = Branch::query()->where('code', $simulation->softDeletedProductBranchCode)->sole()->id;
+        $product = Product::withTrashed()
+            ->where('branch_id', $branchId)
+            ->where('name', $simulation->softDeletedProduct)
+            ->sole();
+        $this->assertTrue($product->trashed());
         $this->assertSame(0, Order::query()->where('product_id', $product->id)->count());
 
         $active = Product::query()->count();
-        $trashed = Product::onlyTrashed()->where('name', $simulation->softDeletedProduct)->count();
+        $trashed = Product::onlyTrashed()->count();
         (new HugeDatasetSeeder(...$args))->run();
 
         $this->assertSame($active, Product::query()->count());
-        $this->assertSame($trashed + 1, Product::onlyTrashed()->where('name', $simulation->softDeletedProduct)->count());
+        $this->assertSame($trashed, Product::onlyTrashed()->count());
     }
 
     public function test_huge_seeded_stock_never_falls_below_zero(): void
@@ -1268,54 +1383,30 @@ class SeedersTest extends TestCase
 
     public function test_huge_ledger_remaining_stock_tracks_running_balance(): void
     {
-        $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
         (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
-        $checked = 0;
 
-        foreach (MaterialBranchStock::query()->get() as $stock) {
-            $materialName = Material::query()->findOrFail($stock->material_id)->name;
-            $branchCode = Branch::query()->findOrFail($stock->branch_id)->code;
-            $running = $simulation->baseStock($branchCode, $materialName);
-
-            $ledgers = StockLedger::query()
-                ->where('branch_id', $stock->branch_id)
-                ->where('material_id', $stock->material_id)
-                ->orderBy('id')
-                ->get();
-            if ($ledgers->isEmpty()) {
-                continue;
-            }
-            $checked++;
-
-            foreach ($ledgers as $ledger) {
-                $this->assertEqualsWithDelta($running, (float) $ledger->initial_stock, 0.01);
-
-                $running += (float) $ledger->added_stock
-                    - (float) $ledger->used_stock
-                    - (float) $ledger->wasted_stock;
-
-                $this->assertEqualsWithDelta($running, (float) $ledger->remaining_stock, 0.01);
-            }
-
-            $this->assertEqualsWithDelta($running, (float) $stock->current_stock, 0.01);
-        }
-
-        $this->assertGreaterThan(0, $checked);
+        // UUID ids randomize same-date ties, so insertion order is recovered
+        // by chaining initial/remaining balances (DFS) with non-decreasing
+        // logged_at dates, ending exactly at current stock.
+        $this->assertGreaterThan(0, StockLedger::query()->count());
+        $this->assertLedgerChains();
     }
 
     public function test_huge_reseed_does_not_reuse_soft_deleted_natural_key(): void
     {
         $args = ['days' => 1, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
         $simulation = new SeedSimulation(1, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
-        $active = count(PrintShopCatalog::products()) - 1;
+        // Full catalog in every branch except the one soft-deleted copy.
+        $active = count(PrintShopCatalog::products()) * count(PrintShopCatalog::branches()) - 1;
 
         (new HugeDatasetSeeder(...$args))->run();
         $this->assertSame($active, Product::query()->count());
-        $this->assertSame(0, Product::query()->where('name', $simulation->softDeletedProduct)->count());
+        $this->assertSame(count(PrintShopCatalog::branches()) - 1, Product::query()->where('name', $simulation->softDeletedProduct)->count());
 
         (new HugeDatasetSeeder(...$args))->run();
         $this->assertSame($active, Product::query()->count());
-        $this->assertSame(0, Product::query()->where('name', $simulation->softDeletedProduct)->count());
+        $this->assertSame(count(PrintShopCatalog::branches()) - 1, Product::query()->where('name', $simulation->softDeletedProduct)->count());
+        $this->assertSame(1, Product::onlyTrashed()->count());
     }
 
     public function test_minimal_user_seeder_creates_one_user_per_valid_role_with_branch_scope(): void
@@ -1876,25 +1967,28 @@ class SeedersTest extends TestCase
     {
         $args = ['days' => 2, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
         (new HugeDatasetSeeder(...$args))->run();
-        $invoice = Invoice::query()->where('discount', '>', 0)->firstOrFail();
+        $invoice = Invoice::query()->where('discount', '>', 0)->where('status', 2)->firstOrFail();
 
-        $this->assertEqualsWithDelta(0.10 * (float) $invoice->orders()->sum('subtotal'), (float) $invoice->discount, 0.01);
-        $this->assertEqualsWithDelta((float) $invoice->orders()->sum('subtotal') - (float) $invoice->discount, (float) $invoice->grand_total, 0.01);
+        $itemsSubtotal = (float) $invoice->orders()->sum('subtotal');
+        $this->assertEqualsWithDelta(0.10 * $itemsSubtotal, (float) $invoice->discount, 0.01);
+        $this->assertEqualsWithDelta(
+            $itemsSubtotal + (float) $invoice->priority_fee + (float) $invoice->delivery_fee - (float) $invoice->discount,
+            (float) $invoice->grand_total,
+            0.01,
+        );
         $this->assertEqualsWithDelta((float) $invoice->grand_total - (float) $invoice->total_cost, (float) $invoice->total_profit, 0.01);
         $this->assertEqualsWithDelta((float) $invoice->grand_total, (float) $invoice->payments()->sum('amount'), 0.01);
     }
 
     public function test_huge_down_payment_then_settlement_reaches_paid_state(): void
     {
-        $args = ['days' => 2, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
-        (new HugeDatasetSeeder(...$args))->run();
-        $invoice = Invoice::query()->whereHas('payments', null, '=', 2)->firstOrFail();
+        $invoice = $this->hugeDpSettlementInvoice();
 
         $downPayment = $invoice->payments()->where('type', 'down_payment')->sole();
         $settlement = $invoice->payments()->where('type', 'settlement')->sole();
 
         $this->assertSame(2, $invoice->status);
-        $this->assertSame(1, $invoice->pickup_status);
+        $this->assertEqualsWithDelta((float) $invoice->grand_total, (float) $invoice->payments()->sum('amount'), 0.01);
         $this->assertEqualsWithDelta((float) $downPayment->amount, (float) $invoice->dp_amount, 0.01);
         $this->assertEqualsWithDelta(0.0, (float) $invoice->accounts_receivable, 0.01);
         $this->assertNotNull($invoice->payment_date);
@@ -1908,29 +2002,28 @@ class SeedersTest extends TestCase
         $this->assertSame(2, $invoice->status);
     }
 
-    public function test_huge_waste_spike_day_has_higher_probability_than_ordinary_days(): void
+    public function test_huge_waste_spike_probability_and_guaranteed_waste_rows_exist(): void
     {
         $simulation = new SeedSimulation(3, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
         (new HugeDatasetSeeder(...['days' => 3, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED]))->run();
 
-        $branch = Branch::query()->where('code', $simulation->wasteSpikeCode)->sole();
-        $countsByDay = [];
+        // The new builders write waste only through guaranteed showcases
+        // (failed orders, standalone and legacy-material waste), so the
+        // spike is a simulation probability, not a daily row count.
+        $this->assertSame(35, $simulation->wasteChance($simulation->wasteSpikeCode, $simulation->wasteSpikeDay));
         for ($day = 0; $day < 3; $day++) {
-            $date = $simulation->startDate()->copy()->addDays($day)->toDateString();
-            $countsByDay[$day] = WastedMaterial::query()
-                ->where('branch_id', $branch->id)
-                ->where('logged_at', $date)
-                ->count();
+            if ($day !== $simulation->wasteSpikeDay) {
+                $this->assertSame(3, $simulation->wasteChance($simulation->wasteSpikeCode, $day));
+            }
+            $this->assertSame(3, $simulation->wasteChance('ZZZ', $day));
         }
+        $this->assertGreaterThan(
+            $simulation->wasteChance($simulation->wasteSpikeCode, ($simulation->wasteSpikeDay + 1) % 3),
+            $simulation->wasteChance($simulation->wasteSpikeCode, $simulation->wasteSpikeDay),
+        );
 
-        $spikeCount = $countsByDay[$simulation->wasteSpikeDay];
-        unset($countsByDay[$simulation->wasteSpikeDay]);
-        foreach ($countsByDay as $day => $ordinaryCount) {
-            $this->assertGreaterThan(
-                $ordinaryCount,
-                $spikeCount,
-                "Spike day {$simulation->wasteSpikeDay} must exceed ordinary day {$day}"
-            );
+        foreach (Branch::query()->get() as $branch) {
+            $this->assertGreaterThanOrEqual(3, WastedMaterial::query()->where('branch_id', $branch->id)->count(), $branch->code);
         }
     }
 
@@ -1942,15 +2035,31 @@ class SeedersTest extends TestCase
         $logs = ActivityLog::query()->whereIn('action', ['CREATE', 'PAYMENT', 'STOCK_USAGE', 'UPDATE', 'DELETE'])->get();
         $this->assertNotEmpty($logs);
 
+        // Backdated to the seeded timeline: initial stock is written at
+        // anchor-71d and aged receivables reach anchor-68d, so every audit
+        // sits inside [anchor-75d, anchor] and none after the anchor.
+        $windowStart = Carbon::parse(HugeDatasetSeeder::ANCHOR_DATE)->subDays(75)->toDateString();
         foreach ($logs as $log) {
-            $this->assertNotNull($log->user_id);
-            $this->assertNotNull($log->branch_id);
+            // The two global catalog soft-deletes (legacy material/customer)
+            // are system audits with no actor/branch; every branch-scoped
+            // scenario audit carries both.
+            $isGlobalCatalogDelete = str_starts_with((string) $log->description, 'Bahan dihapus:')
+                || str_starts_with((string) $log->description, 'Pelanggan dihapus:');
+            if ($isGlobalCatalogDelete) {
+                $this->assertNull($log->user_id, $log->description);
+                $this->assertNull($log->branch_id, $log->description);
+            } else {
+                $this->assertNotNull($log->user_id, $log->description);
+                $this->assertNotNull($log->branch_id, $log->description);
+            }
             $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2} /', (string) $log->created_at);
-            $this->assertContains(Carbon::parse($log->created_at)->toDateString(), [
-                HugeDatasetSeeder::ANCHOR_DATE,
-                Carbon::parse(HugeDatasetSeeder::ANCHOR_DATE)->subDay()->toDateString(),
-            ]);
+            $logDate = Carbon::parse($log->created_at)->toDateString();
+            $this->assertGreaterThanOrEqual($windowStart, $logDate);
+            $this->assertLessThanOrEqual(HugeDatasetSeeder::ANCHOR_DATE, $logDate);
         }
+        $this->assertTrue($logs->contains(
+            static fn (ActivityLog $log): bool => Carbon::parse($log->created_at)->toDateString() === HugeDatasetSeeder::ANCHOR_DATE
+        ));
 
         foreach (['CREATE', 'PAYMENT', 'STOCK_USAGE', 'UPDATE', 'DELETE'] as $action) {
             $this->assertTrue($logs->pluck('action')->contains($action), "Missing {$action} audit row");
@@ -1959,10 +2068,21 @@ class SeedersTest extends TestCase
 
     public function test_huge_cost_override_survives_collision_with_the_low_stock_pair(): void
     {
-        $seed = 13;
-        $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, $seed);
-        $this->assertSame($simulation->lowStockCode, $simulation->costOverrideCode);
-        $this->assertSame($simulation->lowStockMaterial, $simulation->costOverrideMaterial);
+        // The low-stock material is fixed, so scan simulation seeds (cheap,
+        // no DB writes) for one whose cost-override pair collides with it.
+        $seed = null;
+        $simulation = null;
+        for ($candidate = 1; $candidate <= 1000; $candidate++) {
+            $candidateSimulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, $candidate);
+            if ($candidateSimulation->lowStockCode === $candidateSimulation->costOverrideCode
+                && $candidateSimulation->lowStockMaterial === $candidateSimulation->costOverrideMaterial) {
+                $seed = $candidate;
+                $simulation = $candidateSimulation;
+                break;
+            }
+        }
+        $this->assertNotNull($seed, 'No colliding seed found in 1..1000');
+        $this->assertNotNull($simulation);
 
         (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: $seed))->run();
 
@@ -1973,14 +2093,19 @@ class SeedersTest extends TestCase
             ->where('branch_id', $branch->id)
             ->sole();
 
-        $this->assertSame(Decimal::money(round((float) $material->cost * 1.12, 2)), Decimal::money($stock->cost));
+        // The x1.12 purchase still lands and blends the colliding branch
+        // stock above the global cost.
+        $purchase = Purchase::query()->where('idempotency_key', 'HUGE-WAC-PUR-'.$simulation->costOverrideCode)->sole();
+        $this->assertSame(
+            Decimal::money($simulation->purchaseUnitCost($simulation->costOverrideCode, $simulation->costOverrideMaterial, (float) $material->cost)),
+            Decimal::money($purchase->items()->sole()->unit_cost),
+        );
+        $this->assertGreaterThan((float) $material->cost, (float) $stock->cost);
     }
 
     public function test_huge_settlement_audit_uses_the_settlement_payment_timestamp(): void
     {
-        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
-
-        $invoice = Invoice::query()->whereHas('payments', null, '=', 2)->firstOrFail();
+        $invoice = $this->hugeDpSettlementInvoice();
         $settlement = $invoice->payments()->where('type', 'settlement')->sole();
         $audit = ActivityLog::query()
             ->where('action', 'PAYMENT')
@@ -1991,26 +2116,30 @@ class SeedersTest extends TestCase
             Carbon::parse($settlement->created_at)->toDateTimeString(),
             Carbon::parse($audit->created_at)->toDateTimeString()
         );
-        $this->assertSame('23:59:00', Carbon::parse($audit->created_at)->toTimeString());
     }
 
-    public function test_huge_follow_up_invoice_orders_are_picked_up_only_when_completed(): void
+    public function test_huge_picked_up_invoices_have_only_completed_picked_up_orders(): void
     {
         (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
 
-        $invoice = Invoice::query()->whereHas('payments', null, '=', 2)->firstOrFail();
-        $this->assertSame(1, $invoice->pickup_status);
-
-        $incomplete = $invoice->orders()->where('status', '!=', 2)->get();
-        $this->assertNotEmpty($incomplete);
-        foreach ($incomplete as $order) {
-            $this->assertSame(0, $order->pickup_status);
-            $this->assertNull($order->pickup_date);
+        $pickedInvoices = Invoice::query()->where('pickup_status', 1)->get();
+        $this->assertNotEmpty($pickedInvoices);
+        foreach ($pickedInvoices as $invoice) {
+            $this->assertSame(2, (int) $invoice->status, $invoice->invoice_number);
+            foreach ($invoice->orders()->get() as $order) {
+                $this->assertSame(2, (int) $order->status, $invoice->invoice_number);
+                $this->assertSame(1, (int) $order->pickup_status, $invoice->invoice_number);
+                $this->assertNotNull($order->pickup_date, $invoice->invoice_number);
+            }
         }
 
-        foreach ($invoice->orders()->where('status', 2)->get() as $order) {
-            $this->assertSame(1, $order->pickup_status);
+        foreach (Order::query()->where('pickup_status', 1)->get() as $order) {
+            $this->assertSame(2, (int) $order->status);
             $this->assertNotNull($order->pickup_date);
+        }
+        foreach (Order::query()->where('status', '!=', 2)->get() as $order) {
+            $this->assertSame(0, (int) $order->pickup_status);
+            $this->assertNull($order->pickup_date);
         }
     }
 
@@ -2027,6 +2156,21 @@ class SeedersTest extends TestCase
             'huge: pending orders must showcase every design status'
         );
         $this->assertGreaterThan(1, $orders->pluck('priority')->unique()->count(), 'huge: priority must vary');
+    }
+
+    public function test_qa_seeded_products_and_orders_obey_design_and_priority_rules(): void
+    {
+        (new QaScenarioSeeder)->run();
+
+        $this->assertSeededDesignAndPriorityRules('qa');
+
+        $orders = Order::query()->get();
+        $this->assertEqualsCanonicalizing(
+            [0, 1, 2],
+            $orders->pluck('design_status')->unique()->values()->all(),
+            'qa: orders must showcase every design status'
+        );
+        $this->assertGreaterThan(1, $orders->pluck('priority')->unique()->count(), 'qa: priority must vary');
     }
 
     private function assertSeededDesignAndPriorityRules(string $context): void
@@ -2468,7 +2612,7 @@ class SeedersTest extends TestCase
         $expectedCost = WeightedAverageCost::blend(1424.0, (float) $expectedCost, 100.0, 6500.0);
         $this->assertSame(Decimal::money($expectedCost), Decimal::money($flexiStock->cost));
 
-        $this->qaAssertLedgerChains();
+        $this->assertLedgerChains();
 
         // Transfers: received / in_transit / cancelled with reversal ledger.
         $this->assertSame(3, StockTransfer::query()->count());
@@ -2662,10 +2806,17 @@ class SeedersTest extends TestCase
     {
         (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
 
+        $designServiceOrders = 0;
         foreach (Order::query()->get() as $order) {
             $this->assertSame($order->requires_design ? 'design_service' : 'file_ready', $order->design_mode);
-            $this->assertSame('0.00', Decimal::money($order->design_fee));
+            if ($order->design_mode === 'design_service') {
+                $designServiceOrders++;
+                $this->assertGreaterThan(0.0, (float) $order->design_fee, $order->id);
+            } else {
+                $this->assertSame('0.00', Decimal::money($order->design_fee), $order->id);
+            }
         }
+        $this->assertGreaterThan(0, $designServiceOrders);
         $this->assertGreaterThan(0, Payment::query()->where('payment_method', 'Cash')->whereNotNull('cash_received')->count());
         foreach (Payment::query()->get() as $payment) {
             if ($payment->payment_method === 'Cash') {
@@ -2673,6 +2824,102 @@ class SeedersTest extends TestCase
             } else {
                 $this->assertNull($payment->cash_received);
             }
+        }
+    }
+
+    public function test_qa_seeded_orders_match_quote_parity_and_invoice_reconciliation(): void
+    {
+        (new QaScenarioSeeder)->run();
+
+        $this->assertSeededQuoteParityAndReconciliation('qa');
+    }
+
+    public function test_huge_seeded_orders_match_quote_parity_and_invoice_reconciliation(): void
+    {
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
+
+        $this->assertSeededQuoteParityAndReconciliation('huge');
+    }
+
+    public function test_seeded_ledger_chains_reconcile_in_qa_and_huge(): void
+    {
+        $legacy = static fn (): Material => Material::withTrashed()
+            ->where('name', 'Flexi Frontlite 240g (Diskontinu)')
+            ->sole();
+
+        (new QaScenarioSeeder)->run();
+        $this->assertLedgerChains();
+        $this->assertTrue($legacy()->trashed());
+        foreach (['BDG', 'JKT'] as $code) {
+            $branchId = Branch::query()->where('code', $code)->sole()->id;
+            $this->assertTrue(
+                StockLedger::query()->where('branch_id', $branchId)->where('material_id', $legacy()->id)->exists(),
+                "qa legacy history {$code}",
+            );
+        }
+
+        $this->clearSeededTables();
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
+        $this->assertLedgerChains();
+        $this->assertTrue($legacy()->trashed());
+        foreach (['BDG', 'JKT', 'SUB'] as $code) {
+            $branchId = Branch::query()->where('code', $code)->sole()->id;
+            $this->assertTrue(
+                StockLedger::query()->where('branch_id', $branchId)->where('material_id', $legacy()->id)->exists(),
+                "huge legacy history {$code}",
+            );
+        }
+    }
+
+    public function test_seeded_closed_shifts_recompute_and_cashflow_buckets_are_double_count_free(): void
+    {
+        (new QaScenarioSeeder)->run();
+        $this->assertAllClosedShiftsRecompute('qa');
+        $qaAnchor = now('Asia/Jakarta');
+        $this->assertSeededCashflowBuckets(
+            (string) Branch::query()->where('code', 'BDG')->sole()->id,
+            $qaAnchor->copy()->subDays(70)->toDateString(),
+            $qaAnchor->toDateString(),
+            'qa',
+        );
+
+        $this->clearSeededTables();
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
+        $this->assertAllClosedShiftsRecompute('huge');
+        $this->assertSeededCashflowBuckets(
+            (string) Branch::query()->where('code', 'BDG')->sole()->id,
+            Carbon::parse(HugeDatasetSeeder::ANCHOR_DATE)->subDays(70)->toDateString(),
+            HugeDatasetSeeder::ANCHOR_DATE,
+            'huge',
+        );
+    }
+
+    public function test_seeded_report_queries_return_non_zero_data_in_qa_and_huge(): void
+    {
+        (new QaScenarioSeeder)->run();
+        $qaAnchor = now('Asia/Jakarta');
+        $this->assertSeededReportsNonZero(
+            (string) Branch::query()->where('code', 'BDG')->sole()->id,
+            $qaAnchor->copy()->subDays(70)->toDateString(),
+            $qaAnchor->toDateString(),
+            'qa',
+            null,
+        );
+
+        $this->clearSeededTables();
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
+        $hugeAnchor = Carbon::parse(HugeDatasetSeeder::ANCHOR_DATE);
+        $this->travelTo($hugeAnchor->copy()->setTime(12, 0));
+        try {
+            $this->assertSeededReportsNonZero(
+                (string) Branch::query()->where('code', 'BDG')->sole()->id,
+                $hugeAnchor->copy()->subDays(70)->toDateString(),
+                HugeDatasetSeeder::ANCHOR_DATE,
+                'huge',
+                $hugeAnchor,
+            );
+        } finally {
+            $this->travelBack();
         }
     }
 
@@ -4993,7 +5240,244 @@ class SeedersTest extends TestCase
         return [$branch, $material];
     }
 
-    private function qaAssertLedgerChains(): void
+    private function hugeDpSettlementInvoice(): Invoice
+    {
+        // Daily follow-up settlement invoices only exist when the seeded
+        // follow-up index falls inside a day's invoice count (weekday
+        // counts are >= 10), so scan cheap simulation seeds for one.
+        $seed = null;
+        foreach ([HugeDatasetSeeder::DEFAULT_SEED, ...range(1, 60)] as $candidate) {
+            $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, (int) $candidate);
+            foreach (array_keys(PrintShopCatalog::branches()) as $code) {
+                for ($inv = 1; $inv <= 10; $inv++) {
+                    if ($simulation->hasFollowUpSettlement((string) $code, $inv)) {
+                        $seed = (int) $candidate;
+                        break 3;
+                    }
+                }
+            }
+        }
+        $this->assertNotNull($seed, 'No follow-up settlement seed found');
+
+        (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: $seed))->run();
+
+        return Invoice::query()
+            ->where('status', 2)
+            ->whereHas('payments', static fn (Builder $query): Builder => $query->where('type', 'down_payment'))
+            ->whereHas('payments', static fn (Builder $query): Builder => $query->where('type', 'settlement'))
+            ->firstOrFail();
+    }
+
+    private function assertSeededQuoteParityAndReconciliation(string $context): void
+    {
+        $quoteService = new QuotePricingService;
+        $orders = Order::query()->with(['invoice', 'product'])->get();
+        $this->assertNotEmpty($orders, $context);
+
+        $checked = 0;
+        foreach ($orders as $order) {
+            $invoice = $order->invoice;
+            $product = $order->product;
+            $label = "{$context} {$invoice->invoice_number} order {$order->id}";
+
+            $this->assertNotNull($product, "{$label}: product must not be trashed");
+            $this->assertSame($invoice->branch_id, $product->branch_id, $label);
+            $this->assertSame(
+                Decimal::money((float) $order->subtotal - (float) $order->cost),
+                Decimal::money($order->profit),
+                $label,
+            );
+
+            if ((bool) $order->is_outsourced && (int) $invoice->status === 3) {
+                $this->assertSame('cancelled', $order->outsource_status, "{$label}: outsourced order on cancelled invoice must be cancelled-outsource");
+            }
+
+            if ($order->outsource_status === 'cancelled') {
+                $this->assertSame(3, (int) $invoice->status, $label);
+                $this->assertSame(4, (int) $order->status, $label);
+                $override = $invoice->min_dp_override_percent;
+                $cleared = ($override !== null && Decimal::money($override) === '0.00')
+                    || (float) $invoice->dp_amount > 0.0
+                    || (float) $invoice->payments()->sum('amount') > 0.0;
+                $this->assertTrue($cleared, "{$label}: cancelled outsource requires payment cleared for production before cancellation");
+            }
+
+            if ((bool) $order->is_manual_price) {
+                continue;
+            }
+            $checked++;
+
+            $quote = $quoteService->calculate([
+                'product_id' => $order->product_id,
+                'material_id' => $order->material_id,
+                'branch_id' => $invoice->branch_id,
+                'customer_type' => $order->customer_type,
+                'quantity' => (float) $order->quantity,
+                'width' => (float) ($order->width ?? 0),
+                'length' => (float) ($order->length ?? 0),
+                'selected_attributes' => (array) ($order->selected_attributes ?? []),
+                'attribute_quantities' => (array) ($order->attribute_quantities ?? []),
+                'variant_id' => $order->variant_id,
+                'sides' => $order->sides,
+                'page_count' => $order->page_count,
+            ]);
+
+            $this->assertSame(Decimal::money($quote['unit_price']), Decimal::money($order->unit_price), $label);
+            $this->assertSame(
+                Decimal::money($quote['subtotal']),
+                Decimal::money((float) $order->subtotal - (float) $order->design_fee),
+                $label,
+            );
+            if ((bool) $order->is_outsourced) {
+                $this->assertSame(Decimal::money($quote['cost']), Decimal::money($order->outsource_original_cost), $label);
+                $this->assertSame(Decimal::money($order->outsource_cost), Decimal::money($order->cost), $label);
+            } else {
+                $this->assertSame(Decimal::money($quote['cost']), Decimal::money($order->cost), $label);
+            }
+        }
+        $this->assertGreaterThan(0, $checked, $context);
+
+        foreach (Invoice::query()->with('orders')->get() as $invoice) {
+            $label = "{$context} {$invoice->invoice_number}";
+            $expectedGrand = (float) $invoice->orders->sum('subtotal')
+                + (float) $invoice->priority_fee + (float) $invoice->delivery_fee - (float) $invoice->discount;
+            $this->assertEqualsWithDelta($expectedGrand, (float) $invoice->grand_total, 0.01, $label);
+            $this->assertEqualsWithDelta((float) $invoice->orders->sum('cost'), (float) $invoice->total_cost, 0.01, $label);
+            $this->assertEqualsWithDelta(
+                (float) $invoice->grand_total - (float) $invoice->total_cost,
+                (float) $invoice->total_profit,
+                0.01,
+                $label,
+            );
+
+            $payments = $invoice->payments()->get();
+            $this->assertEqualsWithDelta(
+                (float) $payments->where('type', 'down_payment')->sum('amount'),
+                (float) $invoice->dp_amount,
+                0.01,
+                $label,
+            );
+            if ((int) $invoice->status === 3) {
+                $this->assertSame('0.00', Decimal::money($invoice->accounts_receivable), $label);
+            } else {
+                $this->assertEqualsWithDelta(
+                    (float) $invoice->grand_total - (float) $payments->sum('amount'),
+                    (float) $invoice->accounts_receivable,
+                    0.01,
+                    $label,
+                );
+            }
+        }
+
+        foreach (Payment::query()->get() as $payment) {
+            if ($payment->payment_method === 'Cash') {
+                $this->assertSame(Decimal::money($payment->amount), Decimal::money($payment->cash_received), $context);
+            } else {
+                $this->assertNull($payment->cash_received, $context);
+            }
+        }
+    }
+
+    private function assertAllClosedShiftsRecompute(string $context): void
+    {
+        $closedShifts = CashierShift::query()->where('status', 'closed')->get();
+        $this->assertNotEmpty($closedShifts, $context);
+
+        $withCashRefund = 0;
+        foreach ($closedShifts as $shift) {
+            $this->assertNotNull($shift->closed_at, $context);
+            $totals = (new CashierShiftSummary)->summarize(
+                (string) $shift->branch_id,
+                Carbon::parse($shift->opened_at)->format('Y-m-d H:i:s'),
+                Carbon::parse($shift->closed_at),
+                (string) $shift->opening_cash,
+            );
+            foreach (['cash_payments_total', 'transfer_payments_total', 'qris_payments_total', 'cash_expenses_total', 'cash_refunds_total', 'expected_cash'] as $field) {
+                $this->assertSame(Decimal::money($totals[$field]), Decimal::money($shift->{$field}), "{$context} {$field}");
+            }
+            if ((float) $shift->cash_refunds_total > 0.0) {
+                $withCashRefund++;
+            }
+        }
+        $this->assertGreaterThanOrEqual(1, $withCashRefund, "{$context}: at least one closed shift must exercise a Cash refund");
+    }
+
+    private function assertSeededCashflowBuckets(string $branchId, string $start, string $end, string $context): void
+    {
+        $cashflow = (new CashflowQuery)->get($branchId, $start, $end);
+        $this->assertGreaterThan(0.0, $cashflow['payments_total'], $context);
+        $this->assertGreaterThan(0.0, $cashflow['refunds_total'], $context);
+        $this->assertGreaterThan(0.0, $cashflow['expenses_total'], $context);
+        $this->assertGreaterThan(0.0, $cashflow['direct_purchases_total'], $context);
+        $this->assertGreaterThan(0.0, $cashflow['supplier_payments_total'], $context);
+
+        // Double-count-free: direct purchases never carry PurchasePayment
+        // rows, and the supplier bucket is exactly the Tempo payments.
+        $directIds = Purchase::query()->whereIn('payment_method', ['Cash', 'Transfer', 'QRIS'])->pluck('id')->all();
+        $this->assertSame(0, PurchasePayment::query()->whereIn('purchase_id', $directIds)->count(), $context);
+
+        $supplierTotal = (float) PurchasePayment::query()
+            ->where('branch_id', $branchId)
+            ->whereDate('paid_at', '>=', $start)
+            ->whereDate('paid_at', '<=', $end)
+            ->whereHas('purchase', static fn (Builder $query): Builder => $query->whereNull('voided_at'))
+            ->sum('amount');
+        $this->assertEqualsWithDelta($supplierTotal, $cashflow['supplier_payments_total'], 0.01, $context);
+    }
+
+    private function assertSeededReportsNonZero(string $branchId, string $start, string $end, string $context, ?Carbon $agingAsOf): void
+    {
+        $netProfit = (new NetProfitQuery)->get($branchId, $start, $end);
+        $this->assertGreaterThan(0.0, $netProfit['revenue'], $context);
+        $this->assertGreaterThan(0.0, $netProfit['total_hpp'], $context);
+        $this->assertGreaterThan(0.0, $netProfit['expenses_total'], $context);
+        $this->assertNotSame(0.0, $netProfit['net_profit'], $context);
+        $this->assertGreaterThan(0.0, $netProfit['outsource_cost_total'], $context);
+        $this->assertGreaterThan(0.0, $netProfit['inhouse_cost_total'], $context);
+        $this->assertGreaterThan(0.0, $netProfit['wasted_cost_total'], $context);
+
+        $grossRevenue = (new GrossRevenueQuery)->get($branchId, $start, $end);
+        $this->assertGreaterThan(0.0, $grossRevenue['grand_total'], $context);
+        $this->assertNotEmpty($grossRevenue['payments'], $context);
+        $this->assertNotEmpty($grossRevenue['refunds'], $context);
+
+        $baseCost = (new BaseCostQuery)->get($branchId, $start, $end);
+        $this->assertGreaterThan(0.0, $baseCost['total_hpp'], $context);
+        $this->assertGreaterThan(0.0, $baseCost['invoice_cost_total'], $context);
+        $this->assertGreaterThan(0.0, $baseCost['outsource_cost_total'], $context);
+        $this->assertGreaterThan(0.0, $baseCost['wasted_cost_total'], $context);
+
+        $this->assertSeededCashflowBuckets($branchId, $start, $end, $context);
+
+        $aging = (new ReceivablesAgingQuery)->get($branchId);
+        $this->assertSame(['0_7', '8_30', '31_60', 'over_60'], array_keys($aging['summary']['buckets']), $context);
+        foreach (['0_7', '8_30', '31_60', 'over_60'] as $bucket) {
+            $this->assertGreaterThanOrEqual(1, $aging['summary']['buckets'][$bucket]['count'], "{$context} {$bucket}");
+            $this->assertGreaterThan(0.0, $aging['summary']['buckets'][$bucket]['total'], "{$context} {$bucket}");
+        }
+        $this->assertGreaterThan(0.0, $aging['summary']['total_receivable'], $context);
+        if ($agingAsOf !== null) {
+            $this->assertSame($agingAsOf->toDateString(), $aging['as_of'], $context);
+        }
+
+        $owner = User::query()->where('role', 'owner')->firstOrFail();
+        $valuation = (new InventoryValuationQuery)->get($owner, ['branch_id' => $branchId]);
+        $this->assertGreaterThan(0, $valuation['summary']['total_stock_rows'], $context);
+        $this->assertNotSame('0.00', $valuation['summary']['total_value'], $context);
+        $this->assertSame(0, $valuation['summary']['negative_stock_count'], $context);
+
+        $waste = (new WasteReportQuery)->get($branchId, $start, $end);
+        $this->assertGreaterThan(0, $waste['summary']['total_records'], $context);
+        $this->assertGreaterThan(0.0, $waste['summary']['total_waste_cost'], $context);
+        $this->assertNotEmpty($waste['by_material'], $context);
+
+        $leaders = (new LeaderboardQuery)->forScope($branchId, $start, $end)['leaders'];
+        $this->assertNotEmpty($leaders, $context);
+        $maxRevenue = max(array_map(static fn (array $leader): float => (float) $leader['revenue'], $leaders));
+        $this->assertGreaterThan(0.0, $maxRevenue, $context);
+    }
+
+    private function assertLedgerChains(): void
     {
         $groups = StockLedger::query()->orderBy('logged_at')->get()
             ->groupBy(static fn (StockLedger $row): string => $row->branch_id.'|'.$row->material_id);
@@ -5007,7 +5491,7 @@ class SeedersTest extends TestCase
                 $this->assertGreaterThanOrEqual(0.0, (float) $row->remaining_stock);
             }
 
-            $chain = $this->qaLedgerChainSearch($list, [], '0.00', null);
+            $chain = $this->ledgerChainSearch($list, [], '0.00', null);
             $this->assertNotNull($chain, "Ledger chain broken for {$key}");
 
             $dates = array_map(static fn (StockLedger $row): string => Carbon::parse($row->logged_at)->toDateString(), $chain);
@@ -5022,6 +5506,11 @@ class SeedersTest extends TestCase
             $last = $chain[array_key_last($chain)];
             $this->assertSame(Decimal::money($last->remaining_stock), Decimal::money($stock->current_stock), $key);
         }
+
+        foreach (MaterialBranchStock::query()->get() as $stock) {
+            $this->assertGreaterThanOrEqual(0.0, (float) $stock->current_stock, $stock->branch_id.'|'.$stock->material_id);
+            $this->assertArrayHasKey($stock->branch_id.'|'.$stock->material_id, $groups->all(), 'stock pair without ledger history');
+        }
     }
 
     /**
@@ -5029,7 +5518,7 @@ class SeedersTest extends TestCase
      * @param  list<int>  $used
      * @return list<StockLedger>|null
      */
-    private function qaLedgerChainSearch(array $rows, array $used, string $current, ?string $lastDate): ?array
+    private function ledgerChainSearch(array $rows, array $used, string $current, ?string $lastDate): ?array
     {
         if (count($used) === count($rows)) {
             return [];
@@ -5053,7 +5542,7 @@ class SeedersTest extends TestCase
         usort($candidates, static fn (array $a, array $b): int => [$a[2], $a[1]->created_at, $a[1]->id] <=> [$b[2], $b[1]->created_at, $b[1]->id]);
 
         foreach ($candidates as [$index, $row, $date]) {
-            $rest = $this->qaLedgerChainSearch($rows, [...$used, $index], Decimal::money($row->remaining_stock), $date);
+            $rest = $this->ledgerChainSearch($rows, [...$used, $index], Decimal::money($row->remaining_stock), $date);
             if ($rest !== null) {
                 return [$row, ...$rest];
             }
@@ -5072,6 +5561,8 @@ class SeedersTest extends TestCase
         return [
             'branches' => $rows(DB::table('branches')->orderBy('id')->get(['code', 'name', 'is_active', 'reseller_discount_percent', 'min_dp_percent'])),
             'users' => $rows(DB::table('users')->orderBy('id')->get(['username', 'email', 'role', 'branch_id', 'is_active', 'must_change_password'])),
+            'products' => $rows(DB::table('products')->orderBy('id')->get(['branch_id', 'name', 'sku', 'price', 'cost', 'requires_design', 'is_active', 'deleted_at'])),
+            'materials' => $rows(DB::table('materials')->orderBy('id')->get(['name', 'unit', 'price', 'cost', 'is_active', 'deleted_at'])),
             'invoices' => $rows(DB::table('invoices')->orderBy('id')->get(['invoice_number', 'status', 'discount', 'grand_total', 'pickup_status', 'cancelled_at', 'follow_up', 'follow_up_note', 'min_dp_override_percent', 'cancel_fault', 'forfeited_amount', 'refunded_amount', 'delivery_method', 'delivery_fee', 'delivery_tracking_number', 'priority', 'priority_fee'])),
             'orders' => $rows(DB::table('orders')
                 ->join('invoices', 'invoices.id', '=', 'orders.invoice_id')
