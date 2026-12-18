@@ -74,190 +74,6 @@ class SeedersTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_database_seeder_original_path_produces_current_catalog_and_dated_transactions(): void
-    {
-        $today = now()->toDateString();
-
-        $this->app->make(DatabaseSeeder::class)->seedOriginal();
-
-        $this->assertSame(count(PrintShopCatalog::categories()), ProductCategory::query()->count());
-        $this->assertSame(count(PrintShopCatalog::products()), Product::query()->count());
-        $this->assertSame(count(PrintShopCatalog::materials()), Material::query()->count());
-        $this->assertSame(count(PrintShopCatalog::attributes()), Attribute::query()->count());
-        $this->assertTrue(Product::query()->where('selling_unit', 'm2')->exists());
-
-        foreach (Product::query()->get() as $product) {
-            $this->assertSame(1, preg_match('/^\d+\.\d{2}$/', Decimal::money($product->price)));
-            $this->assertSame(1, preg_match('/^\d+\.\d{2}$/', Decimal::money($product->cost)));
-            $this->assertIsBool($product->requires_material);
-            $this->assertIsBool($product->uses_attributes);
-            $this->assertGreaterThan(0.0, (float) $product->price);
-            $this->assertNotSame(Decimal::money($product->price), Decimal::money($product->cost));
-        }
-
-        $this->assertFalse(Product::query()->where('name', 'Jasa Desain Logo')->sole()->requires_material);
-        $this->assertTrue(Product::query()->where('name', 'DTF Print 60cm')->sole()->requires_material);
-        $this->assertFalse(Product::query()->where('name', 'NOTA 1 Ply')->sole()->uses_attributes);
-
-        $this->assertGreaterThan(0, DB::table('material_product')->count());
-        $this->assertGreaterThan(0, DB::table('attribute_type_product')->count());
-        $this->assertGreaterThan(0, DB::table('attribute_product')->count());
-        $this->assertTrue(Attribute::query()->whereNotNull('material_id')->exists());
-
-        foreach (Product::query()->where('requires_material', true)->get() as $product) {
-            $this->assertTrue($product->materials()->exists());
-        }
-
-        $typeSlugs = AttributeType::query()->pluck('slug')->all();
-        foreach (Attribute::query()->pluck('type')->all() as $type) {
-            $this->assertContains($type, $typeSlugs);
-        }
-
-        foreach (DB::table('attribute_product')->get() as $link) {
-            $product = Product::query()->findOrFail($link->product_id);
-            $attribute = Attribute::query()->findOrFail($link->attribute_id);
-
-            $this->assertContains($attribute->type, $product->attributeTypes()->pluck('slug')->all());
-        }
-
-        foreach (Customer::query()->get() as $customer) {
-            $this->assertIsArray($customer->institutions);
-            $this->assertNotEmpty($customer->institutions);
-            $this->assertSame($customer->institutions[0], $customer->institution);
-            $this->assertContains($customer->institution, Customer::INSTITUTIONS);
-        }
-
-        foreach (Invoice::query()->get() as $invoice) {
-            $this->assertContains($invoice->institution, Customer::INSTITUTIONS);
-        }
-
-        foreach (Branch::query()->get() as $branch) {
-            $this->assertSame('10.00', Decimal::money($branch->reseller_discount_percent));
-        }
-
-        $selectedOrder = Order::query()
-            ->whereNotNull('width')
-            ->whereNotNull('length')
-            ->first();
-        $this->assertNotNull($selectedOrder);
-        $this->assertIsArray($selectedOrder->selected_attributes);
-        $this->assertNotEmpty($selectedOrder->selected_attributes);
-        $this->assertIsArray($selectedOrder->attribute_quantities);
-        $this->assertNotEmpty($selectedOrder->attribute_quantities);
-
-        foreach ($selectedOrder->selected_attributes as $attributeId) {
-            $this->assertIsString($attributeId);
-            $this->assertTrue(Attribute::query()->whereKey($attributeId)->exists());
-        }
-
-        foreach ($selectedOrder->attribute_quantities as $attributeId => $count) {
-            $this->assertIsString($attributeId);
-            $this->assertContains($attributeId, $selectedOrder->selected_attributes);
-            $this->assertIsInt($count);
-            $this->assertGreaterThan(0, $count);
-        }
-
-        $completedInvoice = Invoice::query()->where('status', 2)->sole();
-        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', (string) $completedInvoice->payment_date);
-        $this->assertSame($today, $completedInvoice->payment_date);
-
-        $downPaymentInvoices = Invoice::query()->where('status', 1)->get();
-        $this->assertNotEmpty($downPaymentInvoices);
-        foreach ($downPaymentInvoices as $invoice) {
-            $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', (string) $invoice->dp_date);
-            $this->assertSame($today, $invoice->dp_date);
-        }
-
-        foreach ([$completedInvoice->created_date, $completedInvoice->deadline, $completedInvoice->pickup_date, $selectedOrder->ordered_at] as $date) {
-            $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}$/', (string) $date);
-        }
-
-        $rawPaymentCreatedAt = DB::table('payments')->value('created_at');
-        $this->assertNotNull($rawPaymentCreatedAt);
-        $this->assertDoesNotMatchRegularExpression('/^\d{4}-\d{2}-\d{2}$/', (string) $rawPaymentCreatedAt);
-
-        $branchMain = Branch::query()->where('name', 'Main Branch (Jakarta)')->sole();
-        $report = (new NetProfitQuery)->get($branchMain->id, $today, $today);
-        $this->assertTrue($report['invoices']->pluck('id')->contains($completedInvoice->id));
-    }
-
-    public function test_original_seeded_order_money_matches_quote_pricing_service(): void
-    {
-        $this->app->make(DatabaseSeeder::class)->seedOriginal();
-
-        foreach (Order::query()->get() as $order) {
-            $quote = (new QuotePricingService)->calculate([
-                'product_id' => $order->product_id,
-                'material_id' => $order->material_id,
-                'branch_id' => $order->invoice->branch_id,
-                'customer_type' => $order->customer_type,
-                'quantity' => $order->quantity,
-                'width' => $order->width ?? 0,
-                'length' => $order->length ?? 0,
-                'selected_attributes' => $order->selected_attributes,
-                'attribute_quantities' => $order->attribute_quantities,
-            ]);
-
-            $this->assertSame($quote['unit_price'], Decimal::money($order->unit_price));
-            $this->assertSame($quote['subtotal'], Decimal::money($order->subtotal));
-            $this->assertSame($quote['cost'], Decimal::money($order->cost));
-            $this->assertSame($quote['profit'], Decimal::money($order->profit));
-        }
-
-        foreach (Invoice::query()->get() as $invoice) {
-            $this->assertEqualsWithDelta(
-                (float) $invoice->orders()->sum('subtotal'),
-                (float) $invoice->grand_total,
-                0.01
-            );
-        }
-    }
-
-    public function test_original_seeder_reuses_masters_on_second_run(): void
-    {
-        $seeder = $this->app->make(DatabaseSeeder::class);
-        $seeder->seedOriginal();
-
-        $counts = fn (): array => [
-            'categories' => ProductCategory::query()->count(),
-            'products' => Product::query()->count(),
-            'materials' => Material::query()->count(),
-            'attributes' => Attribute::query()->count(),
-            'customers' => Customer::query()->count(),
-            'branches' => Branch::query()->count(),
-            'stocks' => MaterialBranchStock::query()->count(),
-            'tiers' => ProductQuantityDiscount::query()->count(),
-        ];
-
-        $before = $counts();
-        $seeder->seedOriginal();
-
-        $this->assertSame($before, $counts());
-    }
-
-    public function test_original_seeded_down_payment_invoice_has_matching_payment_row(): void
-    {
-        $this->app->make(DatabaseSeeder::class)->seedOriginal();
-
-        $downPaymentInvoice = Invoice::query()->where('status', 1)->sole();
-        $paidInvoice = Invoice::query()->where('status', 2)->sole();
-
-        $this->assertSame(1, $downPaymentInvoice->payments()->where('type', 'down_payment')->count());
-        $this->assertSame(
-            Decimal::money($downPaymentInvoice->dp_amount),
-            Decimal::money($downPaymentInvoice->payments()->where('type', 'down_payment')->sole()->amount)
-        );
-        $this->assertSame(1, $paidInvoice->payments()->where('type', 'settlement')->count());
-        $this->assertSame(0, $paidInvoice->payments()->where('type', 'down_payment')->count());
-
-        $dpBefore = Decimal::money($downPaymentInvoice->dp_amount);
-        $receivableBefore = Decimal::money($downPaymentInvoice->accounts_receivable);
-        $downPaymentInvoice->recalculatePayments();
-
-        $this->assertSame($dpBefore, Decimal::money($downPaymentInvoice->dp_amount));
-        $this->assertSame($receivableBefore, Decimal::money($downPaymentInvoice->accounts_receivable));
-    }
-
     public function test_huge_seeder_default_days_is_thirty(): void
     {
         $constructor = new ReflectionMethod(HugeDatasetSeeder::class, '__construct');
@@ -907,7 +723,7 @@ class SeedersTest extends TestCase
 
     public function test_seeded_categories_have_unique_names(): void
     {
-        $this->app->make(DatabaseSeeder::class)->seedOriginal();
+        (new QaScenarioSeeder)->run();
 
         $duplicates = ProductCategory::query()
             ->pluck('name')
@@ -1034,72 +850,6 @@ class SeedersTest extends TestCase
         }
     }
 
-    public function test_original_seeder_writes_mapped_branch_local_attributes_and_pivots(): void
-    {
-        $this->app->make(DatabaseSeeder::class)->seedOriginal();
-        $this->assertSeededCatalogIsBranchConsistent();
-
-        $this->assertTrue(ProductCategory::query()->where('name', 'Nota')->exists());
-        $this->assertFalse(ProductCategory::query()->where('name', 'NOTA')->exists());
-        foreach (ProductCategory::query()->get() as $category) {
-            $this->assertNotSame('', trim((string) $category->description));
-        }
-
-        $brosur = Product::query()->where('name', 'Brosur A5 Full Colour')->sole();
-        $glossy = Attribute::query()->where('branch_id', $brosur->branch_id)->where('name', 'Laminating Glossy')->sole();
-        $this->assertSame('0.0006', $this->pivotValue($brosur->id, $glossy->id, 'material_usage_per_unit'));
-
-        foreach (['Brosur A5 Full Colour', 'Flyer A5'] as $name) {
-            $product = Product::query()->where('name', $name)->sole();
-            $material = Material::query()->where('name', 'Art Paper 150g A4')->sole();
-            $yield = DB::table('material_product')
-                ->where('product_id', $product->id)
-                ->where('material_id', $material->id)
-                ->value('yield_quantity');
-            $this->assertSame('2.0000', number_format((float) $yield, 4, '.', ''));
-        }
-
-        $sampleOrder = Order::query()->whereNotNull('width')->sole();
-        $branchId = $sampleOrder->product->branch_id;
-        $glossyId = Attribute::query()->where('branch_id', $branchId)->where('name', 'Laminating Glossy')->sole()->id;
-        $eyeletId = Attribute::query()->where('branch_id', $branchId)->where('name', 'Mata Ayam (Eyelets)')->sole()->id;
-        $this->assertContains($eyeletId, $sampleOrder->selected_attributes);
-        $this->assertSame(4, $sampleOrder->attribute_quantities[$eyeletId]);
-        $this->assertSame(1, $sampleOrder->attribute_quantities[$glossyId]);
-    }
-
-    public function test_original_reseed_preserves_custom_descriptions_and_refreshes_new_columns(): void
-    {
-        $seeder = $this->app->make(DatabaseSeeder::class);
-        $seeder->seedOriginal();
-
-        $category = ProductCategory::query()->where('name', 'Nota')->sole();
-        $category->update(['description' => 'Deskripsi kustom pemilik']);
-        $categoryId = $category->id;
-        $product = Product::query()->where('name', 'Brosur A5 Full Colour')->sole();
-        $categoryReference = $product->product_category_id;
-        $glossy = Attribute::query()->where('branch_id', $product->branch_id)->where('name', 'Laminating Glossy')->sole();
-        $glossy->update(['pricing_unit' => 'per_pcs', 'material_usage_per_unit' => '0.0005']);
-        DB::table('attribute_product')->where('product_id', $product->id)->where('attribute_id', $glossy->id)
-            ->update(['pricing_unit' => 'per_m2', 'material_usage_per_unit' => '0.0200']);
-        DB::table('material_product')->where('product_id', $product->id)->update(['yield_quantity' => '1.0000']);
-        Product::query()->where('name', 'Display Rack')->sole()->update(['uses_attributes' => true]);
-
-        $seeder->seedOriginal();
-
-        $this->assertSame('Deskripsi kustom pemilik', ProductCategory::query()->findOrFail($categoryId)->description);
-        $this->assertSame($categoryId, ProductCategory::query()->where('name', 'Nota')->sole()->id);
-        $this->assertSame($categoryReference, Product::query()->findOrFail($product->id)->product_category_id);
-        $this->assertSame('per_m2', $glossy->fresh()->pricing_unit);
-        $this->assertSame('0.0200', number_format((float) $glossy->fresh()->material_usage_per_unit, 4, '.', ''));
-        $this->assertSame('per_pcs', $this->pivotValue($product->id, $glossy->id, 'pricing_unit'));
-        $this->assertSame('0.0006', $this->pivotValue($product->id, $glossy->id, 'material_usage_per_unit'));
-        $material = Material::query()->where('name', 'Art Paper 150g A4')->sole();
-        $yield = DB::table('material_product')->where('product_id', $product->id)->where('material_id', $material->id)->value('yield_quantity');
-        $this->assertSame('2.0000', number_format((float) $yield, 4, '.', ''));
-        $this->assertSeededCatalogIsBranchConsistent();
-    }
-
     public function test_huge_reseed_preserves_custom_descriptions_and_refreshes_new_columns(): void
     {
         $args = ['days' => 1, 'anchorDate' => HugeDatasetSeeder::ANCHOR_DATE, 'seed' => HugeDatasetSeeder::DEFAULT_SEED];
@@ -1180,11 +930,17 @@ class SeedersTest extends TestCase
     private function clearSeededTables(): void
     {
         foreach ([
-            'stock_ledgers', 'wasted_materials', 'purchase_items', 'purchases', 'payments',
-            'orders', 'invoices', 'expenses', 'material_branch_stock', 'attribute_product',
-            'attribute_type_product', 'material_product', 'attributes',
+            'activity_logs', 'order_status_logs', 'invoice_refunds',
+            'purchase_return_items', 'purchase_returns', 'purchase_payments',
+            'stock_transfer_items', 'stock_transfers', 'stock_opname_items', 'stock_opnames',
+            'stock_ledgers', 'wasted_materials', 'cashier_shifts',
+            'purchase_items', 'purchases', 'payments',
+            'orders', 'invoices', 'expenses', 'material_branch_stock',
+            'product_bom_items', 'product_variants',
+            'attribute_product', 'attribute_type_product', 'material_product', 'attributes',
             'product_quantity_discounts', 'products', 'materials', 'product_categories',
-            'customers', 'users', 'attribute_types', 'branches',
+            'customers', 'suppliers', 'backups', 'backup_settings',
+            'users', 'attribute_types', 'branches',
         ] as $table) {
             DB::table($table)->delete();
         }
@@ -1566,30 +1322,103 @@ class SeedersTest extends TestCase
     {
         $this->seed(MinimalUserSeeder::class);
 
+        $branch = Branch::sole();
+        $this->assertSame('JKT', $branch->code);
+        $this->assertSame('Alja Digital Printing - Pusat Jakarta', $branch->name);
+        $this->assertSame('Jl. Palmerah Barat No. 48, Jakarta Barat', $branch->address);
+        $this->assertSame('021-53661280', $branch->phone);
+        $this->assertTrue((bool) $branch->is_active);
+        $this->assertSame('10.00', Decimal::money($branch->reseller_discount_percent));
+        $this->assertSame('50.00', Decimal::money($branch->min_dp_percent));
+        $this->assertSame('percent', $branch->priority_high_fee_type);
+        $this->assertSame('15.00', Decimal::money($branch->priority_high_fee_value));
+        $this->assertSame('percent', $branch->priority_urgent_fee_type);
+        $this->assertSame('30.00', Decimal::money($branch->priority_urgent_fee_value));
+
+        $settings = $branch->settings;
+        $this->assertIsArray($settings);
+        $this->assertSame('80mm', $settings['receipt_paper_width'] ?? null);
+        $this->assertSame('Terima kasih telah berbelanja di Alja Digital Printing.', $settings['receipt_header_note'] ?? null);
+        $this->assertSame('Transfer BCA 1234567890 / Mandiri 1370012345678 a.n. Alja Digital Printing, atau QRIS di kasir.', $settings['receipt_payment_info'] ?? null);
+        $this->assertSame(['Barang yang sudah dibayar lunas dapat diambil dengan menunjukan nota. Komplain maksimal 3 hari sejak pengambilan.'], $settings['receipt_terms'] ?? null);
+        $this->assertSame('Alja Digital Printing - Cetak Cepat, Hasil Hebat.', $settings['receipt_footer'] ?? null);
+
         $this->assertSame(5, User::query()->count());
 
-        $roles = User::query()->pluck('role')->all();
-        $expectedRoles = ['owner', 'manager', 'cashier', 'designer', 'production'];
-        sort($roles);
-        sort($expectedRoles);
-        $this->assertSame($expectedRoles, $roles);
+        // username => [name, email, role, branch_id, phone]
+        $expected = [
+            'owner' => ['Bambang Setiawan', 'owner@alja.co.id', 'owner', null, '081210000001'],
+            'manager' => ['Rangga Prasetyo', 'manager@alja.co.id', 'manager', $branch->id, '081210000002'],
+            'cashier' => ['Siti Rahayu', 'cashier@alja.co.id', 'cashier', $branch->id, '081210000003'],
+            'designer' => ['Ayu Lestari', 'designer@alja.co.id', 'designer', $branch->id, '081210000004'],
+            'production' => ['Dedi Kurniawan', 'production@alja.co.id', 'production', $branch->id, '081210000005'],
+        ];
 
-        $this->assertNull(User::query()->where('role', 'owner')->sole()->branch_id);
-
-        $branchId = Branch::sole()->id;
-        foreach (['manager', 'cashier', 'designer', 'production'] as $role) {
-            $user = User::query()->where('role', $role)->sole();
-            $this->assertNotNull($user->branch_id);
+        foreach ($expected as $username => [$name, $email, $role, $branchId, $phone]) {
+            $user = User::query()->where('username', $username)->sole();
+            $this->assertSame($name, $user->name);
+            $this->assertSame($email, $user->email);
+            $this->assertSame($role, $user->role);
             $this->assertSame($branchId, $user->branch_id);
+            $this->assertSame($phone, $user->phone);
+            $this->assertTrue((bool) $user->is_active);
+            $this->assertFalse((bool) $user->must_change_password);
+            $this->assertTrue(Hash::check('password', $user->password), $username);
         }
 
-        $before = [Branch::sole()->id, User::query()->orderBy('username')->pluck('id', 'username')->all()];
+        $this->assertSame(0, Product::query()->count());
+        $this->assertSame(0, Material::query()->count());
+        $this->assertSame(0, Customer::query()->count());
+        $this->assertSame(0, Invoice::query()->count());
+
+        $before = [$branch->id, User::query()->orderBy('username')->pluck('id', 'username')->all()];
         $this->seed(MinimalUserSeeder::class);
 
-        $this->assertSame($before, [Branch::sole()->id, User::query()->orderBy('username')->pluck('id', 'username')->all()]);
+        $this->assertSame($before, [$branch->id, User::query()->orderBy('username')->pluck('id', 'username')->all()]);
         $this->assertSame(1, Branch::query()->count());
         $this->assertSame(5, User::query()->count());
-        $this->assertSame('MAIN', Branch::sole()->code);
+
+        // Existing non-owner with null branch is repaired to JKT on re-run.
+        User::query()->where('username', 'manager')->sole()->update(['branch_id' => null]);
+        $this->seed(MinimalUserSeeder::class);
+        $this->assertSame($branch->id, User::query()->where('username', 'manager')->sole()->branch_id);
+        $this->assertSame($before[1], User::query()->orderBy('username')->pluck('id', 'username')->all());
+
+        // Login table: Username first (login is by username, not email).
+        $command = new class extends Command
+        {
+            /** @var list<string> */
+            public array $headers = [];
+
+            /** @var list<array<int, string>> */
+            public array $rows = [];
+
+            public function table($headers, $rows, $tableStyle = 'default', array $columnStyles = []): void
+            {
+                $this->headers = $headers;
+                $this->rows = $rows;
+            }
+        };
+
+        $seeder = new MinimalUserSeeder;
+        $seeder->setCommand($command);
+        $seeder->run();
+
+        $this->assertSame(['Username', 'Email', 'Role', 'Branch', 'Password'], $command->headers);
+        $this->assertCount(5, $command->rows);
+
+        $rowByUsername = [];
+        foreach ($command->rows as $row) {
+            $this->assertStringNotContainsString('@', $row[0]);
+            $this->assertSame('password', $row[4]);
+            $rowByUsername[$row[0]] = $row;
+        }
+
+        $this->assertSame(['cashier', 'designer', 'manager', 'owner', 'production'], array_keys($rowByUsername));
+        $this->assertSame('-', $rowByUsername['owner'][3]);
+        foreach (['manager', 'cashier', 'designer', 'production'] as $username) {
+            $this->assertSame('JKT', $rowByUsername[$username][3]);
+        }
     }
 
     public function test_print_shop_catalog_data_is_realistic_and_pricing_safe(): void
@@ -2185,13 +2014,6 @@ class SeedersTest extends TestCase
         }
     }
 
-    public function test_original_seeded_products_and_orders_obey_design_and_priority_rules(): void
-    {
-        $this->app->make(DatabaseSeeder::class)->seedOriginal();
-
-        $this->assertSeededDesignAndPriorityRules('original');
-    }
-
     public function test_huge_seeded_products_and_orders_obey_design_and_priority_rules(): void
     {
         (new HugeDatasetSeeder(days: 3, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
@@ -2263,35 +2085,70 @@ class SeedersTest extends TestCase
 
     public function test_database_seeder_honours_seed_mode_env_without_a_command(): void
     {
-        foreach (['original', 'minimal', 'bogus'] as $mode) {
-            $this->clearSeededTables();
-            $this->withSeedMode($mode, function (): void {
-                $this->app->make(DatabaseSeeder::class)->run();
-            });
+        $this->assertFalse(method_exists(DatabaseSeeder::class, 'seedOriginal'));
 
-            if ($mode === 'original') {
-                $this->assertTrue(Branch::query()->where('code', 'JKT')->exists());
+        foreach (['minimal', 'qa', 'huge', 'bogus', 'original'] as $mode) {
+            $this->clearSeededTables();
+
+            if ($mode === 'huge') {
+                $this->withEnvValues([
+                    'SEED_MODE' => 'huge',
+                    'SEED_DAYS' => '1',
+                    'SEED_ANCHOR_DATE' => HugeDatasetSeeder::ANCHOR_DATE,
+                    'SEED_RANDOM_SEED' => (string) HugeDatasetSeeder::DEFAULT_SEED,
+                ], function (): void {
+                    $this->app->make(DatabaseSeeder::class)->run();
+                });
             } else {
-                $this->assertSame('MAIN', Branch::sole()->code);
+                $this->withSeedMode($mode, function (): void {
+                    $this->app->make(DatabaseSeeder::class)->run();
+                });
+            }
+
+            if ($mode === 'qa') {
+                $this->assertSame(11, User::query()->count());
+                $this->assertSame(18, Invoice::query()->count());
+                $this->assertTrue(Invoice::query()->where('invoice_number', 'QA-BDG-0001')->exists());
+            } elseif ($mode === 'huge') {
+                $this->assertSame(40, User::query()->count());
+                $this->assertSame(3, Branch::query()->count());
+                $this->assertGreaterThan(0, Invoice::query()->count());
+            } else {
+                // minimal, plus bogus/original falling back to minimal.
+                $this->assertSame('JKT', Branch::sole()->code);
                 $this->assertSame(5, User::query()->count());
+                $this->assertTrue(User::query()->where('username', 'owner')->exists());
+                $this->assertSame(0, Invoice::query()->count());
             }
         }
     }
 
     public function test_database_seeder_does_not_seed_in_production(): void
     {
-        $this->withSeedMode('original', function (): void {
-            $previous = $this->app['env'];
-            $this->app['env'] = 'production';
-            try {
-                $this->app->make(DatabaseSeeder::class)->run();
-            } finally {
-                $this->app['env'] = $previous;
-            }
+        foreach (['minimal', 'qa', 'huge', 'bogus', 'original'] as $mode) {
+            $this->withSeedMode($mode, function (): void {
+                $this->inProduction(function (): void {
+                    $this->app->make(DatabaseSeeder::class)->run();
+                });
+            });
+
+            $this->assertSame(0, Branch::query()->count(), $mode);
+            $this->assertSame(0, User::query()->count(), $mode);
+        }
+    }
+
+    public function test_all_seeders_are_noops_in_production(): void
+    {
+        $this->inProduction(function (): void {
+            (new QaScenarioSeeder)->run();
+            (new HugeDatasetSeeder(days: 1, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
+            (new MinimalUserSeeder)->run();
         });
 
         $this->assertSame(0, Branch::query()->count());
         $this->assertSame(0, User::query()->count());
+        $this->assertSame(0, Product::query()->count());
+        $this->assertSame(0, Invoice::query()->count());
     }
 
     public function test_qa_seeder_is_idempotent_and_creates_login_scenario(): void
@@ -2799,20 +2656,6 @@ class SeedersTest extends TestCase
         $this->assertTrue(Invoice::query()->where('invoice_number', 'QA-BDG-0007')->exists());
         $this->assertSame(11, User::query()->count());
         $this->assertSame(18, Invoice::query()->count());
-    }
-
-    public function test_qa_seeder_reuses_masters_created_by_original_seeder(): void
-    {
-        $this->app->make(DatabaseSeeder::class)->seedOriginal();
-        $branchesBefore = Branch::query()->count();
-        $productsBefore = Product::query()->count();
-
-        (new QaScenarioSeeder)->run();
-        (new QaScenarioSeeder)->run();
-
-        $this->assertSame($branchesBefore, Branch::query()->count());
-        $this->assertSame($productsBefore + 6, Product::query()->count());
-        $this->assertSame(8, Invoice::query()->where('invoice_number', 'LIKE', 'QA-BDG-%')->count());
     }
 
     public function test_huge_seeded_orders_and_payments_populate_design_and_cash_fields(): void
@@ -5250,6 +5093,53 @@ class SeedersTest extends TestCase
             'order_status_logs' => $rows(DB::table('order_status_logs')->orderBy('id')->get(['order_id', 'status', 'user_id', 'created_at'])),
             'activity_logs' => $rows(DB::table('activity_logs')->orderBy('id')->get(['action', 'description', 'model_type', 'model_id', 'branch_id', 'created_at'])),
         ];
+    }
+
+    /**
+     * @param  array<string, string>  $values
+     */
+    private function withEnvValues(array $values, callable $callback): void
+    {
+        $originals = [];
+
+        foreach ($values as $key => $value) {
+            $originals[$key] = [$_SERVER[$key] ?? null, $_ENV[$key] ?? null, getenv($key)];
+            $_SERVER[$key] = $value;
+            $_ENV[$key] = $value;
+            putenv("{$key}={$value}");
+        }
+
+        try {
+            $callback();
+        } finally {
+            foreach ($originals as $key => [$server, $env, $process]) {
+                if ($server === null) {
+                    unset($_SERVER[$key]);
+                } else {
+                    $_SERVER[$key] = $server;
+                }
+
+                if ($env === null) {
+                    unset($_ENV[$key]);
+                } else {
+                    $_ENV[$key] = $env;
+                }
+
+                putenv($process === false ? $key : "{$key}={$process}");
+            }
+        }
+    }
+
+    private function inProduction(callable $callback): void
+    {
+        $previous = $this->app['env'];
+        $this->app['env'] = 'production';
+
+        try {
+            $callback();
+        } finally {
+            $this->app['env'] = $previous;
+        }
     }
 
     private function withSeedMode(?string $mode, callable $callback): void
