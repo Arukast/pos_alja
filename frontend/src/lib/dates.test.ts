@@ -4,6 +4,7 @@ import {
     formatDate,
     formatDateTime,
     formatLocalDateTime,
+    formatShortDateTime,
     periodRange,
     toInputDate,
 } from './dates';
@@ -57,6 +58,25 @@ describe('formatDateTime', () => {
     it('returns a dash for empty or unparseable values', () => {
         expect(formatDateTime('')).toBe('-');
         expect(formatDateTime('not a date')).toBe('-');
+    });
+});
+
+describe('formatShortDateTime', () => {
+    it('formats a Z timestamp by wall clock without timezone shifting', () => {
+        expect(formatShortDateTime('2026-11-30T10:00:00Z')).toBe('30 Nov, 10.00');
+        expect(formatShortDateTime('2026-11-30T23:30:00Z')).toBe('30 Nov, 23.30');
+    });
+
+    it('formats a database timestamp without shifting', () => {
+        expect(formatShortDateTime('2026-05-20 08:05:00')).toBe('20 Mei, 08.05');
+    });
+
+    it('formats a date-only value at midnight', () => {
+        expect(formatShortDateTime('2026-11-20')).toBe('20 Nov, 00.00');
+    });
+
+    it('returns the raw value for unparseable input', () => {
+        expect(formatShortDateTime('not a date')).toBe('not a date');
     });
 });
 

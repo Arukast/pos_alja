@@ -223,6 +223,23 @@ describe('receiptPaymentRows', () => {
         expect(rows[3]).toEqual({ label: 'Kembali', amount: 'Rp 11.800' });
     });
 
+    it('renders a Z-suffixed payment timestamp by wall clock without timezone shifting', () => {
+        const rows = receiptPaymentRows(invoice({
+            payments: [
+                payment({
+                    id: 'pay-1',
+                    type: 'down_payment',
+                    payment_method: 'Transfer',
+                    amount: '100000.00',
+                    created_at: '2026-12-19T12:30:00Z',
+                }),
+            ],
+        }));
+
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.detail).toBe('Transfer · 19 Des, 12.30');
+    });
+
     it('omits Tunai and Kembali when the latest payment is not cash', () => {
         const rows = receiptPaymentRows(invoice({
             payments: [

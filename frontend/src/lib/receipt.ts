@@ -1,5 +1,5 @@
 import type { Invoice, Order, Payment } from '../api/types';
-import { formatDateTime } from './dates';
+import { formatDateTime, formatShortDateTime } from './dates';
 import { paymentMethodLabel, paymentTypeLabel, priorityLabel } from './labels';
 import { formatMoney, formatQuantity } from './money';
 
@@ -362,21 +362,6 @@ function positiveFeeValue(value: string | number | null | undefined): number {
     return numeric !== null && numeric > 0 ? numeric : 0;
 }
 
-function shortDateTime(value: string): string {
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) {
-        return value;
-    }
-
-    return new Intl.DateTimeFormat('id-ID', {
-        day: 'numeric',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-    }).format(date);
-}
-
 export function unitLabel(sellingUnit?: string | null): string {
     switch (sellingUnit) {
         case 'm2':
@@ -695,7 +680,7 @@ export function receiptPaymentRows(invoice: Invoice): Array<{ label: string; det
     if (payments.length > 0) {
         const rows: Array<{ label: string; detail?: string; amount: string }> = payments.map((payment) => ({
             label: paymentTypeLabel(payment.type),
-            detail: `${paymentMethodLabel(payment.payment_method)} · ${shortDateTime(payment.created_at)}`,
+            detail: `${paymentMethodLabel(payment.payment_method)} · ${formatShortDateTime(payment.created_at)}`,
             amount: formatMoney(payment.amount),
         }));
         const latest = payments[payments.length - 1];
