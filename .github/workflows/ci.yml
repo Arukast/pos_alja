@@ -248,11 +248,14 @@ jobs:
       # App image scan is BLOCKING (`exit-code: '1'`): baseline
       # `pos-alja-app:ci` scanned CLEAN (0 HIGH/CRITICAL) in run
       # 50496110576 job 155809141489. Web image stays report-only
-      # (`exit-code: '0'`): `pos-alja-web:ci` carries 78 HIGH/CRITICAL
-      # findings from its Alpine 3.21.3 base. Flip web to '1' only
-      # after a base-image upgrade brings it to zero — tracked as
-      # debt in docs/requirements/implementation-gaps.md, out of
-      # scope for this change.
+      # (`exit-code: '0'`): at the PR #154 baseline `pos-alja-web:ci`
+      # carried 78 HIGH/CRITICAL findings from its Alpine 3.21.3
+      # base (run 50496110576 job 155809141489). The web base is now
+      # upgraded to `nginxinc/nginx-unprivileged:1.28-alpine` in this
+      # follow-up, but the web scan remains report-only pending the
+      # PR CI baseline — flip web to '1' only once PR CI confirms
+      # zero HIGH/CRITICAL. Tracked as debt in
+      # docs/requirements/implementation-gaps.md.
       - name: Scan app image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

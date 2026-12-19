@@ -104,4 +104,27 @@ class InvoiceDateNormalizationTest extends TestCase
         $this->assertNull($invoice->created_date);
         $this->assertNull($invoice->deadline);
     }
+
+    #[DataProvider('dateAccessors')]
+    public function test_date_accessor_does_not_mutate_caller_supplied_mutable_carbon(string $attribute): void
+    {
+        $carbon = Carbon::create(2026, 1, 1, 20, 0, 0, 'UTC');
+        $invoice = new Invoice;
+        $invoice->forceFill([$attribute => $carbon]);
+
+        $this->assertSame('2026-01-02', $invoice->{$attribute});
+        $this->assertSame('UTC', $carbon->tzName);
+        $this->assertSame('2026-01-01 20:00:00', $carbon->toDateTimeString());
+    }
+
+    public function test_deadline_setter_does_not_mutate_caller_supplied_mutable_carbon(): void
+    {
+        $carbon = Carbon::create(2026, 1, 1, 20, 0, 0, 'UTC');
+        $invoice = new Invoice;
+        $invoice->deadline = $carbon;
+
+        $this->assertSame('2026-01-02', $invoice->deadline);
+        $this->assertSame('UTC', $carbon->tzName);
+        $this->assertSame('2026-01-01 20:00:00', $carbon->toDateTimeString());
+    }
 }
