@@ -88,7 +88,20 @@ jobs:
         run: npm run build
 
   backend-pgsql:
+    # Shard the PostgreSQL suite into parallel jobs. The four partitions
+    # below sum to the full suite, so coverage is exactly preserved:
+    # the two heavy seeder tests run alone, remaining seeders run together,
+    # and everything else runs in the fourth shard.
+    name: backend-pgsql (${{ matrix.shard }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shard: 'seeders-heavy-a', args: '--group=seeders-heavy-a' }
+          - { shard: 'seeders-heavy-b', args: '--group=seeders-heavy-b' }
+          - { shard: 'seeders-rest', args: '--group=seeders --exclude-group=seeders-heavy-a --exclude-group=seeders-heavy-b' }
+          - { shard: 'other', args: '--exclude-group=seeders' }
     env:
       DB_CONNECTION: pgsql
       DB_HOST: 127.0.0.1
@@ -104,8 +117,6 @@ jobs:
           POSTGRES_DB: pos_alja_test
           POSTGRES_USER: pos_alja
           POSTGRES_PASSWORD: pos_alja_test
-          # Ephemeral CI-only init speedup; container is discarded after the job.
-          POSTGRES_INITDB_ARGS: "--nosync"
         ports:
           - 5432:5432
         options: --health-cmd="pg_isready -U pos_alja -d pos_alja_test" --health-interval=5s --health-timeout=5s --health-retries=10
@@ -140,36 +151,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client
 
-      # Ephemeral CI-only PostgreSQL tuning; container is discarded after
-      # this job, so these durability trade-offs are safe here and are NOT
-      # production config. Large seeders spend most time on WAL/fsync/
-      # checkpoint latency; disabling sync and widening the WAL/checkpoint
-      # windows removes that bottleneck for tests only. No restart-required
-      # params (shared_buffers, wal_level) are used, to avoid startup risk.
-      - name: Tune ephemeral PostgreSQL for test speed
-        env:
-          PGPASSWORD: pos_alja_test
-        run: |
-          psql -h 127.0.0.1 -U pos_alja -d pos_alja_test -v ON_ERROR_STOP=1 \
-            -c "ALTER SYSTEM SET fsync = off" \
-            -c "ALTER SYSTEM SET synchronous_commit = off" \
-            -c "ALTER SYSTEM SET full_page_writes = off" \
-            -c "ALTER SYSTEM SET max_wal_size = '2GB'" \
-            -c "ALTER SYSTEM SET checkpoint_timeout = '1h'" \
-            -c "ALTER SYSTEM SET jit = off" \
-            -c "SELECT pg_reload_conf()"
-          sleep 1
-          # Fail loudly if tuning did not apply (e.g. reload race).
-          fsync="$(psql -h 127.0.0.1 -U pos_alja -d pos_alja_test -v ON_ERROR_STOP=1 -tA -c "SHOW fsync")"
-          synchronous_commit="$(psql -h 127.0.0.1 -U pos_alja -d pos_alja_test -v ON_ERROR_STOP=1 -tA -c "SHOW synchronous_commit")"
-          full_page_writes="$(psql -h 127.0.0.1 -U pos_alja -d pos_alja_test -v ON_ERROR_STOP=1 -tA -c "SHOW full_page_writes")"
-          jit="$(psql -h 127.0.0.1 -U pos_alja -d pos_alja_test -v ON_ERROR_STOP=1 -tA -c "SHOW jit")"
-          test "$fsync" = "off"
-          test "$synchronous_commit" = "off"
-          test "$full_page_writes" = "off"
-          test "$jit" = "off"
-          echo "fsync=$fsync synchronous_commit=$synchronous_commit full_page_writes=$full_page_writes jit=$jit"
-
       - name: Run migrations
         run: php artisan migrate --force
 
@@ -180,7 +161,7 @@ jobs:
         run: php artisan migrate:fresh --force
 
       - name: Run tests
-        run: php artisan test
+        run: php artisan test ${{ matrix.args }}
 
   docker:
     runs-on: ubuntu-latest

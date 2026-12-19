@@ -71,11 +71,13 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use Ramsey\Uuid\Uuid;
 use ReflectionMethod;
 use RuntimeException;
 use Tests\TestCase;
 
+#[Group('seeders')]
 class SeedersTest extends TestCase
 {
     use RefreshDatabase;
@@ -1366,6 +1368,7 @@ class SeedersTest extends TestCase
         $this->assertSame($trashed, Product::onlyTrashed()->count());
     }
 
+    #[Group('seeders-heavy-a')]
     public function test_huge_seeded_stock_never_falls_below_zero(): void
     {
         (new HugeDatasetSeeder(anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
@@ -1381,6 +1384,7 @@ class SeedersTest extends TestCase
         $this->assertSame([], $negativeStocks);
     }
 
+    #[Group('seeders-heavy-b')]
     public function test_huge_seeder_completes_for_december_anchor(): void
     {
         // Regression: with the default 30-day window ending 2026-12-18 the
