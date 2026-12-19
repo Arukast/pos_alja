@@ -14,3 +14,12 @@ storage/app/backup-tmp/
 *.dump
 tests
 docs
+.env.*
+!.env.example
+database/*.sqlite*
+bootstrap/cache/*.php
+storage/framework/views/*
+storage/framework/cache/data/*
+storage/framework/sessions/*
+storage/framework/testing/*
+storage/app/private/*
