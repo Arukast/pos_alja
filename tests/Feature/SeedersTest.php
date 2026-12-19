@@ -2281,11 +2281,18 @@ class SeedersTest extends TestCase
     public function test_huge_soft_delete_and_its_audit_commit_together(): void
     {
         $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
-        DB::statement(
-            'CREATE TRIGGER fail_product_delete_audit BEFORE INSERT ON activity_logs '
-            ."WHEN NEW.description LIKE 'Produk dihapus:%' "
-            ."BEGIN SELECT RAISE(ABORT, 'audit failure'); END"
-        );
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            DB::statement(<<<'SQL'
+CREATE OR REPLACE FUNCTION fail_product_delete_audit() RETURNS trigger AS $$ BEGIN IF NEW.description LIKE 'Produk dihapus:%' THEN RAISE EXCEPTION 'audit failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql
+SQL);
+            DB::statement('CREATE TRIGGER fail_product_delete_audit BEFORE INSERT ON activity_logs FOR EACH ROW EXECUTE FUNCTION fail_product_delete_audit()');
+        } else {
+            DB::statement(
+                'CREATE TRIGGER fail_product_delete_audit BEFORE INSERT ON activity_logs '
+                ."WHEN NEW.description LIKE 'Produk dihapus:%' "
+                ."BEGIN SELECT RAISE(ABORT, 'audit failure'); END"
+            );
+        }
 
         try {
             (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();

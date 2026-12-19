@@ -10,6 +10,7 @@ use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -169,9 +170,8 @@ class OperationsBackfillTest extends TestCase
             $order = DB::table('orders')->where('id', $orderIds[$status])->first();
             $this->assertSame(1, (int) $order->requires_design, "status {$status} requires_design");
             $this->assertSame(2, (int) $order->design_status, "status {$status} design_status");
-            $this->assertSame(
-                '2026-11-02 10:0'.$status.':00',
-                $order->design_approved_at,
+            $this->assertTrue(
+                Carbon::parse('2026-11-02 10:0'.$status.':00')->equalTo(Carbon::parse((string) $order->design_approved_at)),
                 "status {$status} design_approved_at"
             );
             $this->assertSame(1, (int) $order->priority);

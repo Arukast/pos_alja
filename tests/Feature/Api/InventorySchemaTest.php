@@ -273,14 +273,17 @@ class InventorySchemaTest extends TestCase
         ]);
 
         try {
-            DB::table('suppliers')->insert([
-                'id' => (string) Str::uuid(),
-                'name' => 'Duplicate Active Supplier',
-                'code' => 'SUP-001',
-                'is_active' => true,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]);
+            $duplicateId = (string) Str::uuid();
+            DB::transaction(static function () use ($now, $duplicateId): void {
+                DB::table('suppliers')->insert([
+                    'id' => $duplicateId,
+                    'name' => 'Duplicate Active Supplier',
+                    'code' => 'SUP-001',
+                    'is_active' => true,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            });
             $this->fail('Expected a duplicate active supplier code to violate the partial unique index.');
         } catch (QueryException) {
             $this->assertSame(1, DB::table('suppliers')->where('code', 'SUP-001')->count());
@@ -308,7 +311,7 @@ class InventorySchemaTest extends TestCase
         $this->assertFalse($materialColumns['conversion_factor']['nullable']);
         $this->assertEqualsWithDelta(
             1.0,
-            (float) trim((string) $materialColumns['conversion_factor']['default'], "'\""),
+            (float) trim(explode('::', (string) $materialColumns['conversion_factor']['default'], 2)[0], "'\""),
             0.0001
         );
 

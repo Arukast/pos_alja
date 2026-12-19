@@ -115,7 +115,7 @@ final class BranchScopedCatalogMigrationTest extends TestCase
             $this->assertSame($nullable, (bool) $metadata['nullable']);
             $this->assertSame(
                 $default,
-                $default === null ? null : trim((string) $metadata['default'], "'")
+                $this->normalizeDefault($metadata['default'] ?? null)
             );
         }
     }
@@ -312,6 +312,21 @@ final class BranchScopedCatalogMigrationTest extends TestCase
             $this->assertSame(1, DB::table('attribute_product')
                 ->where('product_id', $productId)->where('attribute_id', $attributeId)->count());
         }
+    }
+
+    private function normalizeDefault(mixed $default): ?string
+    {
+        if ($default === null) {
+            return null;
+        }
+
+        $value = (string) $default;
+        $castPosition = strpos($value, '::');
+        if ($castPosition !== false) {
+            $value = substr($value, 0, $castPosition);
+        }
+
+        return trim($value, "'\"");
     }
 
     private function migration(string $file): Migration

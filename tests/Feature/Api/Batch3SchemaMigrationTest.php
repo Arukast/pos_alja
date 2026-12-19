@@ -23,6 +23,34 @@ class Batch3SchemaMigrationTest extends TestCase
         '2026_12_15_000006_create_stock_opnames_tables.php',
     ];
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // PostgreSQL alters tables in place inside a transaction, so wrap
+        // each test in a transaction that tearDown rolls back for isolation.
+        // SQLite rebuilds rely on PRAGMA foreign_keys toggles that are no-ops
+        // inside a transaction (dropping a rebuilt parent would cascade-delete
+        // its children), and the in-memory database is recreated per test, so
+        // SQLite deliberately runs without this transaction — the same reason
+        // RefreshDatabase cannot be used unconditionally here.
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            Artisan::call('migrate:fresh');
+            DB::beginTransaction();
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            while (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
+        }
+
+        parent::tearDown();
+    }
+
     public function test_upgrade_migration_backfills_existing_purchases_as_paid_cash(): void
     {
         Artisan::call('migrate');
@@ -95,6 +123,7 @@ class Batch3SchemaMigrationTest extends TestCase
         $this->migration(self::BATCH3_MIGRATIONS[0])->up();
         $this->migration(self::BATCH3_MIGRATIONS[1])->up();
         $this->migration(self::BATCH3_MIGRATIONS[2])->up();
+        $this->migration('2026_12_15_000007_add_deadline_and_outsource_columns_to_orders_table.php')->up();
 
         $purchase = DB::table('purchases')->where('id', $purchaseId)->first();
         $this->assertNotNull($purchase);
@@ -142,6 +171,7 @@ class Batch3SchemaMigrationTest extends TestCase
         foreach (self::BATCH3_MIGRATIONS as $file) {
             $this->migration($file)->up();
         }
+        $this->migration('2026_12_15_000007_add_deadline_and_outsource_columns_to_orders_table.php')->up();
 
         foreach (self::BATCH3_MIGRATIONS as $file) {
             foreach ($this->tablesFor($file) as $table) {
@@ -157,6 +187,10 @@ class Batch3SchemaMigrationTest extends TestCase
 
     private function rollbackBatch3Migrations(): void
     {
+        // Batch 5 adds orders.outsource_supplier_id referencing suppliers; it
+        // must be removed before suppliers can be dropped on PostgreSQL.
+        $this->migration('2026_12_15_000007_add_deadline_and_outsource_columns_to_orders_table.php')->down();
+
         foreach (array_reverse(self::BATCH3_MIGRATIONS) as $file) {
             $this->migration($file)->down();
         }
