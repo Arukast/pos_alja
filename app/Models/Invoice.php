@@ -126,7 +126,7 @@ class Invoice extends Model
         return Attribute::make(
             get: static fn (mixed $value): ?string => self::normalizeDateOnly($value),
             set: static fn (mixed $value): ?string => self::normalizeDateOnly($value),
-        );
+        )->withoutObjectCaching();
     }
 
     private static function normalizeDateOnly(mixed $value): ?string
@@ -135,11 +135,13 @@ class Invoice extends Model
             return null;
         }
 
-        if ($value instanceof \DateTimeInterface) {
-            return $value->format('Y-m-d');
-        }
+        $carbon = $value instanceof \DateTimeInterface
+            ? ($value instanceof \DateTimeImmutable
+                ? Carbon::createFromImmutable($value)
+                : Carbon::instance($value))
+            : Carbon::parse((string) $value);
 
-        return Carbon::parse((string) $value)->toDateString();
+        return $carbon->setTimezone((string) config('app.timezone'))->toDateString();
     }
 
     /**
