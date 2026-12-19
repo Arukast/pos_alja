@@ -9,18 +9,30 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: "8.5"
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, pgsql, pdo_pgsql, bcmath, intl, gd
           coverage: none
+
+      - name: Cache Composer dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: vendor
+          key: ${{ runner.os }}-composer-${{ hashFiles('composer.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-composer-
 
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
@@ -48,10 +60,10 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "26"
           cache: "npm"
@@ -59,6 +71,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Security audit
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Typecheck
         run: npm run typecheck
@@ -71,3 +86,154 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  backend-pgsql:
+    runs-on: ubuntu-latest
+    env:
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5432"
+      DB_DATABASE: pos_alja_test
+      DB_USERNAME: pos_alja
+      DB_PASSWORD: pos_alja_test
+      SEED_MODE: minimal
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: pos_alja_test
+          POSTGRES_USER: pos_alja
+          POSTGRES_PASSWORD: pos_alja_test
+        ports:
+          - 5432:5432
+        options: --health-cmd="pg_isready -U pos_alja -d pos_alja_test" --health-interval=5s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: "8.5"
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, pgsql, pdo_pgsql, bcmath, intl, gd
+          coverage: none
+
+      - name: Cache Composer dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: vendor
+          key: ${{ runner.os }}-composer-${{ hashFiles('composer.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-composer-
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Run migrations
+        run: php artisan migrate --force
+
+      - name: Seed database
+        run: php artisan db:seed --force
+
+      - name: Refresh migrations
+        run: php artisan migrate:fresh --force
+
+      - name: Run tests
+        run: php artisan test
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build app image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/php/Dockerfile
+          target: app
+          tags: pos-alja-app:ci
+          load: true
+
+      - name: Build web image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/php/Dockerfile
+          target: web
+          tags: pos-alja-web:ci
+          build-args: |
+            VITE_REVERB_APP_KEY=ci-key
+            VITE_REVERB_HOST=localhost
+            VITE_REVERB_PORT=443
+            VITE_REVERB_SCHEME=https
+          load: true
+
+      - name: Smoke check PHP version
+        run: docker run --rm pos-alja-app:ci php -v
+
+      - name: Smoke check PHP extensions
+        run: |
+          output="$(docker run --rm pos-alja-app:ci php -m)"
+          for ext in pdo_pgsql bcmath intl gd zip pcntl "Zend OPcache"; do
+            if ! echo "$output" | grep -Fxq "$ext"; then
+              echo "Missing PHP extension: $ext"
+              echo "$output"
+              exit 1
+            fi
+          done
+
+      - name: Smoke check PostgreSQL clients and user
+        run: |
+          docker run --rm pos-alja-app:ci sh -c 'which pg_dump && which pg_restore && id -u'
+          uid="$(docker run --rm pos-alja-app:ci id -u)"
+          user="$(docker run --rm pos-alja-app:ci id -un)"
+          echo "Container user: $user (UID $uid)"
+          if [ "$uid" = "0" ] || [ "$user" != "www-data" ]; then
+            echo "Expected non-root www-data user"
+            exit 1
+          fi
+
+      - name: Validate web image configuration
+        run: docker run --rm --add-host app:127.0.0.1 --add-host reverb:127.0.0.1 pos-alja-web:ci nginx -t
+
+      - name: Validate Compose configuration
+        run: |
+          cp .env.example .env
+          sed -i 's|^REVERB_APP_KEY=.*|REVERB_APP_KEY=ci-dummy|' .env
+          if grep -q '^DB_PASSWORD=' .env; then
+            sed -i 's|^DB_PASSWORD=.*|DB_PASSWORD=ci-dummy|' .env
+          else
+            printf '\nDB_PASSWORD=ci-dummy\n' >> .env
+          fi
+          DB_PASSWORD=ci-dummy REVERB_APP_KEY=ci-dummy docker compose config --quiet
+
+      # Trivy is report-only initially (exit-code '0'): flip to '1' (blocking)
+      # once the CI baseline scan is clean with zero HIGH/CRITICAL findings.
+      - name: Scan app image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: pos-alja-app:ci
+          exit-code: '0'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
+
+      - name: Scan web image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: pos-alja-web:ci
+          exit-code: '0'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
