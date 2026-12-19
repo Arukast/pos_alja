@@ -342,7 +342,7 @@ In addition to standard CRUD views, the coding agent MUST implement these six do
 ### 6.1 Split-Pane POS Order Entry (`pos-split-workspace`)
 
 * Used on the **Buat Pesanan (New Order)** page instead of a slide-over drawer.
-* **Viewport Height Lock:** The workspace container MUST lock to `height: calc(100vh - 56px); overflow: hidden;` (subtracting `topbar-height`), with independent vertical scrolling (`overflow-y: auto`) for the left catalog pane and the right cart item list. This keeps the pinned bottom checkout bar (`Total Tagihan` + `Buat Invoice [F9]`) permanently visible on `1366×768` screens.
+* **Viewport Height Lock:** The workspace container MUST lock to `height: calc(100vh - 56px); overflow: hidden;` (subtracting `topbar-height`), with independent vertical scrolling (`overflow-y: auto`) for the left catalog pane and the right cart item list. This keeps the pinned bottom checkout bar (`Total Tagihan` + `Buat Invoice`) permanently visible on `1366×768` screens.
 * **Horizontal Grid:** Two-column grid (`minmax(0, 1fr) 400px` on `1366px`, `minmax(0, 1fr) 440px` on `>= 1440px`) with `16px` gap.
 * **Left Pane:** Category tabs, instant product/material search, and the Dimension & Area Pricing Calculator.
 * **Right Pane:** Flex-column layout (`h-full flex flex-col`) with fixed customer selector at top, scrollable itemized cart in the middle, and pinned checkout footer at bottom.
@@ -384,7 +384,7 @@ In addition to standard CRUD views, the coding agent MUST implement these six do
   * `/` or `Ctrl+K`: Focus global order/invoice/customer search or barcode scanner input.
   * `F2`: Open New Order (`Buat Pesanan`).
   * `F8`: Focus Payment / DP amount field in active checkout/drawer.
-  * `F9`: Submit & Print Receipt (`Simpan & Cetak Struk`).
+  * `F9`: `Bayar & Cetak Nota` (CheckoutDialog only; submits payment then navigates to the thermal receipt).
   * `Esc`: Close active modal first, or active right drawer if no modal is open.
   * `↑` / `↓` + `Enter`: Navigate queue rows and open Order Detail Drawer.
 
@@ -393,9 +393,10 @@ In addition to standard CRUD views, the coding agent MUST implement these six do
 Alja POS generates two physical print formats directly from the browser without external PDF services. The coding agent must include dedicated `@media print` stylesheets that hide all app chrome (`.sidebar`, `.topbar`, `.drawer-scrim`, `.no-print`):
 
 1. **Thermal POS Receipt (`80mm` default and `58mm` compact):**
-   * `@page { size: 80mm auto; margin: 2mm; }` (with `.receipt-58mm` override at `58mm`).
-   * **Character Column Budgets:** Design line layouts for **42–48 monospace characters** per line on `80mm` paper and **32 characters** per line on `58mm` paper so item specs and right-aligned Rupiah totals never wrap awkwardly.
-   * **Typography & Structure:** Monochrome `#000000` on `#FFFFFF`, `11px`–`12px` `Spline Sans Mono`, dashed `1px` dividers (`border-bottom: 1px dashed #000`), branch header, `INV` code, item lines with `P × L` dimensions, DP/Lunas status, cashier timestamp, and a **compact QR code or Code-128 barcode** encoding the invoice ID (`INV-BDG-20261215-0649`) at the bottom for fast pickup scanning.
+   * `@page { size: 80mm auto; margin: 2mm; }` (route-local, with `58mm` override at `58mm`; no `@page` in global CSS).
+   * **Character Column Budgets:** Exact budgets are **44 monospace columns** on `80mm` (`w-[80mm]`, `data-columns="44"`, `.receipt-thermal-80mm`) and **32 columns** on `58mm` (`w-[58mm]`, `data-columns="32"`, `.receipt-thermal-58mm receipt-58mm`) so item specs and right-aligned Rupiah totals never wrap awkwardly.
+   * **Itemized structure:** Numbered item blocks with two-line formula sub-rows (label on line 1, indented `qty x rate` formula + right-aligned amount on line 2) so currency/grosir groups never collide horizontally at either width; flat fees/discounts stay single-line. Always-printed `Subtotal item`, emphasized double-ruled `TOTAL`, a bordered status stamp box (`STATUS: ...`), chronological two-line payment history (label line, then method/date + amount per payment, with latest-Cash `Tunai`/`Kembali`), dashed `payment_info` box when unpaid/DP, terms/footer, and a Code-128B barcode of `invoice_number` at the bottom.
+   * **Typography:** Monochrome `#000000` on `#FFFFFF`, `11px` `Spline Sans Mono` at 80mm and `10.5px`/`leading-tight` at 58mm (`font-mono`, `tabular-nums`, `whitespace-nowrap` currency groups), dashed `1px` dividers (`border-bottom: 1px dashed #000`), branch header, `INV` code, item lines with `P × L` dimensions, DP/Lunas status, and cashier timestamp.
 2. **SPK / Job Ticket (`A5` Portrait or `A4` Half-Sheet):**
    * `@page { size: A5 portrait; margin: 8mm; }`.
    * High-contrast `1px solid #000` bordered grid for print-floor operators: large bold Order Number, Deadline time, Material (`Flexi China 280gr`), Dimensions (`300 × 100 cm`), Qty, Finishing checkboxes (`[ ] Mata Ayam`, `[ ] Laminasi Glossy`), File Name, and Operator sign-off box.

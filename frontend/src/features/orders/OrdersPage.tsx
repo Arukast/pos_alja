@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BadgePercent, Ban, Eye, Flag, Percent } from 'lucide-react';
+import { BadgePercent, Ban, Eye, Flag, Percent, ReceiptText } from 'lucide-react';
 import { useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 
 import { api, type UpdateInvoiceDeliveryPayload } from '../../api/queries';
 import type { Invoice, Order } from '../../api/types';
@@ -263,6 +264,7 @@ export function dpOverrideEligible(invoice: Invoice): boolean {
 
 export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?: string }) {
     const queryClient = useQueryClient();
+    const navigate = useNavigate();
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('');
     const [unpaidOnly, setUnpaidOnly] = useState(false);
@@ -345,6 +347,12 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                 label: 'Detail',
                 icon: Eye,
                 onSelect: () => setSelectedInvoiceId(invoice.id),
+            },
+            {
+                key: 'nota',
+                label: 'Nota',
+                icon: ReceiptText,
+                onSelect: () => navigate(`/orders/${invoice.id}/receipt`),
             },
             {
                 key: 'tindak-lanjut',
@@ -573,9 +581,19 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                 title={detail ? `Detail ${detail.invoice_number}` : 'Detail Pesanan'}
                 description={detail?.customer?.name ?? undefined}
                 footer={
-                    <Button variant="secondary" onClick={() => setSelectedInvoiceId(null)}>
-                        Tutup
-                    </Button>
+                    <>
+                        {detail ? (
+                            <Link
+                                className="border-control-border bg-surface text-on-surface hover:bg-surface-container inline-flex h-10 items-center gap-2 rounded-xl border px-4 text-sm font-semibold"
+                                to={`/orders/${detail.id}/receipt`}
+                            >
+                                Cetak Nota
+                            </Link>
+                        ) : null}
+                        <Button variant="secondary" onClick={() => setSelectedInvoiceId(null)}>
+                            Tutup
+                        </Button>
+                    </>
                 }
             >
                 {detailQuery.isLoading ? (

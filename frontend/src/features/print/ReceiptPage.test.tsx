@@ -1,12 +1,39 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import type { Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Invoice, Order, Payment } from '../../api/types';
 import { encodeCode128B } from '../../lib/code128';
+import { fireEvent, installMiniDom, type MiniDom, type MiniElement } from '../../test/miniDom';
 import { ReceiptPage } from './ReceiptPage';
 import { TicketPage } from './TicketPage';
+
+const receiptMock = vi.hoisted(() => vi.fn());
+const navigateSpy = vi.hoisted(() => vi.fn());
+
+vi.mock('../../api/queries', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../api/queries')>();
+
+    return {
+        ...actual,
+        api: {
+            ...actual.api,
+            receipt: receiptMock,
+        },
+    };
+});
+
+vi.mock('react-router', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react-router')>();
+
+    return {
+        ...actual,
+        useNavigate: () => navigateSpy,
+    };
+});
 
 const baseOrder: Order = {
     id: 'order-1',
@@ -92,7 +119,21 @@ const pricedOrder: Order = {
     attribute_quantities: { 'attr-laminating': 2 },
     pricing_breakdown: {
         base_amount: '200000.00',
-        attributes: [{ id: 'attr-laminating', name: 'Laminating Glossy', quantity: 2, amount: '930000.00' }],
+        product_base_amount: '200000.00',
+        base_unit_price: '40000.00',
+        charge_multiplier: 5,
+        raw_units: 5,
+        charge_unit: 'm2',
+        attributes: [{
+            id: 'attr-laminating',
+            name: 'Laminating Glossy',
+            quantity: 2,
+            amount: '930000.00',
+            pricing_unit: 'per_pcs',
+            multiplier: 2,
+            billed_units: 2,
+            unit_price: '465000.00',
+        }],
         line_total: '1130000.00',
     },
 };
@@ -111,6 +152,10 @@ function renderReceipt(overrides: Partial<Invoice> = {}): string {
             </MemoryRouter>
         </QueryClientProvider>
     );
+}
+
+function receiptText(html: string): string {
+    return html.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&');
 }
 
 describe('TicketPage priority badge', () => {
@@ -158,20 +203,43 @@ describe('ReceiptPage', () => {
         expect(html).not.toContain('Alja Digital Printing</span>');
     });
 
-    it('prints base and attribute rows before notes and billing', () => {
+    it('prints numbered itemized rows, notes, and subtotal', () => {
         const html = renderReceipt({ orders: [pricedOrder] });
 
-        expect(html).toContain('Spanduk Flexi China 280g');
-        expect(html).toContain('Flexi China 280g | 2,5 x 2 m');
-        expect(html).toContain('Harga dasar (produk + bahan)');
-        expect(html).toContain('Rp 200.000');
-        expect(html).toContain('Laminating Glossy x 2');
+        expect(html).toContain('1. Spanduk Flexi China 280g');
+        expect(html).toContain('Flexi China 280g · 2,5 × 2 m (5 m²) · 1 pcs');
+        expect(html).toContain('· Cetak &amp; Bahan');
+        expect(receiptText(html)).toContain('5 m² × Rp 40.000');
+        expect(html).toContain('+ Laminating Glossy');
+        expect(receiptText(html)).toContain('2 pcs × Rp 465.000');
         expect(html).toContain('Rp 930.000');
         expect(html).toContain('Catatan: Cetak dua sisi');
-        expect(html).toContain('1 pcs (5 m²) x Rp 226.000');
-        expect(html.indexOf('Harga dasar (produk + bahan)')).toBeLessThan(html.indexOf('Laminating Glossy x 2'));
-        expect(html.indexOf('Laminating Glossy x 2')).toBeLessThan(html.indexOf('Catatan: Cetak dua sisi'));
-        expect(html.indexOf('Catatan: Cetak dua sisi')).toBeLessThan(html.indexOf('1 pcs (5 m²) x Rp 226.000'));
+        expect(html).toContain('Subtotal item');
+        expect(html).toContain('Rp 1.130.000');
+        expect(html).not.toContain('1 pcs (5 m²) x Rp 226.000');
+        expect(html).not.toContain('Harga dasar (produk + bahan)');
+        expect(receiptText(html).indexOf('5 m² × Rp 40.000')).toBeLessThan(receiptText(html).indexOf('2 pcs × Rp 465.000'));
+        expect(receiptText(html).indexOf('2 pcs × Rp 465.000')).toBeLessThan(receiptText(html).indexOf('Catatan: Cetak dua sisi'));
+        expect(html.indexOf('Catatan: Cetak dua sisi')).toBeLessThan(html.indexOf('Subtotal item'));
+    });
+
+    it('renders legacy attribute fallback without a blended billing line', () => {
+        const html = renderReceipt({
+            orders: [{
+                ...pricedOrder,
+                pricing_breakdown: {
+                    base_amount: '200000.00',
+                    attributes: [{ id: 'attr-laminating', name: 'Laminating Glossy', quantity: 2, amount: '930000.00' }],
+                    line_total: '1130000.00',
+                },
+            }],
+        });
+
+        expect(html).toContain('Laminating Glossy x 2');
+        expect(html).toContain('Rp 930.000');
+        expect(html).toContain('Subtotal item');
+        expect(html).not.toContain('1 pcs (5 m²) x Rp 226.000');
+        expect(html).not.toContain('Harga dasar (produk + bahan)');
     });
 
     it('replaces the unpriced attribute line when priced rows exist', () => {
@@ -181,9 +249,10 @@ describe('ReceiptPage', () => {
         expect(html).not.toContain('<p>Laminating Glossy x 2</p>');
     });
 
-    it('keeps the unpriced attribute line and prints no base row without priced attributes', () => {
+    it('keeps the unpriced attribute line without a breakdown and prints the · Cetak & Bahan base row and Subtotal item for an empty-attribute breakdown', () => {
         const unpriced = renderReceipt({ orders: [{ ...pricedOrder, pricing_breakdown: null }] });
         expect(unpriced).toContain('<p>Laminating Glossy x 2</p>');
+        expect(unpriced).not.toContain('· Cetak &amp; Bahan');
         expect(unpriced).not.toContain('Harga dasar (produk + bahan)');
 
         const empty = renderReceipt({
@@ -192,15 +261,84 @@ describe('ReceiptPage', () => {
                 pricing_breakdown: { base_amount: '200000.00', attributes: [], line_total: '1130000.00' },
             }],
         });
+        expect(empty).toContain('· Cetak &amp; Bahan');
         expect(empty).not.toContain('Harga dasar (produk + bahan)');
+        expect(empty).toContain('Subtotal item');
+        expect(empty).toContain('Rp 1.130.000');
     });
 
     it('right-aligns priced rows inside the 80mm column', () => {
         const html = renderReceipt({ orders: [pricedOrder] });
 
         expect(html).toContain('w-[80mm]');
-        expect(html).toMatch(/class="flex justify-between gap-2 tabular-nums"><span>Harga dasar \(produk \+ bahan\)<\/span><span class="text-right whitespace-nowrap">Rp 200\.000<\/span>/);
-        expect(html).toMatch(/class="flex justify-between gap-2 tabular-nums"><span>Laminating Glossy x 2<\/span><span class="text-right whitespace-nowrap">Rp 930\.000<\/span>/);
+        expect(html).toMatch(/<p class="flex flex-wrap justify-between gap-2 pl-2 tabular-nums"><span class="min-w-0">5 m² × <span class="whitespace-nowrap">Rp 40\.000<\/span><\/span><span class="ml-auto text-right whitespace-nowrap tabular-nums">Rp 200\.000<\/span><\/p>/);
+        expect(html).toMatch(/<p class="flex flex-wrap justify-between gap-2 pl-2 tabular-nums"><span class="min-w-0">2 pcs × <span class="whitespace-nowrap">Rp 465\.000<\/span><\/span><span class="ml-auto text-right whitespace-nowrap tabular-nums">Rp 930\.000<\/span><\/p>/);
+    });
+
+    it('protects long formula currency and grosir tokens from breaking at 58mm', () => {
+        const longPcs: Order = {
+            ...pricedOrder,
+            id: 'order-long',
+            product: 'Kartu Nama',
+            material: 'Art Carton',
+            width: null,
+            length: null,
+            area: '0.00',
+            quantity: '14',
+            subtotal: '510606.74',
+            pricing_breakdown: {
+                base_amount: '510606.74',
+                product_base_amount: '510606.74',
+                base_unit_price: '36471.91',
+                charge_multiplier: 14,
+                raw_units: 14,
+                charge_unit: 'pcs',
+                attributes: [],
+                line_total: '510606.74',
+            },
+        };
+        const grosir: Order = {
+            ...longPcs,
+            id: 'order-grosir',
+            product: 'Brosur A5',
+            quantity: '250',
+            subtotal: '700000.00',
+            pricing_breakdown: {
+                base_amount: '700000.00',
+                product_base_amount: '700000.00',
+                base_unit_price: '2800.00',
+                charge_multiplier: 250,
+                raw_units: 250,
+                charge_unit: 'pcs',
+                tier_pricing_mode: 'fixed_unit_price',
+                attributes: [],
+                line_total: '700000.00',
+            },
+        };
+        const html = renderReceipt({
+            orders: [longPcs, grosir],
+            branch: {
+                id: 'b-1',
+                name: 'Cabang Utama',
+                receipt_settings: {
+                    paper_width: '58mm',
+                    header_note: null,
+                    payment_info: null,
+                    terms: ['1. Pesanan ACC & DP tidak dapat dibatalkan.'],
+                    footer: 'Terima kasih atas pesanan Anda.',
+                },
+            },
+        });
+
+        expect(html).toContain('data-columns="32"');
+        expect(receiptText(html)).toContain('14 pcs × Rp 36.471,91');
+        expect(receiptText(html)).toContain('250 pcs × Rp 2.800 (Harga grosir)');
+        expect(html).toContain('<span class="whitespace-nowrap">Rp 36.471,91</span>');
+        expect(html).toContain('<span class="whitespace-nowrap">Rp 2.800 (Harga grosir)</span>');
+        expect(html).toMatch(/flex flex-wrap justify-between gap-2 pl-2 tabular-nums/);
+        expect(html).toMatch(/<span class="ml-auto text-right whitespace-nowrap tabular-nums">Rp 510\.606,74<\/span>/);
+        expect(html).toMatch(/<span class="ml-auto text-right whitespace-nowrap tabular-nums">Rp 700\.000<\/span>/);
+        expect(html).toContain('border-b border-dashed');
     });
 
     it('formats priced amounts from the backend strings', () => {
@@ -226,10 +364,12 @@ describe('ReceiptPage', () => {
     it('prints a product-first line and pcs billing for produk jadi', () => {
         const html = renderReceipt({ orders: [baseOrder] });
 
-        expect(html).toContain('Spanduk Flexy');
-        expect(html).toContain('2 pcs x Rp 50.000');
+        expect(html).toContain('1. Spanduk Flexy');
+        expect(html).toContain('2 pcs');
+        expect(html).toContain('Subtotal item');
         expect(html).toContain('Rp 100.000');
-        expect(html.indexOf('Spanduk Flexy')).toBeLessThan(html.indexOf('2 pcs x Rp 50.000'));
+        expect(html.indexOf('Spanduk Flexy')).toBeLessThan(html.indexOf('Subtotal item'));
+        expect(html).not.toContain('2 pcs x Rp 50.000');
     });
 
     it('does not print file_name for file-backed items', () => {
@@ -246,7 +386,7 @@ describe('ReceiptPage', () => {
 
         expect(html.match(/Flexy/g)).toHaveLength(1);
         expect(html).not.toContain('Flexy |');
-        expect(html).toContain('2 x 1 m');
+        expect(html).toContain('2 × 1 m');
     });
 
     it('prints material and dimensions on one line and attributes on the next', () => {
@@ -256,18 +396,20 @@ describe('ReceiptPage', () => {
             selling_unit: 'm2', attribute_names: ['Laminating Glossy'], file_name: 'desain.pdf',
         }] });
 
-        expect(html).toContain('<p>Vinyl 440g | 3 x 2 m</p>');
+        expect(html).toContain('Vinyl 440g · 3 × 2 m (6 m²) · 2 pcs');
         expect(html).toContain('<p>Laminating Glossy</p>');
         expect(html).not.toContain('Vinyl 440g | 3 x 2 m | Laminating Glossy');
-        expect(html.indexOf('Vinyl 440g | 3 x 2 m')).toBeLessThan(html.indexOf('Laminating Glossy'));
-        expect(html).toContain('2 pcs (12 m²) x Rp 20.000');
-        expect(html).toMatch(/2 pcs \(12 m²\) x Rp 20\.000<\/span><span[^>]*>Rp 240\.000<\/span>/);
+        expect(html.indexOf('Vinyl 440g · 3 × 2 m')).toBeLessThan(html.indexOf('Laminating Glossy'));
+        expect(html).not.toContain('2 pcs (12 m²) x Rp 20.000');
+        expect(html).toContain('Subtotal item');
+        expect(html).toContain('Rp 240.000');
         expect(html).not.toContain('desain.pdf');
 
         const unit = renderReceipt({ orders: [{
             ...baseOrder, quantity: '3', unit_price: '35000.00', subtotal: '105000.00',
         }] });
-        expect(unit).toContain('3 pcs x Rp 35.000');
+        expect(unit).toContain('3 pcs');
+        expect(unit).not.toContain('3 pcs x Rp 35.000');
 
         const zero = renderReceipt({ orders: [{
             ...baseOrder, width: null, length: null, area: '0.00',
@@ -286,9 +428,10 @@ describe('ReceiptPage', () => {
             attribute_quantities: { a1: 1, a2: 4 },
         }] });
 
-        expect(html).toContain('<p class="font-semibold">Baliho Vinyl</p>');
-        expect(html).toMatch(/<p>Vinyl 440g \| 3 x 2 m<\/p><p>Laminating Glossy \| Mata Ayam x 4<\/p>/);
-        expect(html).toContain('1 pcs (6 m²) x Rp 157.500');
+        expect(html).toContain('<p class="font-semibold">1. Baliho Vinyl</p>');
+        expect(html).toContain('Vinyl 440g · 3 × 2 m (6 m²) · 1 pcs');
+        expect(html).toContain('<p>Laminating Glossy | Mata Ayam x 4</p>');
+        expect(html).not.toContain('1 pcs (6 m²) x Rp 157.500');
     });
 
     it('prints TOTAL always and Harga Jual/Diskon only with a discount', () => {
@@ -302,10 +445,10 @@ describe('ReceiptPage', () => {
         expect(html.indexOf('Diskon')).toBeLessThan(html.indexOf('TOTAL'));
         expect(html).toContain('<span>TOTAL</span>');
         expect(html).toContain('Rp 100.000');
-        expect(html).toContain('Rp 10.000');
+        expect(html).toMatch(/<span>Diskon<\/span><span class="text-right whitespace-nowrap tabular-nums">-Rp 10\.000<\/span>/);
         expect(html).toContain('Rp 90.000');
         expect(html).not.toContain('<span>DP</span>');
-        expect(html).toContain('<span>Sisa</span>');
+        expect(html).toContain('<span>Sisa Tagihan</span>');
 
         const plain = renderReceipt({ discount: '0.00', grand_total: '100000.00' });
         expect(plain).not.toContain('Harga Jual');
@@ -320,7 +463,7 @@ describe('ReceiptPage', () => {
         expect(paid).toContain('<span>DP</span>');
         expect(paid).toContain('<span>Pelunasan</span>');
         expect(paid).toContain('Rp 60.000');
-        expect(paid).not.toContain('<span>Sisa</span>');
+        expect(paid).not.toContain('<span>Sisa Tagihan</span>');
     });
 
     it('prints the priority fee row between Harga Jual and Diskon', () => {
@@ -372,15 +515,18 @@ describe('ReceiptPage', () => {
         expect(html).toContain('<span>Diskon</span>');
     });
 
-    it('prints Kembali from change_amount without printing a tender row', () => {
+    it('prints Tunai and Kembali for the latest cash payment', () => {
         const html = renderReceipt({
             orders: [baseOrder],
             payments: [{ ...basePayment, cash_received: '150000.00', change_amount: '50000.00' }],
         });
 
-        expect(html).not.toContain('<span>Tunai</span>');
+        expect(html).toMatch(/<span>Tunai<\/span><span[^>]*>Rp 150\.000/);
         expect(html).toMatch(/<span>Kembali<\/span><span[^>]*>Rp 50\.000/);
-        expect(html).toContain('Pembayaran: Tunai - DP');
+        expect(html).toContain('<p>DP</p>');
+        expect(html).toMatch(/<span[^>]*>Tunai · 30 Nov, 10\.00<\/span>/);
+        expect(html).not.toContain('Pembayaran: Tunai - DP');
+        expect(html).toContain('Kasir: Siti');
     });
 
     it('omits Kembali for legacy null cash and zero change', () => {
@@ -394,10 +540,11 @@ describe('ReceiptPage', () => {
         const zeroChange = renderReceipt({
             payments: [{ ...basePayment, cash_received: '150000.00', change_amount: '0.00' }],
         });
+        expect(zeroChange).toContain('<span>Tunai</span>');
         expect(zeroChange).not.toContain('<span>Kembali</span>');
     });
 
-    it('omits Kembali when a non-cash payment has a positive change_amount but no tendered change', () => {
+    it('omits Tunai and Kembali when a non-cash payment has a positive change_amount but no tendered change', () => {
         const html = renderReceipt({
             payments: [{
                 ...basePayment,
@@ -408,8 +555,11 @@ describe('ReceiptPage', () => {
             }],
         });
 
+        expect(html).not.toContain('<span>Tunai</span>');
         expect(html).not.toContain('<span>Kembali</span>');
-        expect(html).toContain('Pembayaran: Transfer - Pelunasan');
+        expect(html).toContain('<p>Pelunasan</p>');
+        expect(html).toMatch(/Transfer · 30 Nov/);
+        expect(html).not.toContain('Pembayaran: Transfer - Pelunasan');
     });
 
     it('omits the tender row and Kembali for a persisted non-cash settlement', () => {
@@ -424,9 +574,11 @@ describe('ReceiptPage', () => {
             }],
         });
 
-        expect(html).not.toContain('<span>Transfer</span>');
+        expect(html).not.toContain('<span>Tunai</span>');
         expect(html).not.toContain('<span>Kembali</span>');
-        expect(html).toContain('Pembayaran: Transfer - Pelunasan');
+        expect(html).toContain('<p>Pelunasan</p>');
+        expect(html).toMatch(/Transfer · 30 Nov/);
+        expect(html).not.toContain('Pembayaran: Transfer - Pelunasan');
     });
 
     it('labels DP with the shared down-payment method and falls back to plain DP when mixed', () => {
@@ -435,23 +587,25 @@ describe('ReceiptPage', () => {
             payments: [{ ...basePayment, payment_method: 'QRIS' }],
         });
 
-        expect(single).toContain('<span>DP (QRIS)</span>');
+        expect(single).toContain('<p>DP</p>');
+        expect(single).toMatch(/QRIS · 30 Nov/);
         expect(single).not.toContain('<span>Tunai</span>');
-        expect(single).toContain('Pembayaran: QRIS - DP');
-        expect(single).toContain('Status: BELUM DIBAYAR');
+        expect(single).not.toContain('Pembayaran: QRIS - DP');
+        expect(single).toContain('STATUS: BELUM DIBAYAR');
         expect(single).toContain('Terima kasih atas pesanan Anda.');
 
         const mixed = renderReceipt({
             dp_amount: '50000.00',
             payments: [
-                { ...basePayment, id: 'pay-1', payment_method: 'QRIS', created_at: '2026-11-30T10:00:00' },
                 { ...basePayment, id: 'pay-2', payment_method: 'Cash', created_at: '2026-11-30T11:00:00' },
+                { ...basePayment, id: 'pay-1', payment_method: 'QRIS', created_at: '2026-11-30T10:00:00' },
             ],
         });
 
-        expect(mixed).toContain('<span>DP</span>');
-        expect(mixed).not.toContain('<span>DP (QRIS)</span>');
-        expect(mixed).toContain('Pembayaran: Tunai - DP');
+        expect(mixed).toMatch(/QRIS · 30 Nov, 10\.00/);
+        expect(mixed).toMatch(/Tunai · 30 Nov, 11\.00/);
+        expect(mixed.indexOf('QRIS · 30 Nov')).toBeLessThan(mixed.indexOf('Tunai · 30 Nov'));
+        expect(mixed).not.toContain('Pembayaran: Tunai - DP');
     });
 
     it('prints Belum ada pembayaran. with no Tunai/Kembali when there are no payments', () => {
@@ -462,18 +616,19 @@ describe('ReceiptPage', () => {
         expect(html).not.toContain('<span>Kembali</span>');
     });
 
-    it('maps status 0/1/2/3 to BELUM DIBAYAR/DP/LUNAS/DIBATALKAN', () => {
+    it('maps status 0/1/2/3 to stamp strings inside the status box', () => {
         const cases: Array<[number, string]> = [
-            [0, 'BELUM DIBAYAR'],
-            [1, 'DP'],
-            [2, 'LUNAS'],
-            [3, 'DIBATALKAN'],
+            [0, 'STATUS: BELUM DIBAYAR'],
+            [1, 'STATUS: DP (BELUM LUNAS)'],
+            [2, 'STATUS: LUNAS'],
+            [3, 'STATUS: DIBATALKAN'],
         ];
 
         for (const [status, label] of cases) {
             const html = renderReceipt({ status });
 
-            expect(html).toContain(`Status: ${label}`);
+            expect(html).toMatch(new RegExp(`data-testid="receipt-status-stamp"[^>]*>${label.replace(/[()]/g, (m) => `\\${m}`)}<`));
+            expect(html).not.toContain(`Status: ${label.replace('STATUS: ', '')}`);
         }
     });
 
@@ -487,9 +642,9 @@ describe('ReceiptPage', () => {
 
         expect(html).toContain('data-testid="cancelled-banner"');
         expect(html).toContain('DIBATALKAN');
-        expect(html).not.toContain('>Sisa<');
+        expect(html).not.toContain('Sisa Tagihan');
         expect(html).not.toContain('Belum ada pembayaran.');
-        expect(html).toContain('Status: DIBATALKAN');
+        expect(html).toContain('STATUS: DIBATALKAN');
         expect(html).toContain('Terima kasih atas pesanan Anda.');
     });
 
@@ -510,18 +665,18 @@ describe('ReceiptPage', () => {
         expect(html.lastIndexOf('Terima kasih atas pesanan Anda.')).toBeGreaterThan(html.indexOf('6. Wajib tunjukkan nota'));
     });
 
-    it('hides Waktu Bayar only when it formats exactly like Tgl. Pesan', () => {
-        const same = renderReceipt({
-            created_date: '2026-11-30 10:00:00',
-            payments: [{ ...basePayment, created_at: '2026-11-30T10:00:00Z' }],
-        });
-        expect(same).not.toContain('Waktu Bayar');
-
-        const different = renderReceipt({
+    it('shows payment time in the history row and Kasir attribution without Waktu Bayar lines', () => {
+        const html = renderReceipt({
             created_date: '2026-11-30 10:00:00',
             payments: [{ ...basePayment, created_at: '2026-11-30T11:00:00' }],
         });
-        expect(different).toContain('Waktu Bayar: 30 Nov 2026, 11.00');
+
+        expect(html).not.toContain('Waktu Bayar');
+        expect(html).not.toContain('Pembayaran:');
+        expect(html).toContain('<p>DP</p>');
+        expect(html).toMatch(/Tunai · 30 Nov, 11\.00/);
+        expect(html).not.toContain('DP (Tunai');
+        expect(html).toContain('Kasir: Siti');
     });
 
     it('hides Diinput oleh when the creator is also the cashier', () => {
@@ -580,7 +735,9 @@ describe('ReceiptPage', () => {
         });
 
         expect(html).toContain('Kartu Nama');
-        expect(html).toContain('3 pcs x Rp 35.000');
+        expect(html).toContain('3 pcs');
+        expect(html).not.toContain('3 pcs x Rp 35.000');
+        expect(html).toContain('Subtotal item');
         expect(html).toContain('Rp 105.000');
     });
 
@@ -616,10 +773,10 @@ describe('ReceiptPage', () => {
             }],
         });
 
-        expect(html).toContain('<span>Jasa desain</span>');
+        expect(html).toContain('<span>+ Jasa desain</span>');
         expect(html).toContain('Rp 25.000');
-        expect(html.indexOf('Laminating Glossy x 2')).toBeLessThan(html.indexOf('Jasa desain'));
-        expect(html.indexOf('Jasa desain')).toBeLessThan(html.indexOf('Catatan: Cetak dua sisi'));
+        expect(html.indexOf('+ Laminating Glossy')).toBeLessThan(html.indexOf('+ Jasa desain'));
+        expect(html.indexOf('+ Jasa desain')).toBeLessThan(html.indexOf('Catatan: Cetak dua sisi'));
     });
 
     it('omits Jasa desain for a missing or zero design fee', () => {
@@ -651,12 +808,12 @@ describe('ReceiptPage', () => {
             }],
         });
 
-        expect(html).toContain('<p>Hitam XL | 2 Sisi | 40 hal</p>');
-        expect(html).toContain('<span>Biaya setup</span>');
+        expect(html).toContain('Hitam XL · 2 Sisi · 40 hal');
+        expect(html).toContain('<span>+ Biaya setup</span>');
         expect(html).toContain('Rp 25.000');
-        expect(html).toMatch(/class="flex justify-between gap-2 tabular-nums"><span>Biaya setup<\/span><span class="text-right whitespace-nowrap">Rp 25\.000<\/span>/);
-        expect(html.indexOf('Laminating Glossy x 2')).toBeLessThan(html.indexOf('Biaya setup'));
-        expect(html.indexOf('Biaya setup')).toBeLessThan(html.indexOf('Catatan: Cetak dua sisi'));
+        expect(html).toMatch(/class="flex justify-between gap-2 tabular-nums"><span>\+ Biaya setup<\/span><span class="text-right whitespace-nowrap">Rp 25\.000<\/span>/);
+        expect(html.indexOf('+ Laminating Glossy')).toBeLessThan(html.indexOf('+ Biaya setup'));
+        expect(html.indexOf('+ Biaya setup')).toBeLessThan(html.indexOf('Catatan: Cetak dua sisi'));
     });
 
     it('falls back to order setup_fee and renders no v2 details for default orders', () => {
@@ -671,7 +828,7 @@ describe('ReceiptPage', () => {
             }],
         });
 
-        expect(html).toContain('<span>Biaya setup</span>');
+        expect(html).toContain('<span>+ Biaya setup</span>');
         expect(html).toContain('Rp 10.000');
         expect(html).not.toContain('2 Sisi');
         expect(html).not.toContain(' hal</p>');
@@ -745,6 +902,8 @@ describe('ReceiptPage', () => {
         expect(html).toContain('data-columns="44"');
         expect(html).toContain('print-color-exact');
         expect(html).toMatch(/<article[^>]*class="[^"]*\bp-2\b/);
+        expect(html).toContain('leading-snug');
+        expect(html).not.toContain('leading-tight');
         expect(html).toContain('border-dashed border-black');
         expect(html).not.toContain('receipt-58mm');
         expect(html).not.toContain('receipt-thermal-58mm');
@@ -770,14 +929,16 @@ describe('ReceiptPage', () => {
         });
 
         expect(html).toContain('w-[58mm]');
-        expect(html).toContain('text-[11px]');
+        expect(html).toContain('text-[10.5px]');
+        expect(html).toContain('leading-tight');
+        expect(html).not.toContain('leading-snug');
         expect(html).toContain('w-[40mm]');
         expect(html).toContain('@page { size: 58mm auto; margin: 2mm; }');
         expect(html).toContain('receipt-sheet');
         expect(html).toContain('receipt-thermal-58mm');
         expect(html).toContain('receipt-58mm');
         expect(html).toContain('font-mono');
-        expect(html).toContain('text-[11px]');
+        expect(html).toContain('p-1.5');
         expect(html).toContain('data-columns="32"');
         expect(html).toContain('print-color-exact');
         expect(html).not.toContain('w-[80mm]');
@@ -875,7 +1036,7 @@ describe('ReceiptPage', () => {
 
         expect(unencodable).not.toContain('data-testid="receipt-barcode"');
         expect(unencodable).not.toContain('<rect');
-        expect(unencodable).toContain('Invoice: INV-€01');
+        expect(unencodable).toContain('No. Nota  : INV-€01');
     });
 
     it('renders header_note directly beneath the branch phone and omits it when empty', () => {
@@ -896,7 +1057,7 @@ describe('ReceiptPage', () => {
 
         expect(html).toContain('WA CS 0899');
         expect(html.indexOf('08123456789')).toBeLessThan(html.indexOf('WA CS 0899'));
-        expect(html.indexOf('WA CS 0899')).toBeLessThan(html.indexOf('Invoice:'));
+        expect(html.indexOf('WA CS 0899')).toBeLessThan(html.indexOf('No. Nota'));
 
         const absent = renderReceipt({
             branch: {
@@ -1002,9 +1163,250 @@ describe('ReceiptPage', () => {
         };
         const html = renderReceipt({ payments: [higherId, lowerId] });
 
-        expect(html).not.toContain('<span>Tunai</span>');
+        expect(html).toMatch(/<span>Tunai<\/span><span[^>]*>Rp 200\.000/);
         expect(html).toMatch(/<span>Kembali<\/span><span[^>]*>Rp 100\.000/);
-        expect(html).toContain('Pembayaran: Tunai - DP');
-        expect(html).not.toContain('Transfer');
+        expect(html).toMatch(/Transfer · 30 Nov/);
+        expect(html).toMatch(/Tunai · 30 Nov/);
+        expect(html.indexOf('Transfer · 30 Nov')).toBeLessThan(html.indexOf('Tunai · 30 Nov'));
+        expect(html).not.toContain('Pembayaran: Tunai - DP');
+    });
+
+    it('prints BOM, setup, discount and min-charge itemized rows', () => {
+        const html = renderReceipt({
+            orders: [{
+                ...pricedOrder,
+                pricing_breakdown: {
+                    ...pricedOrder.pricing_breakdown!,
+                    setup_fee: '15000.00',
+                    min_charge_applied: true,
+                    min_charge_adjustment: '5000.00',
+                    bom_items: [{
+                        id: 'bom-1',
+                        name: 'Plastik Packing',
+                        quantity: 100,
+                        unit: 'pcs',
+                        unit_price: '100.00',
+                        amount: '10000.00',
+                    }],
+                    discounts: [{ type: 'quantity_tier', label: 'Diskon Grosir', percent: '10.00', amount: '18000.00' }],
+                },
+            }],
+        });
+
+        expect(html).toContain('+ Plastik Packing');
+        expect(receiptText(html)).toContain('100 pcs × Rp 100');
+        expect(html).toContain('+ Biaya setup');
+        expect(html).toContain('- Diskon Grosir (10%)');
+        expect(html).toContain('-Rp 18.000');
+        expect(html).toContain('+ Penyesuaian Min. Order');
+        expect(html).toContain('Rp 5.000');
+    });
+
+    it('prints manual-price rows with Harga khusus and non-priced finishing', () => {
+        const html = renderReceipt({
+            orders: [{
+                ...pricedOrder,
+                is_manual_price: true,
+                pricing_breakdown: {
+                    base_amount: '100000.00',
+                    product_base_amount: '100000.00',
+                    base_unit_price: '50000.00',
+                    charge_multiplier: 2,
+                    raw_units: 2,
+                    charge_unit: 'pcs',
+                    is_manual_price: true,
+                    attributes: [],
+                    line_total: '100000.00',
+                },
+                attribute_names: ['Laminating'],
+                selected_attributes: ['attr-laminating'],
+                attribute_quantities: { 'attr-laminating': 1 },
+            }],
+        });
+
+        expect(html).toContain('Harga khusus');
+        expect(receiptText(html)).toContain('2 pcs × Rp 50.000');
+        expect(html).toContain('Finishing: Laminating');
+        expect(html).not.toContain('+ Laminating');
+    });
+
+    it('prints drift note and no current-catalog formula', () => {
+        const html = renderReceipt({
+            orders: [{
+                ...pricedOrder,
+                pricing_breakdown: {
+                    ...pricedOrder.pricing_breakdown!,
+                    historical_drift: true,
+                },
+            }],
+        });
+
+        expect(html).toContain('Harga sesuai transaksi saat pemesanan');
+        expect(receiptText(html)).not.toContain('× Rp');
+    });
+
+    it('prints a numbered heading with the item count', () => {
+        const second: Order = { ...baseOrder, id: 'order-2', product: 'Brosur A5' };
+        const html = renderReceipt({ orders: [pricedOrder, second] });
+
+        expect(html).toContain('RINCIAN PESANAN (2 Item)');
+        expect(html).toContain('1. Spanduk Flexi China 280g');
+        expect(html).toContain('2. Brosur A5');
+    });
+
+    it('prints deadline, priority and customer phone in the meta block', () => {
+        const html = renderReceipt({
+            customer: { id: 'c-1', name: 'Budi Santoso', phone: '0812-xxxx' },
+            deadline: '2026-12-20',
+            priority: 2,
+        });
+
+        expect(html).toContain('No. Nota  : INV-001');
+        expect(html).toContain('Pelanggan : Budi Santoso (0812-xxxx)');
+        expect(html).toContain('Tenggat   : 20 Des 2026');
+        expect(html).toContain('Prioritas : Tinggi');
+    });
+});
+
+describe('ReceiptPage live interactions', () => {
+    let dom: MiniDom;
+    let container: MiniElement;
+    let root: Root;
+    let createRootFn: typeof import('react-dom/client').createRoot;
+    let mounted = false;
+
+    beforeAll(async () => {
+        dom = installMiniDom();
+        const reactDomClient = await import('react-dom/client');
+        createRootFn = reactDomClient.createRoot;
+    });
+
+    beforeEach(() => {
+        container = dom.createContainer();
+        root = createRootFn(container as unknown as Element);
+        mounted = false;
+        dom.document.activeElement = dom.document.body;
+        receiptMock.mockReset();
+        navigateSpy.mockReset();
+    });
+
+    afterEach(async () => {
+        if (mounted) {
+            await act(async () => {
+                root.unmount();
+            });
+            mounted = false;
+        }
+        container.remove();
+        for (const child of [...dom.document.body.childNodes]) {
+            if (child !== (container as unknown as MiniElement)) {
+                dom.document.body.removeChild(child);
+            }
+        }
+        dom.document.activeElement = dom.document.body;
+    });
+
+    function buttonsByLabel(label: string): MiniElement[] {
+        const buttons = container.querySelectorAll('button') as MiniElement[];
+
+        return buttons.filter((button) => button.getAttribute('aria-label') === label);
+    }
+
+    function buttonByText(text: string): MiniElement | undefined {
+        const buttons = container.querySelectorAll('button') as MiniElement[];
+
+        return buttons.find((button) => (button.textContent ?? '').trim() === text);
+    }
+
+    async function mountReceipt(): Promise<void> {
+        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+        await act(async () => {
+            root.render(
+                <QueryClientProvider client={queryClient}>
+                    <MemoryRouter initialEntries={['/orders/inv-1/receipt']}>
+                        <Routes>
+                            <Route path="/orders/:id/receipt" element={<ReceiptPage />} />
+                        </Routes>
+                    </MemoryRouter>
+                </QueryClientProvider>
+            );
+        });
+        mounted = true;
+        await flushQueries();
+    }
+
+    async function flushQueries(): Promise<void> {
+        for (let index = 0; index < 20; index += 1) {
+            await act(async () => {
+                await Promise.resolve();
+                await new Promise((resolve) => {
+                    setTimeout(resolve, 0);
+                });
+            });
+        }
+    }
+
+    it('shows sanitized error with Coba lagi refetch and Kembali navigate', async () => {
+        receiptMock
+            .mockRejectedValueOnce(new Error('Network Error'))
+            .mockResolvedValueOnce({ invoice: { ...baseInvoice, orders: [] } });
+        await mountReceipt();
+
+        expect(container.textContent).toContain('Tidak dapat memuat nota.');
+        expect(container.textContent).toContain('Network Error');
+
+        const retry = buttonByText('Coba lagi');
+        expect(retry).toBeDefined();
+        const back = buttonByText('Kembali');
+        expect(back).toBeDefined();
+
+        await act(async () => {
+            fireEvent(back!, 'click');
+        });
+        expect(navigateSpy).toHaveBeenCalledWith(-1);
+
+        await act(async () => {
+            fireEvent(retry!, 'click');
+        });
+        await flushQueries();
+
+        expect(receiptMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('toggles preview width between 80mm and 58mm without persisting settings', async () => {
+        receiptMock.mockResolvedValue({ invoice: { ...baseInvoice, orders: [pricedOrder] } });
+        await mountReceipt();
+
+        expect(container.textContent).toContain('Kertas 80mm');
+        const preview80 = buttonsByLabel('Pratinjau 80mm')[0];
+        const preview58 = buttonsByLabel('Pratinjau 58mm')[0];
+        expect(preview80).toBeDefined();
+        expect(preview58).toBeDefined();
+        expect(preview80!.getAttribute('aria-pressed')).toBe('true');
+        expect(preview58!.getAttribute('aria-pressed')).toBe('false');
+
+        await act(async () => {
+            fireEvent(preview58!, 'click');
+        });
+
+        const preview80After = buttonsByLabel('Pratinjau 80mm')[0];
+        const preview58After = buttonsByLabel('Pratinjau 58mm')[0];
+
+        expect(preview58After).toBeDefined();
+        expect(preview80After).toBeDefined();
+        expect(preview58After!.getAttribute('aria-pressed')).toBe('true');
+        expect(preview80After!.getAttribute('aria-pressed')).toBe('false');
+
+        const articles = container.querySelectorAll('article') as MiniElement[];
+        const article = articles[0];
+        expect(article).toBeDefined();
+        expect(article!.getAttribute('data-columns')).toBe('32');
+        expect(article!.className).toContain('receipt-58mm');
+        expect(container.textContent).toContain('Kertas 58mm');
+        // The @page rule is rendered as a <style> child of the article.
+        const styles = container.querySelectorAll('style') as MiniElement[];
+        const styleText = styles.map((s) => s.textContent ?? '').join('\n');
+        expect(styleText).toContain('@page { size: 58mm auto');
     });
 });

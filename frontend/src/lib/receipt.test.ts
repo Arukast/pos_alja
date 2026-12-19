@@ -14,12 +14,15 @@ import {
     materialLine,
     modalDimensionLabel,
     pelunasanAmount,
+    receiptItemRows,
+    receiptItemSpec,
     receiptTotals,
     sameFormattedTime,
     setupFeeRow,
     showInputter,
     specLine,
     specV2Line,
+    unitLabel,
 } from './receipt';
 
 function payment(overrides: Partial<Payment> = {}): Payment {
@@ -637,5 +640,497 @@ describe('sameFormattedTime', () => {
 describe('pelunasanAmount', () => {
     it('subtracts the down payment from the grand total', () => {
         expect(pelunasanAmount({ ...invoice(), grand_total: '100000.00', dp_amount: '20000.00' })).toBe('Rp 80.000');
+    });
+});
+
+describe('unitLabel', () => {
+    it('maps receipt unit labels and defaults to pcs', () => {
+        expect(unitLabel('m2')).toBe('m²');
+        expect(unitLabel('meter_lari')).toBe('m');
+        expect(unitLabel('lembar')).toBe('lbr');
+        expect(unitLabel('pcs')).toBe('pcs');
+        expect(unitLabel('roll')).toBe('roll');
+        expect(unitLabel('kg')).toBe('kg');
+        expect(unitLabel('liter')).toBe('liter');
+        expect(unitLabel('batang')).toBe('batang');
+        expect(unitLabel('')).toBe('pcs');
+        expect(unitLabel(null)).toBe('pcs');
+        expect(unitLabel(undefined)).toBe('pcs');
+        expect(unitLabel('unknown')).toBe('pcs');
+    });
+});
+
+describe('receiptItemSpec', () => {
+    it('builds the m2 dimensional spec with material and piece count', () => {
+        const order = orderFixture({
+            product: 'Spanduk',
+            material: 'Flexi China 280g',
+            width: '2.5',
+            length: '2',
+            area: '5.00',
+            quantity: '1',
+            selling_unit: 'm2',
+            pricing_breakdown: {
+                base_amount: '125000.00',
+                product_base_amount: '125000.00',
+                base_unit_price: '25000.00',
+                charge_multiplier: 5,
+                raw_units: 5,
+                charge_unit: 'm2',
+                attributes: [],
+                line_total: '125000.00',
+            },
+        });
+
+        expect(receiptItemSpec(order)).toBe('Flexi China 280g · 2,5 × 2 m (5 m²) · 1 pcs');
+    });
+
+    it('adds the minimum-charge suffix when the charge multiplier exceeds raw units', () => {
+        const order = orderFixture({
+            product: 'Spanduk',
+            material: 'Flexi China 280g',
+            width: '0.5',
+            length: '0.5',
+            area: '0.25',
+            quantity: '1',
+            selling_unit: 'm2',
+            pricing_breakdown: {
+                base_amount: '25000.00',
+                product_base_amount: '25000.00',
+                base_unit_price: '25000.00',
+                charge_multiplier: 1,
+                raw_units: 0.25,
+                charge_unit: 'm2',
+                attributes: [],
+                line_total: '25000.00',
+            },
+        });
+
+        expect(receiptItemSpec(order)).toContain(', min. 1 m²');
+    });
+
+    it('builds the lembar spec with variant and sides', () => {
+        const order = orderFixture({
+            product: 'Brosur',
+            material: 'Art Paper 150g',
+            variant_name: 'A5',
+            sides: 2,
+            quantity: '100',
+            selling_unit: 'lembar',
+        });
+
+        expect(receiptItemSpec(order)).toBe('Art Paper 150g · A5 · 2 Sisi · 100 lbr');
+    });
+
+    it('appends Harga khusus for manual-price orders from order or breakdown', () => {
+        const byOrder = orderFixture({
+            product: 'Brosur',
+            material: 'Art Paper 150g',
+            quantity: '10',
+            selling_unit: 'pcs',
+            is_manual_price: true,
+        });
+        const byBreakdown = orderFixture({
+            product: 'Brosur',
+            material: 'Art Paper 150g',
+            quantity: '10',
+            selling_unit: 'pcs',
+            pricing_breakdown: {
+                base_amount: '100000.00',
+                is_manual_price: true,
+                attributes: [],
+                line_total: '100000.00',
+            },
+        });
+
+        expect(receiptItemSpec(byOrder)).toContain(' · Harga khusus');
+        expect(receiptItemSpec(byBreakdown)).toContain(' · Harga khusus');
+    });
+
+    it('uses area-only and meter_lari dimensions with the pcs piece count', () => {
+        expect(receiptItemSpec(orderFixture({
+            product: 'Spanduk',
+            material: 'Flexi China 280g',
+            area: '1.5',
+            quantity: '2',
+            selling_unit: 'm2',
+        }))).toBe('Flexi China 280g · 1,5 m² · 2 pcs');
+        expect(receiptItemSpec(orderFixture({
+            product: 'Banner',
+            material: 'Vinyl 440g',
+            length: '3',
+            quantity: '2',
+            selling_unit: 'meter_lari',
+        }))).toContain('3 m · 2 pcs');
+    });
+
+    it('omits the material when it matches the product name', () => {
+        expect(receiptItemSpec(orderFixture({
+            product: 'Flexi China 280g',
+            material: 'Flexi China 280g',
+            quantity: '1',
+            selling_unit: 'pcs',
+        }))).toBe('1 pcs');
+    });
+});
+
+describe('receiptItemRows standard mode', () => {
+    it('renders base, attribute, and design rows that sum to line_total', () => {
+        const order = orderFixture({
+            pricing_breakdown: {
+                base_amount: '125000.00',
+                design_fee: '25000.00',
+                product_base_amount: '125000.00',
+                base_unit_price: '25000.00',
+                charge_multiplier: 5,
+                raw_units: 5,
+                charge_unit: 'm2',
+                attributes: [
+                    {
+                        id: 'a1',
+                        name: 'Laminating Glossy',
+                        quantity: 1,
+                        pricing_unit: 'per_m2',
+                        multiplier: 5,
+                        billed_units: 5,
+                        unit_price: '15000.00',
+                        amount: '75000.00',
+                    },
+                    {
+                        id: 'a2',
+                        name: 'Mata Ayam',
+                        quantity: 4,
+                        pricing_unit: 'per_pcs',
+                        multiplier: 4,
+                        billed_units: 4,
+                        unit_price: '2500.00',
+                        amount: '10000.00',
+                    },
+                ],
+                line_total: '235000.00',
+            },
+        });
+
+        const rows = receiptItemRows(order);
+
+        expect(rows).toEqual([
+            { label: '· Cetak & Bahan', formula: '5 m² × Rp 25.000', amount: 'Rp 125.000' },
+            { label: '+ Laminating Glossy', formula: '5 m² × Rp 15.000', amount: 'Rp 75.000' },
+            { label: '+ Mata Ayam', formula: '4 pcs × Rp 2.500', amount: 'Rp 10.000' },
+            { label: '+ Jasa desain', amount: 'Rp 25.000' },
+        ]);
+        const parseAmount = (amount: string): number =>
+            Number(amount.replace('Rp ', '').replace(/\./g, '').replace(',', '.'));
+        const displayedTotal = rows.reduce((sum, row) => sum + parseAmount(row.amount ?? 'Rp 0'), 0);
+
+        expect(displayedTotal).toBe(Number(order.pricing_breakdown?.line_total));
+    });
+
+    it('renders the per_m2 quantity factor only above one', () => {
+        const order = orderFixture({
+            pricing_breakdown: {
+                base_amount: '0.00',
+                product_base_amount: '0.00',
+                base_unit_price: '0.00',
+                charge_multiplier: 1,
+                raw_units: 1,
+                charge_unit: 'pcs',
+                attributes: [{
+                    id: 'a1',
+                    name: 'Laminating',
+                    quantity: 2,
+                    pricing_unit: 'per_m2',
+                    multiplier: 6,
+                    billed_units: 12,
+                    unit_price: '5000.00',
+                    amount: '60000.00',
+                }],
+                line_total: '60000.00',
+            },
+        });
+
+        expect(receiptItemRows(order)).toEqual([
+            { label: '+ Laminating', formula: '6 m² × 2 × Rp 5.000', amount: 'Rp 60.000' },
+        ]);
+    });
+
+    it('renders flat attributes without a formula', () => {
+        const order = orderFixture({
+            pricing_breakdown: {
+                base_amount: '0.00',
+                product_base_amount: '0.00',
+                base_unit_price: '0.00',
+                charge_multiplier: 1,
+                raw_units: 1,
+                charge_unit: 'pcs',
+                attributes: [{
+                    id: 'a1',
+                    name: 'Biaya finishing',
+                    quantity: 1,
+                    pricing_unit: 'flat',
+                    multiplier: 1,
+                    billed_units: 1,
+                    unit_price: '10000.00',
+                    amount: '10000.00',
+                }],
+                line_total: '10000.00',
+            },
+        });
+
+        expect(receiptItemRows(order)).toEqual([
+            { label: '+ Biaya finishing', amount: 'Rp 10.000' },
+        ]);
+    });
+
+    it('falls back to the legacy attribute label when unit price data is missing', () => {
+        const order = orderFixture({
+            pricing_breakdown: {
+                base_amount: '0.00',
+                product_base_amount: '0.00',
+                attributes: [{ id: 'a1', name: 'Laminating Glossy', quantity: 2, amount: '930000.00' }],
+                line_total: '930000.00',
+            },
+        });
+
+        expect(receiptItemRows(order)).toEqual([
+            { label: 'Laminating Glossy x 2', amount: 'Rp 930.000' },
+        ]);
+    });
+
+    it('renders BOM, setup, discount, and min-charge rows in order', () => {
+        const order = orderFixture({
+            pricing_breakdown: {
+                base_amount: '100000.00',
+                design_fee: '0.00',
+                product_base_amount: '100000.00',
+                base_unit_price: '20000.00',
+                charge_multiplier: 5,
+                raw_units: 5,
+                charge_unit: 'pcs',
+                attributes: [],
+                setup_fee: '15000.00',
+                bom_items: [{
+                    id: 'b1',
+                    name: 'Plastik Packing',
+                    quantity: 100,
+                    unit: 'pcs',
+                    unit_price: '100.00',
+                    amount: '10000.00',
+                }],
+                discounts: [{ type: 'quantity_tier', label: 'Diskon Grosir', percent: '10.00', amount: '18000.00' }],
+                min_charge_applied: true,
+                min_charge_adjustment: '5000.00',
+                line_total: '112000.00',
+            },
+        });
+
+        expect(receiptItemRows(order)).toEqual([
+            { label: '· Cetak & Bahan', formula: '5 pcs × Rp 20.000', amount: 'Rp 100.000' },
+            { label: '+ Plastik Packing', formula: '100 pcs × Rp 100', amount: 'Rp 10.000' },
+            { label: '+ Biaya setup', amount: 'Rp 15.000' },
+            { label: '- Diskon Grosir (10%)', amount: '-Rp 18.000' },
+            { label: '+ Penyesuaian Min. Order', amount: 'Rp 5.000' },
+        ]);
+    });
+
+    it('suffixes the base formula for fixed-tier wholesale pricing', () => {
+        const order = orderFixture({
+            pricing_breakdown: {
+                base_amount: '50000.00',
+                product_base_amount: '50000.00',
+                base_unit_price: '5000.00',
+                charge_multiplier: 10,
+                raw_units: 10,
+                charge_unit: 'pcs',
+                tier_pricing_mode: 'fixed_unit_price',
+                attributes: [],
+                line_total: '50000.00',
+            },
+        });
+
+        expect(receiptItemRows(order)[0]?.formula).toBe('10 pcs × Rp 5.000 (Harga grosir)');
+    });
+
+    it('suppresses a zero base row when a positive attribute row exists', () => {
+        const order = orderFixture({
+            pricing_breakdown: {
+                base_amount: '0.00',
+                product_base_amount: '0.00',
+                base_unit_price: '0.00',
+                charge_multiplier: 5,
+                raw_units: 5,
+                charge_unit: 'm2',
+                attributes: [{
+                    id: 'a1',
+                    name: 'Laminating',
+                    quantity: 1,
+                    pricing_unit: 'per_m2',
+                    multiplier: 5,
+                    billed_units: 5,
+                    unit_price: '15000.00',
+                    amount: '75000.00',
+                }],
+                line_total: '75000.00',
+            },
+        });
+
+        expect(receiptItemRows(order).map((row) => row.label)).toEqual(['+ Laminating']);
+    });
+
+    it('renders per_sheet formulas with billed units', () => {
+        const order = orderFixture({
+            pricing_breakdown: {
+                base_amount: '0.00',
+                product_base_amount: '0.00',
+                base_unit_price: '0.00',
+                charge_multiplier: 1,
+                raw_units: 1,
+                charge_unit: 'pcs',
+                attributes: [{
+                    id: 'a1',
+                    name: 'Potong A3',
+                    quantity: 3,
+                    pricing_unit: 'per_sheet',
+                    multiplier: 3,
+                    billed_units: 3,
+                    unit_price: '5000.00',
+                    amount: '15000.00',
+                }],
+                line_total: '15000.00',
+            },
+        });
+
+        expect(receiptItemRows(order)).toEqual([
+            { label: '+ Potong A3', formula: '3 lbr × Rp 5.000', amount: 'Rp 15.000' },
+        ]);
+    });
+
+    it('renders the non-priced finishing line when priced attributes are empty', () => {
+        const order = orderFixture({
+            attribute_names: ['Laminating'],
+            pricing_breakdown: {
+                base_amount: '100000.00',
+                product_base_amount: '100000.00',
+                base_unit_price: '100000.00',
+                charge_multiplier: 1,
+                raw_units: 1,
+                charge_unit: 'pcs',
+                attributes: [],
+                line_total: '100000.00',
+            },
+        });
+
+        expect(receiptItemRows(order)).toEqual([
+            { label: '· Cetak & Bahan', formula: '1 pcs × Rp 100.000', amount: 'Rp 100.000' },
+            { label: 'Finishing: Laminating' },
+        ]);
+    });
+});
+
+describe('receiptItemRows manual and fallback modes', () => {
+    it('renders manual-price rows without priced attribute or BOM rows', () => {
+        const order = orderFixture({
+            attribute_names: ['Laminating'],
+            pricing_breakdown: {
+                base_amount: '100000.00',
+                product_base_amount: '100000.00',
+                base_unit_price: '50000.00',
+                charge_multiplier: 2,
+                raw_units: 2,
+                charge_unit: 'pcs',
+                is_manual_price: true,
+                attributes: [],
+                line_total: '100000.00',
+            },
+        });
+
+        expect(receiptItemRows(order)).toEqual([
+            { label: 'Harga khusus', formula: '2 pcs × Rp 50.000', amount: 'Rp 100.000' },
+            { label: 'Finishing: Laminating' },
+        ]);
+    });
+
+    it('renders the fallback attribute and design rows without a breakdown', () => {
+        const order = orderFixture({
+            attribute_names: ['Laminating Glossy'],
+            selected_attributes: ['a1'],
+            attribute_quantities: { a1: 2 },
+            design_fee: '25000.00',
+            pricing_breakdown: null,
+        });
+
+        expect(receiptItemRows(order)).toEqual([
+            { label: 'Laminating Glossy x 2' },
+            { label: 'Jasa desain', amount: 'Rp 25.000' },
+        ]);
+    });
+
+    it('renders drift rows with the historical-transaction note', () => {
+        const order = orderFixture({
+            attribute_names: ['Laminating Glossy'],
+            selected_attributes: ['a1'],
+            attribute_quantities: { a1: 2 },
+            design_fee: '25000.00',
+            pricing_breakdown: {
+                base_amount: '0.00',
+                design_fee: '25000.00',
+                historical_drift: true,
+                attributes: [],
+                line_total: '25000.00',
+            },
+        });
+
+        expect(receiptItemRows(order)).toEqual([
+            { label: 'Laminating Glossy x 2' },
+            { label: 'Jasa desain', amount: 'Rp 25.000' },
+            { label: 'Harga sesuai transaksi saat pemesanan' },
+        ]);
+    });
+
+    it('renders drift attribute amounts without formulas when priced attributes exist', () => {
+        const order = orderFixture({
+            attribute_names: ['Other Name'],
+            pricing_breakdown: {
+                base_amount: '0.00',
+                design_fee: '0.00',
+                historical_drift: true,
+                attributes: [{ id: 'a1', name: 'Laminating Glossy', quantity: 2, amount: '930000.00' }],
+                line_total: '930000.00',
+            },
+        });
+
+        expect(receiptItemRows(order)).toEqual([
+            { label: 'Laminating Glossy', amount: 'Rp 930.000' },
+            { label: 'Harga sesuai transaksi saat pemesanan' },
+        ]);
+    });
+});
+
+describe('basePriceRow and designFeeRow fallbacks', () => {
+    it('shows the base row for a design-fee-only breakdown', () => {
+        expect(basePriceRow(orderFixture({
+            pricing_breakdown: {
+                base_amount: '100000.00',
+                design_fee: '25000.00',
+                attributes: [],
+                line_total: '125000.00',
+            },
+        }))).toEqual({ label: BASE_PRICE_LABEL, amount: 'Rp 100.000' });
+    });
+
+    it('falls back to the order design fee only when the breakdown fee is absent', () => {
+        expect(designFeeRow(orderFixture({
+            pricing_breakdown: null,
+            design_fee: '25000.00',
+        }))).toEqual({ label: 'Jasa desain', amount: 'Rp 25.000' });
+        expect(designFeeRow(orderFixture({
+            design_fee: '25000.00',
+            pricing_breakdown: {
+                base_amount: '100000.00',
+                design_fee: '0.00',
+                attributes: [],
+                line_total: '100000.00',
+            },
+        }))).toBeNull();
     });
 });

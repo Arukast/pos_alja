@@ -564,8 +564,32 @@ export interface OrderPricingBreakdown {
         /** Present on new breakdowns; older stored breakdowns omit both. */
         pricing_unit?: string;
         multiplier?: number;
+        unit_price?: string;
+        billed_units?: number;
     }>;
     line_total: string;
+    product_base_amount?: string;
+    base_unit_price?: string;
+    charge_multiplier?: number;
+    raw_units?: number;
+    charge_unit?: string;
+    is_manual_price?: boolean;
+    historical_drift?: boolean;
+    min_charge_adjustment?: string;
+    bom_items?: Array<{
+        id: string;
+        name: string;
+        quantity: number;
+        unit: string;
+        unit_price: string;
+        amount: string;
+    }>;
+    discounts?: Array<{
+        type: 'reseller' | 'quantity_tier';
+        label: string;
+        percent: string;
+        amount: string;
+    }>;
     variant_id?: string | null;
     variant_name?: string | null;
     sides?: number;
