@@ -1,6 +1,11 @@
 import { useState } from 'react';
 
-import { api, type ReportExportFormat, type ReportParams, type ReportType } from '../api/queries';
+import {
+    api,
+    type ReportExportFormat,
+    type ReportExportParams,
+    type ReportType,
+} from '../api/queries';
 import type { ToastTone } from '../components/ui/Toast';
 import { errorMessage } from '../lib/errors';
 
@@ -17,7 +22,7 @@ export function useReportExport(type: ReportType) {
 
     const exportReport = async (
         format: ReportExportFormat,
-        params: ReportParams
+        params: ReportExportParams
     ): Promise<void> => {
         if (exporting !== null) {
             return;

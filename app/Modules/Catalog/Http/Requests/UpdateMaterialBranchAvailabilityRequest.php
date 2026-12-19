@@ -28,7 +28,7 @@ final class UpdateMaterialBranchAvailabilityRequest extends FormRequest
                 Rule::requiredIf(fn (): bool => $this->user()?->role === 'owner'),
                 'nullable',
                 'uuid',
-                'exists:branches,id',
+                Rule::exists('branches', 'id')->whereNull('deleted_at'),
             ],
             'is_active' => ['required', 'boolean'],
         ];

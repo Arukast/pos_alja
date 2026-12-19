@@ -148,7 +148,7 @@ final class BackupTickTest extends TestCase
         $this->assertSame('2026-11-26', $this->settings->refresh()->last_local_date?->toDateString());
     }
 
-    public function test_dispatch_failure_marks_the_row_failed_writes_audit_and_still_records_the_date(): void
+    public function test_dispatch_failure_marks_the_row_failed_writes_audit_and_leaves_the_date_unstamped(): void
     {
         $this->app->instance(BackupDispatcher::class, new class implements BackupDispatcher
         {
@@ -175,11 +175,13 @@ final class BackupTickTest extends TestCase
         $this->assertSame($backup->id, $log->model_id);
         $this->assertSame('failed', $log->payload['status']);
 
-        $this->assertSame('2026-11-26', $this->settings->refresh()->last_local_date?->toDateString());
+        $this->assertNull($this->settings->refresh()->last_local_date);
 
         $this->tick();
 
-        $this->assertDatabaseCount('backups', 1);
+        $this->assertDatabaseCount('backups', 2);
+        $this->assertSame(2, Backup::query()->where('status', 'failed')->count());
+        $this->assertNull($this->settings->refresh()->last_local_date);
     }
 
     public function test_remote_is_not_dispatched_when_disabled(): void
@@ -214,7 +216,7 @@ final class BackupTickTest extends TestCase
         $this->assertNull($this->settings->refresh()->last_local_date);
     }
 
-    public function test_remote_dispatch_failure_marks_the_row_failed_writes_one_audit_row_and_records_the_remote_date(): void
+    public function test_remote_dispatch_failure_marks_the_row_failed_writes_one_audit_row_and_leaves_the_remote_date_unstamped(): void
     {
         $this->settings->forceFill([
             'local_enabled' => false,
@@ -246,7 +248,7 @@ final class BackupTickTest extends TestCase
         $this->assertSame($backup->id, $log->model_id);
         $this->assertSame('failed', $log->payload['status']);
 
-        $this->assertSame('2026-11-26', $this->settings->refresh()->last_remote_date?->toDateString());
+        $this->assertNull($this->settings->refresh()->last_remote_date);
     }
 
     public function test_catch_up_straddling_midnight_records_the_starting_date(): void
@@ -264,6 +266,130 @@ final class BackupTickTest extends TestCase
         $this->tick();
 
         $this->assertSame('2026-11-26', $this->settings->refresh()->last_local_date?->toDateString());
+    }
+
+    public function test_both_destinations_due_create_one_both_backup_and_stamp_both_dates(): void
+    {
+        $this->settings->forceFill([
+            'local_enabled' => true,
+            'remote_enabled' => true,
+        ])->save();
+
+        $this->travelTo(CarbonImmutable::parse('2026-11-26 03:00:00', 'Asia/Jakarta'));
+
+        $this->tick();
+
+        $backup = Backup::query()->sole();
+
+        $this->assertSame('scheduled', $backup->trigger);
+        $this->assertSame('both', $backup->destination);
+        $this->assertSame('queued', $backup->status);
+        $this->assertSame('2026-11-26', $this->settings->refresh()->last_local_date?->toDateString());
+        $this->assertSame('2026-11-26', $this->settings->refresh()->last_remote_date?->toDateString());
+        Queue::assertPushed(
+            RunBackup::class,
+            fn (RunBackup $job): bool => $job->backupId === $backup->id,
+        );
+        Queue::assertPushed(RunBackup::class, 1);
+    }
+
+    public function test_only_local_due_creates_one_local_backup_when_remote_is_scheduled_later(): void
+    {
+        $this->settings->forceFill([
+            'local_enabled' => true,
+            'remote_enabled' => true,
+        ])->save();
+
+        $this->travelTo(CarbonImmutable::parse('2026-11-26 02:00:00', 'Asia/Jakarta'));
+
+        $this->tick();
+
+        $backup = Backup::query()->sole();
+
+        $this->assertSame('local', $backup->destination);
+        Queue::assertPushed(RunBackup::class, 1);
+        $this->assertSame('2026-11-26', $this->settings->refresh()->last_local_date?->toDateString());
+        $this->assertNull($this->settings->refresh()->last_remote_date);
+    }
+
+    public function test_active_queued_or_running_backup_blocks_tick(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-26 02:00:00', 'Asia/Jakarta'));
+
+        $queued = Backup::query()->create([
+            'trigger' => 'scheduled',
+            'destination' => 'local',
+            'status' => 'queued',
+        ]);
+
+        $this->tick();
+
+        $this->assertDatabaseCount('backups', 1);
+        Queue::assertNothingPushed();
+        $this->assertNull($this->settings->refresh()->last_local_date);
+
+        $queued->forceFill(['status' => 'running'])->save();
+
+        $this->tick();
+
+        $this->assertDatabaseCount('backups', 1);
+        Queue::assertNothingPushed();
+        $this->assertNull($this->settings->refresh()->last_local_date);
+    }
+
+    public function test_stale_active_backup_does_not_block_tick(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-26 02:00:00', 'Asia/Jakarta'));
+
+        Backup::query()->forceCreate([
+            'trigger' => 'scheduled',
+            'destination' => 'local',
+            'status' => 'queued',
+            'created_at' => now()->subMinutes(31),
+            'updated_at' => now()->subMinutes(31),
+        ]);
+
+        $this->tick();
+
+        $this->assertDatabaseCount('backups', 2);
+        Queue::assertPushed(RunBackup::class, 1);
+        $this->assertSame('2026-11-26', $this->settings->refresh()->last_local_date?->toDateString());
+    }
+
+    public function test_both_due_dispatch_failure_leaves_both_dates_unchanged(): void
+    {
+        $this->settings->forceFill([
+            'local_enabled' => true,
+            'remote_enabled' => true,
+        ])->save();
+
+        $this->app->instance(BackupDispatcher::class, new class implements BackupDispatcher
+        {
+            public function dispatch(string $backupId): void
+            {
+                throw new RuntimeException('Queue tidak tersedia.');
+            }
+        });
+
+        $this->travelTo(CarbonImmutable::parse('2026-11-26 03:00:00', 'Asia/Jakarta'));
+
+        $this->tick();
+
+        $backup = Backup::query()->sole();
+
+        $this->assertSame('both', $backup->destination);
+        $this->assertSame('failed', $backup->status);
+        $this->assertSame('Queue tidak tersedia.', $backup->error);
+        $this->assertDatabaseCount('activity_logs', 1);
+        $this->assertNull($this->settings->refresh()->last_local_date);
+        $this->assertNull($this->settings->refresh()->last_remote_date);
+
+        $this->tick();
+
+        $this->assertDatabaseCount('backups', 2);
+        $this->assertSame(2, Backup::query()->where('status', 'failed')->count());
+        $this->assertNull($this->settings->refresh()->last_local_date);
+        $this->assertNull($this->settings->refresh()->last_remote_date);
     }
 
     private function tick(): void

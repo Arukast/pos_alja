@@ -9,25 +9,45 @@ use App\Models\ProductCategory;
 use App\Models\User;
 use App\Modules\Catalog\Actions\CreateCategory;
 use App\Modules\Catalog\Actions\UpdateCategory;
+use App\Modules\Catalog\Http\Requests\ListCategoriesRequest;
 use App\Modules\Catalog\Http\Requests\StoreCategoryRequest;
 use App\Modules\Catalog\Http\Requests\UpdateCategoryRequest;
 use App\Modules\Catalog\Http\Resources\CategoryResource;
 use App\Modules\Catalog\Queries\CatalogQueries;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Support\Facades\Gate;
 
 final class CategoryController extends Controller
 {
-    public function index(Request $request, CatalogQueries $queries): AnonymousResourceCollection
+    public function index(ListCategoriesRequest $request, CatalogQueries $queries): AnonymousResourceCollection
     {
-        Gate::authorize('viewCategories', ProductCategory::class);
+        $actor = $request->user();
 
-        return CategoryResource::collection($queries->categories([
-            'sort' => $request->query('sort'),
-            'direction' => $request->query('direction'),
-        ]));
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $validated = $request->validated();
+        $filters = [
+            'sort' => $validated['sort'] ?? null,
+            'direction' => $validated['direction'] ?? null,
+            'page' => isset($validated['page']) && is_numeric($validated['page']) ? (int) $validated['page'] : null,
+            'per_page' => isset($validated['per_page']) && is_numeric($validated['per_page']) ? (int) $validated['per_page'] : null,
+        ];
+
+        $search = isset($validated['search']) && is_string($validated['search'])
+            ? trim($validated['search'])
+            : null;
+
+        if ($search !== null && $search !== '') {
+            $filters['search'] = $search;
+        }
+
+        if (array_key_exists('is_active', $validated) && $validated['is_active'] !== null) {
+            $filters['is_active'] = filter_var($validated['is_active'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        return CategoryResource::collection($queries->categories($actor, $filters));
     }
 
     public function store(StoreCategoryRequest $request, CreateCategory $action): JsonResponse

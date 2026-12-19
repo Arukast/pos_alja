@@ -10,7 +10,8 @@ final class UserPolicy
 {
     public function viewAny(User $user): bool
     {
-        return in_array($user->role, ['owner', 'manager'], true);
+        return $user->role === 'owner'
+            || ($user->role === 'manager' && $user->branch_id !== null);
     }
 
     public function view(User $user, User $target): bool
@@ -29,12 +30,23 @@ final class UserPolicy
 
     public function create(User $user): bool
     {
-        return in_array($user->role, ['owner', 'manager'], true);
+        return $user->role === 'owner'
+            || ($user->role === 'manager' && $user->branch_id !== null);
     }
 
     public function update(User $user, User $target): bool
     {
         return $this->view($user, $target);
+    }
+
+    public function resetPassword(User $actor, User $target): bool
+    {
+        return $this->view($actor, $target);
+    }
+
+    public function revokeSessions(User $actor, User $target): bool
+    {
+        return $this->view($actor, $target);
     }
 
     public function delete(User $user, User $target): bool

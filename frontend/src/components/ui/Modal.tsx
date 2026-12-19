@@ -119,18 +119,18 @@ export function Modal({
             }}
             onKeyDown={(event) => trapDialogTab(dialogRef.current, document.activeElement, event)}
             className={cn(
-                'm-auto max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] overflow-hidden rounded-2xl border border-light-border bg-light-surface p-0 text-light-text shadow-card backdrop:bg-brand-dark/55 dark:backdrop:bg-black/70 dark:border-surface-300 dark:bg-surface-700 dark:text-gray-100 dark:shadow-none',
+                'm-auto max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] overflow-hidden rounded-modal border border-outline bg-surface p-0 text-on-surface shadow-overlay backdrop:bg-scrim',
                 sizes[size]
             )}
         >
             <div className="flex max-h-[calc(100vh-2rem)] flex-col">
-                <div className="flex shrink-0 items-start justify-between gap-3 border-b border-light-border px-5 py-4 dark:border-surface-300">
+                <div className="flex shrink-0 items-start justify-between gap-3 border-b border-outline-variant px-5 py-4">
                     <div>
-                        <h2 id={titleId} className="text-base font-semibold">
+                        <h2 id={titleId} className="text-title-lg">
                             {title}
                         </h2>
                         {description ? (
-                            <p id={descriptionId} className="mt-0.5 text-sm text-light-muted dark:text-gray-400">
+                            <p id={descriptionId} className="mt-0.5 text-body-sm text-on-surface-variant">
                                 {description}
                             </p>
                         ) : null}
@@ -138,7 +138,7 @@ export function Modal({
                     <button
                         type="button"
                         aria-label="Tutup dialog"
-                        className="flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg p-2 text-light-muted transition hover:bg-light-surface-2 hover:text-light-text focus-visible:ring-2 focus-visible:ring-brand-fill focus-visible:ring-offset-2 focus-visible:ring-offset-light-bg focus-visible:outline-none sm:p-1 dark:text-gray-400 dark:hover:bg-surface-500 dark:hover:text-gray-100 dark:focus-visible:ring-offset-surface-900"
+                        className="flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-button text-on-surface-variant transition duration-100 ease-state hover:bg-surface-container hover:text-on-surface focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none"
                         onClick={onClose}
                     >
                         <X className="h-4 w-4" />
@@ -149,7 +149,7 @@ export function Modal({
                     <div
                         className={cn(
                             'flex shrink-0 flex-wrap justify-end gap-3 sm:gap-2 px-5 py-4',
-                            hasBody ? 'border-t border-light-border dark:border-surface-300' : ''
+                            hasBody ? 'border-t border-outline-variant' : ''
                         )}
                     >
                         {footer}

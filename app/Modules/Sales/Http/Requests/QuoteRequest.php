@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Modules\Sales\Http\Requests;
 
+use App\Models\Attribute;
 use App\Models\Invoice;
 use App\Models\Product;
+use App\Support\AttributeQuantities;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 final class QuoteRequest extends FormRequest
@@ -45,10 +48,13 @@ final class QuoteRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'product_id' => ['required', 'uuid', 'exists:products,id'],
-            'material_id' => ['nullable', 'uuid', 'exists:materials,id'],
+            'product_id' => ['bail', 'required', 'uuid', 'exists:products,id'],
+            'material_id' => ['bail', 'nullable', 'uuid', 'exists:materials,id'],
+            'variant_id' => ['bail', 'nullable', 'uuid', 'exists:product_variants,id'],
+            'sides' => ['sometimes', 'nullable', 'integer', 'in:1,2'],
+            'page_count' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'selected_attributes' => ['nullable', 'array'],
-            'selected_attributes.*' => ['uuid', 'exists:attributes,id'],
+            'selected_attributes.*' => ['bail', 'uuid', 'exists:attributes,id'],
             'attribute_quantities' => ['nullable', 'array'],
             'attribute_quantities.*' => ['integer:strict', 'min:1', 'max:1000'],
             'quantity' => ['required', 'numeric', 'gt:0', 'max:100000'],
@@ -94,7 +100,7 @@ final class QuoteRequest extends FormRequest
         $validator->after(function (Validator $validator): void {
             $productId = $this->input('product_id');
 
-            if (! is_string($productId)) {
+            if (! is_string($productId) || ! Str::isUuid($productId)) {
                 return;
             }
 
@@ -113,6 +119,72 @@ final class QuoteRequest extends FormRequest
 
             if (! $product->requires_material && $hasMaterial) {
                 $validator->errors()->add('material_id', 'Produk ini tidak menggunakan bahan.');
+            }
+        });
+
+        $validator->after(function (Validator $validator): void {
+            $productId = $this->input('product_id');
+
+            if (! is_string($productId) || ! Str::isUuid($productId)) {
+                return;
+            }
+
+            $product = Product::query()->find($productId);
+
+            if ($product === null) {
+                return;
+            }
+
+            if ($product->selling_unit === 'm2') {
+                $area = (float) $this->input('width') * (float) $this->input('length');
+            } elseif ($product->selling_unit === 'meter_lari') {
+                $rollWidth = $product->fixed_roll_width;
+                $area = $rollWidth === null
+                    ? 0.0
+                    : round((float) $this->input('length') * (float) $rollWidth, 4);
+            } else {
+                $area = 0.0;
+            }
+
+            if ($area > 0) {
+                return;
+            }
+
+            $selected = $this->input('selected_attributes');
+
+            if (! is_array($selected) || $selected === []) {
+                return;
+            }
+
+            $ids = array_values(array_filter(array_map(
+                static fn (mixed $id): ?string => is_string($id) && Str::isUuid($id) ? strtolower($id) : null,
+                $selected
+            )));
+
+            if ($ids === []) {
+                return;
+            }
+
+            $overrides = DB::table('attribute_product')
+                ->where('product_id', $productId)
+                ->whereIn('attribute_id', $ids)
+                ->pluck('pricing_unit', 'attribute_id');
+
+            foreach (Attribute::query()->whereIn('id', $ids)->get(['id', 'pricing_unit']) as $attribute) {
+                $override = $overrides->get(strtolower($attribute->id));
+                $unit = AttributeQuantities::effectiveUnit(
+                    is_string($override) ? $override : null,
+                    (string) ($attribute->pricing_unit ?: 'per_pcs')
+                );
+
+                if ($unit === 'per_m2') {
+                    $validator->errors()->add(
+                        'selected_attributes',
+                        'Atribut per m2 memerlukan lebar dan panjang.'
+                    );
+
+                    return;
+                }
             }
         });
     }

@@ -78,6 +78,24 @@ class MaterialAdjustmentApiTest extends TestCase
         $this->stock($this->materialA, $this->branchOne, 10, 2);
     }
 
+    public function test_stock_ledger_list_resolves_soft_deleted_material_user_and_branch(): void
+    {
+        $this->actingAs($this->manager)
+            ->postJson($this->url($this->materialA), $this->payload(['new_quantity' => 7]))
+            ->assertOk();
+
+        $this->materialA->delete();
+        $this->manager->delete();
+        $this->branchOne->delete();
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/stock-ledgers')
+            ->assertOk()
+            ->assertJsonPath('data.0.material.name', 'Material A')
+            ->assertJsonPath('data.0.user.name', $this->manager->name)
+            ->assertJsonPath('data.0.branch.name', 'Branch One');
+    }
+
     public function test_guest_cannot_adjust_stock(): void
     {
         $this->postJson($this->url($this->materialA), $this->payload())
@@ -99,45 +117,51 @@ class MaterialAdjustmentApiTest extends TestCase
         $this->assertDatabaseCount('activity_logs', 0);
     }
 
-    public function test_manager_branch_is_forced_and_a_sent_branch_is_ignored(): void
+    public function test_manager_cannot_adjust_stock_on_another_branch(): void
     {
         $this->stock($this->materialA, $this->branchTwo, 7, 1);
 
-        $response = $this->actingAs($this->manager)
+        $this->actingAs($this->manager)
             ->postJson($this->url($this->materialA), $this->payload([
                 'branch_id' => $this->branchTwo->id,
                 'new_quantity' => 8,
             ]))
-            ->assertOk()
-            ->assertJsonPath('material.stocks.0.branch_id', $this->branchOne->id);
-
-        $this->assertEquals(8, (float) $response->json('material.current_stock'));
+            ->assertForbidden();
 
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->materialA->id,
             'branch_id' => $this->branchOne->id,
-            'current_stock' => 8,
+            'current_stock' => 10,
         ]);
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->materialA->id,
             'branch_id' => $this->branchTwo->id,
             'current_stock' => 7,
         ]);
-        $this->assertDatabaseHas('stock_ledgers', [
-            'material_id' => $this->materialA->id,
-            'branch_id' => $this->branchOne->id,
-        ]);
-        $this->assertDatabaseMissing('stock_ledgers', [
-            'branch_id' => $this->branchTwo->id,
-        ]);
+        $this->assertDatabaseCount('stock_ledgers', 0);
+        $this->assertDatabaseCount('activity_logs', 0);
     }
 
-    public function test_manager_without_branch_gets_a_validation_error(): void
+    public function test_manager_without_branch_cannot_adjust_stock(): void
     {
         $this->actingAs($this->managerWithoutBranch)
             ->postJson($this->url($this->materialA), $this->payload())
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('stock_ledgers', 0);
+        $this->assertDatabaseCount('activity_logs', 0);
+    }
+
+    public function test_adjustment_rejects_a_soft_deleted_branch(): void
+    {
+        $this->branchTwo->delete();
+
+        $this->actingAs($this->owner)
+            ->postJson($this->url($this->materialA), $this->payload([
+                'branch_id' => $this->branchTwo->id,
+            ]))
             ->assertStatus(422)
-            ->assertJsonPath('message', 'Cabang wajib diisi.');
+            ->assertJsonValidationErrors(['branch_id']);
 
         $this->assertDatabaseCount('stock_ledgers', 0);
         $this->assertDatabaseCount('activity_logs', 0);
@@ -227,7 +251,8 @@ class MaterialAdjustmentApiTest extends TestCase
             'branch_id' => $this->branchOne->id,
             'type' => 'adjustment',
             'initial_stock' => 10,
-            'added_stock' => -6,
+            'added_stock' => 0,
+            'used_stock' => 6,
             'remaining_stock' => 4,
         ]);
         $this->assertDatabaseCount('activity_logs', 1);
@@ -255,10 +280,12 @@ class MaterialAdjustmentApiTest extends TestCase
         $this->assertDatabaseCount('stock_ledgers', 2);
         $this->assertDatabaseHas('stock_ledgers', [
             'added_stock' => 2.5,
+            'used_stock' => 0,
             'remaining_stock' => 12.5,
         ]);
         $this->assertDatabaseHas('stock_ledgers', [
-            'added_stock' => -4,
+            'added_stock' => 0,
+            'used_stock' => 4,
             'remaining_stock' => 8.5,
         ]);
         $this->assertDatabaseCount('activity_logs', 2);
@@ -273,7 +300,8 @@ class MaterialAdjustmentApiTest extends TestCase
         $this->assertEquals(0, (float) $response->json('material.current_stock'));
         $this->assertStock(0);
         $this->assertDatabaseHas('stock_ledgers', [
-            'added_stock' => -10,
+            'added_stock' => 0,
+            'used_stock' => 10,
             'remaining_stock' => 0,
         ]);
         $this->assertDatabaseCount('activity_logs', 1);
@@ -432,7 +460,8 @@ class MaterialAdjustmentApiTest extends TestCase
             'reason' => 'Koreksi stok',
             'user_id' => $this->manager->id,
             'initial_stock' => 10,
-            'added_stock' => -3.5,
+            'added_stock' => 0,
+            'used_stock' => 3.5,
             'remaining_stock' => 6.5,
             'reference_type' => null,
             'reference_id' => null,

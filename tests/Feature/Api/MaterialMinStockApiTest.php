@@ -146,6 +146,25 @@ class MaterialMinStockApiTest extends TestCase
             ->assertJsonValidationErrors('branch_id');
     }
 
+    public function test_owner_minimum_stock_rejects_a_soft_deleted_branch(): void
+    {
+        $this->branchTwo->delete();
+
+        $this->actingAs($this->owner)
+            ->patchJson($this->url(), [
+                'branch_id' => $this->branchTwo->id,
+                'min_stock' => 2,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->assertDatabaseHas('material_branch_stock', [
+            'material_id' => $this->material->id,
+            'branch_id' => $this->branchTwo->id,
+            'min_stock' => 1,
+        ]);
+    }
+
     public function test_manager_minimum_stock_is_forced_to_the_own_branch(): void
     {
         $response = $this->actingAs($this->manager)
@@ -268,7 +287,7 @@ class MaterialMinStockApiTest extends TestCase
         ]);
     }
 
-    public function test_minimum_stock_does_not_write_a_stock_ledger_row(): void
+    public function test_minimum_stock_writes_audit_without_a_stock_ledger_row(): void
     {
         $this->assertDatabaseCount('stock_ledgers', 0);
         $this->assertDatabaseCount('activity_logs', 0);
@@ -278,7 +297,13 @@ class MaterialMinStockApiTest extends TestCase
             ->assertOk();
 
         $this->assertDatabaseCount('stock_ledgers', 0);
-        $this->assertDatabaseCount('activity_logs', 0);
+        $this->assertDatabaseHas('activity_logs', [
+            'action' => 'UPDATE',
+            'model_type' => Material::class,
+            'model_id' => $this->material->id,
+            'branch_id' => $this->branchOne->id,
+            'description' => 'Memperbarui stok minimum bahan: Vinyl Roll',
+        ]);
     }
 
     public function test_other_roles_cannot_set_minimum_stock(): void

@@ -6,6 +6,10 @@ const order = (overrides: Partial<{
     status: number;
     product_id: string | null;
     is_manual_price: boolean;
+    requires_design: boolean;
+    design_mode: 'file_ready' | 'design_service';
+    design_status: number;
+    design_approved_at: string | null;
 }> = {}) => ({
     status: 0,
     product_id: '00000000-0000-4000-8000-000000000001',
@@ -35,9 +39,9 @@ describe('editEligibility', () => {
         })).toEqual({ editable: false, reason: 'lunas' });
     });
 
-    it('returns sudah diproduksi for any non-pending order', () => {
-        expect(editEligibility({ status: 1, orders: [order({ status: 3 })] }))
-            .toEqual({ editable: false, reason: 'sudah diproduksi' });
+    it('stays editable while one line is already in production', () => {
+        expect(editEligibility({ status: 1, orders: [order(), order({ status: 1 })] }))
+            .toEqual({ editable: true, reason: null });
     });
 
     it('returns tarif tidak tersedia for a null product_id', () => {
@@ -48,6 +52,42 @@ describe('editEligibility', () => {
     it('returns harga manual for a manual-price order', () => {
         expect(editEligibility({ status: 1, orders: [order({ is_manual_price: true })] }))
             .toEqual({ editable: false, reason: 'harga manual' });
+    });
+
+    it('stays editable while another line has an approved design', () => {
+        expect(editEligibility({
+            status: 1,
+            orders: [order(), order({
+                requires_design: true,
+                design_mode: 'design_service',
+                design_status: 2,
+                design_approved_at: '2026-11-28T10:00:00',
+            })],
+        })).toEqual({ editable: true, reason: null });
+    });
+
+    it('keeps a file_ready order editable even with design_status 2', () => {
+        expect(editEligibility({
+            status: 1,
+            orders: [order({
+                requires_design: false,
+                design_mode: 'file_ready',
+                design_status: 2,
+                design_approved_at: null,
+            })],
+        })).toEqual({ editable: true, reason: null });
+    });
+
+    it('stays editable when a design_service order is approved by status without a timestamp', () => {
+        expect(editEligibility({
+            status: 1,
+            orders: [order({
+                requires_design: true,
+                design_mode: 'design_service',
+                design_status: 2,
+                design_approved_at: null,
+            })],
+        })).toEqual({ editable: true, reason: null });
     });
 
     it('stays editable when product identity is present in the payload', () => {

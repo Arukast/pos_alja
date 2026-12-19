@@ -55,13 +55,14 @@ export function Pagination({
     return (
         <nav
             aria-label="Paginasi"
-            className="flex flex-wrap items-center justify-between gap-3 pt-3 text-xs text-light-muted dark:text-gray-400"
+            className="flex flex-wrap items-center justify-between gap-3 pt-3 text-body-sm text-on-surface-variant"
         >
             {showSummary ? <p>{summary}</p> : null}
             <div className={`flex flex-wrap items-center justify-end gap-1${showSummary ? '' : ' ml-auto'}`}>
                 <Button
                     variant="secondary"
                     size="sm"
+                    className="h-10 w-10 px-0"
                     aria-label="Halaman sebelumnya"
                     disabled={page <= 1}
                     onClick={() => onPageChange(page - 1)}
@@ -79,7 +80,7 @@ export function Pagination({
                                     value={jump.value}
                                     onChange={(event) => setJump({ gap: index, value: event.target.value })}
                                     aria-label="Nomor halaman"
-                                    className="h-8 w-16 rounded-xl border border-light-muted bg-light-surface px-2 text-xs text-light-text dark:border-surface-300 dark:bg-surface-600 dark:text-gray-100"
+                                    className="h-10 w-20 rounded-control border border-control-border bg-surface px-2 text-body-sm text-on-surface transition duration-100 ease-state coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none"
                                 />
                                 <Button type="submit" size="sm" aria-label="Pergi ke halaman">
                                     Pergi
@@ -112,6 +113,7 @@ export function Pagination({
                 <Button
                     variant="secondary"
                     size="sm"
+                    className="h-10 w-10 px-0"
                     aria-label="Halaman berikutnya"
                     disabled={page >= lastPage}
                     onClick={() => onPageChange(page + 1)}

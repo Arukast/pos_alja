@@ -62,11 +62,32 @@ class AuditApiTest extends TestCase
 
     public function test_owner_can_list_search_and_sort_audit_logs(): void
     {
-        $this->actingAs($this->owner)
+        $list = $this->actingAs($this->owner)
             ->getJson('/api/v1/audit-logs')
             ->assertOk()
-            ->assertJsonStructure(['data', 'links', 'meta'])
+            ->assertJsonStructure([
+                'data' => [[
+                    'id',
+                    'branch',
+                    'user',
+                    'username',
+                    'role',
+                    'action',
+                    'description',
+                    'model_type',
+                    'model_id',
+                    'created_at',
+                    'ip_address',
+                    'has_payload',
+                ]],
+                'links',
+                'meta',
+            ])
             ->assertJsonCount(2, 'data');
+
+        $this->assertArrayNotHasKey('payload', $list->json('data.0'));
+        $this->assertArrayNotHasKey('user_agent', $list->json('data.0'));
+        $this->assertTrue($list->json('data.0.has_payload'));
 
         $response = $this->actingAs($this->owner)
             ->getJson('/api/v1/audit-logs?search=payment')
@@ -84,6 +105,21 @@ class AuditApiTest extends TestCase
             ->getJson('/api/v1/audit-logs?sort=action&direction=desc')
             ->assertOk()
             ->assertJsonPath('data.0.action', 'UPDATE');
+    }
+
+    public function test_audit_log_search_is_case_insensitive(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?search=MANAGER')
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $response = $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?search=REGISTERED')
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
+
+        $this->assertSame($this->paymentLog->id, $response->json('data.0.id'));
     }
 
     public function test_audit_log_list_bare_sort_defaults_to_ascending(): void
@@ -130,6 +166,72 @@ class AuditApiTest extends TestCase
             ->assertJsonPath('meta.total', 21);
     }
 
+    public function test_branch_filter_scopes_owner_results_and_rejects_unknown_branch(): void
+    {
+        $secondBranch = Branch::create([
+            'name' => 'Branch Two',
+            'code' => Str::upper(Str::random(6)),
+        ]);
+
+        $secondBranchLog = ActivityLog::create([
+            'branch_id' => $secondBranch->id,
+            'user_id' => $this->manager->id,
+            'username' => 'manager',
+            'role' => 'manager',
+            'action' => 'DELETE',
+            'description' => 'Deleted an invoice',
+            'model_type' => 'App\\Models\\Invoice',
+            'model_id' => (string) Str::uuid(),
+            'payload' => [],
+        ]);
+
+        $globalLog = ActivityLog::create([
+            'branch_id' => null,
+            'user_id' => $this->owner->id,
+            'username' => 'owner',
+            'role' => 'owner',
+            'action' => 'UPDATE',
+            'description' => 'Updated global settings',
+            'model_type' => 'App\\Models\\Setting',
+            'model_id' => (string) Str::uuid(),
+            'payload' => [],
+        ]);
+
+        $all = $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?branch_id=all')
+            ->assertOk()
+            ->assertJsonCount(4, 'data');
+
+        $this->assertEqualsCanonicalizing(
+            [$this->createLog->id, $this->paymentLog->id, $secondBranchLog->id, $globalLog->id],
+            collect($all->json('data'))->pluck('id')->all()
+        );
+
+        $branchOne = $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?branch_id='.$this->createLog->branch_id)
+            ->assertOk()
+            ->assertJsonCount(2, 'data');
+
+        $this->assertEqualsCanonicalizing(
+            [$this->createLog->id, $this->paymentLog->id],
+            collect($branchOne->json('data'))->pluck('id')->all()
+        );
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?branch_id='.Str::uuid())
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/audit-logs?branch_id=not-a-uuid')
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('branch_id');
+
+        $this->actingAs($this->manager)
+            ->getJson('/api/v1/audit-logs?branch_id=all')
+            ->assertForbidden();
+    }
+
     public function test_owner_can_view_audit_detail(): void
     {
         $this->actingAs($this->owner)
@@ -139,19 +241,26 @@ class AuditApiTest extends TestCase
             ->assertJsonPath('activity_log.payload.invoice_number', 'INV-1');
     }
 
-    public function test_non_owner_cannot_read_audit_logs(): void
+    public function test_non_privileged_roles_cannot_read_audit_logs(): void
     {
-        $this->actingAs($this->manager)
-            ->getJson('/api/v1/audit-logs')
-            ->assertForbidden();
+        foreach (['cashier', 'designer', 'production'] as $role) {
+            $user = User::factory()->create([
+                'role' => $role,
+                'branch_id' => $this->manager->branch_id,
+            ]);
 
-        $this->actingAs($this->manager)
-            ->getJson('/api/v1/audit-logs?sort=action&direction=desc')
-            ->assertForbidden();
+            $this->actingAs($user)
+                ->getJson('/api/v1/audit-logs')
+                ->assertForbidden();
 
-        $this->actingAs($this->manager)
-            ->getJson("/api/v1/audit-logs/{$this->createLog->id}")
-            ->assertForbidden();
+            $this->actingAs($user)
+                ->getJson('/api/v1/audit-logs?sort=action&direction=desc')
+                ->assertForbidden();
+
+            $this->actingAs($user)
+                ->getJson("/api/v1/audit-logs/{$this->createLog->id}")
+                ->assertForbidden();
+        }
     }
 
     public function test_guest_cannot_read_audit_logs(): void

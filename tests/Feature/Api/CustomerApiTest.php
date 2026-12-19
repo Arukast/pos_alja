@@ -276,6 +276,42 @@ final class CustomerApiTest extends TestCase
         }
     }
 
+    /** Branchless cashiers and designers cannot write customers. */
+    public function test_branchless_cashier_and_designer_customer_writes_are_denied(): void
+    {
+        $customer = Customer::create([
+            'name' => 'Existing Customer',
+            'institution' => 'Sekolah',
+            'institutions' => ['Sekolah'],
+        ]);
+
+        $cashier = User::factory()->create(['role' => 'cashier', 'branch_id' => null]);
+        $designer = User::factory()->create(['role' => 'designer', 'branch_id' => null]);
+
+        foreach ([$cashier, $designer] as $user) {
+            $this->actingAs($user)->postJson('/api/v1/customers', [
+                'name' => 'Branchless Create',
+                'institution' => 'Sekolah',
+            ])->assertForbidden();
+
+            $this->actingAs($user)->putJson("/api/v1/customers/{$customer->id}", [
+                'name' => 'Branchless Update',
+                'institution' => 'Sekolah',
+            ])->assertForbidden();
+        }
+
+        $this->assertDatabaseCount('customers', 1);
+        $this->assertDatabaseCount('activity_logs', 0);
+    }
+
+    /** Branchless managers cannot list customers. */
+    public function test_branchless_manager_cannot_list_customers(): void
+    {
+        $manager = User::factory()->create(['role' => 'manager', 'branch_id' => null]);
+
+        $this->actingAs($manager)->getJson('/api/v1/customers')->assertForbidden();
+    }
+
     /** Cashiers have read-only customer access. */
     public function test_cashier_cannot_create_customer(): void
     {
@@ -420,7 +456,10 @@ final class CustomerApiTest extends TestCase
         $this->assertSame($designer->username, $log->username);
         $this->assertSame('designer', $log->role);
         $this->assertSame($branch->id, $log->branch_id);
-        $this->assertSame(['Bisnis/Perusahaan', 'Organisasi/Yayasan'], $log->payload['institutions']);
+        $this->assertSame('Audit Update', $log->payload['before']['name']);
+        $this->assertSame(['Sekolah'], $log->payload['before']['institutions']);
+        $this->assertSame('Audit Update Baru', $log->payload['after']['name']);
+        $this->assertSame(['Bisnis/Perusahaan', 'Organisasi/Yayasan'], $log->payload['after']['institutions']);
 
         $this->assertSame(1, ActivityLog::query()
             ->where('model_type', Customer::class)
@@ -593,5 +632,147 @@ final class CustomerApiTest extends TestCase
 
         $this->assertSame('Sortable 21', $pageOne->json('data.0.name'));
         $this->assertSame('Sortable 01', $pageTwo->json('data.0.name'));
+    }
+
+    /** Search matches customer email addresses case-insensitively. */
+    public function test_customer_search_matches_email_case_insensitively(): void
+    {
+        $branch = Branch::create(['name' => 'Email Search Branch', 'code' => 'EML']);
+        $designer = User::factory()->create(['role' => 'designer', 'branch_id' => $branch->id]);
+        $customer = Customer::create([
+            'name' => 'Email Search Customer',
+            'email' => 'Budi.Santoso@Example.Test',
+            'institution' => 'Sekolah',
+            'institutions' => ['Sekolah'],
+        ]);
+
+        $this->actingAs($designer)
+            ->getJson('/api/v1/customers?search=budi.santoso@example.test')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $customer->id);
+    }
+
+    /** The customer list filters by customer type and rejects unknown types. */
+    public function test_customer_list_filters_by_type_and_rejects_invalid_type(): void
+    {
+        $branch = Branch::create(['name' => 'Type Filter Branch', 'code' => 'TFL']);
+        $designer = User::factory()->create(['role' => 'designer', 'branch_id' => $branch->id]);
+
+        $reseller = Customer::create([
+            'name' => 'Reseller Filter',
+            'institution' => 'Sekolah',
+            'institutions' => ['Sekolah'],
+            'type' => 'Reseller',
+        ]);
+        Customer::create([
+            'name' => 'Reguler Filter',
+            'institution' => 'Sekolah',
+            'institutions' => ['Sekolah'],
+            'type' => 'Reguler',
+        ]);
+
+        $this->actingAs($designer)
+            ->getJson('/api/v1/customers?type=Reseller')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $reseller->id);
+
+        $this->actingAs($designer)
+            ->getJson('/api/v1/customers?type=Mitra')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['type']);
+    }
+
+    /** The customer list accepts per_page up to one hundred and rejects larger pages. */
+    public function test_customer_list_supports_per_page_and_rejects_out_of_range_values(): void
+    {
+        $branch = Branch::create(['name' => 'Per Page Branch', 'code' => 'PPG']);
+        $designer = User::factory()->create(['role' => 'designer', 'branch_id' => $branch->id]);
+
+        foreach (range(1, 7) as $number) {
+            Customer::create([
+                'name' => sprintf('Per Page Customer %02d', $number),
+                'institution' => 'Sekolah',
+                'institutions' => ['Sekolah'],
+            ]);
+        }
+
+        $this->actingAs($designer)
+            ->getJson('/api/v1/customers?per_page=5')
+            ->assertOk()
+            ->assertJsonPath('meta.per_page', 5)
+            ->assertJsonCount(5, 'data');
+
+        $this->actingAs($designer)
+            ->getJson('/api/v1/customers?per_page=101')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['per_page']);
+
+        $this->actingAs($designer)
+            ->getJson('/api/v1/customers?per_page=0')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['per_page']);
+    }
+
+    /** Only the owner can include archived customers and archived rows expose archive metadata. */
+    public function test_owner_can_include_archived_customers_with_archive_metadata(): void
+    {
+        $owner = User::factory()->create(['role' => 'owner', 'branch_id' => null]);
+
+        $active = Customer::create([
+            'name' => 'Active Archive Meta',
+            'institution' => 'Sekolah',
+            'institutions' => ['Sekolah'],
+        ]);
+        $archived = Customer::create([
+            'name' => 'Archived Archive Meta',
+            'institution' => 'Sekolah',
+            'institutions' => ['Sekolah'],
+        ]);
+        $archived->delete();
+        $archived->refresh();
+
+        $response = $this->actingAs($owner)
+            ->getJson('/api/v1/customers?include_archived=1')
+            ->assertOk();
+
+        $rows = collect($response->json('data'))->keyBy('id');
+
+        $this->assertTrue($rows[$archived->id]['is_archived']);
+        $this->assertSame($archived->deleted_at?->toIso8601String(), $rows[$archived->id]['deleted_at']);
+        $this->assertFalse($rows[$active->id]['is_archived']);
+        $this->assertNull($rows[$active->id]['deleted_at']);
+
+        $this->actingAs($owner)
+            ->getJson('/api/v1/customers')
+            ->assertOk()
+            ->assertJsonMissing(['id' => $archived->id]);
+    }
+
+    /** Non-owner roles cannot widen the customer list to archived customers. */
+    public function test_non_owner_include_archived_still_excludes_archived_customers(): void
+    {
+        $branch = Branch::create(['name' => 'Archive Guard Branch', 'code' => 'AGB']);
+        $designer = User::factory()->create(['role' => 'designer', 'branch_id' => $branch->id]);
+
+        $active = Customer::create([
+            'name' => 'Active Guard',
+            'institution' => 'Sekolah',
+            'institutions' => ['Sekolah'],
+        ]);
+        $archived = Customer::create([
+            'name' => 'Archived Guard',
+            'institution' => 'Sekolah',
+            'institutions' => ['Sekolah'],
+        ]);
+        $archived->delete();
+
+        $this->actingAs($designer)
+            ->getJson('/api/v1/customers?include_archived=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $active->id)
+            ->assertJsonMissing(['id' => $archived->id]);
     }
 }

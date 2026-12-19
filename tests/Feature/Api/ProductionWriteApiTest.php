@@ -185,14 +185,14 @@ class ProductionWriteApiTest extends TestCase
         $this->assertDatabaseCount('stock_ledgers', 0);
     }
 
-    public function test_start_returns_a_validation_error_when_the_priced_material_is_soft_deleted(): void
+    public function test_start_returns_a_materials_validation_error_when_the_priced_material_is_soft_deleted(): void
     {
         $this->material->delete();
 
         $this->actingAs($this->production)
             ->postJson("/api/v1/orders/{$this->order->id}/start")
             ->assertStatus(422)
-            ->assertJsonValidationErrors('material');
+            ->assertJsonValidationErrors(['materials' => 'Bahan pada pesanan ini tidak tersedia.']);
 
         $this->assertDatabaseHas('orders', [
             'id' => $this->order->id,

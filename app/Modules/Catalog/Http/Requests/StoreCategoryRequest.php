@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Catalog\Http\Requests;
 
 use App\Models\ProductCategory;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
 final class StoreCategoryRequest extends FormRequest
@@ -14,13 +15,37 @@ final class StoreCategoryRequest extends FormRequest
         return $this->user()?->can('manageCategories', ProductCategory::class) === true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $name = $this->input('name');
+
+        if (is_string($name)) {
+            $this->merge(['name' => trim($name)]);
+        }
+    }
+
     /**
      * @return array<string, mixed>
      */
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:255'],
+            'name' => [
+                'required',
+                'string',
+                'max:255',
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    if (! is_string($value)) {
+                        return;
+                    }
+
+                    $normalized = mb_strtolower(trim($value));
+
+                    if (ProductCategory::query()->whereRaw('LOWER(name) = ?', [$normalized])->exists()) {
+                        $fail('Nama kategori sudah digunakan.');
+                    }
+                },
+            ],
             'description' => ['nullable', 'string', 'max:255'],
             'is_active' => ['sometimes', 'boolean'],
         ];

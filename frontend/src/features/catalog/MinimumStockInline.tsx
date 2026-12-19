@@ -132,7 +132,7 @@ export function MinimumStockInline({
                 <p
                     id={errorId}
                     role="alert"
-                    className="text-xs text-red-600 dark:text-red-400"
+                    className="text-xs text-error"
                 >
                     {error}
                 </p>

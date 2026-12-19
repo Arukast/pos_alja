@@ -30,11 +30,11 @@ export function ProductionDashboardPage() {
 
             {query.isLoading ? (
                 <div className="flex justify-center py-16">
-                    <Spinner className="text-brand-primary h-6 w-6" />
+                    <Spinner className="text-primary h-6 w-6" />
                 </div>
             ) : null}
 
-            {query.isError ? (
+            {query.isError || (query.isPaused && query.data === undefined) ? (
                 <EmptyState
                     title="Dasbor gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."

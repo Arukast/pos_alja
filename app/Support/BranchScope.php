@@ -39,4 +39,24 @@ final class BranchScope
 
         return $branchId;
     }
+
+    /**
+     * Resolve a write target branch, denying branchless or cross-branch non-owner writes.
+     */
+    public static function authorizeWriteBranchId(User $actor, ?string $requested): string
+    {
+        if ($actor->role !== 'owner') {
+            if ($actor->branch_id === null) {
+                abort(403);
+            }
+
+            if ($requested !== null && $requested !== '' && $requested !== $actor->branch_id) {
+                abort(403);
+            }
+
+            return $actor->branch_id;
+        }
+
+        return self::writeBranchId($actor, $requested);
+    }
 }

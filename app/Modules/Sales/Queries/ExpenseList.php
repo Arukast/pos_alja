@@ -13,11 +13,11 @@ use Illuminate\Pagination\LengthAwarePaginator;
 final class ExpenseList
 {
     /**
-     * @param  array{branch_id?: string|null, from?: string|null, to?: string|null, sort?: string|null, direction?: string|null}  $filters
+     * @param  array{branch_id?: string|null, from?: string|null, to?: string|null, category?: string|null, payment_method?: string|null, sort?: string|null, direction?: string|null}  $filters
      */
-    public function paginate(User $actor, array $filters): LengthAwarePaginator
+    public function paginate(User $actor, array $filters, int $perPage = 20): LengthAwarePaginator
     {
-        $query = Expense::query()->with('branch');
+        $query = Expense::query()->with(['branch', 'voidedByUser']);
 
         if ($actor->role === 'owner') {
             $branchId = $filters['branch_id'] ?? null;
@@ -37,6 +37,18 @@ final class ExpenseList
             $query->whereDate('incurred_at', '<=', $filters['to']);
         }
 
+        $category = $filters['category'] ?? null;
+
+        if (is_string($category) && $category !== '') {
+            $query->where('category', $category);
+        }
+
+        $paymentMethod = $filters['payment_method'] ?? null;
+
+        if (is_string($paymentMethod) && $paymentMethod !== '') {
+            $query->where('payment_method', $paymentMethod);
+        }
+
         $sort = Sorting::resolve(
             $filters,
             $actor->role,
@@ -50,6 +62,6 @@ final class ExpenseList
             Sorting::apply($query, $sort);
         }
 
-        return $query->paginate(20)->withQueryString();
+        return $query->paginate($perPage)->withQueryString();
     }
 }

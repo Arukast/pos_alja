@@ -7,12 +7,15 @@ namespace App\Modules\Catalog\Actions;
 use App\Models\Material;
 use App\Models\MaterialBranchStock;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Support\BranchScope;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class SetMaterialBranchAvailability
 {
+    public function __construct(private readonly AuditLogger $audit) {}
+
     /**
      * @param  array<string, mixed>  $data
      */
@@ -27,7 +30,7 @@ final class SetMaterialBranchAvailability
 
         $branchId = BranchScope::writeBranchId($actor, $data['branch_id'] ?? null);
 
-        DB::transaction(function () use ($material, $branchId, $data): void {
+        DB::transaction(function () use ($material, $branchId, $data, $actor): void {
             $stock = MaterialBranchStock::query()
                 ->where('material_id', $material->id)
                 ->where('branch_id', $branchId)
@@ -40,7 +43,23 @@ final class SetMaterialBranchAvailability
                 ]);
             }
 
-            $stock->update(['is_active' => (bool) $data['is_active']]);
+            $beforeActive = (bool) $stock->is_active;
+            $afterActive = (bool) $data['is_active'];
+
+            $stock->update(['is_active' => $afterActive]);
+
+            $this->audit->record(
+                $actor,
+                AuditLogger::UPDATE,
+                "Mengubah ketersediaan cabang bahan: {$material->name}",
+                $material,
+                [
+                    'branch_id' => $branchId,
+                    'before' => ['is_active' => $beforeActive],
+                    'after' => ['is_active' => $afterActive],
+                ],
+                $branchId,
+            );
         });
     }
 }

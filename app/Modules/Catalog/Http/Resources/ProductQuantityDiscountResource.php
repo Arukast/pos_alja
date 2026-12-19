@@ -26,6 +26,9 @@ final class ProductQuantityDiscountResource extends JsonResource
             ]),
             'min_qty' => $this->min_qty,
             'discount_percent' => Decimal::money($this->discount_percent),
+            'tier_basis' => (string) ($this->tier_basis ?? 'quantity'),
+            'pricing_mode' => (string) ($this->pricing_mode ?? 'percent_discount'),
+            'unit_price' => $this->unit_price === null ? null : Decimal::money($this->unit_price),
         ];
     }
 }

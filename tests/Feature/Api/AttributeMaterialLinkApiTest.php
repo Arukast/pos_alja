@@ -75,6 +75,8 @@ class AttributeMaterialLinkApiTest extends TestCase
             'type' => 'finishing',
             'price' => 1500,
             'cost' => 700,
+            'pricing_unit' => 'per_pcs',
+            'material_usage_per_unit' => '1.0000',
             'is_active' => true,
             'material_id' => $this->material->id,
         ]);
@@ -92,6 +94,8 @@ class AttributeMaterialLinkApiTest extends TestCase
         $this->assertNotNull($row);
         $this->assertArrayHasKey('material_id', $row);
         $this->assertSame($this->material->id, $row['material_id']);
+        $this->assertSame('per_pcs', $row['pricing_unit']);
+        $this->assertArrayNotHasKey('material_usage_per_unit', $row);
         $this->assertArrayNotHasKey('cost', $row);
         $this->assertArrayNotHasKey('profit', $row);
     }
@@ -172,6 +176,7 @@ class AttributeMaterialLinkApiTest extends TestCase
         $this->actingAs($this->manager)
             ->putJson('/api/v1/attributes/'.$this->attribute->id, $this->payload([
                 'material_id' => $this->material->id,
+                'material_usage_per_unit' => '1.5000',
             ]))
             ->assertOk()
             ->assertJsonPath('attribute.material_id', $this->material->id);
@@ -183,6 +188,7 @@ class AttributeMaterialLinkApiTest extends TestCase
             $this->actingAs($this->owner)
                 ->postJson('/api/v1/attributes', $this->payload([
                     'material_id' => $invalid,
+                    'material_usage_per_unit' => '1.0000',
                 ]))
                 ->assertUnprocessable()
                 ->assertJsonValidationErrors('material_id');
@@ -190,6 +196,7 @@ class AttributeMaterialLinkApiTest extends TestCase
             $this->actingAs($this->owner)
                 ->putJson('/api/v1/attributes/'.$this->attribute->id, $this->payload([
                     'material_id' => $invalid,
+                    'material_usage_per_unit' => '1.0000',
                 ]))
                 ->assertUnprocessable()
                 ->assertJsonValidationErrors('material_id');
@@ -201,9 +208,11 @@ class AttributeMaterialLinkApiTest extends TestCase
         $created = $this->actingAs($this->owner)
             ->postJson('/api/v1/attributes', $this->payload([
                 'material_id' => $this->material->id,
+                'material_usage_per_unit' => '2.5000',
             ]))
             ->assertCreated()
             ->assertJsonPath('attribute.material_id', $this->material->id)
+            ->assertJsonPath('attribute.material_usage_per_unit', '2.5000')
             ->json('attribute');
 
         $this->assertIsString($created['id']);
@@ -217,11 +226,13 @@ class AttributeMaterialLinkApiTest extends TestCase
                 'material_id' => null,
             ]))
             ->assertOk()
-            ->assertJsonPath('attribute.material_id', null);
+            ->assertJsonPath('attribute.material_id', null)
+            ->assertJsonPath('attribute.material_usage_per_unit', null);
 
         $this->assertDatabaseHas('attributes', [
             'id' => $created['id'],
             'material_id' => null,
+            'material_usage_per_unit' => null,
         ]);
     }
 
@@ -235,6 +246,135 @@ class AttributeMaterialLinkApiTest extends TestCase
         $this->assertSame($this->material->id, $this->attribute->fresh()?->material_id);
     }
 
+    public function test_store_requires_usage_when_material_is_set(): void
+    {
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/attributes', $this->payload([
+                'material_id' => $this->material->id,
+            ]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('material_usage_per_unit');
+    }
+
+    public function test_store_rejects_zero_usage(): void
+    {
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/attributes', $this->payload([
+                'material_id' => $this->material->id,
+                'material_usage_per_unit' => 0,
+            ]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('material_usage_per_unit');
+    }
+
+    public function test_store_rejects_usage_above_decimal_bound(): void
+    {
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/attributes', $this->payload([
+                'material_id' => $this->material->id,
+                'material_usage_per_unit' => 100000000,
+            ]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('material_usage_per_unit');
+    }
+
+    public function test_soft_deleted_material_is_rejected(): void
+    {
+        $this->material->delete();
+
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/attributes', $this->payload([
+                'material_id' => $this->material->id,
+                'material_usage_per_unit' => '1.0000',
+            ]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('material_id');
+
+        $this->actingAs($this->owner)
+            ->putJson('/api/v1/attributes/'.$this->attribute->id, $this->payload([
+                'material_id' => $this->material->id,
+                'material_usage_per_unit' => '1.0000',
+            ]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('material_id');
+    }
+
+    public function test_owner_store_rejects_soft_deleted_branch(): void
+    {
+        $this->branch->delete();
+
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/attributes', $this->payload())
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('branch_id');
+    }
+
+    public function test_update_with_explicit_null_material_clears_usage_and_keeps_pricing_unit(): void
+    {
+        $this->attribute->update([
+            'pricing_unit' => 'per_m2',
+            'material_usage_per_unit' => '2.0000',
+        ]);
+
+        $this->actingAs($this->owner)
+            ->putJson('/api/v1/attributes/'.$this->attribute->id, $this->payload([
+                'material_id' => null,
+                'material_usage_per_unit' => '5.0000',
+            ]))
+            ->assertOk()
+            ->assertJsonPath('attribute.material_id', null)
+            ->assertJsonPath('attribute.material_usage_per_unit', null)
+            ->assertJsonPath('attribute.pricing_unit', 'per_m2');
+
+        $this->assertDatabaseHas('attributes', [
+            'id' => $this->attribute->id,
+            'material_id' => null,
+            'material_usage_per_unit' => null,
+            'pricing_unit' => 'per_m2',
+        ]);
+    }
+
+    public function test_update_omitting_material_with_legacy_null_usage_returns_422(): void
+    {
+        $this->attribute->update(['material_usage_per_unit' => null]);
+
+        $response = $this->actingAs($this->owner)
+            ->putJson('/api/v1/attributes/'.$this->attribute->id, $this->payload())
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('material_usage_per_unit');
+
+        $this->assertContains(
+            'Pemakaian bahan per satuan wajib diisi dan lebih dari nol.',
+            (array) $response->json('errors.material_usage_per_unit')
+        );
+    }
+
+    public function test_update_omitting_material_with_positive_usage_returns_200(): void
+    {
+        $this->attribute->update(['material_usage_per_unit' => null]);
+
+        $this->actingAs($this->owner)
+            ->putJson('/api/v1/attributes/'.$this->attribute->id, $this->payload([
+                'material_usage_per_unit' => 2,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('attribute.material_id', $this->material->id)
+            ->assertJsonPath('attribute.material_usage_per_unit', '2.0000');
+
+        $this->assertSame('2.0000', $this->attribute->fresh()?->material_usage_per_unit);
+    }
+
+    public function test_update_rejects_zero_usage_while_keeping_material(): void
+    {
+        $this->actingAs($this->owner)
+            ->putJson('/api/v1/attributes/'.$this->attribute->id, $this->payload([
+                'material_id' => $this->material->id,
+                'material_usage_per_unit' => 0,
+            ]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('material_usage_per_unit');
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>
@@ -242,6 +382,7 @@ class AttributeMaterialLinkApiTest extends TestCase
     private function payload(array $overrides = []): array
     {
         return array_merge([
+            'branch_id' => $this->branch->id,
             'name' => 'Lamination Test',
             'type' => 'finishing',
             'price' => 1500,

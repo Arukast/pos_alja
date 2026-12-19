@@ -9,6 +9,7 @@ use App\Models\Product;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /** Validates the complete replacement item list for a pre-production invoice. */
 final class UpdateInvoiceItemsRequest extends FormRequest
@@ -49,20 +50,31 @@ final class UpdateInvoiceItemsRequest extends FormRequest
     {
         return [
             'deadline' => ['nullable', 'date'],
+            'priority' => ['sometimes', 'integer', 'min:1', 'max:3'],
+            'delivery_method' => ['sometimes', 'string', Rule::in(['pickup', 'delivery'])],
+            'delivery_fee' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'],
+            'delivery_address' => ['nullable', 'string', 'max:500'],
+            'delivery_courier' => ['nullable', 'string', 'max:100'],
+            'delivery_tracking_number' => ['nullable', 'string', 'max:100'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.id' => ['nullable', 'uuid', 'distinct', 'exists:orders,id'],
-            'items.*.product_id' => ['required', 'uuid', 'exists:products,id'],
-            'items.*.material_id' => ['nullable', 'uuid', 'exists:materials,id'],
+            'items.*.id' => ['bail', 'nullable', 'uuid', 'distinct', 'exists:orders,id'],
+            'items.*.product_id' => ['bail', 'required', 'uuid', 'exists:products,id'],
+            'items.*.material_id' => ['bail', 'nullable', 'uuid', 'exists:materials,id'],
+            'items.*.deadline' => ['nullable', 'date'],
+            'items.*.variant_id' => ['bail', 'nullable', 'uuid', 'exists:product_variants,id'],
+            'items.*.sides' => ['sometimes', 'nullable', 'integer', 'in:1,2'],
+            'items.*.page_count' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'items.*.file_name' => ['nullable', 'string', 'max:255'],
             'items.*.notes' => ['nullable', 'string', 'max:1000'],
             'items.*.width' => ['nullable', 'numeric', 'gt:0', 'max:999'],
             'items.*.length' => ['nullable', 'numeric', 'gt:0', 'max:999'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:100000'],
             'items.*.selected_attributes' => ['nullable', 'array'],
-            'items.*.selected_attributes.*' => ['uuid', 'distinct', 'exists:attributes,id'],
+            'items.*.selected_attributes.*' => ['bail', 'uuid', 'distinct', 'exists:attributes,id'],
             'items.*.attribute_quantities' => ['nullable', 'array'],
             'items.*.attribute_quantities.*' => ['integer:strict', 'min:1', 'max:1000'],
-            'items.*.priority' => ['sometimes', 'integer', 'min:1', 'max:5'],
+            'items.*.design_mode' => ['nullable', 'string', Rule::in(['file_ready', 'design_service'])],
+            'items.*.design_fee' => ['nullable', 'numeric', 'min:0', 'max:999999999.99'],
         ];
     }
 
@@ -116,11 +128,17 @@ final class UpdateInvoiceItemsRequest extends FormRequest
             }
 
             foreach ($items as $index => $item) {
-                if (! is_array($item) || ! is_string($item['product_id'] ?? null)) {
+                if (! is_array($item)) {
                     continue;
                 }
 
-                $product = Product::query()->find($item['product_id']);
+                $productId = $item['product_id'] ?? null;
+
+                if (! is_string($productId) || ! Str::isUuid($productId)) {
+                    continue;
+                }
+
+                $product = Product::query()->find($productId);
 
                 if ($product === null) {
                     continue;

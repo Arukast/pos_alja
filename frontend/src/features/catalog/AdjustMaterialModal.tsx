@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 
 import { api } from '../../api/queries';
@@ -7,17 +8,56 @@ import { useAuth } from '../../auth/useAuth';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
+import type { RowAction } from '../../components/ui/RowActions';
 import { Select } from '../../components/ui/Select';
+import { useBranches } from '../../hooks/useBranches';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 import { quantityWithUnit, unitLabel } from '../../lib/units';
 
 type AdjustMode = 'new_quantity' | 'delta';
 
-export function AdjustMaterialModal({ material }: { material: Material }) {
+export function adjustMaterialRowAction({
+    materialName,
+    onSelect,
+    key,
+}: {
+    materialName: string;
+    onSelect: () => void;
+    key?: string;
+}): RowAction {
+    return {
+        key: key ?? 'koreksi-stok',
+        label: 'Koreksi',
+        ariaLabel: `Koreksi stok ${materialName}`,
+        icon: SlidersHorizontal,
+        onSelect,
+    };
+}
+
+export function AdjustMaterialModal({
+    material,
+    hideTrigger = false,
+    open: controlledOpen,
+    onOpenChange,
+}: {
+    material: Material;
+    /** Render only the modal; the row trigger comes from RowActions via adjustMaterialRowAction. */
+    hideTrigger?: boolean;
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
+}) {
     const { user } = useAuth();
     const queryClient = useQueryClient();
     const isOwner = user?.role === 'owner';
-    const [open, setOpen] = useState(false);
+    const [internalOpen, setInternalOpen] = useState(false);
+    const open = controlledOpen ?? internalOpen;
+    const setOpen = (next: boolean) => {
+        if (onOpenChange) {
+            onOpenChange(next);
+        } else {
+            setInternalOpen(next);
+        }
+    };
     const [mode, setMode] = useState<AdjustMode>('new_quantity');
     const [quantity, setQuantity] = useState('');
     const [branchId, setBranchId] = useState('');
@@ -25,12 +65,18 @@ export function AdjustMaterialModal({ material }: { material: Material }) {
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [notice, setNotice] = useState<string | null>(null);
 
-    const branches = useQuery({
-        queryKey: ['branches', 'selector'],
-        queryFn: () => api.branches(),
-        // BranchPolicy::viewAny is owner-only, so managers must not list branches.
-        enabled: isOwner && open,
-    });
+    const [prevOpen, setPrevOpen] = useState(open);
+
+    if (open && !prevOpen) {
+        setPrevOpen(true);
+        setErrors({});
+        setNotice(null);
+    } else if (!open && prevOpen) {
+        setPrevOpen(false);
+    }
+
+    // BranchPolicy::viewAny is owner-only, so managers must not list branches.
+    const branches = useBranches(isOwner && open);
 
     const adjust = useMutation({
         mutationFn: () =>
@@ -40,6 +86,7 @@ export function AdjustMaterialModal({ material }: { material: Material }) {
                 reason: reason.trim(),
             }),
         onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['materials'] });
             void queryClient.invalidateQueries({ queryKey: ['owner', 'materials'] });
             void queryClient.invalidateQueries({ queryKey: ['manager', 'materials'] });
             void queryClient.invalidateQueries({ queryKey: ['manager', 'materials', 'ledgers'] });
@@ -69,18 +116,20 @@ export function AdjustMaterialModal({ material }: { material: Material }) {
 
     return (
         <>
-            <Button
-                size="sm"
-                variant="secondary"
-                aria-label={`Koreksi stok ${material.name}`}
-                onClick={() => {
-                    setErrors({});
-                    setNotice(null);
-                    setOpen(true);
-                }}
-            >
-                Koreksi
-            </Button>
+            {hideTrigger ? null : (
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-label={`Koreksi stok ${material.name}`}
+                    onClick={() => {
+                        setErrors({});
+                        setNotice(null);
+                        setOpen(true);
+                    }}
+                >
+                    Koreksi
+                </Button>
+            )}
             <Modal
                 open={open}
                 onClose={() => {
@@ -113,15 +162,15 @@ export function AdjustMaterialModal({ material }: { material: Material }) {
                     {notice ? (
                         <p
                             role="alert"
-                            className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                            className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                         >
                             {notice}
                         </p>
                     ) : null}
 
-                    <div className="grid grid-cols-2 gap-3 rounded-xl border border-light-border bg-light-surface-2/60 px-3 py-2 dark:border-surface-300 dark:bg-surface-600/60">
+                    <div className="grid grid-cols-2 gap-3 rounded-xl border border-outline-variant bg-surface-container px-3 py-2">
                         <div>
-                            <p className="text-light-muted text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                            <p className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
                                 Stok saat ini
                             </p>
                             <p className="font-semibold tabular-nums">
@@ -129,7 +178,7 @@ export function AdjustMaterialModal({ material }: { material: Material }) {
                             </p>
                         </div>
                         <div>
-                            <p className="text-light-muted text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400">
+                            <p className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
                                 Minimum
                             </p>
                             <p className="font-semibold tabular-nums">
@@ -172,7 +221,7 @@ export function AdjustMaterialModal({ material }: { material: Material }) {
                     ) : null}
 
                     {isOwner && branches.isError ? (
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-red-600 dark:text-red-400">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-error">
                             <span>Cabang gagal dimuat.</span>
                             <Button variant="secondary" size="sm" onClick={() => branches.refetch()}>
                                 Coba lagi

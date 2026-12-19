@@ -100,19 +100,6 @@ return [
             'timezone' => 'Asia/Jakarta',
         ],
 
-        'mysql_migration' => [
-            'driver' => 'mysql',
-            'host' => env('LEGACY_DB_HOST', 'mariadb'),
-            'port' => env('LEGACY_DB_PORT', '3306'),
-            'database' => env('LEGACY_DB_DATABASE', 'test_posalja'),
-            'username' => env('LEGACY_DB_USERNAME', 'root'),
-            'password' => env('LEGACY_DB_PASSWORD', 'rootpassword'),
-            'charset' => 'utf8mb4',
-            'collation' => 'utf8mb4_unicode_ci',
-            'prefix' => '',
-            'strict' => true,
-        ],
-
         'sqlsrv' => [
             'driver' => 'sqlsrv',
             'url' => env('DB_URL'),

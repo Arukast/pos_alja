@@ -18,7 +18,8 @@ final class BranchList
         ?string $search,
         bool $includeDeleted,
         string $role,
-        array $sortFilters
+        array $sortFilters,
+        int $perPage = 20
     ): LengthAwarePaginator {
         $sort = Sorting::resolve(
             $sortFilters,
@@ -31,8 +32,8 @@ final class BranchList
             ->when($includeDeleted, fn (Builder $query) => $query->withTrashed())
             ->when($search, function (Builder $query, string $term): void {
                 $query->where(function (Builder $query) use ($term): void {
-                    $query->where('name', 'like', "%{$term}%")
-                        ->orWhere('code', 'like', "%{$term}%");
+                    $query->whereLike('name', "%{$term}%", false)
+                        ->orWhereLike('code', "%{$term}%", false);
                 });
             });
 
@@ -42,6 +43,6 @@ final class BranchList
             Sorting::apply($query, $sort);
         }
 
-        return $query->paginate(20)->withQueryString();
+        return $query->paginate($perPage)->withQueryString();
     }
 }

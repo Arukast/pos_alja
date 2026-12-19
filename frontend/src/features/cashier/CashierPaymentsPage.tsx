@@ -1,10 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
+import { ReceiptText, Wallet } from 'lucide-react';
 import { useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 
 import { api } from '../../api/queries';
 import type { Invoice } from '../../api/types';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { InvoiceStatusBadge } from '../../components/StatusBadge';
+import { whatsAppRowAction } from '../../components/WhatsAppButton';
+import type { RowAction } from '../../components/ui/RowActions';
+import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -13,6 +18,8 @@ import { StatCard } from '../../components/ui/StatCard';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
 import { formatDate } from '../../lib/dates';
 import { formatMoney } from '../../lib/money';
+import { resolveReceiptSettings } from '../../lib/receiptSettings';
+import { waPaymentReminderMessage } from '../../lib/whatsapp';
 import { CheckoutDialog } from './CheckoutDialog';
 
 // The server totals expenses for Asia/Jakarta today, so the row filter must use the same calendar day.
@@ -26,6 +33,7 @@ function jakartaToday(): string {
 }
 
 export function CashierPaymentsPage() {
+    const navigate = useNavigate();
     const [selected, setSelected] = useState<Invoice | null>(null);
 
     const dashboard = useQuery({
@@ -51,7 +59,7 @@ export function CashierPaymentsPage() {
                     <span className="mt-1 block sm:hidden">
                         <InvoiceStatusBadge status={invoice.status} />
                     </span>
-                    <span className="text-light-muted mt-1 block text-xs whitespace-nowrap sm:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs whitespace-nowrap sm:hidden">
                         Sisa: {formatMoney(invoice.accounts_receivable)}
                     </span>
                 </>
@@ -75,6 +83,26 @@ export function CashierPaymentsPage() {
             cell: (invoice) => formatMoney(invoice.grand_total),
         },
         {
+            header: 'DP',
+            sortKey: 'dp_amount',
+            className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell',
+            cell: (invoice) => formatMoney(invoice.dp_amount),
+        },
+        {
+            header: 'Min DP',
+            className: 'hidden text-right tabular-nums whitespace-nowrap md:table-cell',
+            cell: (invoice) => (
+                <>
+                    {`${Number(invoice.effective_min_dp_percent ?? 70)}%`}
+                    {invoice.min_dp_override_percent != null ? (
+                        <Badge tone="warning" className="ml-2">
+                            Diatur khusus
+                        </Badge>
+                    ) : null}
+                </>
+            ),
+        },
+        {
             header: 'Sisa Tagihan',
             sortKey: 'accounts_receivable',
             className: 'hidden text-right tabular-nums whitespace-nowrap sm:table-cell',
@@ -85,6 +113,7 @@ export function CashierPaymentsPage() {
     return (
         <div className="space-y-6">
             <ResourceTable
+                density="compact"
                 eyebrow="Kasir"
                 title="Antrean Pembayaran"
                 heading="Antrean tagihan"
@@ -94,11 +123,44 @@ export function CashierPaymentsPage() {
                     api.invoices({ page, sort, direction, ...paymentInvoiceFilters })
                 }
                 columns={columns}
-                actions={(invoice) => (
-                    <Button size="sm" onClick={() => setSelected(invoice)}>
-                        Bayar
-                    </Button>
-                )}
+                actions={(invoice): RowAction[] => {
+                    const canRemind =
+                        Number(invoice.accounts_receivable) > 0 && invoice.status !== 3;
+                    const phone = invoice.customer?.phone ?? null;
+                    const reminderAction =
+                        canRemind && phone
+                            ? whatsAppRowAction({
+                                  phone,
+                                  label: 'Pengingat Pembayaran',
+                                  key: 'pengingat-pembayaran',
+                                  message: waPaymentReminderMessage({
+                                      invoiceNumber: invoice.invoice_number,
+                                      customerName: invoice.customer?.name ?? '',
+                                      accountsReceivable: invoice.accounts_receivable,
+                                      paymentInfo: resolveReceiptSettings(
+                                          invoice.branch?.receipt_settings
+                                      ).payment_info,
+                                  }),
+                              })
+                            : null;
+
+                    return [
+                        {
+                            key: 'bayar',
+                            label: 'Bayar',
+                            icon: Wallet,
+                            onSelect: () => setSelected(invoice),
+                        },
+                        {
+                            key: 'nota',
+                            label: 'Nota',
+                            icon: ReceiptText,
+                            onSelect: () => navigate(`/orders/${invoice.id}/receipt`),
+                        },
+                        ...(reminderAction ? [reminderAction] : []),
+                    ];
+                }}
+                rowLabel={(invoice) => invoice.invoice_number}
                 showSummary={false}
                 cardActions={data ? (
                     <div className="grid w-full gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -119,7 +181,7 @@ export function CashierPaymentsPage() {
                     <CardBody>
                         {dashboard.isLoading ? (
                             <div role="status" className="flex justify-center py-6">
-                                <Spinner className="text-brand-primary h-5 w-5" />
+                                <Spinner className="text-primary h-5 w-5" />
                             </div>
                         ) : dashboard.isError ? (
                             <EmptyState
@@ -144,7 +206,14 @@ export function CashierPaymentsPage() {
                                     {data && data.pickup_queue.length > 0 ? (
                                         data.pickup_queue.map((invoice) => (
                                             <TableRow key={invoice.id}>
-                                                <TableCell>{invoice.invoice_number}</TableCell>
+                                                <TableCell>
+                                                    <Link
+                                                        to={`/orders/${invoice.id}/receipt`}
+                                                        className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-left font-medium whitespace-nowrap hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                                                    >
+                                                        {invoice.invoice_number}
+                                                    </Link>
+                                                </TableCell>
                                                 <TableCell>{invoice.customer?.name ?? '-'}</TableCell>
                                                 <TableCell className="text-right tabular-nums whitespace-nowrap">
                                                     {formatMoney(invoice.grand_total)}
@@ -164,10 +233,10 @@ export function CashierPaymentsPage() {
                     <CardHeader>
                         <div className="min-w-0">
                             <h2 className="font-semibold">Pengeluaran hari ini</h2>
-                            <p className="text-light-muted text-xs dark:text-gray-400">Hanya hari ini</p>
+                            <p className="text-on-surface-variant text-xs">Hanya hari ini</p>
                         </div>
                         {data ? (
-                            <p className="text-light-muted text-[10px] font-semibold uppercase tracking-wider tabular-nums dark:text-gray-400">
+                            <p className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider tabular-nums">
                                 Total {formatMoney(data.stats.expenses_today)}
                             </p>
                         ) : null}
@@ -175,7 +244,7 @@ export function CashierPaymentsPage() {
                     <CardBody>
                         {todaysExpenses.isLoading ? (
                             <div role="status" className="flex justify-center py-6">
-                                <Spinner className="text-brand-primary h-5 w-5" />
+                                <Spinner className="text-primary h-5 w-5" />
                             </div>
                         ) : todaysExpenses.isError ? (
                             <EmptyState

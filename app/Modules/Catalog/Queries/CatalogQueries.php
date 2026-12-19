@@ -19,48 +19,115 @@ use Illuminate\Pagination\LengthAwarePaginator;
 final class CatalogQueries
 {
     /**
-     * @param  array{sort?: mixed, direction?: mixed}  $filters
-     * @return Collection<int, ProductCategory>
+     * @param  array{search?: string|null, is_active?: bool|null, sort?: mixed, direction?: mixed, page?: int|null, per_page?: int|null}  $filters
      */
-    public function categories(array $filters = []): Collection
+    public function categories(User $actor, array $filters = []): LengthAwarePaginator
     {
         $sort = Sorting::resolve($filters, '', ['name', 'description', 'is_active'], []);
 
-        $query = ProductCategory::query()->withCount('products');
+        $query = ProductCategory::query();
+
+        if ($actor->role === 'owner') {
+            $query->withCount('products');
+        } else {
+            $query->withCount([
+                'products' => static fn (Builder $productQuery) => $productQuery->where('branch_id', $actor->branch_id),
+            ]);
+        }
+
+        $search = $filters['search'] ?? null;
+
+        if (is_string($search) && $search !== '') {
+            $query->where(
+                static function (Builder $nested) use ($search): void {
+                    $nested->whereLike('name', "%{$search}%", false)
+                        ->orWhereLike('description', "%{$search}%", false);
+                }
+            );
+        }
+
+        $isActive = $filters['is_active'] ?? null;
+
+        if (is_bool($isActive)) {
+            $query->where('is_active', $isActive);
+        }
 
         if ($sort === null) {
-            $query->orderBy('name');
+            $query->orderBy('name')->orderBy('id');
         } else {
             Sorting::apply($query, $sort);
         }
 
-        return $query->get();
+        $page = (int) ($filters['page'] ?? 1);
+
+        if ($page < 1) {
+            $page = 1;
+        }
+
+        $perPage = (int) ($filters['per_page'] ?? 20);
+
+        if ($perPage < 1) {
+            $perPage = 20;
+        }
+
+        return $query->paginate($perPage, ['*'], 'page', $page)->withQueryString();
+    }
+
+    /**
+     * @param  array{sort?: mixed, direction?: mixed, page?: int|null, per_page?: int|null}  $filters
+     */
+    public function attributeTypes(array $filters = []): LengthAwarePaginator
+    {
+        $query = $this->attributeTypeQuery($filters);
+
+        $page = (int) ($filters['page'] ?? 1);
+
+        if ($page < 1) {
+            $page = 1;
+        }
+
+        $perPage = (int) ($filters['per_page'] ?? 20);
+
+        if ($perPage < 1) {
+            $perPage = 20;
+        }
+
+        return $query->paginate($perPage, ['*'], 'page', $page)->withQueryString();
     }
 
     /**
      * @param  array{sort?: mixed, direction?: mixed}  $filters
      * @return Collection<int, AttributeType>
      */
-    public function attributeTypes(array $filters = []): Collection
+    public function allAttributeTypes(array $filters = []): Collection
+    {
+        return $this->attributeTypeQuery($filters)->get();
+    }
+
+    /**
+     * @param  array{sort?: mixed, direction?: mixed}  $filters
+     * @return Builder<AttributeType>
+     */
+    private function attributeTypeQuery(array $filters = []): Builder
     {
         $sort = Sorting::resolve($filters, '', ['name', 'slug', 'sort_order', 'is_active'], []);
 
         $query = AttributeType::query();
 
         if ($sort === null) {
-            $query->orderBy('sort_order')->orderBy('name');
+            $query->orderBy('sort_order')->orderBy('name')->orderBy('id');
         } else {
             Sorting::apply($query, $sort);
         }
 
-        return $query->get();
+        return $query;
     }
 
     /**
-     * @param  array{sort?: mixed, direction?: mixed}  $filters
-     * @return Collection<int, Attribute>
+     * @param  array{search?: string|null, type?: string|null, is_active?: bool|null, sort?: mixed, direction?: mixed, page?: int|null, per_page?: int|null}  $filters
+     * @return Collection<int, Attribute>|LengthAwarePaginator
      */
-    public function attributes(User $actor, ?string $branchId, array $filters = []): Collection
+    public function attributes(User $actor, ?string $branchId, array $filters = []): Collection|LengthAwarePaginator
     {
         $sort = Sorting::resolve($filters, $actor->role, ['name', 'price', 'cost', 'is_active'], []);
 
@@ -71,10 +138,25 @@ final class CatalogQueries
                 $query->where('branch_id', $branchId);
             }
         } else {
-            $query->where(function (Builder $query) use ($actor): void {
-                $query->where('branch_id', $actor->branch_id)
-                    ->orWhereNull('branch_id');
-            });
+            $query->where('branch_id', $actor->branch_id);
+        }
+
+        $search = $filters['search'] ?? null;
+
+        if (is_string($search) && $search !== '') {
+            $query->whereLike('name', "%{$search}%", false);
+        }
+
+        $type = $filters['type'] ?? null;
+
+        if (is_string($type) && $type !== '') {
+            $query->where('type', $type);
+        }
+
+        $isActive = $filters['is_active'] ?? null;
+
+        if (is_bool($isActive)) {
+            $query->where('is_active', $isActive);
         }
 
         if ($sort === null) {
@@ -83,7 +165,17 @@ final class CatalogQueries
             Sorting::apply($query, $sort);
         }
 
-        return $query->get();
+        if (! array_key_exists('page', $filters) && ! array_key_exists('per_page', $filters)) {
+            return $query->get();
+        }
+
+        $perPage = (int) ($filters['per_page'] ?? 20);
+
+        if ($perPage < 1) {
+            $perPage = 20;
+        }
+
+        return $query->paginate($perPage)->withQueryString();
     }
 
     /**
@@ -105,6 +197,8 @@ final class CatalogQueries
             'attributeTypes',
             'compatibleAttributes.typeInfo',
             'quantityDiscounts',
+            'bomItems',
+            'variants',
         ]);
 
         if ($actor->role === 'owner') {
@@ -138,6 +232,7 @@ final class CatalogQueries
             fn (Builder $query, string $search) => $query->where(
                 function (Builder $nested) use ($search): void {
                     $nested->whereLike('name', "%{$search}%", false)
+                        ->orWhereLike('sku', "%{$search}%", false)
                         ->orWhereHas(
                             'category',
                             fn (Builder $categoryQuery) => $categoryQuery->whereLike('name', "%{$search}%", false)
@@ -156,7 +251,7 @@ final class CatalogQueries
     }
 
     /**
-     * @param  array{branch_id?: string|null, sort?: string|null, direction?: string|null}  $filters
+     * @param  array<string, mixed>  $filters
      */
     public function stockLedgers(User $actor, array $filters): LengthAwarePaginator
     {
@@ -166,6 +261,34 @@ final class CatalogQueries
             ['logged_at', 'type', 'reason', 'branch_id', 'notes', 'reference_type', 'created_at']
         );
 
+        $query = $this->stockLedgerQuery($actor, $filters);
+
+        if ($sort === null) {
+            $query->orderByDesc('logged_at')->orderByDesc('id');
+        } else {
+            Sorting::apply($query, $sort);
+        }
+
+        return $query->paginate((int) ($filters['per_page'] ?? 20))->withQueryString();
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Builder<StockLedger>
+     */
+    public function stockLedgerExportQuery(User $actor, array $filters): Builder
+    {
+        return $this->stockLedgerQuery($actor, $filters)
+            ->orderByDesc('logged_at')
+            ->orderByDesc('id');
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Builder<StockLedger>
+     */
+    private function stockLedgerQuery(User $actor, array $filters): Builder
+    {
         $query = StockLedger::query()->with(['material', 'branch', 'user']);
 
         if ($actor->role === 'owner') {
@@ -178,12 +301,45 @@ final class CatalogQueries
             BranchScope::apply($query, $actor);
         }
 
-        if ($sort === null) {
-            $query->orderByDesc('logged_at');
-        } else {
-            Sorting::apply($query, $sort);
+        $materialId = $filters['material_id'] ?? null;
+
+        if (is_string($materialId) && $materialId !== '') {
+            $query->where('material_id', $materialId);
         }
 
-        return $query->paginate(20)->withQueryString();
+        $type = $filters['type'] ?? null;
+
+        if (is_string($type) && $type !== '') {
+            $query->where('type', $type);
+        }
+
+        $from = $filters['from'] ?? null;
+
+        if (is_string($from) && $from !== '') {
+            $query->whereDate('logged_at', '>=', $from);
+        }
+
+        $to = $filters['to'] ?? null;
+
+        if (is_string($to) && $to !== '') {
+            $query->whereDate('logged_at', '<=', $to);
+        }
+
+        $search = $filters['search'] ?? null;
+
+        if (is_string($search) && $search !== '') {
+            $pattern = '%'.$search.'%';
+
+            $query->where(function (Builder $nested) use ($pattern): void {
+                $nested->whereLike('reason', $pattern, false)
+                    ->orWhereLike('notes', $pattern, false)
+                    ->orWhereHas(
+                        'material',
+                        fn (Builder $materialQuery) => $materialQuery->whereLike('name', $pattern, false)
+                    );
+            });
+        }
+
+        return $query;
     }
 }

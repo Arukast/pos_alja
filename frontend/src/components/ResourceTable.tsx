@@ -4,19 +4,22 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 
 import type { Paginated } from '../api/types';
 import { listCardTitle } from '../lib/labels';
-import { nextSort, queryKeySignature, type TableQueryParams, type TableSort } from '../lib/sorting';
+import { ariaSort, nextSort, queryKeySignature, type TableQueryParams, type TableSort } from '../lib/sorting';
 import { PageBanner } from './PageBanner';
 import { Button } from './ui/Button';
 import { Card, CardBody, CardHeader } from './ui/Card';
 import { EmptyState } from './ui/EmptyState';
 import { Pagination } from './ui/Pagination';
-import { SortableHeader, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from './ui/Table';
+import { RowActions, type RowAction } from './ui/RowActions';
+import { SortableHeader, SortableHeaderButton, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow, type TableDensity } from './ui/Table';
 
 export interface ResourceColumn<T> {
     header: string;
     cell: (row: T) => ReactNode;
     className?: string;
     sortKey?: string;
+    /** Stacked secondary sortable header inside the same cell (merged columns). */
+    subHeader?: { label: string; sortKey: string };
 }
 
 export function ResourceTable<T extends { id: string }>({
@@ -34,9 +37,13 @@ export function ResourceTable<T extends { id: string }>({
     initialSort = null,
     rowClassName,
     actions,
+    rowLabel,
+    hideBanner = false,
+    afterBanner,
     cardBreakpoint = 'sm',
     panelId,
     panelLabelledBy,
+    density = 'comfortable',
 }: {
     title: string;
     description?: string;
@@ -44,6 +51,7 @@ export function ResourceTable<T extends { id: string }>({
     queryKey: readonly unknown[];
     queryFn: (params: TableQueryParams) => Promise<Paginated<T>>;
     columns: ResourceColumn<T>[];
+    afterBanner?: ReactNode;
     cardActions?: ReactNode;
     heading?: string;
     showSummary?: boolean;
@@ -51,12 +59,20 @@ export function ResourceTable<T extends { id: string }>({
     expandedRow?: (row: T) => ReactNode;
     initialSort?: TableSort | null;
     rowClassName?: (row: T) => string | undefined;
-    /** Row actions: a trailing column from sm up, and inside the first cell on phones. */
-    actions?: (row: T) => ReactNode;
+    /**
+     * Row actions: a trailing column from sm up, and inside the first cell on phones.
+     * Descriptors render via RowActions.
+     */
+    actions?: (row: T) => RowAction[];
+    /** Context for the overflow menu trigger label (feeds `Aksi lainnya untuk …`). */
+    rowLabel?: (row: T) => string;
+    /** Omit the internal PageBanner; `title` still labels the table and card heading fallback. */
+    hideBanner?: boolean;
     /** Switch from inline card rows to table columns at `sm` (default) or `lg`. */
     cardBreakpoint?: 'sm' | 'lg';
     panelId?: string;
     panelLabelledBy?: string;
+    density?: TableDensity;
 }) {
     const [page, setPage] = useState(1);
     const [sort, setSort] = useState<TableSort | null>(initialSort ?? null);
@@ -72,6 +88,10 @@ export function ResourceTable<T extends { id: string }>({
     }, [keySignature]);
 
     const columnCount = columns.length + (expandedRow ? 1 : 0) + (actions ? 1 : 0);
+    // Trailing Aksi/Rincian stay pinned at the scroll-region right edge so primary
+    // actions remain reachable even when a wide table scrolls internally. Rincian
+    // is a fixed w-16 column (px-3! keeps its width density-independent).
+    const actionsStickyOffset = expandedRow ? 'right-16' : 'right-0';
     const cardBreakpointClass = cardBreakpoint === 'lg' ? 'lg' : 'sm';
     const query = useQuery({
         queryKey: [...queryKey, sort?.sort ?? '', sort?.direction ?? '', page],
@@ -80,13 +100,17 @@ export function ResourceTable<T extends { id: string }>({
 
     return (
         <div className="space-y-6">
-            <PageBanner eyebrow={eyebrow} title={title} description={description} />
+            {hideBanner ? null : <PageBanner eyebrow={eyebrow} title={title} description={description} />}
+
+            {afterBanner}
 
             <Card>
                 {cardActions ? (
-                    <CardHeader>
+                    <CardHeader className="flex-col items-stretch gap-3 sm:flex-row sm:items-start">
                         <h2 className="font-semibold">{heading ?? listCardTitle(title)}</h2>
-                        <div className="ml-auto flex flex-wrap items-center gap-2">{cardActions}</div>
+                        <div className="flex w-full min-w-0 sm:ml-auto sm:w-auto sm:flex-1 flex-wrap items-end gap-2">
+                            {cardActions}
+                        </div>
                     </CardHeader>
                 ) : null}
                 <CardBody>
@@ -97,15 +121,15 @@ export function ResourceTable<T extends { id: string }>({
                     >
                     {query.isLoading ? (
                         <div role="status" aria-busy="true" aria-label="Memuat data" className="space-y-2 py-2">
-                            <div className="bg-light-surface-2 dark:bg-surface-600 h-9 animate-pulse rounded-lg" />
+                            <div className="bg-surface-container h-9 animate-pulse rounded-panel" />
                             {Array.from({ length: 5 }).map((_, index) => (
                                 <div
                                     key={index}
-                                    className="bg-light-surface-2 dark:bg-surface-600 h-10 animate-pulse rounded-lg"
+                                    className="bg-surface-container h-10 animate-pulse rounded-panel"
                                 />
                             ))}
                         </div>
-                    ) : query.isError ? (
+                    ) : query.isError || (query.isPaused && !query.data) ? (
                         <EmptyState
                             title="Data gagal dimuat"
                             description="Periksa koneksi lalu coba lagi."
@@ -117,32 +141,76 @@ export function ResourceTable<T extends { id: string }>({
                         />
                     ) : query.data ? (
                         <>
-                            <Table ariaLabel={title}>
+                            <Table ariaLabel={title} density={density}>
                                 <TableHead>
                                     <TableRow>
-                                        {columns.map((column) => column.sortKey ? (
-                                            <SortableHeader
-                                                key={column.header}
-                                                label={column.header}
-                                                sortKey={column.sortKey}
-                                                current={sort}
-                                                onSort={(key) => setSort((current) => nextSort(current, key))}
-                                                className={column.className}
-                                            />
-                                        ) : (
-                                            <TableHeaderCell key={column.header} className={column.className}>
-                                                {column.header}
-                                            </TableHeaderCell>
-                                        ))}
+                                        {columns.map((column) => {
+                                            if (column.sortKey && !column.subHeader) {
+                                                return (
+                                                    <SortableHeader
+                                                        key={column.header}
+                                                        label={column.header}
+                                                        sortKey={column.sortKey}
+                                                        current={sort}
+                                                        onSort={(key) => setSort((current) => nextSort(current, key))}
+                                                        className={column.className}
+                                                    />
+                                                );
+                                            }
+
+                                            if (!column.sortKey && !column.subHeader) {
+                                                return (
+                                                    <TableHeaderCell key={column.header} className={column.className}>
+                                                        {column.header}
+                                                    </TableHeaderCell>
+                                                );
+                                            }
+
+                                            const activeSortKey =
+                                                column.sortKey && ariaSort(sort, column.sortKey) !== 'none'
+                                                    ? column.sortKey
+                                                    : column.subHeader && ariaSort(sort, column.subHeader.sortKey) !== 'none'
+                                                      ? column.subHeader.sortKey
+                                                      : null;
+
+                                            return (
+                                                <TableHeaderCell
+                                                    key={column.header}
+                                                    className={column.className}
+                                                    aria-sort={activeSortKey ? ariaSort(sort, activeSortKey) : 'none'}
+                                                >
+                                                    <span className="flex flex-col gap-1">
+                                                        {column.sortKey ? (
+                                                            <SortableHeaderButton
+                                                                label={column.header}
+                                                                sortKey={column.sortKey}
+                                                                current={sort}
+                                                                onSort={(key) => setSort((current) => nextSort(current, key))}
+                                                            />
+                                                        ) : (
+                                                            <span>{column.header}</span>
+                                                        )}
+                                                        {column.subHeader ? (
+                                                            <SortableHeaderButton
+                                                                label={column.subHeader.label}
+                                                                sortKey={column.subHeader.sortKey}
+                                                                current={sort}
+                                                                onSort={(key) => setSort((current) => nextSort(current, key))}
+                                                            />
+                                                        ) : null}
+                                                    </span>
+                                                </TableHeaderCell>
+                                            );
+                                        })}
                                         {actions ? (
                                             <TableHeaderCell
-                                                className={`hidden border-l border-light-border dark:border-surface-300 ${cardBreakpointClass}:table-cell`}
+                                                className={`sticky ${actionsStickyOffset} z-20 hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell w-px whitespace-nowrap text-right`}
                                             >
                                                 Aksi
                                             </TableHeaderCell>
                                         ) : null}
                                         {expandedRow ? (
-                                            <TableHeaderCell className="text-right">
+                                            <TableHeaderCell className="sticky right-0 z-20 w-16 px-3! border-l border-outline-variant bg-surface text-right">
                                                 <span className="sr-only">Rincian</span>
                                             </TableHeaderCell>
                                         ) : null}
@@ -154,7 +222,13 @@ export function ResourceTable<T extends { id: string }>({
                                     ) : (
                                         query.data.data.map((row) => {
                                             const isExpanded = expanded === row.id;
-                                            const actionNode = actions?.(row);
+                                            const rawActions = actions?.(row) ?? [];
+                                            const actionNode = (
+                                                <RowActions actions={rawActions} rowLabel={rowLabel?.(row)} />
+                                            );
+                                            const hasActionContent = rawActions.some(
+                                                (item) => !item.hidden
+                                            );
 
                                             return (
                                                 <Fragment key={row.id}>
@@ -162,9 +236,9 @@ export function ResourceTable<T extends { id: string }>({
                                                         {columns.map((column, index) => (
                                                             <TableCell key={column.header} className={column.className}>
                                                                 {column.cell(row)}
-                                                                {actionNode && index === 0 ? (
+                                                                {hasActionContent && index === 0 ? (
                                                                     <div
-                                                                        className={`mt-3 flex flex-wrap items-center gap-2 ${cardBreakpointClass}:hidden`}
+                                                                        className={`mt-3 flex flex-nowrap items-center gap-2 ${cardBreakpointClass}:hidden`}
                                                                     >
                                                                         {actionNode}
                                                                     </div>
@@ -173,15 +247,15 @@ export function ResourceTable<T extends { id: string }>({
                                                         ))}
                                                         {actions ? (
                                                             <TableCell
-                                                                className={`hidden border-l border-light-border dark:border-surface-300 ${cardBreakpointClass}:table-cell`}
+                                                                className={`sticky ${actionsStickyOffset} z-10 hidden border-l border-outline-variant bg-surface ${cardBreakpointClass}:table-cell w-px whitespace-nowrap text-right`}
                                                             >
-                                                                <div className="flex flex-wrap items-center gap-2">
+                                                                <div className="flex flex-nowrap items-center justify-end gap-2">
                                                                     {actionNode}
                                                                 </div>
                                                             </TableCell>
                                                         ) : null}
                                                         {expandedRow ? (
-                                                            <TableCell className="text-right">
+                                                            <TableCell className="sticky right-0 z-10 w-16 px-3! border-l border-outline-variant bg-surface text-right">
                                                                 <Button
                                                                     size="sm"
                                                                     variant="ghost"
@@ -205,7 +279,7 @@ export function ResourceTable<T extends { id: string }>({
                                                         ) : null}
                                                     </TableRow>
                                                     {expandedRow && isExpanded ? (
-                                                        <tr className="bg-light-surface-2/40 dark:bg-surface-600/30">
+                                                        <tr className="bg-surface-container/40">
                                                             <TableCell colSpan={columnCount}>
                                                                 {expandedRow ? expandedRow(row) : null}
                                                             </TableCell>

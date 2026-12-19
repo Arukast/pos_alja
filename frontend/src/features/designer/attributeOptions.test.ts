@@ -3,10 +3,14 @@ import { expect, it } from 'vitest';
 import type { Attribute, AttributeType } from '../../api/types';
 import {
     activeAttributeTypes,
+    missingRequiredAttributeTypes,
     selectableAttributes,
     selectedAttributeId,
+    selectedAttributeIdsForType,
     selectedAttributeNames,
     setSelectedAttribute,
+    setSelectedAttributesForType,
+    toggleSelectedAttribute,
     typesForSelection,
 } from './attributeOptions';
 
@@ -16,7 +20,7 @@ const types: AttributeType[] = [
     { id: 't4', name: 'Retired', slug: 'retired', sort_order: 4, is_active: false },
 ];
 
-const base = { price: '0.00', cost: '0.00', type_name: 'Finishing', branch_id: null, branch: null, material_id: null };
+const base = { price: '0.00', cost: '0.00', type_name: 'Finishing', pricing_unit: 'per_pcs', branch_id: null, branch: null, material_id: null };
 const attributes: Attribute[] = [
     { ...base, id: 'a1', name: 'Glossy', type: 'finishing', is_active: true },
     { ...base, id: 'a2', name: 'Matte', type: 'finishing', is_active: false },
@@ -110,4 +114,51 @@ it('maps selected attribute ids to their names in selection order', () => {
 it('drops unknown attribute ids so raw UUIDs are never shown', () => {
     expect(selectedAttributeNames(attributes, ['a1', '00000000-0000-4000-8000-000000000000'])).toEqual(['Glossy']);
     expect(selectedAttributeNames(attributes, [])).toEqual([]);
+});
+
+it('lists selected attribute ids for one type in selection order', () => {
+    expect(selectedAttributeIdsForType(attributes, ['a3', 'a1', 'a2'], 'finishing')).toEqual(['a1', 'a2']);
+    expect(selectedAttributeIdsForType(attributes, ['a3'], 'finishing')).toEqual([]);
+});
+
+it('toggles a multi-select attribute id on and off', () => {
+    expect(toggleSelectedAttribute(attributes, [], 'a1')).toEqual(['a1']);
+    expect(toggleSelectedAttribute(attributes, ['a3', 'a1'], 'a1')).toEqual(['a3']);
+    expect(toggleSelectedAttribute(attributes, ['a1'], 'a2')).toEqual(['a1', 'a2']);
+});
+
+it('replaces selected attributes for one type while keeping other types', () => {
+    expect(setSelectedAttributesForType(attributes, ['a3'], 'finishing', ['a1', 'a2'])).toEqual([
+        'a3',
+        'a1',
+        'a2',
+    ]);
+    expect(setSelectedAttributesForType(attributes, ['a3', 'a1'], 'finishing', [])).toEqual(['a3']);
+    expect(setSelectedAttributesForType(attributes, ['a3'], 'finishing', ['a1', 'a1'])).toEqual([
+        'a3',
+        'a1',
+    ]);
+    expect(setSelectedAttributesForType(attributes, ['a3'], 'finishing', ['a3', 'unknown'])).toEqual([
+        'a3',
+    ]);
+});
+
+it('returns required attribute type names without a selection', () => {
+    const selectedTypes = [
+        { id: 't1', slug: 'finishing', is_required: true, name: 'Finishing' },
+        { id: 't2', slug: 'display', is_required: false, name: 'Display' },
+        { id: 't4', slug: 'retired', is_required: true, name: 'Retired' },
+        { id: 't5', slug: 'custom', is_required: true },
+    ];
+
+    expect(missingRequiredAttributeTypes(selectedTypes, attributes, ['a1', 'a6'])).toEqual(['custom']);
+    expect(missingRequiredAttributeTypes(selectedTypes, attributes, ['a1'])).toEqual([
+        'Retired',
+        'custom',
+    ]);
+    expect(missingRequiredAttributeTypes(selectedTypes, attributes, [])).toEqual([
+        'Finishing',
+        'Retired',
+        'custom',
+    ]);
 });

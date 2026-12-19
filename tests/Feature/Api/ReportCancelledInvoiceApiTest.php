@@ -73,14 +73,15 @@ class ReportCancelledInvoiceApiTest extends TestCase
         $netProfit = $this->actingAs($this->owner)
             ->getJson("/api/v1/reports/net-profit?{$range}")
             ->assertOk()
-            ->assertJsonPath('gross_revenue', '100000.00')
+            ->assertJsonPath('revenue', '100000.00')
+            ->assertJsonPath('cash_collected', '100000.00')
             ->assertJsonPath('total_hpp', '60000.00')
             ->assertJsonPath('expenses_total', '0.00')
             ->assertJsonPath('net_profit', '40000.00');
 
         $this->assertSame(
             ['INV-PAID'],
-            collect($netProfit->json('invoices'))->pluck('invoice_number')->all()
+            collect($netProfit->json('invoices.data'))->pluck('invoice_number')->all()
         );
 
         $baseCost = $this->actingAs($this->owner)
@@ -92,7 +93,7 @@ class ReportCancelledInvoiceApiTest extends TestCase
 
         $this->assertSame(
             ['INV-PAID'],
-            collect($baseCost->json('invoices'))->pluck('invoice_number')->all()
+            collect($baseCost->json('invoices.data'))->pluck('invoice_number')->all()
         );
     }
 
@@ -120,7 +121,7 @@ class ReportCancelledInvoiceApiTest extends TestCase
             ->getJson('/api/v1/reports/designer-leaderboard')
             ->assertOk();
 
-        $leaders = collect($response->json('leaders'));
+        $leaders = collect($response->json('leaders.data'));
         $leader = $leaders->firstWhere('id', $this->designer->id);
 
         $this->assertNotNull($leader);
@@ -143,6 +144,7 @@ class ReportCancelledInvoiceApiTest extends TestCase
                 'processing' => 0,
                 'completed' => 0,
                 'failed' => 0,
+                'outsourced_active' => 0,
             ]);
 
         $this->assertNotNull($unpaid);
@@ -168,7 +170,7 @@ class ReportCancelledInvoiceApiTest extends TestCase
             ->assertJsonPath('grand_total', '100000.00')
             ->assertJsonPath('cash_total', '100000.00');
 
-        $payments = collect($response->json('payments'));
+        $payments = collect($response->json('payments.data'));
 
         $this->assertCount(1, $payments);
         $this->assertSame('INV-PAID', $payments->first()['invoice_number']);
@@ -244,6 +246,7 @@ class ReportCancelledInvoiceApiTest extends TestCase
             'profit' => 40000,
             'ordered_at' => now()->toDateString(),
             'status' => $status,
+            'requires_design' => false,
             'pickup_status' => 0,
             'is_manual_price' => false,
         ]);

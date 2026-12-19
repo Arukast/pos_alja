@@ -26,6 +26,27 @@ final class Decimal
         return self::format(self::cents($a) + self::cents($b));
     }
 
+    public static function subtract(string $a, string $b): string
+    {
+        return self::format(self::cents($a) - self::cents($b));
+    }
+
+    public static function max(string $a, string $b): string
+    {
+        $left = self::cents($a);
+        $right = self::cents($b);
+
+        return self::format($left >= $right ? $left : $right);
+    }
+
+    /**
+     * @return -1|0|1
+     */
+    public static function compare(string $a, string $b): int
+    {
+        return self::cents($a) <=> self::cents($b);
+    }
+
     private static function cents(string $value): int
     {
         if (preg_match('/^(-?)(\d+)(?:\.(\d{1,2}))?$/', $value, $matches) !== 1) {

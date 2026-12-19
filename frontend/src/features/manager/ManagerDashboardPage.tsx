@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 
 import { api } from '../../api/queries';
+import { LowStockAlertCard } from '../../components/LowStockAlertCard';
 import { PageBanner } from '../../components/PageBanner';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
@@ -15,7 +16,7 @@ import { formatMoney } from '../../lib/money';
 import { ledgerQuantity, quantityWithUnit } from '../../lib/units';
 
 const panelLink =
-    'text-brand-fill-hover dark:text-brand-primary-light focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none';
+    'text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none';
 
 const periodLabels: Record<string, string> = {
     daily: 'Harian',
@@ -68,12 +69,12 @@ export function ManagerDashboardPage() {
             {query.isLoading ? (
                 <Card>
                     <div role="status" className="flex items-center justify-center px-5 py-16">
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 </Card>
             ) : null}
 
-            {query.isError ? (
+            {query.isError || (query.isPaused && !data) ? (
                 <EmptyState
                     title="Dasbor gagal dimuat"
                     description="Periksa koneksi lalu coba lagi."
@@ -87,11 +88,18 @@ export function ManagerDashboardPage() {
 
             {data ? (
                 <>
+                    <LowStockAlertCard
+                        count={data.low_stock_count}
+                        items={data.low_stock_items}
+                        materialsHref="/manager/materials?low_stock=1&is_active=1"
+                        isOwner={false}
+                    />
+
                     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                         <StatCard
-                            label="Pendapatan Bruto"
-                            value={formatMoney(data.finance.gross_revenue)}
-                            hint="Pembayaran yang diterima pada periode ini"
+                            label="Pendapatan Akrual"
+                            value={formatMoney(data.finance.revenue)}
+                            hint="Nilai invoice aktif cabang pada periode ini"
                         />
                         <StatCard
                             label="Pengeluaran"
@@ -114,26 +122,30 @@ export function ManagerDashboardPage() {
                         <Card>
                             <CardHeader>
                                 <h2 className="font-semibold">Status Produksi Cabang</h2>
-                                <span className="text-light-muted text-xs dark:text-gray-400">
+                                <span className="text-on-surface-variant text-xs">
                                     {periodLabels[period] ?? period}
                                 </span>
                             </CardHeader>
                             <CardBody>
-                                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
                                     {[
                                         { label: 'Antre', value: data.production.queued },
                                         { label: 'Diproses', value: data.production.processing },
                                         { label: 'Selesai', value: data.production.completed },
                                         { label: 'Gagal', value: data.production.failed },
+                                        {
+                                            label: 'Makloon Aktif',
+                                            value: data.production.outsourced_active ?? 0,
+                                        },
                                     ].map((item) => (
                                         <div
                                             key={item.label}
-                                            className="bg-light-surface-2 dark:bg-surface-700 border-light-border dark:border-surface-300 rounded-xl border px-3 py-2.5"
+                                            className="bg-surface-container border-outline-variant rounded-xl border px-3 py-2.5"
                                         >
-                                            <p className="text-light-muted text-xs dark:text-gray-400">
+                                            <p className="text-on-surface-variant text-xs">
                                                 {item.label}
                                             </p>
-                                            <p className="text-light-text mt-1 text-xl font-extrabold tabular-nums dark:text-gray-100">
+                                            <p className="text-on-surface mt-1 text-xl font-extrabold tabular-nums">
                                                 {item.value}
                                             </p>
                                         </div>
@@ -234,7 +246,7 @@ export function ManagerDashboardPage() {
                             <h2 className="font-semibold">
                                 <Link
                                     to="/manager/leaderboard"
-                                    className="focus-visible:ring-brand-fill dark:focus-visible:ring-brand-primary-light rounded-sm hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                                    className="focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm hover:underline focus-visible:ring-2 focus-visible:outline-none"
                                 >
                                     Papan Peringkat Desainer
                                 </Link>

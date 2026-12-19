@@ -191,7 +191,7 @@ class ExpenseVoidApiTest extends TestCase
             ->assertJsonPath('data.0.id', $expense->id);
     }
 
-    public function test_voided_row_is_excluded_from_every_aggregate(): void
+    public function test_voided_row_is_excluded_from_aggregates_but_stays_in_expense_detail(): void
     {
         $expense = $this->expense($this->branchOne, 'Sewa toko', 25000, 'Transfer');
 
@@ -204,14 +204,20 @@ class ExpenseVoidApiTest extends TestCase
             ->assertOk();
 
         $this->assertSame('0.00', $report->json('expenses_total'));
-        $this->assertNotContains($expense->id, collect($report->json('expenses'))->pluck('id')->all());
+
+        $detail = collect($report->json('expenses.data'))->firstWhere('id', $expense->id);
+        $this->assertNotNull($detail);
+        $this->assertSame($this->owner->id, $detail['voided_by']['id']);
+        $this->assertSame($this->owner->name, $detail['voided_by']['name']);
+        $this->assertNotNull($detail['voided_at']);
+        $this->assertSame('Salah input', $detail['void_reason']);
 
         $netProfit = $this->actingAs($this->owner)
             ->getJson("/api/v1/reports/net-profit?period=daily&branch_id={$this->branchOne->id}")
             ->assertOk();
 
         $this->assertSame('0.00', $netProfit->json('expenses_total'));
-        $this->assertNotContains($expense->id, collect($netProfit->json('expenses'))->pluck('id')->all());
+        $this->assertNotContains($expense->id, collect($netProfit->json('expenses.data'))->pluck('id')->all());
 
         $managerDashboard = $this->actingAs($this->manager)->getJson('/api/v1/dashboard')->assertOk();
         $this->assertSame('0.00', $managerDashboard->json('finance.expenses'));
@@ -220,6 +226,48 @@ class ExpenseVoidApiTest extends TestCase
         $cashierDashboard = $this->actingAs($this->cashier)->getJson('/api/v1/dashboard')->assertOk();
         $this->assertSame('0.00', $cashierDashboard->json('stats.expenses_today'));
         $this->assertNotContains($expense->id, collect($cashierDashboard->json('expenses'))->pluck('id')->all());
+    }
+
+    public function test_soft_deleted_voiding_user_resolves_in_voided_by_and_keeps_reason(): void
+    {
+        $expense = $this->expense($this->branchOne, 'Sewa toko', 25000, 'Transfer');
+
+        $this->actingAs($this->owner)
+            ->postJson("/api/v1/expenses/{$expense->id}/void", ['reason' => 'Salah input'])
+            ->assertOk();
+
+        $this->owner->delete();
+
+        $detail = collect(
+            $this->actingAs($this->manager)
+                ->getJson("/api/v1/reports/expenses?period=daily&branch_id={$this->branchOne->id}")
+                ->assertOk()
+                ->json('expenses.data')
+        )->firstWhere('id', $expense->id);
+
+        $this->assertNotNull($detail);
+        $this->assertSame($this->owner->id, $detail['voided_by']['id']);
+        $this->assertSame($this->owner->name, $detail['voided_by']['name']);
+        $this->assertSame('Salah input', $detail['void_reason']);
+    }
+
+    public function test_expense_list_resolves_soft_deleted_branch_and_voiding_user(): void
+    {
+        $expense = $this->expense($this->branchOne, 'Sewa toko', 25000, 'Transfer');
+
+        $this->actingAs($this->manager)
+            ->postJson("/api/v1/expenses/{$expense->id}/void", ['reason' => 'Salah input'])
+            ->assertOk();
+
+        $this->manager->delete();
+        $this->branchOne->delete();
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/expenses')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $expense->id)
+            ->assertJsonPath('data.0.branch.name', 'Branch One')
+            ->assertJsonPath('data.0.voided_by.name', $this->manager->name);
     }
 
     private function expense(Branch $branch, string $description, int $amount, string $paymentMethod): Expense

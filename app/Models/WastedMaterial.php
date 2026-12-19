@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -21,6 +23,7 @@ class WastedMaterial extends Model
         'designer_id',
         'operator_id',
         'quantity',
+        'unit_cost',
         'dimensions',
         'notes',
     ];
@@ -30,7 +33,7 @@ class WastedMaterial extends Model
      */
     public function material(): BelongsTo
     {
-        return $this->belongsTo(Material::class);
+        return $this->belongsTo(Material::class)->withTrashed();
     }
 
     /**

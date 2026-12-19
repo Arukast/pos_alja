@@ -307,6 +307,50 @@ class AttributeQuantityInvoiceTest extends TestCase
         );
     }
 
+    public function test_design_fields_are_part_of_the_unchanged_line_signature(): void
+    {
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload(['items' => [$this->item([
+                'attribute_quantities' => [$this->attribute->id => 3],
+                'design_fee' => 2000,
+            ])]]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.orders.0.subtotal', '9500.00');
+
+        $invoiceId = (string) $created->json('invoice.id');
+        $orderId = (string) $created->json('invoice.orders.0.id');
+
+        // Omitted design fields on an otherwise unchanged line preserve the stored fee.
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId])],
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.design_mode', 'design_service')
+            ->assertJsonPath('invoice.orders.0.design_fee', '2000.00')
+            ->assertJsonPath('invoice.orders.0.subtotal', '9500.00');
+
+        // A supplied fee change reprices the line.
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId, 'design_fee' => 3000])],
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.design_fee', '3000.00')
+            ->assertJsonPath('invoice.orders.0.subtotal', '10500.00');
+
+        // A file-ready change clears the fee and the design requirement.
+        $this->actingAs($this->designer)
+            ->putJson("/api/v1/invoices/{$invoiceId}/items", [
+                'items' => [$this->item(['id' => $orderId, 'design_mode' => 'file_ready'])],
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.design_fee', '0.00')
+            ->assertJsonPath('invoice.orders.0.subtotal', '7500.00')
+            ->assertJsonPath('invoice.orders.0.requires_design', false)
+            ->assertJsonPath('invoice.orders.0.design_status', 2);
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>

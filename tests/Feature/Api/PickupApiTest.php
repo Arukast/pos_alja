@@ -58,8 +58,8 @@ class PickupApiTest extends TestCase
     {
         $this->invoice->update(['status' => 2, 'accounts_receivable' => 0]);
 
-        $first = $this->order($this->invoice, 'job-a.pdf');
-        $second = $this->order($this->invoice, 'job-b.pdf');
+        $first = $this->order($this->invoice, 'job-a.pdf', 2);
+        $second = $this->order($this->invoice, 'job-b.pdf', 2);
 
         $pickupDate = now()->subHours(3)->startOfSecond()->toDateTimeString();
 
@@ -92,6 +92,8 @@ class PickupApiTest extends TestCase
     {
         $this->invoice->update(['status' => 2, 'accounts_receivable' => 0]);
 
+        $this->order($this->invoice, 'job-a.pdf', 2);
+
         $before = now()->subMinute();
 
         $this->actingAs($this->cashier)
@@ -122,6 +124,45 @@ class PickupApiTest extends TestCase
         $this->assertSame(0, $this->invoice->fresh()->pickup_status);
     }
 
+    public function test_pickup_date_from_iso_z_client_is_stored_as_jakarta_wall_clock(): void
+    {
+        $this->invoice->update(['status' => 2, 'accounts_receivable' => 0]);
+
+        $this->order($this->invoice, 'job-a.pdf', 2);
+
+        // Relative instant so the test does not rot: 07:30 Asia/Jakarta yesterday.
+        $clientWallClock = now()->subDay()->setTime(7, 30);
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/pickup", [
+                'pickup_date' => $clientWallClock->copy()->utc()->toISOString(),
+            ])
+            ->assertOk()
+            ->assertJsonPath('invoice.pickup_status', 1);
+
+        $stored = $this->invoice->fresh()->pickup_date;
+
+        $this->assertNotNull($stored);
+        // Without the action's ->timezone() the stored value would be the UTC hour (00:30).
+        $this->assertStringStartsWith($clientWallClock->toDateTimeString(), $stored);
+    }
+
+    public function test_down_payment_invoice_cannot_be_picked_up(): void
+    {
+        $this->invoice->update([
+            'status' => 1,
+            'dp_amount' => 50000,
+            'accounts_receivable' => 50000,
+        ]);
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/pickup")
+            ->assertStatus(422)
+            ->assertJsonPath('errors.invoice.0', 'Hanya invoice yang sudah lunas yang dapat diambil.');
+
+        $this->assertSame(0, $this->invoice->fresh()->pickup_status);
+    }
+
     public function test_unpaid_invoice_cannot_be_picked_up(): void
     {
         $this->actingAs($this->cashier)
@@ -139,10 +180,49 @@ class PickupApiTest extends TestCase
             'pickup_date' => now()->subDay(),
         ]);
 
+        $this->order($this->invoice, 'job-a.pdf', 2);
+
         $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$this->invoice->id}/pickup")
             ->assertStatus(422)
             ->assertJsonValidationErrors('invoice');
+    }
+
+    public function test_pickup_rejects_when_any_order_is_not_completed(): void
+    {
+        Event::fake([OrderUpdated::class]);
+
+        $this->invoice->update(['status' => 2, 'accounts_receivable' => 0]);
+
+        $this->order($this->invoice, 'job-a.pdf', 2);
+        $this->order($this->invoice, 'job-b.pdf', 1);
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/pickup")
+            ->assertStatus(422)
+            ->assertJsonPath(
+                'errors.invoice.0',
+                'Semua pesanan pada invoice harus selesai diproduksi sebelum diambil.'
+            );
+
+        $this->assertSame(0, $this->invoice->fresh()->pickup_status);
+        $this->assertDatabaseCount('activity_logs', 0);
+        Event::assertNotDispatched(OrderUpdated::class);
+    }
+
+    public function test_pickup_rejects_an_invoice_without_orders(): void
+    {
+        $this->invoice->update(['status' => 2, 'accounts_receivable' => 0]);
+
+        $this->actingAs($this->cashier)
+            ->postJson("/api/v1/invoices/{$this->invoice->id}/pickup")
+            ->assertStatus(422)
+            ->assertJsonPath(
+                'errors.invoice.0',
+                'Semua pesanan pada invoice harus selesai diproduksi sebelum diambil.'
+            );
+
+        $this->assertSame(0, $this->invoice->fresh()->pickup_status);
     }
 
     public function test_guest_cannot_pick_up(): void
@@ -183,8 +263,8 @@ class PickupApiTest extends TestCase
 
         $this->invoice->update(['status' => 2, 'accounts_receivable' => 0]);
 
-        $first = $this->order($this->invoice, 'job-a.pdf');
-        $second = $this->order($this->invoice, 'job-b.pdf');
+        $first = $this->order($this->invoice, 'job-a.pdf', 2);
+        $second = $this->order($this->invoice, 'job-b.pdf', 2);
 
         $this->actingAs($this->cashier)
             ->postJson("/api/v1/invoices/{$this->invoice->id}/pickup")
@@ -244,13 +324,13 @@ class PickupApiTest extends TestCase
         ]);
     }
 
-    private function order(Invoice $invoice, string $fileName): Order
+    private function order(Invoice $invoice, string $fileName, int $status = 0): Order
     {
         return Order::create([
             'invoice_id' => $invoice->id,
             'file_name' => $fileName,
             'ordered_at' => now()->toDateString(),
-            'status' => 0,
+            'status' => $status,
             'pickup_status' => 0,
         ]);
     }

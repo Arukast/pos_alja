@@ -25,6 +25,8 @@ final class CustomerResource extends JsonResource
             'institution' => $this->institution,
             'institutions' => $this->institutions ?? [],
             'type' => $this->type,
+            'deleted_at' => $this->deleted_at?->toIso8601String(),
+            'is_archived' => $this->trashed(),
         ];
     }
 }

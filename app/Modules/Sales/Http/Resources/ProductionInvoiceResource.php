@@ -38,6 +38,8 @@ final class ProductionInvoiceResource extends JsonResource
             'status' => $this->status,
             'pickup_status' => $this->pickup_status,
             'pickup_date' => $this->pickup_date,
+            'delivery_method' => $this->delivery_method ?? 'pickup',
+            'priority' => (int) $this->priority,
             'source' => $this->source,
             'orders' => ProductionOrderResource::collection($this->whenLoaded('orders')),
         ];

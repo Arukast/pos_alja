@@ -24,6 +24,8 @@ final class PickupInvoiceRequest extends FormRequest
     {
         return [
             'pickup_date' => ['nullable', 'date', 'before_or_equal:now'],
+            'order_ids' => ['sometimes', 'array', 'min:1'],
+            'order_ids.*' => ['bail', 'required', 'uuid', 'distinct'],
         ];
     }
 }

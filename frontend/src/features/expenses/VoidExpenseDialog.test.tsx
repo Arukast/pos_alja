@@ -18,6 +18,7 @@ const expense: Expense = {
     category: 'Rent',
     payment_method: 'Transfer',
     voided_at: null,
+    voided_by: null,
     void_reason: null,
 };
 

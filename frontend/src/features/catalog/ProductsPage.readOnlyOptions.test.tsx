@@ -4,11 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '../../api/queries';
 import type { Attribute, AttributeType, Material, Product } from '../../api/types';
+import type { RowAction } from '../../components/ui/RowActions';
 import { CopyProductModal } from './ProductsPage';
 
 type CopyMutation = {
-    mutationFn: (branchId: string) => Promise<unknown>;
-    onSuccess: () => void;
+    mutationFn: (payload: {
+        branch_ids: string[];
+        auto_copy_attributes?: boolean;
+        on_duplicate?: 'fail' | 'skip';
+    }) => Promise<unknown>;
+    onSuccess: (result: unknown) => void;
     onError: (error: unknown) => void;
 };
 
@@ -31,11 +36,13 @@ const { responses, captured, auth, invalidateQueries } = vi.hoisted(() => ({
             key: string;
             label: string;
             type?: string;
-            options?: Array<{ value: string; label: string }>;
+            hint?: string;
+            options?: Array<{ value: string; label: string }>
+                | ((row: unknown, values: Record<string, unknown>) => Array<{ value: string; label: string }>);
             render?: (values: Record<string, unknown>) => ReactNode;
         }>,
         columns: [] as Array<{ header: string; cell: (row: Product) => ReactNode }>,
-        rowActions: null as null | ((row: Product) => ReactNode),
+        rowActions: null as null | ((row: Product) => RowAction[]),
         create: null as null | ((values: Record<string, unknown>) => Promise<unknown>),
         readOnly: undefined as boolean | undefined,
         mutation: null as CopyMutation | null,
@@ -85,11 +92,12 @@ vi.mock('../../components/admin/CrudPage', () => ({
             key: string;
             label: string;
             type?: string;
-            options?: Array<{ value: string; label: string }>;
+            options?: Array<{ value: string; label: string }>
+                | ((row: unknown, values: Record<string, unknown>) => Array<{ value: string; label: string }>);
             render?: (values: Record<string, unknown>) => ReactNode;
         }>;
         columns: Array<{ header: string; cell: (row: Product) => ReactNode }>;
-        rowActions?: (row: Product) => ReactNode;
+        rowActions?: (row: Product) => RowAction[];
         create?: (values: Record<string, unknown>) => Promise<unknown>;
         readOnly?: boolean;
     }) => {
@@ -99,22 +107,29 @@ vi.mock('../../components/admin/CrudPage', () => ({
         captured.create = create ?? null;
         captured.readOnly = readOnly;
 
+        const resolveOptions = (field: (typeof fields)[number]) =>
+            typeof field.options === 'function' ? field.options(null, {}) : field.options ?? [];
+
         return (
             <div>
                 {fields
                     .filter((field) => field.type === 'multiselect')
-                    .map((field) => (
-                        <div key={field.key}>
-                            <span>{field.label}</span>
-                            {(field.options ?? []).length === 0 ? (
-                                <span>Belum ada pilihan.</span>
-                            ) : (
-                                (field.options ?? []).map((option) => (
-                                    <span key={option.value}>{option.label}</span>
-                                ))
-                            )}
-                        </div>
-                    ))}
+                    .map((field) => {
+                        const options = resolveOptions(field);
+
+                        return (
+                            <div key={field.key}>
+                                <span>{field.label}</span>
+                                {options.length === 0 ? (
+                                    <span>Belum ada pilihan.</span>
+                                ) : (
+                                    options.map((option) => (
+                                        <span key={option.value}>{option.label}</span>
+                                    ))
+                                )}
+                            </div>
+                        );
+                    })}
             </div>
         );
     },
@@ -153,8 +168,9 @@ const attribute: Attribute = {
     price: '500',
     cost: '250',
     is_active: true,
-    branch_id: null,
-    branch: null,
+    branch_id: 'b1',
+    branch: { id: 'b1', name: 'Cabang Satu' },
+    pricing_unit: 'per_pcs',
     material_id: null,
 };
 const product: Product = {
@@ -166,7 +182,7 @@ const product: Product = {
     branch_name: 'Cabang Satu',
     is_active: true,
     category: null,
-    materials: [material],
+    materials: [{ id: material.id, name: material.name, yield_quantity: '1' }],
     material_ids: ['m1'],
     requires_material: true,
     requires_design: true,
@@ -183,7 +199,7 @@ beforeEach(() => {
     captured.mutation = null;
     invalidateQueries.mockClear();
     responses.set(JSON.stringify(['materials', 'all-options']), [material]);
-    responses.set(JSON.stringify(['attribute-types', 'product-options']), { data: [attributeType] });
+    responses.set(JSON.stringify(['attribute-types', 'product-options']), [attributeType]);
     responses.set(JSON.stringify(['attributes', 'product-options']), { data: [attribute] });
     responses.set(JSON.stringify(['branches', 'selector']), { data: [branchOne, branchTwo] });
     responses.set(JSON.stringify(['manager', 'products', '', '', '', 1]), { data: [product] });
@@ -199,8 +215,29 @@ describe('read-only product modal compatibility options', () => {
 
         expect(html).toContain('Kain Katun');
         expect(html).toContain('Finishing');
-        expect(html).toContain('Glossy · Finishing');
-        expect(html).not.toContain('Belum ada pilihan.');
+        expect(html).toContain('Glossy · Finishing · per pcs');
+        expect(html).toContain('Tipe atribut wajib');
+    });
+
+    it('keeps stored attribute selections visible when the type filter would hide them', () => {
+        renderToStaticMarkup(<ManagerProductsPage />);
+
+        const attributeField = captured.fields.find((field) => field.key === 'attribute_ids');
+        const optionsFor = attributeField?.options;
+
+        expect(optionsFor).toBeTypeOf('function');
+
+        const options = (optionsFor as (
+            row: unknown,
+            values: Record<string, unknown>
+        ) => Array<{ value: string; label: string }>)(product, {
+            branch_id: 'b1',
+            attribute_type_ids: [],
+            attribute_ids: ['a1'],
+        });
+
+        expect(options.map((option) => option.value)).toContain('a1');
+        expect(options.map((option) => option.label)).toContain('Glossy · Finishing · per pcs');
     });
 
     it('shows the base cost hint only when base cost exceeds base price', () => {
@@ -237,6 +274,7 @@ describe('read-only product modal compatibility options', () => {
 
         const branchField = captured.fields.find((field) => field.key === 'branch_id');
         expect(branchField?.label).toBe('Cabang');
+        expect(branchField?.hint).toBe('Mengganti cabang mengosongkan pilihan atribut.');
         expect(branchField?.options).toEqual([
             { value: 'b1', label: 'Cabang Satu' },
             { value: 'b2', label: 'Cabang Dua' },
@@ -247,14 +285,16 @@ describe('read-only product modal compatibility options', () => {
             renderToStaticMarkup(cabang!.cell({ ...product, branch_name: 'Cabang Dua' }))
         ).toContain('Cabang Dua');
 
-        expect(renderToStaticMarkup(captured.rowActions!(product))).toContain('Salin');
+        const salin = captured.rowActions!(product).find((action) => action.label === 'Salin');
+        expect(salin).toBeDefined();
+        expect(salin!.ariaLabel).toBe('Salin Spanduk');
 
         const createSpy = vi.spyOn(api.admin, 'createProduct').mockResolvedValue({ product });
         await captured.create!({ name: 'Spanduk', branch_id: 'b2', price: '1.00', cost: '1.00' });
         expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ branch_id: 'b2' }));
     });
 
-    it('copy modal posts the chosen branch and invalidates product queries', async () => {
+    it('copy modal posts selected branch ids and invalidates catalog queries', async () => {
         const onClose = vi.fn();
         const onNotice = vi.fn();
         const html = renderToStaticMarkup(
@@ -266,22 +306,50 @@ describe('read-only product modal compatibility options', () => {
             />
         );
 
-        expect(html).not.toContain('<option value="b1">');
-        expect(html).toContain('<option value="b2">Cabang Dua</option>');
+        expect(html).not.toContain('Cabang Satu');
+        expect(html).toContain('Cabang Dua');
+        expect(html).toContain('Otomatis salin atribut yang belum ada');
+        expect(html).toContain('Gagal jika sudah ada');
+        expect(html).toContain('Lewati yang sudah ada');
         expect(html).toContain('Salin');
 
         const config = captured.mutation;
         expect(config).not.toBeNull();
 
-        const copySpy = vi.spyOn(api, 'copyProduct').mockResolvedValue({ product });
-        await config!.mutationFn('b2');
-        expect(copySpy).toHaveBeenCalledWith('p1', { branch_id: 'b2' });
+        const copySpy = vi.spyOn(api, 'copyProductMulti').mockResolvedValue({
+            products: [product],
+            skipped: [],
+        });
+        await config!.mutationFn({
+            branch_ids: ['b2'],
+            auto_copy_attributes: true,
+            on_duplicate: 'fail',
+        });
+        expect(copySpy).toHaveBeenCalledWith('p1', {
+            branch_ids: ['b2'],
+            auto_copy_attributes: true,
+            on_duplicate: 'fail',
+        });
 
-        config!.onSuccess();
+        config!.onSuccess({ products: [product], skipped: [] });
         expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['products'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['owner', 'products'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['attributes'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['owner', 'attributes'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['manager', 'attributes'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({
+            queryKey: ['attribute-types', 'product-options'],
+        });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['categories'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['owner', 'categories'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['manager', 'categories'] });
+        expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['quote-options'] });
         expect(onClose).toHaveBeenCalled();
 
         config!.onError(new Error('Gagal menyalin'));
-        expect(onNotice).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error' }));
+        expect(onNotice).toHaveBeenCalledWith({
+            message: 'Gagal menyalin',
+            tone: 'error',
+        });
     });
 });

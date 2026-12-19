@@ -13,7 +13,7 @@ const roleTones: Record<string, BadgeTone> = {
     owner: 'brand',
     manager: 'info',
     cashier: 'success',
-    designer: 'violet',
+    designer: 'secondary',
     production: 'warning',
     system: 'neutral',
 };
@@ -38,7 +38,15 @@ const modelTypes: Record<string, string> = {
     ProductCategoryDiscount: 'Diskon Kategori Produk',
     Purchase: 'Pembelian',
     PurchaseItem: 'Item Pembelian',
+    PurchasePayment: 'Pembayaran Pembelian',
+    PurchaseReturn: 'Retur Pembelian',
+    PurchaseReturnItem: 'Item Retur Pembelian',
     StockLedger: 'Buku Stok',
+    StockOpname: 'Stok Opname',
+    StockOpnameItem: 'Item Stok Opname',
+    StockTransfer: 'Mutasi Stok',
+    StockTransferItem: 'Item Mutasi Stok',
+    Supplier: 'Pemasok',
     User: 'Pengguna',
     WastedMaterial: 'Bahan Terbuang',
 };
@@ -47,6 +55,7 @@ const paymentMethods: Record<string, string> = {
     Cash: 'Tunai',
     Transfer: 'Transfer',
     QRIS: 'QRIS',
+    Tempo: 'Tempo',
 };
 
 const attributeTypes: Record<string, string> = {
@@ -77,6 +86,30 @@ const ledgerTypes: Record<string, string> = {
     adjustment: 'Koreksi',
     restock: 'Tambah Stok',
     usage_reversal: 'Pengembalian Pemakaian',
+    purchase_void: 'Pembatalan Pembelian',
+    purchase_return: 'Retur Pembelian',
+    transfer_out: 'Mutasi Keluar',
+    transfer_in: 'Mutasi Masuk',
+    transfer_reversal: 'Batal Mutasi',
+    opname: 'Stok Opname',
+};
+
+const purchasePaymentStatuses: Record<string, string> = {
+    paid: 'Lunas',
+    partial: 'Sebagian',
+    unpaid: 'Belum Lunas',
+};
+
+const transferStatuses: Record<string, string> = {
+    in_transit: 'Dikirim',
+    received: 'Diterima',
+    cancelled: 'Dibatalkan',
+};
+
+const opnameStatuses: Record<string, string> = {
+    draft: 'Draf',
+    finalized: 'Finalisasi',
+    cancelled: 'Dibatalkan',
 };
 
 export function roleLabel(role: string): string {
@@ -122,19 +155,15 @@ export function expenseCategoryLabel(category: string | null | undefined): strin
 }
 
 const priorityLabels: Record<number, string> = {
-    1: 'Sangat Rendah',
-    2: 'Rendah',
-    3: 'Sedang',
-    4: 'Tinggi',
-    5: 'Sangat Tinggi',
+    1: 'Normal',
+    2: 'Tinggi',
+    3: 'Urgent',
 };
 
 const priorityTones: Record<number, BadgeTone> = {
     1: 'neutral',
-    2: 'info',
-    3: 'warning',
-    4: 'violet',
-    5: 'danger',
+    2: 'warning',
+    3: 'danger',
 };
 
 export function priorityLabel(priority: number): string {
@@ -143,6 +172,33 @@ export function priorityLabel(priority: number): string {
 
 export function priorityTone(priority: number): BadgeTone {
     return priorityTones[priority] ?? 'neutral';
+}
+
+const auditActions: Record<string, string> = {
+    CREATE: 'Buat',
+    UPDATE: 'Ubah',
+    DELETE: 'Hapus',
+    PAYMENT: 'Pembayaran',
+    STOCK_USAGE: 'Pemakaian Stok',
+    LOGIN: 'Masuk',
+    LOGIN_FAILED: 'Gagal Masuk',
+    LOGOUT: 'Keluar',
+    PASSWORD_CHANGE: 'Ubah Sandi',
+    PASSWORD_RESET: 'Reset Sandi',
+    SESSION_REVOKE: 'Keluar Paksa',
+    EXPORT: 'Ekspor',
+    PRUNE: 'Retensi',
+    BACKUP: 'Backup',
+    DOWNLOAD: 'Unduh',
+    PIN: 'Sematkan',
+    UNPIN: 'Lepas Sematan',
+    RESTORE: 'Pulihkan',
+};
+
+export const auditActionCodes = Object.keys(auditActions);
+
+export function auditActionLabel(action: string): string {
+    return auditActions[action] ?? action;
 }
 
 export function listCardTitle(title: string): string {
@@ -158,4 +214,28 @@ export function ledgerTypeLabel(type: string | null | undefined): string {
     }
 
     return ledgerTypes[type] ?? type;
+}
+
+export function purchasePaymentStatusLabel(status: string | null | undefined): string {
+    if (!status) {
+        return '-';
+    }
+
+    return purchasePaymentStatuses[status] ?? status;
+}
+
+export function transferStatusLabel(status: string | null | undefined): string {
+    if (!status) {
+        return '-';
+    }
+
+    return transferStatuses[status] ?? status;
+}
+
+export function opnameStatusLabel(status: string | null | undefined): string {
+    if (!status) {
+        return '-';
+    }
+
+    return opnameStatuses[status] ?? status;
 }

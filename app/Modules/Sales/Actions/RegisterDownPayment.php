@@ -18,7 +18,7 @@ final class RegisterDownPayment
     public function __construct(private readonly AuditLogger $audit) {}
 
     /**
-     * @param  array{amount: numeric, payment_method: string}  $data
+     * @param  array{amount: numeric, payment_method: string, cash_received?: numeric|null}  $data
      */
     public function execute(Invoice $invoice, array $data, User $cashier): Payment
     {
@@ -49,17 +49,37 @@ final class RegisterDownPayment
                 ]);
             }
 
+            if (! $locked->payments()->exists()) {
+                $rate = round($locked->min_dp_override_percent !== null
+                    ? (float) $locked->min_dp_override_percent
+                    : $locked->defaultMinDpPercent(), 2);
+                $minimum = round((float) $locked->grand_total * ($rate / 100), 2);
+
+                if ($amount + 0.001 < $minimum) {
+                    throw ValidationException::withMessages([
+                        'amount' => 'DP pertama minimal '
+                            .rtrim(rtrim(number_format($rate, 2, '.', ''), '0'), '.')
+                            .'% dari total pesanan.',
+                    ]);
+                }
+            }
+
             if ($amount > $receivable + 0.001) {
                 throw ValidationException::withMessages([
                     'amount' => 'Pembayaran tidak boleh melebihi sisa tagihan.',
                 ]);
             }
 
+            $cashReceived = $data['payment_method'] === 'Cash' && isset($data['cash_received'])
+                ? Decimal::money($data['cash_received'])
+                : null;
+
             $payment = Payment::create([
                 'branch_id' => $locked->branch_id,
                 'invoice_id' => $locked->id,
                 'user_id' => $cashier->id,
                 'amount' => $amount,
+                'cash_received' => $cashReceived,
                 'payment_method' => $data['payment_method'],
                 'type' => 'down_payment',
                 'cashier_name' => $cashier->name,

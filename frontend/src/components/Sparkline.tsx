@@ -11,7 +11,7 @@ export function Sparkline({
 }) {
     if (points.length === 0) {
         return (
-            <p className="text-light-muted px-2 py-10 text-center text-sm dark:text-gray-400">
+            <p className="text-body-md text-on-surface-variant px-2 py-10 text-center">
                 Belum ada data laba untuk periode ini.
             </p>
         );
@@ -44,8 +44,8 @@ export function Sparkline({
             >
                 <defs>
                     <linearGradient id="sparklineFill" x1="0" x2="0" y1="0" y2="1">
-                        <stop offset="0%" stopColor="var(--color-brand-primary)" stopOpacity="0.28" />
-                        <stop offset="100%" stopColor="var(--color-brand-primary)" stopOpacity="0" />
+                        <stop offset="0%" stopColor="var(--color-primary)" stopOpacity="0.28" />
+                        <stop offset="100%" stopColor="var(--color-primary)" stopOpacity="0" />
                     </linearGradient>
                 </defs>
                 {gridlines.map((guide) => (
@@ -56,7 +56,7 @@ export function Sparkline({
                         y1={guide}
                         y2={guide}
                         stroke="currentColor"
-                        className="text-light-muted/40 dark:text-gray-400/30"
+                        className="text-outline-variant"
                     />
                 ))}
                 <line
@@ -66,13 +66,13 @@ export function Sparkline({
                     y2={y(0)}
                     stroke="currentColor"
                     strokeDasharray="4 4"
-                    className="text-light-muted"
+                    className="text-on-surface-variant"
                 />
                 <path d={area} fill="url(#sparklineFill)" />
                 <path
                     d={line}
                     fill="none"
-                    stroke="var(--color-brand-primary)"
+                    stroke="var(--color-primary)"
                     strokeWidth="3"
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -83,12 +83,12 @@ export function Sparkline({
                         cx={x(index)}
                         cy={y(value)}
                         r="3.5"
-                        fill="var(--color-brand-primary)"
+                        fill="var(--color-primary)"
                     />
                 ))}
             </svg>
             <div
-                className="text-light-muted grid gap-1 text-center text-[10px] dark:text-gray-400"
+                className="text-on-surface-variant text-label-sm grid gap-1 text-center tabular-nums"
                 style={{ gridTemplateColumns: `repeat(${labels.length}, minmax(0, 1fr))` }}
             >
                 {labels.map((label) => (

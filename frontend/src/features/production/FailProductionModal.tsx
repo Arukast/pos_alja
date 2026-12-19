@@ -1,12 +1,127 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { api } from '../../api/queries';
 import type { ProductionQueueItem } from '../../api/types';
 import { Button } from '../../components/ui/Button';
+import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
+import { Select } from '../../components/ui/Select';
 import { Textarea } from '../../components/ui/Textarea';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
+
+export type WasteMode = 'none' | 'full' | 'partial';
+
+export interface WasteRow {
+    material_id: string;
+    quantity: string;
+}
+
+type WasteMaterial = Awaited<ReturnType<typeof api.wasteOptions>>['materials'][number];
+
+const wasteModes: Array<{ value: WasteMode; label: string }> = [
+    { value: 'none', label: 'Bahan masih bisa dipakai (kembalikan stok)' },
+    { value: 'full', label: 'Semua bahan rusak (catat sebagai waste)' },
+    { value: 'partial', label: 'Sebagian bahan rusak' },
+];
+
+export function wasteItemsPayload(rows: WasteRow[]): Array<{ material_id: string; quantity: number }> {
+    return rows
+        .filter((row) => row.material_id !== '' && Number(row.quantity) > 0)
+        .map((row) => ({ material_id: row.material_id, quantity: Number(row.quantity) }));
+}
+
+export function canSubmitFail(note: string, mode: WasteMode | null, rows: WasteRow[]): boolean {
+    if (note.trim().length < 3 || mode === null) {
+        return false;
+    }
+
+    // Every visible row must be complete so its index matches the submitted waste_items index.
+    return (
+        mode !== 'partial' ||
+        (rows.length > 0 &&
+            rows.every((row) => row.material_id !== '' && Number(row.quantity) > 0))
+    );
+}
+
+export function failPayload(note: string, mode: WasteMode, rows: WasteRow[]) {
+    const data: {
+        note: string;
+        waste_mode: WasteMode;
+        waste_items?: Array<{ material_id: string; quantity: number }>;
+    } = {
+        note: note.trim(),
+        waste_mode: mode,
+    };
+
+    if (mode === 'partial') {
+        data.waste_items = wasteItemsPayload(rows);
+    }
+
+    return data;
+}
+
+export function PartialWasteFields({
+    materials,
+    rows,
+    errors = {},
+    onChange,
+}: {
+    materials: WasteMaterial[];
+    rows: WasteRow[];
+    errors?: Record<string, string>;
+    onChange: (rows: WasteRow[]) => void;
+}) {
+    const replace = (index: number, patch: Partial<WasteRow>) => {
+        onChange(rows.map((row, position) => (position === index ? { ...row, ...patch } : row)));
+    };
+
+    return (
+        <div className="space-y-3">
+            {rows.map((row, index) => (
+                <div key={index} className="grid gap-3 sm:grid-cols-[1fr_7rem_auto] sm:items-end">
+                    <Select
+                        label={`Bahan ${index + 1}`}
+                        value={row.material_id}
+                        error={errors[`waste_items.${index}.material_id`]}
+                        onChange={(event) => replace(index, { material_id: event.target.value })}
+                    >
+                        <option value="">Pilih bahan</option>
+                        {materials.map((material) => (
+                            <option key={material.id} value={material.id}>
+                                {material.name}
+                            </option>
+                        ))}
+                    </Select>
+                    <Input
+                        label="Jumlah"
+                        type="number"
+                        min="0.01"
+                        step="any"
+                        value={row.quantity}
+                        error={errors[`waste_items.${index}.quantity`]}
+                        onChange={(event) => replace(index, { quantity: event.target.value })}
+                    />
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={rows.length === 1}
+                        onClick={() => onChange(rows.filter((_, position) => position !== index))}
+                    >
+                        Hapus
+                    </Button>
+                </div>
+            ))}
+            <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => onChange([...rows, { material_id: '', quantity: '' }])}
+            >
+                Tambah bahan
+            </Button>
+        </div>
+    );
+}
 
 export function FailProductionModal({
     order,
@@ -19,10 +134,18 @@ export function FailProductionModal({
 }) {
     const queryClient = useQueryClient();
     const [note, setNote] = useState('');
+    const [wasteMode, setWasteMode] = useState<WasteMode | null>(null);
+    const [wasteItems, setWasteItems] = useState<WasteRow[]>([]);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [notice, setNotice] = useState<string | null>(null);
 
     const orderId = order?.id ?? null;
+
+    const optionsQuery = useQuery({
+        queryKey: ['waste', 'options'],
+        queryFn: api.wasteOptions,
+        enabled: orderId !== null && wasteMode === 'partial',
+    });
 
     const fail = useMutation({
         mutationFn: () => {
@@ -30,7 +153,11 @@ export function FailProductionModal({
                 throw new Error('Tidak ada pesanan dipilih.');
             }
 
-            return api.failOrder(orderId, { note: note.trim() });
+            if (!wasteMode) {
+                throw new Error('Pilih kondisi bahan.');
+            }
+
+            return api.failOrder(orderId, failPayload(note, wasteMode, wasteItems));
         },
         onSuccess: (data) => {
             void queryClient.invalidateQueries({ queryKey: ['production'] });
@@ -47,7 +174,15 @@ export function FailProductionModal({
         },
     });
 
-    const canSubmit = note.trim().length >= 3;
+    const canSubmit = canSubmitFail(note, wasteMode, wasteItems);
+
+    const selectMode = (mode: WasteMode) => {
+        setWasteMode(mode);
+
+        if (mode === 'partial' && wasteItems.length === 0) {
+            setWasteItems([{ material_id: order?.material_id ?? '', quantity: '' }]);
+        }
+    };
 
     const close = () => {
         if (!fail.isPending) {
@@ -88,7 +223,7 @@ export function FailProductionModal({
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
@@ -101,6 +236,35 @@ export function FailProductionModal({
                     error={errors.note}
                     onChange={(event) => setNote(event.target.value)}
                 />
+                <fieldset className="space-y-1">
+                    <legend className="text-on-surface-variant block text-[10px] font-semibold tracking-wider uppercase">
+                        Kondisi bahan
+                    </legend>
+                    {wasteModes.map((mode) => (
+                        <label key={mode.value} className="flex min-h-10 items-center gap-3 text-sm">
+                            <input
+                                type="radio"
+                                name="waste_mode"
+                                value={mode.value}
+                                checked={wasteMode === mode.value}
+                                onChange={() => selectMode(mode.value)}
+                                className="h-4 w-4 border-control-border bg-surface text-primary accent-primary focus:border-primary focus:ring-2 focus:ring-primary/40"
+                            />
+                            <span className="text-on-surface">{mode.label}</span>
+                        </label>
+                    ))}
+                    {errors.waste_items ? (
+                        <p className="text-xs text-error">{errors.waste_items}</p>
+                    ) : null}
+                </fieldset>
+                {wasteMode === 'partial' ? (
+                    <PartialWasteFields
+                        materials={optionsQuery.data?.materials ?? []}
+                        rows={wasteItems}
+                        errors={errors}
+                        onChange={setWasteItems}
+                    />
+                ) : null}
             </div>
         </Modal>
     );

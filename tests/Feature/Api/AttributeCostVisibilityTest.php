@@ -7,7 +7,9 @@ namespace Tests\Feature\Api;
 use App\Models\Attribute;
 use App\Models\Branch;
 use App\Models\User;
+use App\Modules\Catalog\Http\Resources\AttributeResource;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 use Tests\Traits\CreatesBranchesAndUsers;
@@ -66,8 +68,8 @@ class AttributeCostVisibilityTest extends TestCase
 
     public function test_owner_and_manager_attribute_lists_keep_cost(): void
     {
-        $global = Attribute::create([
-            'branch_id' => null,
+        $secondAttribute = Attribute::create([
+            'branch_id' => $this->branchOne->id,
             'name' => 'Lamination',
             'type' => 'finishing',
             'price' => 2000,
@@ -87,10 +89,10 @@ class AttributeCostVisibilityTest extends TestCase
             $this->assertSame('700.00', $branchRow['cost']);
             $this->assertSame('1500.00', $branchRow['price']);
 
-            $globalRow = collect($rows)->firstWhere('id', $global->id);
+            $secondRow = collect($rows)->firstWhere('id', $secondAttribute->id);
 
-            $this->assertNotNull($globalRow);
-            $this->assertSame('900.00', $globalRow['cost']);
+            $this->assertNotNull($secondRow);
+            $this->assertSame('900.00', $secondRow['cost']);
         }
     }
 
@@ -101,6 +103,27 @@ class AttributeCostVisibilityTest extends TestCase
         $this->actingAs($this->designer)
             ->getJson('/api/v1/attributes')
             ->assertForbidden();
+    }
+
+    public function test_production_attribute_resource_omits_price(): void
+    {
+        foreach (['owner', 'manager', 'designer', 'cashier', 'production'] as $role) {
+            $request = Request::create('/');
+            $request->setUserResolver(fn () => $this->user($role, $role === 'owner' ? null : $this->branchOne));
+            $data = (new AttributeResource($this->attribute))->resolve($request);
+
+            if ($role === 'production') {
+                $this->assertArrayNotHasKey('price', $data);
+                $this->assertArrayNotHasKey('cost', $data);
+            } else {
+                $this->assertSame('1500.00', $data['price']);
+                if (in_array($role, ['owner', 'manager'], true)) {
+                    $this->assertSame('700.00', $data['cost']);
+                } else {
+                    $this->assertArrayNotHasKey('cost', $data);
+                }
+            }
+        }
     }
 
     public function test_designer_quote_options_keep_attribute_price(): void
@@ -176,5 +199,33 @@ class AttributeCostVisibilityTest extends TestCase
 
         $this->assertNotNull($row);
         $this->assertSame('orphan', $row['type_name']);
+    }
+
+    public function test_pricing_unit_is_visible_to_all_roles_but_usage_is_owner_manager_only(): void
+    {
+        $this->attribute->update([
+            'pricing_unit' => 'per_m2',
+            'material_usage_per_unit' => '0.0200',
+        ]);
+
+        foreach ([$this->owner, $this->manager] as $actor) {
+            $rows = $this->actingAs($actor)->getJson('/api/v1/attributes')->assertOk()->json('data');
+            $row = collect($rows)->firstWhere('id', $this->attribute->id);
+
+            $this->assertNotNull($row);
+            $this->assertSame('per_m2', $row['pricing_unit']);
+            $this->assertSame('0.0200', $row['material_usage_per_unit']);
+        }
+
+        $quoteRows = $this->actingAs($this->designer)
+            ->getJson('/api/v1/quotes/options')
+            ->assertOk()
+            ->json('attributes');
+        $row = collect($quoteRows)->firstWhere('id', $this->attribute->id);
+
+        $this->assertNotNull($row);
+        $this->assertSame('per_m2', $row['pricing_unit']);
+        $this->assertArrayNotHasKey('material_usage_per_unit', $row);
+        $this->assertArrayNotHasKey('cost', $row);
     }
 }

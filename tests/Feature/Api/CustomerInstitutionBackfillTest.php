@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use RuntimeException;
 use Tests\TestCase;
 
 /** Feature coverage for institution backfills replayed through the real migrations. */
@@ -29,8 +30,9 @@ final class CustomerInstitutionBackfillTest extends TestCase
     /** Replaying the labels migration wraps each legacy primary label in a single-element list. */
     public function test_backfill_wraps_each_existing_primary_label(): void
     {
-        // Rollback window is fixed: bump these step counts when migrations are appended after the backfill.
-        Artisan::call('migrate:rollback', ['--step' => 18]);
+        Artisan::call('migrate:rollback', [
+            '--step' => $this->rollbackStepsTo('2026_11_27_000009_add_institutions_to_customers_table'),
+        ]);
 
         DB::table('customers')->insert([
             $this->legacyCustomer('Sekolah Contoh', 'Sekolah'),
@@ -48,7 +50,9 @@ final class CustomerInstitutionBackfillTest extends TestCase
     /** Unknown legacy labels are preserved verbatim instead of being dropped. */
     public function test_backfill_preserves_legacy_unknown_label(): void
     {
-        Artisan::call('migrate:rollback', ['--step' => 18]);
+        Artisan::call('migrate:rollback', [
+            '--step' => $this->rollbackStepsTo('2026_11_27_000009_add_institutions_to_customers_table'),
+        ]);
 
         DB::table('customers')->insert(
             $this->legacyCustomer('Legacy Contoh', 'Lainnya')
@@ -62,7 +66,9 @@ final class CustomerInstitutionBackfillTest extends TestCase
     /** The replayed backfill covers every row across more than one chunk. */
     public function test_backfill_handles_more_than_one_chunk(): void
     {
-        Artisan::call('migrate:rollback', ['--step' => 18]);
+        Artisan::call('migrate:rollback', [
+            '--step' => $this->rollbackStepsTo('2026_11_27_000009_add_institutions_to_customers_table'),
+        ]);
 
         $customers = [];
 
@@ -100,7 +106,9 @@ final class CustomerInstitutionBackfillTest extends TestCase
             'institution' => 'Sekolah',
         ]);
 
-        Artisan::call('migrate:rollback', ['--step' => 17]);
+        Artisan::call('migrate:rollback', [
+            '--step' => $this->rollbackStepsTo('2026_11_27_000010_add_institution_to_invoices_table'),
+        ]);
 
         $invoice = $this->legacyInvoice($customer->id);
         DB::table('invoices')->insert($invoice);
@@ -119,7 +127,9 @@ final class CustomerInstitutionBackfillTest extends TestCase
         ]);
         $customer->delete();
 
-        Artisan::call('migrate:rollback', ['--step' => 17]);
+        Artisan::call('migrate:rollback', [
+            '--step' => $this->rollbackStepsTo('2026_11_27_000010_add_institution_to_invoices_table'),
+        ]);
 
         $invoice = $this->legacyInvoice($customer->id);
         DB::table('invoices')->insert($invoice);
@@ -141,7 +151,9 @@ final class CustomerInstitutionBackfillTest extends TestCase
             'institution' => 'Pemerintahan',
         ]);
 
-        Artisan::call('migrate:rollback', ['--step' => 17]);
+        Artisan::call('migrate:rollback', [
+            '--step' => $this->rollbackStepsTo('2026_11_27_000010_add_institution_to_invoices_table'),
+        ]);
 
         $invoices = [];
 
@@ -156,6 +168,26 @@ final class CustomerInstitutionBackfillTest extends TestCase
         $this->assertSame('Sekolah', $this->invoiceInstitution($invoices[0]['invoice_number']));
         $this->assertSame('Pemerintahan', $this->invoiceInstitution($invoices[101]['invoice_number']));
         $this->assertSame('Sekolah', $this->invoiceInstitution($invoices[204]['invoice_number']));
+    }
+
+    private function rollbackStepsTo(string $migrationSuffix): int
+    {
+        $files = collect(glob(database_path('migrations/*.php')))
+            ->map(fn (string $path): string => basename($path, '.php'))
+            ->sort()
+            ->values();
+
+        $start = $files->search(fn (string $file) => str_ends_with($file, $migrationSuffix));
+
+        if ($start === false) {
+            throw new RuntimeException(sprintf('Migration ending with "%s" was not found.', $migrationSuffix));
+        }
+
+        $ran = DB::table('migrations')->pluck('migration');
+
+        return $files->slice($start)
+            ->filter(fn (string $file): bool => $ran->contains($file))
+            ->count();
     }
 
     /**

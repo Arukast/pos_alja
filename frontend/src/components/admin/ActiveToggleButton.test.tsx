@@ -50,7 +50,9 @@ vi.mock('../ui/ConfirmDialog', () => ({
     },
 }));
 
-import { ActiveToggleButton } from './ActiveToggleButton';
+import { Power, PowerOff } from 'lucide-react';
+
+import { ActiveToggleButton, activeToggleRowAction } from './ActiveToggleButton';
 
 type RenderOptions = {
     active: boolean;
@@ -126,5 +128,63 @@ describe('ActiveToggleButton', () => {
 
         expect(buttonProps.loading).toBe(true);
         expect(confirmProps.loading).toBe(true);
+    });
+
+    it('test_nonaktifkan_descriptor_is_destructive_with_poweroff_icon', () => {
+        const onSelect = vi.fn();
+        const action = activeToggleRowAction({
+            active: true,
+            pending: true,
+            ariaLabel: 'Ubah status pengguna',
+            onSelect,
+        });
+
+        expect(action.label).toBe('Nonaktifkan');
+        expect(action.ariaLabel).toBe('Ubah status pengguna');
+        expect(action.icon).toBe(PowerOff);
+        expect(action.destructive).toBe(true);
+        expect(action.loading).toBe(true);
+
+        action.onSelect?.();
+        expect(onSelect).toHaveBeenCalledTimes(1);
+    });
+
+    it('test_aktifkan_descriptor_is_non_destructive_with_power_icon', () => {
+        const action = activeToggleRowAction({
+            active: false,
+            ariaLabel: 'Ubah status pengguna',
+            onSelect: () => undefined,
+        });
+
+        expect(action.label).toBe('Aktifkan');
+        expect(action.icon).toBe(Power);
+        expect(action.destructive).toBeUndefined();
+    });
+
+    it('test_hideTrigger_controlled_mode_renders_only_the_confirm_dialog', () => {
+        const onClick = vi.fn();
+        const onConfirmOpenChange = vi.fn();
+
+        renderToStaticMarkup(
+            <ActiveToggleButton
+                active
+                pending={false}
+                confirmTitle={ownerTitle}
+                confirmDescription={ownerConsequence}
+                ariaLabel="Ubah status pengguna"
+                onClick={onClick}
+                hideTrigger
+                confirmOpen
+                onConfirmOpenChange={onConfirmOpenChange}
+            />
+        );
+
+        expect(buttonProps).toBeUndefined();
+        expect(confirmProps.open).toBe(true);
+        expect(confirmProps.title).toBe(ownerTitle);
+
+        confirmProps.onConfirm();
+        expect(onClick).toHaveBeenCalledTimes(1);
+        expect(onConfirmOpenChange).toHaveBeenCalledWith(false);
     });
 });

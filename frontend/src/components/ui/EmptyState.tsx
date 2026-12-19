@@ -10,10 +10,10 @@ export function EmptyState({
     action?: ReactNode;
 }) {
     return (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-light-border px-6 py-12 text-center dark:border-surface-300">
-            <p className="text-sm font-semibold text-light-text dark:text-gray-100">{title}</p>
+        <div className="flex flex-col items-center justify-center rounded-panel border border-dashed border-outline-variant px-6 py-12 text-center">
+            <p className="text-title-md text-on-surface">{title}</p>
             {description ? (
-                <p className="mt-1 max-w-md text-sm text-light-muted dark:text-gray-400">
+                <p className="mt-1 max-w-md text-body-sm text-on-surface-variant">
                     {description}
                 </p>
             ) : null}

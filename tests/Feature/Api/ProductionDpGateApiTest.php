@@ -151,6 +151,22 @@ class ProductionDpGateApiTest extends TestCase
         }
     }
 
+    public function test_start_rejects_design_not_approved_by_customer(): void
+    {
+        $invoice = $this->invoice(1, 'INV-DESIGN-GATE');
+        $order = $this->order($invoice, 0, true, 1);
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/start")
+            ->assertStatus(422)
+            ->assertJsonPath('errors.design_status.0', 'Desain belum disetujui customer.');
+
+        $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => 0, 'operator_id' => null]);
+        $this->assertDatabaseCount('order_status_logs', 0);
+        $this->assertDatabaseCount('stock_ledgers', 0);
+        $this->assertSame(100.0, $this->stock());
+    }
+
     public function test_dashboard_counts_exclude_orders_on_unpaid_invoices(): void
     {
         $paid = $this->invoice(2, 'INV-PAID');
@@ -179,14 +195,188 @@ class ProductionDpGateApiTest extends TestCase
                 'processing' => 2,
                 'completed' => 2,
                 'failed' => 2,
+                'outsourced_active' => 0,
             ]);
     }
 
-    private function invoice(int $status, ?string $number = null): Invoice
+    public function test_zero_min_dp_invoice_is_production_cleared_without_payment(): void
+    {
+        $this->branch->update(['min_dp_percent' => 0]);
+        $cashier = $this->user('cashier', $this->branch);
+
+        $invoice = $this->invoice(0, 'INV-ZERO-DP');
+
+        $start = $this->order($invoice, 0);
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$start->id}/start")
+            ->assertOk()
+            ->assertJsonPath('order.status', 1);
+
+        $complete = $this->order($invoice, 1);
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$complete->id}/complete")
+            ->assertOk()
+            ->assertJsonPath('order.status', 2);
+
+        $fail = $this->order($invoice, 1);
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$fail->id}/fail", ['note' => 'Bahan rusak'])
+            ->assertOk()
+            ->assertJsonPath('order.status', 3);
+
+        $reopen = $this->order($invoice, 3);
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$reopen->id}/reopen")
+            ->assertOk()
+            ->assertJsonPath('order.status', 0);
+
+        $this->actingAs($cashier)
+            ->postJson("/api/v1/invoices/{$invoice->id}/pickup")
+            ->assertStatus(422)
+            ->assertJsonPath('errors.invoice.0', 'Hanya invoice yang sudah lunas yang dapat diambil.');
+
+        $this->assertSame(0, $invoice->fresh()->pickup_status);
+    }
+
+    public function test_invoice_dp_override_zero_clears_production_gate(): void
+    {
+        $invoice = $this->invoice(0, 'INV-OVERRIDE-ZERO');
+        $invoice->update([
+            'min_dp_override_percent' => 0,
+            'min_dp_override_reason' => 'Pelanggan langganan',
+            'min_dp_override_by' => $this->owner->id,
+        ]);
+        $order = $this->order($invoice, 0);
+
+        $rows = collect($this->actingAs($this->production)
+            ->getJson('/api/v1/production/queue')
+            ->assertOk()
+            ->json('data'))->keyBy('id');
+
+        $this->assertTrue($rows[$order->id]['is_actionable']);
+        $this->assertSame([], $rows[$order->id]['blocked_reasons']);
+
+        $this->actingAs($this->production)
+            ->getJson('/api/v1/production/summary')
+            ->assertOk()
+            ->assertJsonPath('queued', 1)
+            ->assertJsonPath('waiting_payment', 0);
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/start")
+            ->assertOk()
+            ->assertJsonPath('order.status', 1);
+    }
+
+    public function test_nonzero_min_dp_keeps_unpaid_invoice_blocked(): void
+    {
+        $invoice = $this->invoice(0, 'INV-OVERRIDE-TWENTYFIVE');
+        $invoice->update([
+            'min_dp_override_percent' => 25,
+            'min_dp_override_reason' => 'Kesepakatan khusus',
+        ]);
+        $order = $this->order($invoice, 0);
+
+        $this->actingAs($this->production)
+            ->postJson("/api/v1/orders/{$order->id}/start")
+            ->assertStatus(422)
+            ->assertJsonPath('errors.invoice.0', self::DP_MESSAGE);
+
+        $rows = collect($this->actingAs($this->production)
+            ->getJson('/api/v1/production/queue?blocked=1')
+            ->assertOk()
+            ->json('data'))->keyBy('id');
+
+        $this->assertFalse($rows[$order->id]['is_actionable']);
+        $this->assertSame(['payment'], $rows[$order->id]['blocked_reasons']);
+
+        $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => 0, 'operator_id' => null]);
+    }
+
+    public function test_dashboard_counts_zero_min_dp_branch_orders_as_queued(): void
+    {
+        $this->branch->update(['min_dp_percent' => 0]);
+        $invoice = $this->invoice(0, 'INV-ZERO-DASH');
+        $this->order($invoice, 0);
+
+        $this->actingAs($this->production)
+            ->getJson('/api/v1/dashboard')
+            ->assertOk()
+            ->assertJsonPath('queued', 1)
+            ->assertJsonPath('waiting_payment', 0);
+    }
+
+    public function test_owner_dashboard_counts_zero_min_dp_orders_as_queued(): void
+    {
+        $this->branch->update(['min_dp_percent' => 0]);
+        $zeroDpInvoice = $this->invoice(0, 'INV-ZERO-OWNER');
+        $this->order($zeroDpInvoice, 0);
+
+        $defaultBranch = $this->branch('Default DP Branch');
+        $defaultInvoice = $this->invoice(0, 'INV-DEFAULT-OWNER', $defaultBranch);
+        $this->order($defaultInvoice, 0);
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/dashboard?branch_id={$this->branch->id}")
+            ->assertOk()
+            ->assertJsonPath('production.queued', 1);
+
+        $this->actingAs($this->owner)
+            ->getJson("/api/v1/dashboard?branch_id={$defaultBranch->id}")
+            ->assertOk()
+            ->assertJsonPath('production.queued', 0);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/dashboard?branch_id=all')
+            ->assertOk()
+            ->assertJsonPath('production.queued', 1)
+            ->assertJsonPath('order_count', 1);
+    }
+
+    public function test_zero_min_dp_unpaid_orders_stay_counted_across_production_statuses(): void
+    {
+        $this->branch->update(['min_dp_percent' => 0]);
+        $manager = $this->user('manager', $this->branch);
+        $invoice = $this->invoice(0, 'INV-ZERO-PROGRESS');
+
+        foreach ([0, 1, 2, 3] as $status) {
+            $this->order($invoice, $status);
+        }
+
+        $expected = [
+            'queued' => 1,
+            'processing' => 1,
+            'completed' => 1,
+            'failed' => 1,
+            'outsourced_active' => 0,
+        ];
+
+        foreach ([$manager, $this->owner] as $actor) {
+            $this->actingAs($actor)
+                ->getJson('/api/v1/dashboard')
+                ->assertOk()
+                ->assertJsonPath('order_count', 4)
+                ->assertJsonPath('production', $expected);
+        }
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/dashboard?branch_id='.$this->branch->id)
+            ->assertOk()
+            ->assertJsonPath('order_count', 4)
+            ->assertJsonPath('production', $expected);
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/dashboard?branch_id=all')
+            ->assertOk()
+            ->assertJsonPath('order_count', 4)
+            ->assertJsonPath('production', $expected);
+    }
+
+    private function invoice(int $status, ?string $number = null, ?Branch $branch = null): Invoice
     {
         return Invoice::create([
             'invoice_number' => $number ?? 'INV-'.Str::upper(Str::random(8)),
-            'branch_id' => $this->branch->id,
+            'branch_id' => ($branch ?? $this->branch)->id,
             'created_date' => now()->toDateString(),
             'customer_id' => $this->customer->id,
             'designer_id' => $this->designer->id,
@@ -203,7 +393,7 @@ class ProductionDpGateApiTest extends TestCase
         ]);
     }
 
-    private function order(Invoice $invoice, int $status): Order
+    private function order(Invoice $invoice, int $status, bool $requiresDesign = false, int $designStatus = 2): Order
     {
         return Order::create([
             'invoice_id' => $invoice->id,
@@ -221,8 +411,8 @@ class ProductionDpGateApiTest extends TestCase
             'status' => $status,
             'pickup_status' => 0,
             'is_manual_price' => false,
-            'requires_design' => false,
-            'design_status' => 2,
+            'requires_design' => $requiresDesign,
+            'design_status' => $designStatus,
         ]);
     }
 
