@@ -21,6 +21,17 @@ import {
 import { buildFollowUpPayload, FollowUpDialog } from './FollowUpDialog';
 import { buildDeliveryPayload, cancelEligibility, OrdersPage } from './OrdersPage';
 
+const navigateSpy = vi.hoisted(() => vi.fn());
+
+vi.mock('react-router', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react-router')>();
+
+    return {
+        ...actual,
+        useNavigate: () => navigateSpy,
+    };
+});
+
 const order = (overrides: Partial<Order> = {}): Order => ({
     id: 'order-1',
     product_id: 'p-banner',
@@ -181,7 +192,10 @@ describe('OrdersPage cancel action', () => {
 
 describe('OrdersPage DP override action', () => {
     it('offers Atur Minimal DP only for an unpaid invoice with no payment', () => {
-        expect(renderOrdersPage(invoice())).toContain('aria-label="Atur Minimal DP"');
+        // Unpaid: Detail / Nota / Tindak Lanjut are visible, so Atur Minimal DP sits in overflow.
+        const unpaid = renderOrdersPage(invoice());
+        expect(unpaid).toContain('aria-label="Aksi lainnya untuk INV-001"');
+        expect(unpaid).not.toContain('aria-label="Atur Minimal DP"');
         expect(renderOrdersPage(invoice({ status: 1 }))).not.toContain('aria-label="Atur Minimal DP"');
         expect(
             renderOrdersPage(
@@ -230,10 +244,38 @@ describe('OrdersPage discount action', () => {
         const unpaid = renderOrdersPage(invoice());
         expect(unpaid).toContain('aria-label="Aksi lainnya untuk INV-001"');
         expect(unpaid).not.toContain('aria-label="Atur Diskon"');
-        // DP: no Atur Minimal DP, so Atur Diskon is the third visible icon.
-        expect(renderOrdersPage(invoice({ status: 1 }))).toContain('aria-label="Atur Diskon"');
+        // DP: Detail / Nota / Tindak Lanjut are visible, so Atur Diskon also sits in overflow.
+        const dp = renderOrdersPage(invoice({ status: 1 }));
+        expect(dp).toContain('aria-label="Aksi lainnya untuk INV-001"');
+        expect(dp).not.toContain('aria-label="Atur Diskon"');
         expect(renderOrdersPage(invoice({ status: 2 }))).not.toContain('aria-label="Atur Diskon"');
         expect(renderOrdersPage(invoice({ status: 3 }))).not.toContain('aria-label="Atur Diskon"');
+    });
+});
+
+describe('OrdersPage Nota entry points', () => {
+    it('shows Nota as the second visible row action', () => {
+        const html = renderOrdersPage(invoice());
+
+        expect(html).toContain('aria-label="Detail"');
+        expect(html).toContain('aria-label="Nota"');
+        expect(html).toContain('aria-label="Tindak Lanjut"');
+        expect(html.indexOf('aria-label="Detail"')).toBeLessThan(html.indexOf('aria-label="Nota"'));
+        expect(html.indexOf('aria-label="Nota"')).toBeLessThan(
+            html.indexOf('aria-label="Tindak Lanjut"')
+        );
+    });
+
+    it('shows the Cetak Nota link in the detail modal only when a detail is loaded', () => {
+        const withDetail = renderOrdersPage(invoice(), 'inv-1');
+
+        expect(withDetail).toContain('href="/orders/inv-1/receipt"');
+        expect(withDetail).toMatch(/>\s*Cetak Nota\s*</);
+
+        const withoutDetail = renderOrdersPage(invoice());
+
+        expect(withoutDetail).not.toContain('href="/orders/inv-1/receipt"');
+        expect(withoutDetail).not.toContain('Cetak Nota');
     });
 });
 
@@ -869,6 +911,7 @@ describe('OrdersPage detail interactions', () => {
     });
 
     beforeEach(() => {
+        navigateSpy.mockClear();
         const pageLinks = { first: null, last: null, prev: null, next: null };
         const pageMeta = { current_page: 1, last_page: 1, per_page: 20, total: 1 };
 
@@ -943,7 +986,9 @@ describe('OrdersPage detail interactions', () => {
                             refresh: async () => undefined,
                         }}
                     >
-                        <OrdersPage initialDetailInvoiceId={current.id} />
+                        <MemoryRouter>
+                            <OrdersPage initialDetailInvoiceId={current.id} />
+                        </MemoryRouter>
                     </AuthContext.Provider>
                 </QueryClientProvider>
             );
@@ -984,12 +1029,23 @@ describe('OrdersPage detail interactions', () => {
     it('offers Atur Diskon and Batalkan only in the overflow menu for an unpaid invoice', async () => {
         await mount(invoice());
 
-        // Visible row icons: Detail / Tindak Lanjut / Atur Minimal DP.
+        // Visible row icons: Detail / Nota / Tindak Lanjut.
+        const visibleRowLabels = elementsOf(container)
+            .filter(
+                (element) =>
+                    element.localName === 'button'
+                    && ['Detail', 'Nota', 'Tindak Lanjut'].includes(
+                        element.getAttribute('aria-label') ?? ''
+                    )
+            )
+            .map((element) => element.getAttribute('aria-label'))
+            .slice(0, 3);
+        expect(visibleRowLabels).toEqual(['Detail', 'Nota', 'Tindak Lanjut']);
         expect(
             elementsOf(container).some(
                 (element) => element.getAttribute('aria-label') === 'Atur Minimal DP'
             )
-        ).toBe(true);
+        ).toBe(false);
         expect(
             elementsOf(container).filter(
                 (element) => element.localName === 'button' && element.textContent.trim() === 'Batalkan'
@@ -998,6 +1054,7 @@ describe('OrdersPage detail interactions', () => {
 
         await openOverflowMenu();
 
+        expect(menuItemLabels()).toContain('Atur Minimal DP');
         expect(menuItemLabels()).toContain('Atur Diskon');
         const batalkan = findMenuItem('Batalkan');
         expect(batalkan.className).toContain('text-error');
@@ -1006,6 +1063,21 @@ describe('OrdersPage detail interactions', () => {
             clickElement(batalkan);
         });
         expect(container.textContent).toContain('Batalkan INV-001');
+    });
+
+    it('navigates to the receipt when the visible Nota action is clicked', async () => {
+        await mount(invoice());
+
+        const nota = elementsOf(container).find(
+            (element) => element.localName === 'button' && element.getAttribute('aria-label') === 'Nota'
+        );
+        expect(nota, 'visible Nota action').toBeDefined();
+
+        await act(async () => {
+            clickElement(nota!);
+        });
+
+        expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
     });
 
     it('hides Atur Diskon from the overflow menu for a paid invoice', async () => {

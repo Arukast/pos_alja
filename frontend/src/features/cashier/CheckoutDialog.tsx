@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 
 import { api } from '../../api/queries';
 import type { Invoice } from '../../api/types';
@@ -37,6 +38,7 @@ export function CheckoutDialog({
     onClose: () => void;
 }) {
     const queryClient = useQueryClient();
+    const navigate = useNavigate();
     const [mode, setMode] = useState<Mode>(invoice.status === 0 ? 'down_payment' : 'settlement');
     const [amount, setAmount] = useState('');
     const [cashReceived, setCashReceived] = useState('');
@@ -44,18 +46,30 @@ export function CheckoutDialog({
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [notice, setNotice] = useState<string | null>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    const postSubmitActionRef = useRef<'close' | 'receipt'>('close');
+    const submitRef = useRef<((action: 'close' | 'receipt') => void) | null>(null);
 
     useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent) => {
             if (
-                event.key !== 'F8'
-                || event.altKey
+                event.altKey
                 || event.metaKey
                 || event.ctrlKey
                 || event.repeat
                 || event.isComposing
                 || event.defaultPrevented
             ) {
+                return;
+            }
+
+            if (event.key === 'F9') {
+                event.preventDefault();
+                submitRef.current?.('receipt');
+
+                return;
+            }
+
+            if (event.key !== 'F8') {
                 return;
             }
 
@@ -107,8 +121,13 @@ export function CheckoutDialog({
                 cash_received: cashReceived === '' || method !== 'Cash' ? null : Number(cashReceived),
             }),
         onSuccess: () => {
+            const action = postSubmitActionRef.current;
+            postSubmitActionRef.current = 'close';
             refresh();
             onClose();
+            if (action === 'receipt') {
+                navigate(`/orders/${invoice.id}/receipt`);
+            }
         },
         onError: handleApiError,
     });
@@ -120,19 +139,31 @@ export function CheckoutDialog({
                 cash_received: settlementCashPayload(method, cashReceived, settlementAmount),
             }),
         onSuccess: () => {
+            const action = postSubmitActionRef.current;
+            postSubmitActionRef.current = 'close';
             refresh();
             onClose();
+            if (action === 'receipt') {
+                navigate(`/orders/${invoice.id}/receipt`);
+            }
         },
         onError: handleApiError,
     });
 
-    const submit = () => {
+    const submit = (action: 'close' | 'receipt') => {
+        postSubmitActionRef.current = action;
+
+        if (downPayment.isPending || settle.isPending) {
+            return;
+        }
+
         setErrors({});
         setNotice(null);
         if (mode === 'down_payment') {
             const error = dpAmountError(amount, minimum);
 
             if (error) {
+                postSubmitActionRef.current = 'close';
                 setErrors({ amount: error });
 
                 return;
@@ -143,6 +174,7 @@ export function CheckoutDialog({
             const error = isCash ? cashReceivedError(cashReceived, settlementAmount) : null;
 
             if (error) {
+                postSubmitActionRef.current = 'close';
                 setErrors({ cash_received: error });
 
                 return;
@@ -151,6 +183,8 @@ export function CheckoutDialog({
             settle.mutate();
         }
     };
+
+    submitRef.current = submit;
 
     const switchMode = (next: Mode) => {
         setMode(next);
@@ -211,9 +245,18 @@ export function CheckoutDialog({
                         Batal
                     </Button>
                     <Button
+                        variant="secondary"
                         className="coarse:min-h-12"
                         loading={downPayment.isPending || settle.isPending}
-                        onClick={submit}
+                        aria-keyshortcuts="F9"
+                        onClick={() => submit('receipt')}
+                    >
+                        Bayar &amp; Cetak Nota <Kbd label="Pintasan F9">F9</Kbd>
+                    </Button>
+                    <Button
+                        className="coarse:min-h-12"
+                        loading={downPayment.isPending || settle.isPending}
+                        onClick={() => submit('close')}
                     >
                         Konfirmasi
                     </Button>

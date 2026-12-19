@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { Wallet } from 'lucide-react';
+import { ReceiptText, Wallet } from 'lucide-react';
 import { useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 
 import { api } from '../../api/queries';
 import type { Invoice } from '../../api/types';
@@ -32,6 +33,7 @@ function jakartaToday(): string {
 }
 
 export function CashierPaymentsPage() {
+    const navigate = useNavigate();
     const [selected, setSelected] = useState<Invoice | null>(null);
 
     const dashboard = useQuery({
@@ -149,6 +151,12 @@ export function CashierPaymentsPage() {
                             icon: Wallet,
                             onSelect: () => setSelected(invoice),
                         },
+                        {
+                            key: 'nota',
+                            label: 'Nota',
+                            icon: ReceiptText,
+                            onSelect: () => navigate(`/orders/${invoice.id}/receipt`),
+                        },
                         ...(reminderAction ? [reminderAction] : []),
                     ];
                 }}
@@ -198,7 +206,14 @@ export function CashierPaymentsPage() {
                                     {data && data.pickup_queue.length > 0 ? (
                                         data.pickup_queue.map((invoice) => (
                                             <TableRow key={invoice.id}>
-                                                <TableCell>{invoice.invoice_number}</TableCell>
+                                                <TableCell>
+                                                    <Link
+                                                        to={`/orders/${invoice.id}/receipt`}
+                                                        className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface rounded-sm text-left font-medium whitespace-nowrap hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                                                    >
+                                                        {invoice.invoice_number}
+                                                    </Link>
+                                                </TableCell>
                                                 <TableCell>{invoice.customer?.name ?? '-'}</TableCell>
                                                 <TableCell className="text-right tabular-nums whitespace-nowrap">
                                                     {formatMoney(invoice.grand_total)}
