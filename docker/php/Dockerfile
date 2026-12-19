@@ -20,12 +20,18 @@ FROM composer:2 AS vendor
 
 WORKDIR /app
 COPY composer.json composer.lock ./
-RUN composer install --no-dev --no-interaction --prefer-dist --no-scripts --no-autoloader
+COPY app/ ./app/
+COPY bootstrap/ ./bootstrap/
+COPY config/ ./config/
+COPY database/ ./database/
+COPY routes/ ./routes/
+COPY artisan ./artisan
+RUN composer install --no-dev --no-interaction --prefer-dist --no-scripts --optimize-autoloader
 
 FROM php:8.5-fpm-bookworm AS app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl gnupg git unzip libpq-dev libicu-dev libpng-dev libzip-dev \
+    && apt-get install -y --no-install-recommends ca-certificates curl gnupg libpq-dev libicu-dev libpng-dev libzip-dev \
     && install -d /usr/share/postgresql-common/pgdg \
     && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
     && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
@@ -36,17 +42,27 @@ RUN apt-get update \
 
 WORKDIR /var/www/html
 COPY --from=vendor /app/vendor ./vendor
-COPY --from=vendor /usr/bin/composer /usr/bin/composer
 COPY . .
-RUN chmod -R a+rX,go-w /var/www/html \
-    && mkdir -p storage/app/backups storage/app/backup-tmp \
-    && composer dump-autoload --optimize --no-dev \
+COPY docker/php/php.ini /usr/local/etc/php/conf.d/99-pos-alja.ini
+COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/99-opcache.ini
+COPY docker/php/zz-fpm.conf /usr/local/etc/php-fpm.d/zz-pos-alja.conf
+COPY docker/php/entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh \
+    && chmod -R a+rX,go-w /var/www/html \
+    && mkdir -p storage/app/backups storage/app/backup-tmp storage/framework/cache/data storage/framework/sessions storage/framework/views storage/app/private \
     && php artisan package:discover --ansi \
     && chown -R www-data:www-data storage bootstrap/cache
 USER www-data
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+CMD ["php-fpm"]
 
-FROM nginx:1.27-alpine AS web
+FROM nginxinc/nginx-unprivileged:1.27-alpine AS web
+
+USER root
 
 COPY docker/nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY docker/nginx/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY --from=frontend /app/frontend/dist /usr/share/nginx/html
 RUN chmod -R a+rX,go-w /usr/share/nginx/html
+
+USER 101

@@ -42,6 +42,16 @@ final class BranchScopedCatalogMigrationTest extends TestCase
         $this->assertTrue(Schema::hasColumn('material_branch_stock', 'cost'));
         $this->assertTrue($stock['price']['nullable']);
         $this->assertTrue($stock['cost']['nullable']);
+
+        $foreignKey = collect(Schema::getForeignKeys('products'))
+            ->first(static fn (array $foreign): bool => ($foreign['columns'] ?? null) === ['branch_id']);
+
+        $this->assertNotNull($foreignKey, 'Expected a foreign key on products.branch_id.');
+        $this->assertSame('branches', $foreignKey['foreign_table']);
+
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            $this->assertSame('products_branch_id_foreign', $foreignKey['name']);
+        }
     }
 
     public function test_catalog_builder_copies_products_and_stock_per_branch(): void
@@ -115,7 +125,7 @@ final class BranchScopedCatalogMigrationTest extends TestCase
             $this->assertSame($nullable, (bool) $metadata['nullable']);
             $this->assertSame(
                 $default,
-                $default === null ? null : trim((string) $metadata['default'], "'")
+                $this->normalizeDefault($metadata['default'] ?? null)
             );
         }
     }
@@ -312,6 +322,21 @@ final class BranchScopedCatalogMigrationTest extends TestCase
             $this->assertSame(1, DB::table('attribute_product')
                 ->where('product_id', $productId)->where('attribute_id', $attributeId)->count());
         }
+    }
+
+    private function normalizeDefault(mixed $default): ?string
+    {
+        if ($default === null) {
+            return null;
+        }
+
+        $value = (string) $default;
+        $castPosition = strpos($value, '::');
+        if ($castPosition !== false) {
+            $value = substr($value, 0, $castPosition);
+        }
+
+        return trim($value, "'\"");
     }
 
     private function migration(string $file): Migration

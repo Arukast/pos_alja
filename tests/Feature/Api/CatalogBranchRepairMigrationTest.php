@@ -618,15 +618,18 @@ final class CatalogBranchRepairMigrationTest extends TestCase
         ]);
 
         try {
-            DB::table('attributes')->insert([
-                'id' => (string) Str::uuid(),
-                'branch_id' => $branch,
-                'name' => 'Laminating Glossy',
-                'type' => 'finishing',
-                'is_active' => true,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]);
+            $duplicateId = (string) Str::uuid();
+            DB::transaction(static function () use ($branch, $now, $duplicateId): void {
+                DB::table('attributes')->insert([
+                    'id' => $duplicateId,
+                    'branch_id' => $branch,
+                    'name' => 'Laminating Glossy',
+                    'type' => 'finishing',
+                    'is_active' => true,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            });
             $this->fail('Expected the active duplicate to violate the partial unique index.');
         } catch (QueryException) {
             $this->assertSame(1, DB::table('attributes')->where('branch_id', $branch)->whereNull('deleted_at')->count());
@@ -645,14 +648,17 @@ final class CatalogBranchRepairMigrationTest extends TestCase
 
         $this->product('Index Product', $branch);
         try {
-            DB::table('products')->insert([
-                'id' => (string) Str::uuid(),
-                'branch_id' => $branch,
-                'name' => 'Index Product',
-                'selling_unit' => 'pcs',
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]);
+            $duplicateProductId = (string) Str::uuid();
+            DB::transaction(static function () use ($branch, $now, $duplicateProductId): void {
+                DB::table('products')->insert([
+                    'id' => $duplicateProductId,
+                    'branch_id' => $branch,
+                    'name' => 'Index Product',
+                    'selling_unit' => 'pcs',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            });
             $this->fail('Expected the active product duplicate to violate the partial unique index.');
         } catch (QueryException) {
             $this->assertSame(1, DB::table('products')->where('branch_id', $branch)

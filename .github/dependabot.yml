@@ -43,3 +43,25 @@ updates:
       github-actions-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+
+  # Maintain Docker images for the PHP/frontend build
+  - package-ecosystem: "docker"
+    directory: "/docker/php"
+    target-branch: "staging"
+    schedule:
+      interval: "weekly"
+    groups:
+      docker-php-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # Maintain Docker images referenced from the repository root
+  - package-ecosystem: "docker"
+    directory: "/"
+    target-branch: "staging"
+    schedule:
+      interval: "weekly"
+    groups:
+      docker-root-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]

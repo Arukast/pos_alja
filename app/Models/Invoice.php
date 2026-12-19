@@ -5,12 +5,20 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property string|null $created_date
+ * @property string|null $payment_date
+ * @property string|null $dp_date
+ * @property string|null $deadline
+ */
 class Invoice extends Model
 {
     use HasFactory, HasUuids;
@@ -76,6 +84,63 @@ class Invoice extends Model
         'delivery_courier' => 'string',
         'delivery_tracking_number' => 'string',
     ];
+
+    /**
+     * Expose the invoice date as a nullable YYYY-MM-DD string on every driver.
+     *
+     * PostgreSQL returns timestamp-with-time-zone values for these columns,
+     * while SQLite expectations are date-only strings.
+     */
+    protected function createdDate(): Attribute
+    {
+        return Attribute::make(
+            get: static fn (mixed $value): ?string => self::normalizeDateOnly($value),
+        );
+    }
+
+    /**
+     * Expose the payment date as a nullable YYYY-MM-DD string on every driver.
+     */
+    protected function paymentDate(): Attribute
+    {
+        return Attribute::make(
+            get: static fn (mixed $value): ?string => self::normalizeDateOnly($value),
+        );
+    }
+
+    /**
+     * Expose the down-payment date as a nullable YYYY-MM-DD string on every driver.
+     */
+    protected function dpDate(): Attribute
+    {
+        return Attribute::make(
+            get: static fn (mixed $value): ?string => self::normalizeDateOnly($value),
+        );
+    }
+
+    /**
+     * Expose the deadline as a nullable YYYY-MM-DD string on every driver.
+     */
+    protected function deadline(): Attribute
+    {
+        return Attribute::make(
+            get: static fn (mixed $value): ?string => self::normalizeDateOnly($value),
+            set: static fn (mixed $value): ?string => self::normalizeDateOnly($value),
+        );
+    }
+
+    private static function normalizeDateOnly(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('Y-m-d');
+        }
+
+        return Carbon::parse((string) $value)->toDateString();
+    }
 
     /**
      * @return BelongsTo<Customer, $this>

@@ -11,6 +11,7 @@ use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\Order;
 use App\Models\User;
+use App\Support\Decimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
@@ -221,8 +222,8 @@ class InvoiceFollowUpApiTest extends TestCase
 
         $fresh = $this->invoice->fresh();
         $this->assertSame($before['status'], $fresh->status);
-        $this->assertSame($before['grand_total'], $fresh->grand_total);
-        $this->assertSame($before['accounts_receivable'], $fresh->accounts_receivable);
+        $this->assertSame(Decimal::money((float) $before['grand_total']), Decimal::money((float) $fresh->grand_total));
+        $this->assertSame(Decimal::money((float) $before['accounts_receivable']), Decimal::money((float) $fresh->accounts_receivable));
         $this->assertSame(0, $order->fresh()->status);
 
         Event::assertDispatched(
