@@ -719,6 +719,51 @@ describe('DesignerOrdersPage', () => {
         }
     });
 
+    it('hides the muted quantity discount line when the breakdown already shows the quantity tier discount', () => {
+        const discountedOrder: Order = {
+            ...(invoice.orders ?? [])[0],
+            quantity_discount_percent: '10.00',
+            subtotal: '182000.00',
+            pricing_breakdown: {
+                base_amount: '200000.00',
+                attributes: [],
+                discounts: [{ type: 'quantity_tier', label: 'Diskon Grosir', percent: '10.00', amount: '18000.00' }],
+                line_total: '182000.00',
+            },
+        };
+        const table = itemTable(renderOrdersPage({ ...invoice, orders: [discountedOrder] }));
+
+        expect(table).toContain('- Diskon Grosir (10%)');
+        expect(table).toContain('-Rp 18.000');
+        expect(table).not.toContain('Diskon jumlah (10%)');
+    });
+
+    it('shows the muted quantity discount line when there is no quantity tier breakdown discount', () => {
+        const legacyOrder: Order = {
+            ...(invoice.orders ?? [])[0],
+            quantity_discount_percent: '10.00',
+            pricing_breakdown: null,
+        };
+        const legacyTable = itemTable(renderOrdersPage({ ...invoice, orders: [legacyOrder] }));
+
+        expect(legacyTable).toContain('Diskon jumlah (10%)');
+
+        const resellerOnlyOrder: Order = {
+            ...(invoice.orders ?? [])[0],
+            quantity_discount_percent: '10.00',
+            pricing_breakdown: {
+                base_amount: '200000.00',
+                attributes: [],
+                discounts: [{ type: 'reseller', label: 'Diskon Reseller', percent: '5.00', amount: '10000.00' }],
+                line_total: '190000.00',
+            },
+        };
+        const resellerTable = itemTable(renderOrdersPage({ ...invoice, orders: [resellerOnlyOrder] }));
+
+        expect(resellerTable).toContain('- Diskon Reseller (5%)');
+        expect(resellerTable).toContain('Diskon jumlah (10%)');
+    });
+
     it('shows Harga khusus for a manual-price order in the designer modal', () => {
         const manualOrder: Order = {
             ...(invoice.orders ?? [])[0],
