@@ -525,7 +525,7 @@ are deliberately different and never reach print.
   receipt-58mm` for 58mm (80mm never carries `receipt-58mm`). `font-mono` (self-hosted Spline Sans
   Mono) at `text-[11px]` (80mm) / `text-[10.5px] leading-tight` (58mm), black on white,
   `print-color-exact`; screen preview keeps
-  `w-[80mm]`/`w-[58mm]` and `p-2`. Route-local `@page { size: 80mm auto; margin: 2mm; }` or the
+  `w-[80mm]`/`w-[58mm]` and `p-2` (80mm) / `p-1.5` (58mm). Route-local `@page { size: 80mm auto; margin: 2mm; }` or the
   `58mm` equivalent. `RECEIPT_COLUMNS` is `{ '80mm': 44, '58mm': 32 }`, exposed as `data-columns`
   (44 inside DESIGN's 42-48 budget; 32 for 58mm). Dividers are 1px black dashed (`border-dashed
   border-black`). The centered `/images/logo-alja-print.png` stays (`w-[55mm]` 80mm / `w-[40mm]`
@@ -622,7 +622,7 @@ are deliberately different and never reach print.
 These were not built because the API does not return the data needed to state them honestly: receivables
 aggregate on the owner dashboard; manager dashboard production-queue and low-stock panels; per-branch
 comparison rows; file upload; attendance and on-shift state; user last-active timestamp; cash-drawer
-balance (the nota prints only `Kembali`, and only when the latest payment has positive derived change).
+balance (the nota prints latest-Cash `Tunai` when the latest payment has positive `cash_received`, and `Kembali` only when that payment has positive derived change).
 
 ### Known backend follow-ups (unchanged)
 
