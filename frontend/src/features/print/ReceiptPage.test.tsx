@@ -693,6 +693,25 @@ describe('ReceiptPage', () => {
         expect(otherUser).toContain('Diinput oleh: Dewi');
     });
 
+    it('hides the empty staff divider on unpaid receipts without payment or designer', () => {
+        const unpaid = renderReceipt({ payments: [], designer: null });
+
+        expect(unpaid).not.toContain('data-testid="receipt-staff"');
+        expect(unpaid).not.toContain('Kasir:');
+        expect(unpaid).not.toContain('Diinput oleh');
+
+        const withPayment = renderReceipt({ payments: [basePayment], designer: null });
+
+        expect(withPayment).toContain('data-testid="receipt-staff"');
+        expect(withPayment).toContain('Kasir: Siti');
+
+        const designerOnly = renderReceipt({ payments: [], designer: { id: 'u-1', name: 'Dewi' } });
+
+        expect(designerOnly).toContain('data-testid="receipt-staff"');
+        expect(designerOnly).toContain('Diinput oleh: Dewi');
+        expect(designerOnly).not.toContain('Kasir:');
+    });
+
     it('renders branch address/phone and Diinput oleh when present and omits them when absent', () => {
         const html = renderReceipt({
             branch: { id: 'b-1', name: 'Cabang Utama', address: 'Jl. Mawar 1', phone: '08123456789' },

@@ -122,6 +122,7 @@ export function ReceiptPage() {
     const cancellationLines = invoice.status === 3 ? cancellationSummary(invoice) : [];
     const paymentRows = receiptPaymentRows(invoice);
     const customerPhone = invoice.customer?.phone?.trim() ?? '';
+    const showInputterLine = showInputter(invoice, payment) && invoice.designer?.name;
 
     return (
         <main className="print-backdrop min-h-screen p-4 text-white sm:p-6 print:min-h-0 print:p-0">
@@ -352,12 +353,12 @@ export function ReceiptPage() {
                     </div>
                 ) : null}
 
-                <div className="mt-2 border-t border-dashed border-black pt-2">
-                    {payment ? <p>Kasir: {payment.cashier_name}</p> : null}
-                    {showInputter(invoice, payment) && invoice.designer?.name ? (
-                        <p>Diinput oleh: {invoice.designer.name}</p>
-                    ) : null}
-                </div>
+                {payment || showInputterLine ? (
+                    <div data-testid="receipt-staff" className="mt-2 border-t border-dashed border-black pt-2">
+                        {payment ? <p>Kasir: {payment.cashier_name}</p> : null}
+                        {showInputterLine ? <p>Diinput oleh: {invoice.designer?.name}</p> : null}
+                    </div>
+                ) : null}
 
                 <footer className="mt-3 border-t border-dashed border-black pt-2 text-center">
                     <div className="mt-1 text-left">
