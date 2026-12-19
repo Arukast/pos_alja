@@ -2747,7 +2747,9 @@ SQL);
             $this->assertContains($method, $methods);
         }
         $this->assertSame(1, Expense::query()->whereNotNull('voided_at')->count());
-        $yesterdayExpense = $bdgExpenses->firstWhere('incurred_at', $yesterday->toDateString());
+        $yesterdayExpense = $bdgExpenses->first(
+            static fn (Expense $expense): bool => Carbon::parse((string) $expense->incurred_at)->toDateString() === $yesterday->toDateString()
+        );
         $this->assertNotNull($yesterdayExpense);
         $this->assertSame($yesterday->toDateString(), Carbon::parse($yesterdayExpense->created_at)->toDateString());
 
