@@ -1284,6 +1284,10 @@ describe('ReceiptPage', () => {
         expect(html).toContain('Pelanggan : Budi Santoso (0812-xxxx)');
         expect(html).toContain('Tenggat   : 20 Des 2026');
         expect(html).toContain('Prioritas : Tinggi');
+
+        const normal = renderReceipt({ priority: 0 });
+
+        expect(normal).not.toContain('Prioritas :');
     });
 });
 

@@ -183,7 +183,7 @@ export function ReceiptPage() {
                     <p>{`Tgl. Pesan: ${formatDateTime(invoice.created_date)}`}</p>
                     <p>{`Pelanggan : ${invoice.customer?.name ?? '-'}${customerPhone ? ` (${customerPhone})` : ''}`}</p>
                     {invoice.deadline ? <p>{`Tenggat   : ${formatDate(invoice.deadline)}`}</p> : null}
-                    {invoice.priority !== 1 ? <p>{`Prioritas : ${priorityLabel(invoice.priority)}`}</p> : null}
+                    {invoice.priority > 1 ? <p>{`Prioritas : ${priorityLabel(invoice.priority)}`}</p> : null}
                     {invoice.delivery_method === 'delivery'
                         && (deliveryCourier !== '' || deliveryTrackingNumber !== '') ? (
                         <>
