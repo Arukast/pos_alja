@@ -651,6 +651,44 @@ export function receiptItemRows(order: Order): ReceiptItemRow[] {
     return rows;
 }
 
+export function orderBreakdownRows(order: Order): ReceiptItemRow[] {
+    const breakdown = order.pricing_breakdown;
+    const showBaseRow = breakdown !== null
+        && breakdown !== undefined
+        && ((breakdown.attributes?.length ?? 0) > 0
+            || positiveFeeValue(breakdown.setup_fee ?? order.setup_fee) > 0
+            || positiveFeeValue(breakdown.bom_sell) > 0
+            || positiveFeeValue(breakdown.design_fee ?? order.design_fee) > 0
+            || (breakdown.bom_items ?? []).some((item) => positiveFeeValue(item.amount) > 0)
+            || (breakdown.discounts?.length ?? 0) > 0
+            || positiveFeeValue(breakdown.min_charge_adjustment) > 0
+            || breakdown.product_base_amount !== undefined);
+
+    return receiptItemRows(order)
+        .filter((row) => {
+            if (row.label === '· Cetak & Bahan') {
+                return showBaseRow;
+            }
+
+            if (row.amount === undefined) {
+                return row.label === 'Harga sesuai transaksi saat pemesanan';
+            }
+
+            return true;
+        })
+        .map((row) => {
+            let label = row.label;
+
+            if (label === '· Cetak & Bahan') {
+                label = BASE_PRICE_LABEL;
+            } else if (label.startsWith('+ ')) {
+                label = label.slice(2);
+            }
+
+            return { ...row, label };
+        });
+}
+
 export function receiptPaymentRows(invoice: Invoice): Array<{ label: string; detail?: string; amount: string }> {
     const payments = sortedPayments(invoice);
 
