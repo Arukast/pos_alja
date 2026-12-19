@@ -219,7 +219,7 @@ describe('ReceiptPage', () => {
         expect(html).not.toContain('1 pcs (5 m²) x Rp 226.000');
         expect(html).not.toContain('Harga dasar (produk + bahan)');
         expect(receiptText(html).indexOf('5 m² × Rp 40.000')).toBeLessThan(receiptText(html).indexOf('2 pcs × Rp 465.000'));
-        expect(receiptText(html).indexOf('2 pcs × Rp 465.000')).toBeLessThan(html.indexOf('Catatan: Cetak dua sisi'));
+        expect(receiptText(html).indexOf('2 pcs × Rp 465.000')).toBeLessThan(receiptText(html).indexOf('Catatan: Cetak dua sisi'));
         expect(html.indexOf('Catatan: Cetak dua sisi')).toBeLessThan(html.indexOf('Subtotal item'));
     });
 

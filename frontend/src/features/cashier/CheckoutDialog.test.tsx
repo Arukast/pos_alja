@@ -372,6 +372,46 @@ describe('CheckoutDialog Bayar & Cetak Nota', () => {
         expect(onCloseSpy).toHaveBeenCalledTimes(1);
         expect(navigateSpy).not.toHaveBeenCalled();
     });
+
+    it('settles and navigates to the receipt only after a successful receipt-intent submit', () => {
+        const invalidateSpy = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+
+        try {
+            renderDialog(1, { [MODE]: 'settlement', [METHOD]: 'Transfer' });
+
+            clickReceiptButton();
+
+            expect(apiCalls.find((call) => call.method === 'settle')?.data).toMatchObject({
+                payment_method: 'Transfer',
+                cash_received: 100000,
+            });
+            expect(navigateSpy).not.toHaveBeenCalled();
+            expect(onCloseSpy).not.toHaveBeenCalled();
+
+            mutations[1]?.onSuccess?.();
+
+            expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['invoices'] });
+            expect(onCloseSpy).toHaveBeenCalledTimes(1);
+            expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
+        } finally {
+            invalidateSpy.mockRestore();
+        }
+    });
+
+    it('keeps settlement Konfirmasi closing without navigating to the receipt', () => {
+        renderDialog(1, { [MODE]: 'settlement', [METHOD]: 'Transfer' });
+
+        clickConfirm();
+        expect(apiCalls.find((call) => call.method === 'settle')?.data).toMatchObject({
+            payment_method: 'Transfer',
+            cash_received: 100000,
+        });
+
+        mutations[1]?.onSuccess?.();
+
+        expect(onCloseSpy).toHaveBeenCalledTimes(1);
+        expect(navigateSpy).not.toHaveBeenCalled();
+    });
 });
 
 describe('CheckoutDialog priority fee', () => {
@@ -685,5 +725,26 @@ describe('CheckoutDialog F8 shortcut (live)', () => {
             expect(apiCalls).toHaveLength(0);
             expect(navigateSpy).not.toHaveBeenCalled();
         }
+    });
+
+    it('settles and navigates to the receipt on F9 in settlement mode (live)', async () => {
+        await mountDialog(1, { [MODE]: 'settlement', [METHOD]: 'Transfer' });
+
+        const result = pressF9();
+
+        expect(result).toBe(false);
+        expect(apiCalls.find((call) => call.method === 'settle')?.data).toMatchObject({
+            payment_method: 'Transfer',
+            cash_received: 100000,
+        });
+        expect(navigateSpy).not.toHaveBeenCalled();
+        expect(onCloseSpy).not.toHaveBeenCalled();
+
+        await act(async () => {
+            mutations.at(-1)?.onSuccess?.();
+        });
+
+        expect(onCloseSpy).toHaveBeenCalledTimes(1);
+        expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
     });
 });

@@ -184,7 +184,9 @@ export function CheckoutDialog({
         }
     };
 
-    submitRef.current = submit;
+    useEffect(() => {
+        submitRef.current = submit;
+    });
 
     const switchMode = (next: Mode) => {
         setMode(next);
