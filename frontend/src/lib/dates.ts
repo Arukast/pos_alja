@@ -94,6 +94,21 @@ export function formatDateTime(value: string | Date): string {
     }).format(date);
 }
 
+export function formatShortDateTime(value: string): string {
+    const date = parseDateTime(value);
+
+    if (!date || Number.isNaN(date.getTime())) {
+        return value;
+    }
+
+    return new Intl.DateTimeFormat('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+    }).format(date);
+}
+
 export function formatLocalDateTime(value: string | Date | null | undefined): string {
     if (value === null || value === undefined || value === '') {
         return '-';

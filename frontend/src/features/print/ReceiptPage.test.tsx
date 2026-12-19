@@ -200,6 +200,8 @@ describe('ReceiptPage', () => {
         expect(html).toContain('/images/logo-alja-print.png');
         expect(html).toContain('alt="Alja Digital Printing"');
         expect(html).toContain('Tgl. Pesan:');
+        expect(html).toContain('Tgl. Pesan: 30 Nov 2026</p>');
+        expect(html).not.toContain('Tgl. Pesan: 30 Nov 2026, 00.00');
         expect(html).not.toContain('Alja Digital Printing</span>');
     });
 
@@ -673,6 +675,8 @@ describe('ReceiptPage', () => {
 
         expect(html).not.toContain('Waktu Bayar');
         expect(html).not.toContain('Pembayaran:');
+        expect(html).toContain('Tgl. Pesan: 30 Nov 2026</p>');
+        expect(html).not.toContain('Tgl. Pesan: 30 Nov 2026, 10.00');
         expect(html).toContain('<p>DP</p>');
         expect(html).toMatch(/Tunai · 30 Nov, 11\.00/);
         expect(html).not.toContain('DP (Tunai');
@@ -691,6 +695,25 @@ describe('ReceiptPage', () => {
             payments: [basePayment],
         });
         expect(otherUser).toContain('Diinput oleh: Dewi');
+    });
+
+    it('hides the empty staff divider on unpaid receipts without payment or designer', () => {
+        const unpaid = renderReceipt({ payments: [], designer: null });
+
+        expect(unpaid).not.toContain('data-testid="receipt-staff"');
+        expect(unpaid).not.toContain('Kasir:');
+        expect(unpaid).not.toContain('Diinput oleh');
+
+        const withPayment = renderReceipt({ payments: [basePayment], designer: null });
+
+        expect(withPayment).toContain('data-testid="receipt-staff"');
+        expect(withPayment).toContain('Kasir: Siti');
+
+        const designerOnly = renderReceipt({ payments: [], designer: { id: 'u-1', name: 'Dewi' } });
+
+        expect(designerOnly).toContain('data-testid="receipt-staff"');
+        expect(designerOnly).toContain('Diinput oleh: Dewi');
+        expect(designerOnly).not.toContain('Kasir:');
     });
 
     it('renders branch address/phone and Diinput oleh when present and omits them when absent', () => {
@@ -941,7 +964,9 @@ describe('ReceiptPage', () => {
         expect(html).toContain('p-1.5');
         expect(html).toContain('data-columns="32"');
         expect(html).toContain('print-color-exact');
-        expect(html).not.toContain('w-[80mm]');
+        expect(html).toContain('max-w-[80mm]');
+        expect(html).not.toContain('max-w-[58mm]');
+        expect(html).not.toContain('w-[80mm] text-[11px]');
         expect(html).not.toContain('w-[55mm]');
         expect(html).not.toContain('receipt-thermal-80mm');
         expect(html).not.toContain('data-columns="44"');
@@ -1265,6 +1290,10 @@ describe('ReceiptPage', () => {
         expect(html).toContain('Pelanggan : Budi Santoso (0812-xxxx)');
         expect(html).toContain('Tenggat   : 20 Des 2026');
         expect(html).toContain('Prioritas : Tinggi');
+
+        const normal = renderReceipt({ priority: 0 });
+
+        expect(normal).not.toContain('Prioritas :');
     });
 });
 
@@ -1404,6 +1433,12 @@ describe('ReceiptPage live interactions', () => {
         expect(article!.getAttribute('data-columns')).toBe('32');
         expect(article!.className).toContain('receipt-58mm');
         expect(container.textContent).toContain('Kertas 58mm');
+
+        const divs = container.querySelectorAll('div') as MiniElement[];
+        const toolbar = divs.find((div) => div.className.includes('no-print'));
+        expect(toolbar).toBeDefined();
+        expect(toolbar!.className).toContain('max-w-[80mm]');
+        expect(toolbar!.className).not.toContain('max-w-[58mm]');
         // The @page rule is rendered as a <style> child of the article.
         const styles = container.querySelectorAll('style') as MiniElement[];
         const styleText = styles.map((s) => s.textContent ?? '').join('\n');

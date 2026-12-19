@@ -654,6 +654,114 @@ describe('DesignerOrdersPage', () => {
         expect(table).not.toContain('Jasa desain');
     });
 
+    it('reconciles a discounted standard order in the designer modal', () => {
+        const discountedOrder: Order = {
+            ...(invoice.orders ?? [])[0],
+            subtotal: '122000.00',
+            pricing_breakdown: {
+                base_amount: '99000.00',
+                product_base_amount: '100000.00',
+                base_unit_price: '20000.00',
+                charge_multiplier: 5,
+                raw_units: 5,
+                charge_unit: 'pcs',
+                attributes: [{
+                    id: laminatingAttribute.id,
+                    name: 'Laminating',
+                    quantity: 1,
+                    pricing_unit: 'flat',
+                    multiplier: 1,
+                    billed_units: 1,
+                    unit_price: '10000.00',
+                    amount: '10000.00',
+                }],
+                bom_items: [{
+                    id: 'bom-1',
+                    name: 'Plastik Packing',
+                    quantity: 100,
+                    unit: 'pcs',
+                    unit_price: '100.00',
+                    amount: '10000.00',
+                }],
+                setup_fee: '15000.00',
+                discounts: [{ type: 'quantity_tier', label: 'Diskon Grosir', percent: '10.00', amount: '18000.00' }],
+                min_charge_applied: true,
+                min_charge_adjustment: '5000.00',
+                line_total: '122000.00',
+            },
+        };
+        const table = itemTable(renderOrdersPage({ ...invoice, orders: [discountedOrder] }));
+
+        expect(table).toContain('Harga dasar (produk + bahan)');
+        expect(table).toContain('Rp 100.000');
+        expect(table).toContain('5 pcs × Rp 20.000');
+        expect(table).toContain('Plastik Packing');
+        expect(table).toContain('Rp 10.000');
+        expect(table).toContain('Laminating');
+        expect(table).toContain('Biaya setup');
+        expect(table).toContain('Rp 15.000');
+        expect(table).toContain('- Diskon Grosir (10%)');
+        expect(table).toContain('-Rp 18.000');
+        expect(table).toContain('Penyesuaian Min. Order');
+        expect(table).toContain('Rp 5.000');
+        expect(table).not.toContain('Rp 99.000');
+
+        const labels = [
+            'Harga dasar (produk + bahan)',
+            'Plastik Packing',
+            'Laminating',
+            'Biaya setup',
+            '- Diskon Grosir (10%)',
+            'Penyesuaian Min. Order',
+        ];
+        for (let index = 1; index < labels.length; index += 1) {
+            expect(table.indexOf(labels[index - 1]!)).toBeLessThan(table.indexOf(labels[index]!));
+        }
+    });
+
+    it('shows Harga khusus for a manual-price order in the designer modal', () => {
+        const manualOrder: Order = {
+            ...(invoice.orders ?? [])[0],
+            selected_attributes: [laminatingAttribute.id],
+            attribute_names: ['Laminating Glossy'],
+            pricing_breakdown: {
+                base_amount: '100000.00',
+                product_base_amount: '100000.00',
+                is_manual_price: true,
+                attributes: [],
+                line_total: '100000.00',
+            },
+        };
+        const table = itemTable(renderOrdersPage({ ...invoice, orders: [manualOrder] }, [laminatingAttribute]));
+
+        expect(table).toContain('Harga khusus');
+        expect(table).toContain('Rp 100.000');
+        expect(table).not.toContain('Harga dasar (produk + bahan)');
+        expect(table.match(/Laminating Glossy/g)).toHaveLength(1);
+    });
+
+    it('shows drift amounts and the historical note in the designer modal', () => {
+        const driftOrder: Order = {
+            ...(invoice.orders ?? [])[0],
+            quantity_discount_percent: '0.00',
+            unit_price: undefined,
+            attribute_names: ['Laminating Glossy'],
+            pricing_breakdown: {
+                base_amount: '0.00',
+                historical_drift: true,
+                attributes: [{ id: laminatingAttribute.id, name: 'Laminating Glossy', quantity: 2, amount: '930000.00' }],
+                line_total: '930000.00',
+            },
+        };
+        const table = itemTable(renderOrdersPage({ ...invoice, orders: [driftOrder] }));
+
+        expect(table).toContain('Laminating Glossy');
+        expect(table).toContain('Rp 930.000');
+        expect(table).toContain('Harga sesuai transaksi saat pemesanan');
+        expect(table).not.toContain('Harga dasar (produk + bahan)');
+        expect(table).not.toContain('× Rp');
+    });
+
     it('hides Desainer when the order does not require design', () => {
         const notRequired: Invoice = {
             ...invoice,

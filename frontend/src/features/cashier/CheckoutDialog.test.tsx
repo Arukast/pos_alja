@@ -11,6 +11,7 @@ import { CheckoutDialog } from './CheckoutDialog';
 
 const navigateSpy = vi.hoisted(() => vi.fn());
 const onCloseSpy = vi.hoisted(() => vi.fn());
+const mutationPending = vi.hoisted(() => ({ value: false }));
 
 vi.mock('react-router', async (importOriginal) => {
     const actual = await importOriginal<typeof import('react-router')>();
@@ -58,7 +59,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
         ...actual,
         useMutation: (config: MutationConfig) => {
             mutations.push(config);
-            return { mutate: vi.fn(() => config.mutationFn()), isPending: false };
+            return { mutate: vi.fn(() => config.mutationFn()), isPending: mutationPending.value };
         },
     };
 });
@@ -178,7 +179,7 @@ function renderDialog(
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-    return renderToStaticMarkup(
+    const html = renderToStaticMarkup(
         <QueryClientProvider client={queryClient}>
             <AuthProvider>
                 <CheckoutDialog
@@ -188,6 +189,12 @@ function renderDialog(
             </AuthProvider>
         </QueryClientProvider>
     );
+
+    // Reset after rendering so a test can set the flag before renderDialog
+    // (the captured mutation objects keep the pending snapshot they rendered with).
+    mutationPending.value = false;
+
+    return html;
 }
 
 function clickConfirm(): void {
@@ -335,20 +342,27 @@ describe('CheckoutDialog Bayar & Cetak Nota', () => {
     });
 
     it('pays and navigates to the receipt only after a successful receipt-intent submit', () => {
-        renderDialog(0, { [MODE]: 'down_payment', [AMOUNT]: '70000' });
+        const invalidateSpy = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
 
-        clickReceiptButton();
+        try {
+            renderDialog(0, { [MODE]: 'down_payment', [AMOUNT]: '70000' });
 
-        expect(apiCalls.find((call) => call.method === 'downPayment')?.data).toMatchObject({
-            amount: 70000,
-        });
-        expect(navigateSpy).not.toHaveBeenCalled();
-        expect(onCloseSpy).not.toHaveBeenCalled();
+            clickReceiptButton();
 
-        mutations[0]?.onSuccess?.();
+            expect(apiCalls.find((call) => call.method === 'downPayment')?.data).toMatchObject({
+                amount: 70000,
+            });
+            expect(navigateSpy).not.toHaveBeenCalled();
+            expect(onCloseSpy).not.toHaveBeenCalled();
 
-        expect(onCloseSpy).toHaveBeenCalledTimes(1);
-        expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
+            mutations[0]?.onSuccess?.();
+
+            expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['invoice'] });
+            expect(onCloseSpy).toHaveBeenCalledTimes(1);
+            expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
+        } finally {
+            invalidateSpy.mockRestore();
+        }
     });
 
     it('does not call the API or navigate when the amount is below the minimum', () => {
@@ -391,6 +405,7 @@ describe('CheckoutDialog Bayar & Cetak Nota', () => {
             mutations[1]?.onSuccess?.();
 
             expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['invoices'] });
+            expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['invoice'] });
             expect(onCloseSpy).toHaveBeenCalledTimes(1);
             expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
         } finally {
@@ -411,6 +426,89 @@ describe('CheckoutDialog Bayar & Cetak Nota', () => {
 
         expect(onCloseSpy).toHaveBeenCalledTimes(1);
         expect(navigateSpy).not.toHaveBeenCalled();
+    });
+
+    it('resets receipt intent after a failed down-payment submit so a later Konfirmasi does not navigate', () => {
+        renderDialog(0, { [MODE]: 'down_payment', [AMOUNT]: '70000' });
+
+        clickReceiptButton();
+
+        expect(apiCalls).toHaveLength(1);
+        expect(apiCalls[0]?.method).toBe('downPayment');
+        expect(navigateSpy).not.toHaveBeenCalled();
+        expect(onCloseSpy).not.toHaveBeenCalled();
+
+        mutations[0]?.onError?.(new Error('Network Error'));
+
+        expect(navigateSpy).not.toHaveBeenCalled();
+        expect(onCloseSpy).not.toHaveBeenCalled();
+
+        clickConfirm();
+
+        expect(apiCalls).toHaveLength(2);
+
+        mutations[0]?.onSuccess?.();
+
+        expect(onCloseSpy).toHaveBeenCalledTimes(1);
+        expect(navigateSpy).not.toHaveBeenCalled();
+    });
+
+    it('resets receipt intent after a failed settlement submit so a later Konfirmasi does not navigate', () => {
+        renderDialog(1, { [MODE]: 'settlement', [METHOD]: 'Transfer' });
+
+        clickReceiptButton();
+
+        expect(apiCalls).toHaveLength(1);
+        expect(apiCalls[0]?.method).toBe('settle');
+        expect(navigateSpy).not.toHaveBeenCalled();
+        expect(onCloseSpy).not.toHaveBeenCalled();
+
+        mutations[1]?.onError?.(new Error('Network Error'));
+
+        expect(navigateSpy).not.toHaveBeenCalled();
+        expect(onCloseSpy).not.toHaveBeenCalled();
+
+        clickConfirm();
+
+        expect(apiCalls).toHaveLength(2);
+
+        mutations[1]?.onSuccess?.();
+
+        expect(onCloseSpy).toHaveBeenCalledTimes(1);
+        expect(navigateSpy).not.toHaveBeenCalled();
+    });
+
+    it('clears receipt intent on API error so a later success callback does not navigate', () => {
+        renderDialog(0, { [MODE]: 'down_payment', [AMOUNT]: '70000' });
+
+        clickReceiptButton();
+        expect(apiCalls).toHaveLength(1);
+
+        mutations[0]?.onError?.(new Error('Network Error'));
+
+        // The harness drives success manually; a stale receipt intent must not
+        // turn a later success callback into a receipt navigation.
+        mutations[0]?.onSuccess?.();
+
+        expect(onCloseSpy).toHaveBeenCalledTimes(1);
+        expect(navigateSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not mutate while a payment is pending', () => {
+        mutationPending.value = true;
+
+        try {
+            renderDialog(0, { [MODE]: 'down_payment', [AMOUNT]: '70000' });
+
+            clickReceiptButton();
+            clickConfirm();
+
+            expect(apiCalls).toHaveLength(0);
+            expect(navigateSpy).not.toHaveBeenCalled();
+            expect(onCloseSpy).not.toHaveBeenCalled();
+        } finally {
+            mutationPending.value = false;
+        }
     });
 });
 
@@ -498,6 +596,7 @@ describe('CheckoutDialog F8 shortcut (live)', () => {
     let root: Root;
     let createRootFn: typeof import('react-dom/client').createRoot;
     let mounted = false;
+    let liveQueryClient: QueryClient;
 
     function markedInput(): MiniElement {
         const element = container.querySelector('[data-shortcut-payment="true"]') as MiniElement | null;
@@ -526,16 +625,27 @@ describe('CheckoutDialog F8 shortcut (live)', () => {
         apiCalls.length = 0;
         navigateSpy.mockClear();
         onCloseSpy.mockClear();
-        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        mutationPending.value = false;
+        liveQueryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
         await act(async () => {
             root.render(
-                <QueryClientProvider client={queryClient}>
+                <QueryClientProvider client={liveQueryClient}>
                     <CheckoutDialog invoice={invoice(status)} onClose={onCloseSpy} />
                 </QueryClientProvider>
             );
         });
         mounted = true;
+    }
+
+    async function rerenderDialog(status: number): Promise<void> {
+        await act(async () => {
+            root.render(
+                <QueryClientProvider client={liveQueryClient}>
+                    <CheckoutDialog invoice={invoice(status)} onClose={onCloseSpy} />
+                </QueryClientProvider>
+            );
+        });
     }
 
     async function unmountDialog(): Promise<void> {
@@ -564,6 +674,14 @@ describe('CheckoutDialog F8 shortcut (live)', () => {
         return button!;
     }
 
+    function confirmButton(): MiniElement {
+        const buttons = container.querySelectorAll('button') as MiniElement[];
+        const button = buttons.find((candidate) => candidate.textContent.trim() === 'Konfirmasi');
+        expect(button, 'Konfirmasi button').toBeDefined();
+
+        return button!;
+    }
+
     beforeAll(async () => {
         dom = installMiniDom();
         const reactDomClient = await import('react-dom/client');
@@ -580,6 +698,7 @@ describe('CheckoutDialog F8 shortcut (live)', () => {
     afterEach(async () => {
         await unmountDialog().catch(() => undefined);
         liveState = false;
+        mutationPending.value = false;
         container.remove();
         for (const child of [...dom.document.body.childNodes]) {
             if (child !== (container as unknown as MiniElement)) {
@@ -746,5 +865,42 @@ describe('CheckoutDialog F8 shortcut (live)', () => {
 
         expect(onCloseSpy).toHaveBeenCalledTimes(1);
         expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
+    });
+
+    it('preserves close intent when F9 is pressed while a submit is pending (live)', async () => {
+        await mountDialog(0, { [MODE]: 'down_payment', [AMOUNT]: '70000' });
+
+        await act(async () => {
+            clickElement(confirmButton());
+        });
+
+        expect(apiCalls).toHaveLength(1);
+        expect(apiCalls[0]?.method).toBe('downPayment');
+        expect(navigateSpy).not.toHaveBeenCalled();
+        expect(onCloseSpy).not.toHaveBeenCalled();
+
+        mutationPending.value = true;
+
+        try {
+            await rerenderDialog(0);
+
+            const result = pressF9();
+
+            expect(result).toBe(false);
+            expect(apiCalls).toHaveLength(1);
+            expect(navigateSpy).not.toHaveBeenCalled();
+            expect(onCloseSpy).not.toHaveBeenCalled();
+        } finally {
+            mutationPending.value = false;
+        }
+
+        await rerenderDialog(0);
+
+        await act(async () => {
+            mutations.at(-1)?.onSuccess?.();
+        });
+
+        expect(onCloseSpy).toHaveBeenCalledTimes(1);
+        expect(navigateSpy).not.toHaveBeenCalled();
     });
 });

@@ -5,7 +5,7 @@ import { useNavigate, useParams } from 'react-router';
 import { api } from '../../api/queries';
 import { Button } from '../../components/ui/Button';
 import { Spinner } from '../../components/ui/Spinner';
-import { formatDate, formatDateTime } from '../../lib/dates';
+import { formatDate } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { priorityLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
@@ -35,11 +35,6 @@ const articleWidthClasses: Record<ReceiptSettings['paper_width'], string> = {
 const logoWidthClasses: Record<ReceiptSettings['paper_width'], string> = {
     '80mm': 'w-[55mm]',
     '58mm': 'w-[40mm]',
-};
-
-const headerWidthClasses: Record<ReceiptSettings['paper_width'], string> = {
-    '80mm': 'max-w-[80mm]',
-    '58mm': 'max-w-[58mm]',
 };
 
 function renderFormula(formula: string): ReactNode {
@@ -122,12 +117,13 @@ export function ReceiptPage() {
     const cancellationLines = invoice.status === 3 ? cancellationSummary(invoice) : [];
     const paymentRows = receiptPaymentRows(invoice);
     const customerPhone = invoice.customer?.phone?.trim() ?? '';
+    const showInputterLine = showInputter(invoice, payment) && invoice.designer?.name;
 
     return (
         <main className="print-backdrop min-h-screen p-4 text-white sm:p-6 print:min-h-0 print:p-0">
             <h1 className="sr-only">Nota</h1>
             <div
-                className={`no-print mx-auto mb-4 flex ${headerWidthClasses[paperWidth]} flex-wrap items-center justify-between gap-2`}
+                className="no-print mx-auto mb-4 flex max-w-[80mm] flex-wrap items-center justify-between gap-2"
             >
                 <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex min-h-10 items-center rounded-button border border-control-border bg-surface px-3 text-label-md font-semibold text-on-surface">
@@ -179,10 +175,10 @@ export function ReceiptPage() {
 
                 <div className="my-2 border-y border-dashed border-black py-1.5">
                     <p>{`No. Nota  : ${invoice.invoice_number}`}</p>
-                    <p>{`Tgl. Pesan: ${formatDateTime(invoice.created_date)}`}</p>
+                    <p>{`Tgl. Pesan: ${formatDate(invoice.created_date)}`}</p>
                     <p>{`Pelanggan : ${invoice.customer?.name ?? '-'}${customerPhone ? ` (${customerPhone})` : ''}`}</p>
                     {invoice.deadline ? <p>{`Tenggat   : ${formatDate(invoice.deadline)}`}</p> : null}
-                    {invoice.priority !== 1 ? <p>{`Prioritas : ${priorityLabel(invoice.priority)}`}</p> : null}
+                    {invoice.priority > 1 ? <p>{`Prioritas : ${priorityLabel(invoice.priority)}`}</p> : null}
                     {invoice.delivery_method === 'delivery'
                         && (deliveryCourier !== '' || deliveryTrackingNumber !== '') ? (
                         <>
@@ -352,12 +348,12 @@ export function ReceiptPage() {
                     </div>
                 ) : null}
 
-                <div className="mt-2 border-t border-dashed border-black pt-2">
-                    {payment ? <p>Kasir: {payment.cashier_name}</p> : null}
-                    {showInputter(invoice, payment) && invoice.designer?.name ? (
-                        <p>Diinput oleh: {invoice.designer.name}</p>
-                    ) : null}
-                </div>
+                {payment || showInputterLine ? (
+                    <div data-testid="receipt-staff" className="mt-2 border-t border-dashed border-black pt-2">
+                        {payment ? <p>Kasir: {payment.cashier_name}</p> : null}
+                        {showInputterLine ? <p>Diinput oleh: {invoice.designer?.name}</p> : null}
+                    </div>
+                ) : null}
 
                 <footer className="mt-3 border-t border-dashed border-black pt-2 text-center">
                     <div className="mt-1 text-left">

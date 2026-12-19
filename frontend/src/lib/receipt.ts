@@ -1,5 +1,5 @@
 import type { Invoice, Order, Payment } from '../api/types';
-import { formatDateTime } from './dates';
+import { formatDateTime, formatShortDateTime } from './dates';
 import { paymentMethodLabel, paymentTypeLabel, priorityLabel } from './labels';
 import { formatMoney, formatQuantity } from './money';
 
@@ -362,21 +362,6 @@ function positiveFeeValue(value: string | number | null | undefined): number {
     return numeric !== null && numeric > 0 ? numeric : 0;
 }
 
-function shortDateTime(value: string): string {
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) {
-        return value;
-    }
-
-    return new Intl.DateTimeFormat('id-ID', {
-        day: 'numeric',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-    }).format(date);
-}
-
 export function unitLabel(sellingUnit?: string | null): string {
     switch (sellingUnit) {
         case 'm2':
@@ -419,10 +404,10 @@ export function receiptItemSpec(order: Order): string {
         parts.push(
             `${formatQuantity(width)} × ${formatQuantity(length)} m (${formatQuantity(width * length)} m²${minSuffix('m²')})`
         );
-    } else if (area !== null) {
-        parts.push(`${formatQuantity(area)} m²${minSuffix('m²')}`);
     } else if (order.selling_unit === 'meter_lari' && length !== null) {
         parts.push(`${formatQuantity(length)} m${minSuffix('m')}`);
+    } else if (area !== null) {
+        parts.push(`${formatQuantity(area)} m²${minSuffix('m²')}`);
     }
 
     const variantName = order.variant_name?.trim();
@@ -651,13 +636,51 @@ export function receiptItemRows(order: Order): ReceiptItemRow[] {
     return rows;
 }
 
+export function orderBreakdownRows(order: Order): ReceiptItemRow[] {
+    const breakdown = order.pricing_breakdown;
+    const showBaseRow = breakdown !== null
+        && breakdown !== undefined
+        && ((breakdown.attributes?.length ?? 0) > 0
+            || positiveFeeValue(breakdown.setup_fee ?? order.setup_fee) > 0
+            || positiveFeeValue(breakdown.bom_sell) > 0
+            || positiveFeeValue(breakdown.design_fee ?? order.design_fee) > 0
+            || (breakdown.bom_items ?? []).some((item) => positiveFeeValue(item.amount) > 0)
+            || (breakdown.discounts?.length ?? 0) > 0
+            || positiveFeeValue(breakdown.min_charge_adjustment) > 0
+            || breakdown.product_base_amount !== undefined);
+
+    return receiptItemRows(order)
+        .filter((row) => {
+            if (row.label === '· Cetak & Bahan') {
+                return showBaseRow;
+            }
+
+            if (row.amount === undefined) {
+                return row.label === 'Harga sesuai transaksi saat pemesanan';
+            }
+
+            return true;
+        })
+        .map((row) => {
+            let label = row.label;
+
+            if (label === '· Cetak & Bahan') {
+                label = BASE_PRICE_LABEL;
+            } else if (label.startsWith('+ ')) {
+                label = label.slice(2);
+            }
+
+            return { ...row, label };
+        });
+}
+
 export function receiptPaymentRows(invoice: Invoice): Array<{ label: string; detail?: string; amount: string }> {
     const payments = sortedPayments(invoice);
 
     if (payments.length > 0) {
         const rows: Array<{ label: string; detail?: string; amount: string }> = payments.map((payment) => ({
             label: paymentTypeLabel(payment.type),
-            detail: `${paymentMethodLabel(payment.payment_method)} · ${shortDateTime(payment.created_at)}`,
+            detail: `${paymentMethodLabel(payment.payment_method)} · ${formatShortDateTime(payment.created_at)}`,
             amount: formatMoney(payment.amount),
         }));
         const latest = payments[payments.length - 1];

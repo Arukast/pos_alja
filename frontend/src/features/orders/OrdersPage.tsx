@@ -28,10 +28,9 @@ import { priorityLabel } from '../../lib/labels';
 import { formatMoney, formatQuantity } from '../../lib/money';
 import {
     attributePriceRows,
-    basePriceRow,
     deliveryFeeRow,
-    designFeeRow,
     modalDimensionLabel,
+    orderBreakdownRows,
     pelunasanAmount,
     receiptTotals,
     specLine,
@@ -729,9 +728,8 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                     <TableEmpty colSpan={6}>Belum ada item.</TableEmpty>
                                 ) : (
                                     (detail.orders ?? []).map((order) => {
-                                        const baseRow = basePriceRow(order);
                                         const attributeRows = attributePriceRows(order);
-                                        const designFee = designFeeRow(order);
+                                        const breakdownRows = orderBreakdownRows(order);
                                         const spec = attributeRows.length > 0
                                             ? (order.material ?? '')
                                             : specLine(order, false);
@@ -759,27 +757,29 @@ export function OrdersPage({ initialDetailInvoiceId }: { initialDetailInvoiceId?
                                                             {dimensions}
                                                         </p>
                                                     ) : null}
-                                                    {baseRow ? (
-                                                        <p className="text-on-surface-variant flex justify-between gap-2 text-xs tabular-nums">
-                                                            <span>{baseRow.label}</span>
-                                                            <span className="text-right whitespace-nowrap">{baseRow.amount}</span>
-                                                        </p>
-                                                    ) : null}
-                                                    {attributeRows.map((row, index) => (
-                                                        <p
-                                                            key={`${row.label}-${index}`}
-                                                            className="text-on-surface-variant flex justify-between gap-2 text-xs tabular-nums"
-                                                        >
-                                                            <span>{row.label}</span>
-                                                            <span className="text-right whitespace-nowrap">{row.amount}</span>
-                                                        </p>
+                                                    {breakdownRows.map((row, index) => (
+                                                        row.amount !== undefined ? (
+                                                            <p
+                                                                key={`${row.label}-${index}`}
+                                                                className="text-on-surface-variant flex justify-between gap-2 text-xs tabular-nums"
+                                                            >
+                                                                <span>
+                                                                    {row.label}
+                                                                    {row.formula ? (
+                                                                        <span className="block text-[11px] leading-snug">{row.formula}</span>
+                                                                    ) : null}
+                                                                </span>
+                                                                <span className="text-right whitespace-nowrap">{row.amount}</span>
+                                                            </p>
+                                                        ) : (
+                                                            <p
+                                                                key={`${row.label}-${index}`}
+                                                                className="text-on-surface-variant text-xs"
+                                                            >
+                                                                {row.label}
+                                                            </p>
+                                                        )
                                                     ))}
-                                                    {designFee ? (
-                                                        <p className="text-on-surface-variant flex justify-between gap-2 text-xs tabular-nums">
-                                                            <span>{designFee.label}</span>
-                                                            <span className="text-right whitespace-nowrap">{designFee.amount}</span>
-                                                        </p>
-                                                    ) : null}
                                                     {order.requires_design && order.designer?.name ? (
                                                         <p className="text-on-surface-variant text-xs">
                                                             Desainer: {order.designer.name}

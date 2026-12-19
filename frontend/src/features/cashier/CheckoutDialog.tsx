@@ -103,9 +103,11 @@ export function CheckoutDialog({
         void queryClient.invalidateQueries({ queryKey: ['designer', 'invoices'] });
         void queryClient.invalidateQueries({ queryKey: ['cashier', 'pickup'] });
         void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+        void queryClient.invalidateQueries({ queryKey: ['invoice'] });
     };
 
     const handleApiError = (error: unknown) => {
+        postSubmitActionRef.current = 'close';
         const mapped = mapApiErrors(error);
         const visibleError = visibleFieldError(mode, method, mapped);
 
@@ -151,11 +153,11 @@ export function CheckoutDialog({
     });
 
     const submit = (action: 'close' | 'receipt') => {
-        postSubmitActionRef.current = action;
-
         if (downPayment.isPending || settle.isPending) {
             return;
         }
+
+        postSubmitActionRef.current = action;
 
         setErrors({});
         setNotice(null);
