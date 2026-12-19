@@ -406,6 +406,7 @@ final class QuotePricingService
 
         $bomSellSum = 0.0;
         $bomCostSum = 0.0;
+        $bomBreakdown = [];
         $isAreaOrMeterLari = in_array($product->selling_unit, ['m2', 'meter_lari'], true);
 
         foreach ($product->bomItems as $bom) {
@@ -419,6 +420,16 @@ final class QuotePricingService
             };
             $bomMoney = MaterialPricing::effective((string) $bom->material_id, $branchId, true);
             $bomCostSum += $bomMoney['cost'] * $bomQty;
+
+            if ((bool) $bom->include_price && $bomQty > 0.0 && $bomMoney['price'] > 0.0) {
+                $bomBreakdown[] = [
+                    'material_id' => strtolower((string) $bom->material_id),
+                    'quantity' => $bomQty,
+                    'unit_price' => Decimal::money($bomMoney['price']),
+                    'sell' => Decimal::money($bomMoney['price'] * $bomQty),
+                    'cost' => Decimal::money($bomMoney['cost'] * $bomQty),
+                ];
+            }
 
             if ((bool) $bom->include_price) {
                 $bomSellSum += $bomMoney['price'] * $bomQty;
@@ -525,6 +536,8 @@ final class QuotePricingService
                 'quantity' => $count,
                 'pricing_unit' => $unit,
                 'multiplier' => $attrMultiplier,
+                'unit_price' => Decimal::money((float) $attribute->price),
+                'billed_units' => (float) ($countFactor * $attrMultiplier),
                 'sell' => $sellString,
                 'cost' => $costString,
             ];
@@ -541,6 +554,11 @@ final class QuotePricingService
             ? max($discountedSell, $minChargeAmount)
             : $discountedSell;
         $minChargeApplied = $minChargeAmount > 0.0 && $discountedSell < $minChargeAmount;
+        $resellerDiscountAmount = Decimal::money(max(0.0, $grossSell - $baseAfterReseller));
+        $tierDiscountAmount = Decimal::money(max(0.0, $baseAfterReseller - $discountedSell));
+        $minChargeAdjustment = Decimal::money(
+            $minChargeApplied ? max(0.0, $afterMinCharge - $discountedSell) : 0.0
+        );
 
         $setupFee = is_numeric($input['setup_fee'] ?? null)
             ? (float) $input['setup_fee']
@@ -581,6 +599,12 @@ final class QuotePricingService
             'page_count' => $pageCount,
             'variant_id' => $variantId,
             'variant_name' => $variantName,
+            'raw_units' => $rawUnits,
+            'effective_unit_sell' => Decimal::money($effectiveUnitSell),
+            'reseller_discount_amount' => $resellerDiscountAmount,
+            'tier_discount_amount' => $tierDiscountAmount,
+            'min_charge_adjustment' => $minChargeAdjustment,
+            'bom_breakdown' => $bomBreakdown,
         ];
     }
 

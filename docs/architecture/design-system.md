@@ -67,7 +67,7 @@ Semantic roles (`:root` light values; dark pairs in `app.css`): `primary` `#B60A
 `success`, `warning`, `error`, `info`, `draft` each with `on-*` and `*-container` pairs; `scrim`.
 
 - `brand-reference-*` (cyan `#00AEEF`, magenta `#D40F7D`, yellow `#FFF200`, ink `#1E1E1E`) is allowed
-  only for the decorative screen brand stripe, the PageBanner registration marks, and the logo. Never
+  only for the decorative screen brand stripe and the logo. Never
   use it for controls, badges, or text.
 - The screen brand stripe (`.brand-stripe-bar`) is a 4px bar of four equal cyan/magenta/yellow/ink
   columns. Print keeps its own `print-*` stripe (see Print).
@@ -249,12 +249,13 @@ Rules that hold across them:
   the table `aria-label`, loading/error copy, and the `Daftar …` fallback heading. `BackupPage` uses it
   so the single `Backup Data` banner renders once at the page top, above the settings card and the
   history table (settings load/error states no longer precede the banner).
-- PageBanner: role-tinted panel (`owner` → `primary-container`; manager/cashier/production →
-  `info-container`; designer → `secondary-container`; neutral → `surface-container`), four 8px CMYK
-  registration squares in `brand-reference-*`, `label-sm` uppercase eyebrow, `headline-lg` title,
-  `body-md` description. Headers are copy only, with no actions, filters, or links, and no blurred
-  decoration. The eyebrow is a short Indonesian context label (role name on dashboards, section label on
-  admin pages); venue badges from the design source were not adopted.
+- PageBanner: compact unboxed header (`<header className="min-w-0">`) directly on the page canvas,
+  with no box, border, tint/background fill, or box padding. The `<h1>` uses `text-headline-md` in
+  `text-on-surface`; the optional description is `text-body-md` in `text-on-surface-variant` with
+  `mt-1 max-w-3xl`. No CMYK registration squares and no eyebrow are rendered. Headers remain
+  informational only: no actions, filters, or links, and no blurred decoration. The `eyebrow` and
+  `tone` props (and the exported `RoleTone` type) are retained as deprecated no-ops for call-site
+  compatibility; removing them from callers is a deferred follow-up.
 - StatCard: panel tokens, `label-sm` uppercase label, `headline-lg` tabular value, optional 32px
   primary-container icon chip (no dashboard passes one; record it as available, not a page rule).
 - Sparkline: one primary area series, 3px line, area gradient 28% to transparent, three quarter
@@ -265,14 +266,14 @@ Rules that hold across them:
   full lockup `logo-alja.webp` on Login/404) is unchanged; favicons/manifest keep
   `theme-color #E91E8C` on white. The lockup on Login is decorative (`alt=""`).
 
-### Role container mapping
+### Role badge mapping
 
-| Role/channel | PageBanner tint | Role badge tone |
-| :--- | :--- | :--- |
-| owner | `primary-container` | `brand` |
-| manager, cashier, production | `info-container` | manager `info`, cashier `success`, production `warning` |
-| designer | `secondary-container` | `secondary` |
-| neutral/system pages | `surface-container` | `neutral` |
+| Role/channel | Role badge tone |
+| :--- | :--- |
+| owner | `brand` |
+| manager, cashier, production | manager `info`, cashier `success`, production `warning` |
+| designer | `secondary` |
+| neutral/system pages | `neutral` |
 
 ## Login
 
@@ -453,11 +454,12 @@ cannot state a design-source pattern truthfully, the pattern is adapted or parke
   - `Esc` precedence is unchanged and modal-first: native `<dialog>` cancel closes modals, and
     `MobileDrawer` ignores Escape while any modal dialog is open (`shouldCloseMobileDrawerOnEscape`).
     No right drawer exists in Unit 2, so there is no drawer step. No `Esc` badge is rendered.
-- Parked shortcuts (documented, never stubbed): `F9` (`Simpan & Cetak Struk`) conflicts with role/print
-  policy — the new-order page is designer-only, designers cannot print receipts, and submit creates an
-  invoice and navigates to the designer order list with no receipt step. Queue `↑`/`↓` + `Enter` row
-  navigation is parked because queues have no shared selected-row/focus state or detail/drawer target;
-  existing buttons/links and native tab order remain the keyboard path.
+- `F9` is active inside `CheckoutDialog` as `Bayar & Cetak Nota` (2026-12-19): it runs the same
+  payment validation/mutation as `Konfirmasi`, then navigates to the thermal receipt; it is not bound
+  on the designer-only new-order page, where designers cannot print receipts. Parked shortcut (documented,
+  never stubbed): queue `↑`/`↓` + `Enter` row navigation is parked because queues have no shared
+  selected-row/focus state or detail/drawer target; existing buttons/links and native tab order remain
+  the keyboard path.
 
 ### Unit 2 parked and deferred items
 
@@ -518,12 +520,14 @@ are deliberately different and never reach print.
 
 - Owner/manager/cashier only, same-branch; designer and production are denied. Query key
   `['invoice','receipt',id]` and `api.receipt(id)` are unchanged. Preserved copy/logic (logo, meta,
-  item lines, priced rows, totals order, latest-payment block, cancellation, terms/footer, `Kembali` /
-  `Cetak nota` toolbar) is specified in `docs/architecture/frontend-architecture.md` §5.
+  item lines, priced rows, totals order, chronological payment history with latest-Cash `Tunai`/`Kembali`,
+  cancellation, terms/footer, `Kembali` / `Cetak nota` toolbar) is specified in
+  `docs/architecture/frontend-architecture.md` §5.
 - Sheet classes: `receipt-sheet receipt-thermal-80mm` for 80mm; `receipt-sheet receipt-thermal-58mm
   receipt-58mm` for 58mm (80mm never carries `receipt-58mm`). `font-mono` (self-hosted Spline Sans
-  Mono) at `text-[11px]` on both widths, black on white, `print-color-exact`; screen preview keeps
-  `w-[80mm]`/`w-[58mm]` and `p-2`. Route-local `@page { size: 80mm auto; margin: 2mm; }` or the
+  Mono) at `text-[11px]` (80mm) / `text-[10.5px] leading-tight` (58mm), black on white,
+  `print-color-exact`; screen preview keeps
+  `w-[80mm]`/`w-[58mm]` and `p-2` (80mm) / `p-1.5` (58mm). Route-local `@page { size: 80mm auto; margin: 2mm; }` or the
   `58mm` equivalent. `RECEIPT_COLUMNS` is `{ '80mm': 44, '58mm': 32 }`, exposed as `data-columns`
   (44 inside DESIGN's 42-48 budget; 32 for 58mm). Dividers are 1px black dashed (`border-dashed
   border-black`). The centered `/images/logo-alja-print.png` stays (`w-[55mm]` 80mm / `w-[40mm]`
@@ -620,7 +624,7 @@ are deliberately different and never reach print.
 These were not built because the API does not return the data needed to state them honestly: receivables
 aggregate on the owner dashboard; manager dashboard production-queue and low-stock panels; per-branch
 comparison rows; file upload; attendance and on-shift state; user last-active timestamp; cash-drawer
-balance (the nota prints only `Kembali`, and only when the latest payment has positive derived change).
+balance (the nota prints latest-Cash `Tunai` when the latest payment has positive `cash_received`, and `Kembali` only when that payment has positive derived change).
 
 ### Known backend follow-ups (unchanged)
 
@@ -657,7 +661,7 @@ invoice (A4 remains report export only).
 ## Rules and bans
 
 - No second action hue; cyan and yellow are supporting marks. `brand-reference-*` only on the screen
-  stripe, PageBanner marks, and logo.
+  stripe and logo.
 - No dark rail, no press-console motifs, no gradients over the page, no glass panels, no fake QR codes
   or placeholder barcodes (the receipt barcode is a real Code-128B encoding of `invoice_number`;
   QR is not implemented), no glow or card shadows.

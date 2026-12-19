@@ -384,7 +384,6 @@ describe('InventoryValuationPage', () => {
         const html = renderPage('owner');
 
         expect(html).toContain('Valuasi Stok');
-        expect(html).toContain('Inventaris');
         expect(html).toContain('Total Nilai Stok');
         expect(html).toContain('Total Baris Stok');
         expect(html).toContain('Stok Menipis');

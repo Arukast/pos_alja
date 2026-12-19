@@ -6,10 +6,26 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Invoice } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthProvider';
-import { fireEvent, installMiniDom, MiniElement, type MiniDom } from '../../test/miniDom';
+import { clickElement, fireEvent, installMiniDom, MiniElement, type MiniDom } from '../../test/miniDom';
 import { CheckoutDialog } from './CheckoutDialog';
 
-type MutationConfig = { mutationFn: () => Promise<unknown> };
+const navigateSpy = vi.hoisted(() => vi.fn());
+const onCloseSpy = vi.hoisted(() => vi.fn());
+
+vi.mock('react-router', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react-router')>();
+
+    return {
+        ...actual,
+        useNavigate: () => navigateSpy,
+    };
+});
+
+type MutationConfig = {
+    mutationFn: () => Promise<unknown>;
+    onSuccess?: (...args: unknown[]) => void;
+    onError?: (...args: unknown[]) => void;
+};
 type ButtonProps = { children?: ReactNode; onClick?: () => void; [key: string]: unknown };
 type SelectProps = {
     label?: string;
@@ -157,6 +173,8 @@ function renderDialog(
     selectProps.length = 0;
     mutations.length = 0;
     apiCalls.length = 0;
+    navigateSpy.mockClear();
+    onCloseSpy.mockClear();
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -165,7 +183,7 @@ function renderDialog(
             <AuthProvider>
                 <CheckoutDialog
                     invoice={{ ...invoice(status), ...invoiceOverrides }}
-                    onClose={vi.fn()}
+                    onClose={onCloseSpy}
                 />
             </AuthProvider>
         </QueryClientProvider>
@@ -177,6 +195,17 @@ function clickConfirm(): void {
 
     expect(confirm).toBeDefined();
     (confirm?.onClick as () => void)?.();
+}
+
+function clickReceiptButton(): void {
+    // Children is a ReactNode array ([string, Kbd]); the strict Konfirmasi finder cannot match it.
+    const receipt = buttonProps.find(
+        (props) =>
+            Array.isArray(props.children) && String(props.children[0]).includes('Bayar & Cetak Nota')
+    );
+
+    expect(receipt, 'Bayar & Cetak Nota button').toBeDefined();
+    (receipt?.onClick as () => void)?.();
 }
 
 function markedInputLabelText(html: string): { label: string; inputTag: string } {
@@ -295,6 +324,96 @@ describe('CheckoutDialog settlement cash payload', () => {
     });
 });
 
+describe('CheckoutDialog Bayar & Cetak Nota', () => {
+    it('renders the secondary receipt button with the F9 shortcut', () => {
+        const html = renderDialog(0);
+
+        expect(html).toContain('Bayar &amp; Cetak Nota');
+        expect(html).toContain('Pintasan F9');
+        expect(html).toContain('aria-keyshortcuts="F9"');
+        expect(html).toContain('>F9</span>');
+    });
+
+    it('pays and navigates to the receipt only after a successful receipt-intent submit', () => {
+        renderDialog(0, { [MODE]: 'down_payment', [AMOUNT]: '70000' });
+
+        clickReceiptButton();
+
+        expect(apiCalls.find((call) => call.method === 'downPayment')?.data).toMatchObject({
+            amount: 70000,
+        });
+        expect(navigateSpy).not.toHaveBeenCalled();
+        expect(onCloseSpy).not.toHaveBeenCalled();
+
+        mutations[0]?.onSuccess?.();
+
+        expect(onCloseSpy).toHaveBeenCalledTimes(1);
+        expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
+    });
+
+    it('does not call the API or navigate when the amount is below the minimum', () => {
+        renderDialog(0, { [MODE]: 'down_payment', [AMOUNT]: '1000' });
+
+        clickReceiptButton();
+
+        expect(apiCalls).toHaveLength(0);
+        expect(navigateSpy).not.toHaveBeenCalled();
+        expect(onCloseSpy).not.toHaveBeenCalled();
+    });
+
+    it('keeps Konfirmasi closing without navigating to the receipt', () => {
+        renderDialog(0, { [MODE]: 'down_payment', [AMOUNT]: '70000' });
+
+        clickConfirm();
+        expect(apiCalls.find((call) => call.method === 'downPayment')).toBeDefined();
+
+        mutations[0]?.onSuccess?.();
+
+        expect(onCloseSpy).toHaveBeenCalledTimes(1);
+        expect(navigateSpy).not.toHaveBeenCalled();
+    });
+
+    it('settles and navigates to the receipt only after a successful receipt-intent submit', () => {
+        const invalidateSpy = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+
+        try {
+            renderDialog(1, { [MODE]: 'settlement', [METHOD]: 'Transfer' });
+
+            clickReceiptButton();
+
+            expect(apiCalls.find((call) => call.method === 'settle')?.data).toMatchObject({
+                payment_method: 'Transfer',
+                cash_received: 100000,
+            });
+            expect(navigateSpy).not.toHaveBeenCalled();
+            expect(onCloseSpy).not.toHaveBeenCalled();
+
+            mutations[1]?.onSuccess?.();
+
+            expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['invoices'] });
+            expect(onCloseSpy).toHaveBeenCalledTimes(1);
+            expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
+        } finally {
+            invalidateSpy.mockRestore();
+        }
+    });
+
+    it('keeps settlement Konfirmasi closing without navigating to the receipt', () => {
+        renderDialog(1, { [MODE]: 'settlement', [METHOD]: 'Transfer' });
+
+        clickConfirm();
+        expect(apiCalls.find((call) => call.method === 'settle')?.data).toMatchObject({
+            payment_method: 'Transfer',
+            cash_received: 100000,
+        });
+
+        mutations[1]?.onSuccess?.();
+
+        expect(onCloseSpy).toHaveBeenCalledTimes(1);
+        expect(navigateSpy).not.toHaveBeenCalled();
+    });
+});
+
 describe('CheckoutDialog priority fee', () => {
     it('shows the priority fee row in the breakdown when the fee is positive', () => {
         const html = renderDialog(1, {}, { priority: 2, priority_fee: '15000.00' });
@@ -405,12 +524,14 @@ describe('CheckoutDialog F8 shortcut (live)', () => {
         selectProps.length = 0;
         mutations.length = 0;
         apiCalls.length = 0;
+        navigateSpy.mockClear();
+        onCloseSpy.mockClear();
         const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
         await act(async () => {
             root.render(
                 <QueryClientProvider client={queryClient}>
-                    <CheckoutDialog invoice={invoice(status)} onClose={vi.fn()} />
+                    <CheckoutDialog invoice={invoice(status)} onClose={onCloseSpy} />
                 </QueryClientProvider>
             );
         });
@@ -429,6 +550,18 @@ describe('CheckoutDialog F8 shortcut (live)', () => {
 
     function pressF8(init: Record<string, unknown> = {}): boolean {
         return fireEvent(dom.document.body as unknown as MiniElement, 'keydown', { key: 'F8', ...init });
+    }
+
+    function pressF9(init: Record<string, unknown> = {}): boolean {
+        return fireEvent(dom.document.body as unknown as MiniElement, 'keydown', { key: 'F9', ...init });
+    }
+
+    function receiptButton(): MiniElement {
+        const buttons = container.querySelectorAll('button') as MiniElement[];
+        const button = buttons.find((candidate) => candidate.textContent.includes('Bayar & Cetak Nota'));
+        expect(button, 'Bayar & Cetak Nota button').toBeDefined();
+
+        return button!;
     }
 
     beforeAll(async () => {
@@ -538,5 +671,80 @@ describe('CheckoutDialog F8 shortcut (live)', () => {
 
         expect(result).toBe(true);
         expect(dom.document.activeElement).not.toBe(target);
+    });
+
+    it('pays and navigates to the receipt when Bayar & Cetak Nota is clicked (live)', async () => {
+        await mountDialog(0, { [MODE]: 'down_payment', [AMOUNT]: '70000' });
+
+        await act(async () => {
+            clickElement(receiptButton());
+        });
+
+        expect(apiCalls.find((call) => call.method === 'downPayment')?.data).toMatchObject({
+            amount: 70000,
+        });
+        expect(navigateSpy).not.toHaveBeenCalled();
+
+        await act(async () => {
+            mutations[0]?.onSuccess?.();
+        });
+
+        expect(onCloseSpy).toHaveBeenCalledTimes(1);
+        expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
+    });
+
+    it('submits with receipt intent on F9 and navigates on success', async () => {
+        await mountDialog(0, { [MODE]: 'down_payment', [AMOUNT]: '70000' });
+
+        const result = pressF9();
+
+        expect(result).toBe(false);
+        expect(apiCalls.find((call) => call.method === 'downPayment')).toBeDefined();
+        expect(navigateSpy).not.toHaveBeenCalled();
+
+        await act(async () => {
+            mutations[0]?.onSuccess?.();
+        });
+
+        expect(onCloseSpy).toHaveBeenCalledTimes(1);
+        expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
+    });
+
+    it('ignores F9 with modifiers, repeat, or composing', async () => {
+        await mountDialog(0, { [MODE]: 'down_payment', [AMOUNT]: '70000' });
+
+        for (const init of [
+            { ctrlKey: true },
+            { altKey: true },
+            { metaKey: true },
+            { repeat: true },
+            { isComposing: true },
+        ]) {
+            const result = pressF9(init);
+            expect(result).toBe(true);
+            expect(apiCalls).toHaveLength(0);
+            expect(navigateSpy).not.toHaveBeenCalled();
+        }
+    });
+
+    it('settles and navigates to the receipt on F9 in settlement mode (live)', async () => {
+        await mountDialog(1, { [MODE]: 'settlement', [METHOD]: 'Transfer' });
+
+        const result = pressF9();
+
+        expect(result).toBe(false);
+        expect(apiCalls.find((call) => call.method === 'settle')?.data).toMatchObject({
+            payment_method: 'Transfer',
+            cash_received: 100000,
+        });
+        expect(navigateSpy).not.toHaveBeenCalled();
+        expect(onCloseSpy).not.toHaveBeenCalled();
+
+        await act(async () => {
+            mutations.at(-1)?.onSuccess?.();
+        });
+
+        expect(onCloseSpy).toHaveBeenCalledTimes(1);
+        expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
     });
 });

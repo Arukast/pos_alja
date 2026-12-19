@@ -471,7 +471,6 @@ describe('WasteReportPage', () => {
 
         const html = renderPage();
 
-        expect(html).toContain('Analitik Pemilik');
         expect(html).toContain('Riwayat Bahan Terbuang');
         expect(html).toContain('Tanggal mulai');
         expect(html).toContain('Tanggal akhir');
@@ -582,7 +581,6 @@ describe('WasteReportPage', () => {
 
         const html = renderPage();
 
-        expect(html).toContain('Analitik Cabang');
         expect(html).not.toContain('Semua cabang');
         expect(html).not.toContain('>Cabang</th>');
         expect(html).toContain('Bahan</label>');

@@ -127,6 +127,7 @@ final class OrderPricingBreakdownTest extends TestCase
             'quantity' => $snapshot['quantity'] ?? 1,
             'reseller_discount_percent' => $snapshot['reseller'] ?? 0,
             'quantity_discount_percent' => $snapshot['tier'] ?? 0,
+            'discount_amount' => $snapshot['discount_amount'] ?? 0,
             'selected_attributes' => $selectedIds,
             'attribute_quantities' => $quantities,
             'design_mode' => 'design_service',
@@ -169,9 +170,16 @@ final class OrderPricingBreakdownTest extends TestCase
                 'quantity' => 2,
                 'pricing_unit' => 'per_m2',
                 'multiplier' => 5.0,
+                'billed_units' => 10.0,
+                'unit_price' => '93.00',
                 'amount' => '930.00',
             ]],
             'line_total' => '1130.00',
+            'product_base_amount' => '200.00',
+            'base_unit_price' => '40.00',
+            'charge_multiplier' => 5.0,
+            'raw_units' => 5.0,
+            'charge_unit' => 'm2',
         ], $result[$order->id]);
     }
 
@@ -195,13 +203,38 @@ final class OrderPricingBreakdownTest extends TestCase
         $order = $this->order($product, 2700, [$attribute->id], [], [
             'quantity' => 2,
             'reseller' => 10,
+            'discount_amount' => 300,
         ]);
 
         $result = $this->resolve([$order]);
+        $row = $result[$order->id];
 
-        $this->assertSame('900.00', $result[$order->id]['attributes'][0]['amount']);
-        $this->assertSame('1800.00', $result[$order->id]['base_amount']);
-        $this->assertSame('2700.00', $result[$order->id]['line_total']);
+        // Gross attribute: 500 x 1 billed x 2 pcs. Legacy base_amount keeps the
+        // net meaning (2700 - 900 net attribute = 1800); product_base_amount is
+        // the pre-discount product sell (1000 x 2).
+        $this->assertSame('1000.00', $row['attributes'][0]['amount']);
+        $this->assertSame('500.00', $row['attributes'][0]['unit_price']);
+        $this->assertSame(2.0, $row['attributes'][0]['billed_units']);
+        $this->assertSame([[
+            'type' => 'reseller',
+            'label' => 'Diskon Reseller',
+            'percent' => '10.00',
+            'amount' => '300.00',
+        ]], $row['discounts']);
+        $this->assertSame('1800.00', $row['base_amount']);
+        $this->assertSame('2000.00', $row['product_base_amount']);
+        $this->assertSame('1000.00', $row['base_unit_price']);
+        $this->assertSame(2.0, $row['charge_multiplier']);
+        $this->assertSame(2.0, $row['raw_units']);
+        $this->assertSame('pcs', $row['charge_unit']);
+        $this->assertSame('2700.00', $row['line_total']);
+        $this->assertSame(
+            (float) $row['line_total'],
+            (float) $row['product_base_amount']
+                + (float) $row['attributes'][0]['amount']
+                - (float) $row['discounts'][0]['amount']
+                + (float) $row['design_fee']
+        );
     }
 
     public function test_quantity_tier_is_applied_after_reseller(): void
@@ -212,13 +245,46 @@ final class OrderPricingBreakdownTest extends TestCase
             'quantity' => 2,
             'reseller' => 10,
             'tier' => 5,
+            'discount_amount' => 435,
         ]);
 
         $result = $this->resolve([$order]);
+        $row = $result[$order->id];
 
-        $this->assertSame('855.00', $result[$order->id]['attributes'][0]['amount']);
-        $this->assertSame('1710.00', $result[$order->id]['base_amount']);
-        $this->assertSame('2565.00', $result[$order->id]['line_total']);
+        // Gross 3000 (2000 product + 1000 attribute); reseller 10% = 300, then
+        // tier 5% of 2700 = 135. Legacy base_amount: 2565 - 855 net attribute.
+        $this->assertSame('1000.00', $row['attributes'][0]['amount']);
+        $this->assertSame('500.00', $row['attributes'][0]['unit_price']);
+        $this->assertSame(2.0, $row['attributes'][0]['billed_units']);
+        $this->assertSame([
+            [
+                'type' => 'reseller',
+                'label' => 'Diskon Reseller',
+                'percent' => '10.00',
+                'amount' => '300.00',
+            ],
+            [
+                'type' => 'quantity_tier',
+                'label' => 'Diskon Grosir',
+                'percent' => '5.00',
+                'amount' => '135.00',
+            ],
+        ], $row['discounts']);
+        $this->assertSame('1710.00', $row['base_amount']);
+        $this->assertSame('2000.00', $row['product_base_amount']);
+        $this->assertSame('1000.00', $row['base_unit_price']);
+        $this->assertSame(2.0, $row['charge_multiplier']);
+        $this->assertSame(2.0, $row['raw_units']);
+        $this->assertSame('pcs', $row['charge_unit']);
+        $this->assertSame('2565.00', $row['line_total']);
+        $this->assertSame(
+            (float) $row['line_total'],
+            (float) $row['product_base_amount']
+                + (float) $row['attributes'][0]['amount']
+                - (float) $row['discounts'][0]['amount']
+                - (float) $row['discounts'][1]['amount']
+                + (float) $row['design_fee']
+        );
     }
 
     public function test_linked_material_does_not_add_its_sell_price(): void
@@ -409,16 +475,29 @@ final class OrderPricingBreakdownTest extends TestCase
             'quantity' => 3,
             'pricing_unit' => 'per_pcs',
             'multiplier' => 2.0,
+            'billed_units' => 6.0,
+            'unit_price' => '100.00',
             'amount' => '600.00',
         ], $row['attributes'][0]);
         $this->assertSame('per_m2', $row['attributes'][1]['pricing_unit']);
         $this->assertSame(6.0, $row['attributes'][1]['multiplier']);
+        $this->assertSame(6.0, $row['attributes'][1]['billed_units']);
+        $this->assertSame('50.00', $row['attributes'][1]['unit_price']);
         $this->assertSame('300.00', $row['attributes'][1]['amount']);
         $this->assertSame('flat', $row['attributes'][2]['pricing_unit']);
         $this->assertSame(1.0, $row['attributes'][2]['multiplier']);
+        $this->assertSame(1.0, $row['attributes'][2]['billed_units']);
+        $this->assertSame('25.00', $row['attributes'][2]['unit_price']);
         $this->assertSame('25.00', $row['attributes'][2]['amount']);
+        // Catalog gross (2400 product + 925 attributes + 40 design = 3365)
+        // does not reconcile with the stored 1000 subtotal, so Mode C keeps
+        // the clamped legacy base (1000 - 925 - 40) and flags the drift.
         $this->assertSame('35.00', $row['base_amount']);
         $this->assertSame('1000.00', $row['line_total']);
+        $this->assertTrue($row['historical_drift']);
+        $this->assertArrayNotHasKey('product_base_amount', $row);
+        $this->assertArrayNotHasKey('discounts', $row);
+        $this->assertArrayNotHasKey('bom_items', $row);
     }
 
     public function test_flat_fee_is_charged_once_after_discounts(): void
@@ -429,12 +508,35 @@ final class OrderPricingBreakdownTest extends TestCase
         $order = $this->order($product, 90, [$flat->id], [$flat->id => 5], [
             'quantity' => 3,
             'reseller' => 10,
+            'discount_amount' => 10,
         ]);
 
         $result = $this->resolve([$order]);
+        $row = $result[$order->id];
 
-        $this->assertSame('90.00', $result[$order->id]['attributes'][0]['amount']);
-        $this->assertSame('0.00', $result[$order->id]['base_amount']);
+        $this->assertSame('100.00', $row['attributes'][0]['amount']);
+        $this->assertSame('100.00', $row['attributes'][0]['unit_price']);
+        $this->assertSame(1.0, $row['attributes'][0]['billed_units']);
+        $this->assertSame([[
+            'type' => 'reseller',
+            'label' => 'Diskon Reseller',
+            'percent' => '10.00',
+            'amount' => '10.00',
+        ]], $row['discounts']);
+        $this->assertSame('0.00', $row['base_amount']);
+        $this->assertSame('0.00', $row['product_base_amount']);
+        $this->assertSame('0.00', $row['base_unit_price']);
+        $this->assertSame(3.0, $row['charge_multiplier']);
+        $this->assertSame(3.0, $row['raw_units']);
+        $this->assertSame('pcs', $row['charge_unit']);
+        $this->assertSame('90.00', $row['line_total']);
+        $this->assertSame(
+            (float) $row['line_total'],
+            (float) $row['product_base_amount']
+                + (float) $row['attributes'][0]['amount']
+                - (float) $row['discounts'][0]['amount']
+                + (float) $row['design_fee']
+        );
     }
 
     public function test_old_per_m2_breakdown_without_area_falls_back_to_the_legacy_amount(): void
@@ -473,17 +575,26 @@ final class OrderPricingBreakdownTest extends TestCase
         $this->assertSame('0.00', $result[$orders[2]->id]['base_amount']);
     }
 
-    public function test_default_order_keeps_exact_legacy_breakdown_array(): void
+    public function test_default_order_emits_base_plus_transparency_keys_in_exact_order(): void
     {
-        $order = $this->order($this->product('pcs', 0), 123.45);
+        // A zero-price pcs order with a zero subtotal reconciles as Mode B, so
+        // the legacy keys are followed by the transparency keys in spec order.
+        // (An arbitrary subtotal against a zero catalog price is Mode C drift
+        // and omits them; see test_new_breakdown_..._design_fee.)
+        $order = $this->order($this->product('pcs', 0), 0);
 
         $result = $this->resolve([$order]);
 
         $this->assertSame([
-            'base_amount' => '123.45',
+            'base_amount' => '0.00',
             'design_fee' => '0.00',
             'attributes' => [],
-            'line_total' => '123.45',
+            'line_total' => '0.00',
+            'product_base_amount' => '0.00',
+            'base_unit_price' => '0.00',
+            'charge_multiplier' => 1.0,
+            'raw_units' => 1.0,
+            'charge_unit' => 'pcs',
         ], $result[$order->id]);
     }
 
