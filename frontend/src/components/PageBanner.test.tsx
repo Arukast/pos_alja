@@ -1,41 +1,67 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { AuthProvider } from '../auth/AuthProvider';
 import { PageBanner, type RoleTone } from './PageBanner';
 
-function renderBanner(tone: RoleTone): string {
-    const queryClient = new QueryClient({
-        defaultOptions: { queries: { retry: false } },
-    });
+const ALL_TONES: RoleTone[] = ['owner', 'manager', 'cashier', 'designer', 'production', 'neutral'];
 
-    return renderToStaticMarkup(
-        <QueryClientProvider client={queryClient}>
-            <AuthProvider>
-                <PageBanner tone={tone} title="Judul banner" description="Deskripsi banner" />
-            </AuthProvider>
-        </QueryClientProvider>
-    );
+function renderBanner(props: Parameters<typeof PageBanner>[0]): string {
+    return renderToStaticMarkup(<PageBanner {...props} />);
 }
 
-describe('PageBanner description tone', () => {
-    it.each([
-        ['owner', 'text-on-primary-container'],
-        ['manager', 'text-on-info-container'],
-        ['cashier', 'text-on-info-container'],
-        ['designer', 'text-on-secondary-container'],
-        ['production', 'text-on-info-container'],
-        ['neutral', 'text-on-surface-variant'],
-    ] as Array<[RoleTone, string]>)(
-        'uses the container text token for the %s description',
-        (tone, descriptionClass) => {
-            const html = renderBanner(tone);
+describe('PageBanner compact unboxed header', () => {
+    it('renders an unboxed header with a headline-md h1', () => {
+        const html = renderBanner({ title: 'Judul banner', description: 'Deskripsi banner' });
 
-            expect(html).toContain(
-                `class="text-body-md ${descriptionClass} mt-1 max-w-3xl"`
-            );
-            expect(html).toContain('Deskripsi banner');
+        expect(html).toContain('<header class="min-w-0">');
+        expect(html).toContain('<h1 class="text-headline-md text-on-surface">Judul banner</h1>');
+    });
+
+    it('renders the description with body-md on-surface-variant tokens', () => {
+        const html = renderBanner({ title: 'Judul banner', description: 'Deskripsi banner' });
+
+        expect(html).toContain(
+            '<p class="text-body-md text-on-surface-variant mt-1 max-w-3xl">Deskripsi banner</p>'
+        );
+    });
+
+    it('omits the description paragraph when description is omitted', () => {
+        const html = renderBanner({ title: 'Judul banner' });
+
+        expect(html).toContain('<h1 class="text-headline-md text-on-surface">Judul banner</h1>');
+        expect(html).not.toContain('text-body-md');
+        expect(html.match(/<p[\s>]/g)).toBeNull();
+    });
+
+    it('renders identical markup for every RoleTone and ignores deprecated tone', () => {
+        const expected =
+            '<header class="min-w-0"><h1 class="text-headline-md text-on-surface">Judul banner</h1>' +
+            '<p class="text-body-md text-on-surface-variant mt-1 max-w-3xl">Deskripsi banner</p></header>';
+
+        for (const tone of ALL_TONES) {
+            expect(renderBanner({ title: 'Judul banner', description: 'Deskripsi banner', tone })).toBe(expected);
         }
-    );
+    });
+
+    it('ignores deprecated eyebrow and renders no tint, border, or CMYK decoration', () => {
+        const html = renderBanner({
+            eyebrow: 'KASIR',
+            tone: 'owner',
+            title: 'Judul banner',
+            description: 'Deskripsi banner',
+        });
+
+        expect(html).not.toContain('KASIR');
+        expect(html).not.toContain('Ruang Kerja');
+        expect(html).not.toContain('bg-primary-container');
+        expect(html).not.toContain('bg-info-container');
+        expect(html).not.toContain('bg-secondary-container');
+        expect(html).not.toContain('bg-surface-container');
+        expect(html).not.toContain('bg-brand-reference-cyan');
+        expect(html).not.toContain('rounded-panel');
+        expect(html).not.toContain('text-headline-lg');
+        expect(html).not.toContain('text-label-sm');
+        expect(html).not.toContain('uppercase');
+        expect(html).not.toContain('border');
+    });
 });

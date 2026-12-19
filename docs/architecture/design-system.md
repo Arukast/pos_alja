@@ -67,7 +67,7 @@ Semantic roles (`:root` light values; dark pairs in `app.css`): `primary` `#B60A
 `success`, `warning`, `error`, `info`, `draft` each with `on-*` and `*-container` pairs; `scrim`.
 
 - `brand-reference-*` (cyan `#00AEEF`, magenta `#D40F7D`, yellow `#FFF200`, ink `#1E1E1E`) is allowed
-  only for the decorative screen brand stripe, the PageBanner registration marks, and the logo. Never
+  only for the decorative screen brand stripe and the logo. Never
   use it for controls, badges, or text.
 - The screen brand stripe (`.brand-stripe-bar`) is a 4px bar of four equal cyan/magenta/yellow/ink
   columns. Print keeps its own `print-*` stripe (see Print).
@@ -248,12 +248,13 @@ Rules that hold across them:
   the table `aria-label`, loading/error copy, and the `Daftar …` fallback heading. `BackupPage` uses it
   so the single `Backup Data` banner renders once at the page top, above the settings card and the
   history table (settings load/error states no longer precede the banner).
-- PageBanner: role-tinted panel (`owner` → `primary-container`; manager/cashier/production →
-  `info-container`; designer → `secondary-container`; neutral → `surface-container`), four 8px CMYK
-  registration squares in `brand-reference-*`, `label-sm` uppercase eyebrow, `headline-lg` title,
-  `body-md` description. Headers are copy only, with no actions, filters, or links, and no blurred
-  decoration. The eyebrow is a short Indonesian context label (role name on dashboards, section label on
-  admin pages); venue badges from the design source were not adopted.
+- PageBanner: compact unboxed header (`<header className="min-w-0">`) directly on the page canvas,
+  with no box, border, tint/background fill, or box padding. The `<h1>` uses `text-headline-md` in
+  `text-on-surface`; the optional description is `text-body-md` in `text-on-surface-variant` with
+  `mt-1 max-w-3xl`. No CMYK registration squares and no eyebrow are rendered. Headers remain
+  informational only: no actions, filters, or links, and no blurred decoration. The `eyebrow` and
+  `tone` props (and the exported `RoleTone` type) are retained as deprecated no-ops for call-site
+  compatibility; removing them from callers is a deferred follow-up.
 - StatCard: panel tokens, `label-sm` uppercase label, `headline-lg` tabular value, optional 32px
   primary-container icon chip (no dashboard passes one; record it as available, not a page rule).
 - Sparkline: one primary area series, 3px line, area gradient 28% to transparent, three quarter
@@ -264,14 +265,14 @@ Rules that hold across them:
   full lockup `logo-alja.webp` on Login/404) is unchanged; favicons/manifest keep
   `theme-color #E91E8C` on white. The lockup on Login is decorative (`alt=""`).
 
-### Role container mapping
+### Role badge mapping
 
-| Role/channel | PageBanner tint | Role badge tone |
-| :--- | :--- | :--- |
-| owner | `primary-container` | `brand` |
-| manager, cashier, production | `info-container` | manager `info`, cashier `success`, production `warning` |
-| designer | `secondary-container` | `secondary` |
-| neutral/system pages | `surface-container` | `neutral` |
+| Role/channel | Role badge tone |
+| :--- | :--- |
+| owner | `brand` |
+| manager, cashier, production | manager `info`, cashier `success`, production `warning` |
+| designer | `secondary` |
+| neutral/system pages | `neutral` |
 
 ## Login
 
@@ -656,7 +657,7 @@ invoice (A4 remains report export only).
 ## Rules and bans
 
 - No second action hue; cyan and yellow are supporting marks. `brand-reference-*` only on the screen
-  stripe, PageBanner marks, and logo.
+  stripe and logo.
 - No dark rail, no press-console motifs, no gradients over the page, no glass panels, no fake QR codes
   or placeholder barcodes (the receipt barcode is a real Code-128B encoding of `invoice_number`;
   QR is not implemented), no glow or card shadows.

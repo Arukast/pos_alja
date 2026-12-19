@@ -178,7 +178,6 @@ describe('LeaderboardPage', () => {
 
         const html = renderPage();
 
-        expect(html).toContain('Analitik Pemilik');
         expect(html).toContain('Papan Peringkat Desainer');
         expect(html).toContain('Bulanan');
         expect(html).toContain('aria-pressed="true"');
@@ -230,7 +229,6 @@ describe('LeaderboardPage', () => {
 
         const html = renderPage();
 
-        expect(html).toContain('Ringkasan');
         expect(html).toContain('Papan Peringkat Desainer');
         expect(html).not.toContain('Cabang Satu');
         expect(state.branchesEnabled).toBe(false);

@@ -480,7 +480,6 @@ describe('GrossRevenuePage branch column', () => {
 
         const html = renderPage(<GrossRevenuePage />);
 
-        expect(html).toContain('Analitik Cabang');
         expect(html).not.toContain('>Cabang</th>');
         expect(html).not.toContain('Semua cabang');
         expect(state.branchesEnabled).toBe(false);
