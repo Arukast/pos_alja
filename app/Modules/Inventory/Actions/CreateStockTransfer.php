@@ -14,7 +14,6 @@ use App\Services\InventoryService;
 use App\Support\Decimal;
 use App\Support\MaterialPricing;
 use App\Support\SafeBroadcast;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class CreateStockTransfer
@@ -61,7 +60,7 @@ final class CreateStockTransfer
         $items = is_array($data['items'] ?? null) ? $data['items'] : [];
 
         /** @var StockTransfer $transfer */
-        $transfer = DB::transaction(function () use (
+        $transfer = DocumentNumber::transactionWithRetry(function () use (
             $actor,
             $sourceBranchId,
             $destinationBranchId,

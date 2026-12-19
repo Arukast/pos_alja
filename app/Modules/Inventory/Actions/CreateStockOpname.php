@@ -17,7 +17,6 @@ use App\Support\Decimal;
 use App\Support\MaterialPricing;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final class CreateStockOpname
@@ -53,7 +52,7 @@ final class CreateStockOpname
         }
 
         /** @var StockOpname $opname */
-        $opname = DB::transaction(function () use (
+        $opname = DocumentNumber::transactionWithRetry(function () use (
             $actor,
             $branchId,
             $notes,
