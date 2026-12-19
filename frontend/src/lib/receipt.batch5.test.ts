@@ -213,9 +213,11 @@ describe('receiptPaymentRows', () => {
         }));
 
         expect(rows).toHaveLength(4);
-        expect(rows[0]?.label).toMatch(/^DP \(Transfer · /);
+        expect(rows[0]?.label).toBe('DP');
+        expect(rows[0]?.detail).toMatch(/^Transfer · /);
         expect(rows[0]?.amount).toBe('Rp 320.000');
-        expect(rows[1]?.label).toMatch(/^Pelunasan \(Tunai · /);
+        expect(rows[1]?.label).toBe('Pelunasan');
+        expect(rows[1]?.detail).toMatch(/^Tunai · /);
         expect(rows[1]?.amount).toBe('Rp 138.200');
         expect(rows[2]).toEqual({ label: 'Tunai', amount: 'Rp 150.000' });
         expect(rows[3]).toEqual({ label: 'Kembali', amount: 'Rp 11.800' });

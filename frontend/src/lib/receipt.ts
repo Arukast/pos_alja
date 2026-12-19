@@ -651,12 +651,13 @@ export function receiptItemRows(order: Order): ReceiptItemRow[] {
     return rows;
 }
 
-export function receiptPaymentRows(invoice: Invoice): Array<{ label: string; amount: string }> {
+export function receiptPaymentRows(invoice: Invoice): Array<{ label: string; detail?: string; amount: string }> {
     const payments = sortedPayments(invoice);
 
     if (payments.length > 0) {
-        const rows = payments.map((payment) => ({
-            label: `${paymentTypeLabel(payment.type)} (${paymentMethodLabel(payment.payment_method)} · ${shortDateTime(payment.created_at)})`,
+        const rows: Array<{ label: string; detail?: string; amount: string }> = payments.map((payment) => ({
+            label: paymentTypeLabel(payment.type),
+            detail: `${paymentMethodLabel(payment.payment_method)} · ${shortDateTime(payment.created_at)}`,
             amount: formatMoney(payment.amount),
         }));
         const latest = payments[payments.length - 1];

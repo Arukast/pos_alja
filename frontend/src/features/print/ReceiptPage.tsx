@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
 
 import { api } from '../../api/queries';
@@ -41,6 +41,45 @@ const headerWidthClasses: Record<ReceiptSettings['paper_width'], string> = {
     '80mm': 'max-w-[80mm]',
     '58mm': 'max-w-[58mm]',
 };
+
+function renderFormula(formula: string): ReactNode {
+    const tokens = formula.split(' ');
+    const groups: Array<{ text: string; nowrap: boolean }> = [];
+
+    for (let index = 0; index < tokens.length;) {
+        const token = tokens[index];
+        const next = tokens[index + 1];
+
+        if (token === 'Rp' && next !== undefined) {
+            let text = `Rp ${next}`;
+            index += 2;
+
+            if (tokens[index] === '(Harga' && tokens[index + 1] === 'grosir)') {
+                text += ' (Harga grosir)';
+                index += 2;
+            }
+
+            groups.push({ text, nowrap: true });
+            continue;
+        }
+
+        if (token === '(Harga' && next === 'grosir)') {
+            groups.push({ text: '(Harga grosir)', nowrap: true });
+            index += 2;
+            continue;
+        }
+
+        groups.push({ text: token ?? '', nowrap: false });
+        index += 1;
+    }
+
+    return groups.map((group, groupIndex) => (
+        <Fragment key={`${group.text}-${groupIndex}`}>
+            {groupIndex > 0 ? ' ' : null}
+            {group.nowrap ? <span className="whitespace-nowrap">{group.text}</span> : group.text}
+        </Fragment>
+    ));
+}
 
 export function ReceiptPage() {
     const { id = '' } = useParams();
@@ -182,7 +221,14 @@ export function ReceiptPage() {
                                 const rows = receiptItemRows(order);
 
                                 return (
-                                    <li key={order.id} className="break-words">
+                                    <li
+                                        key={order.id}
+                                        className={
+                                            index < orders.length - 1
+                                                ? 'break-words border-b border-dashed border-black pb-2'
+                                                : 'break-words'
+                                        }
+                                    >
                                         <p className="font-semibold">
                                             {`${index + 1}. ${order.product ?? order.material ?? 'Item'}`}
                                         </p>
@@ -192,9 +238,9 @@ export function ReceiptPage() {
                                                 return (
                                                     <div key={`${row.label}-${rowIndex}`}>
                                                         <p>{row.label}</p>
-                                                        <p className="flex justify-between gap-2 pl-2 tabular-nums">
-                                                            <span>{row.formula}</span>
-                                                            <span className="text-right whitespace-nowrap">
+                                                        <p className="flex flex-wrap justify-between gap-2 pl-2 tabular-nums">
+                                                            <span className="min-w-0">{renderFormula(row.formula)}</span>
+                                                            <span className="ml-auto text-right whitespace-nowrap tabular-nums">
                                                                 {row.amount}
                                                             </span>
                                                         </p>
@@ -256,7 +302,7 @@ export function ReceiptPage() {
                     {Number(invoice.discount) > 0 ? (
                         <p className="flex justify-between gap-2">
                             <span>Diskon</span>
-                            <span className="text-right whitespace-nowrap tabular-nums">{totals.diskon}</span>
+                            <span className="text-right whitespace-nowrap tabular-nums">-{totals.diskon}</span>
                         </p>
                     ) : null}
                     <p
@@ -266,10 +312,20 @@ export function ReceiptPage() {
                         <span className="text-right whitespace-nowrap tabular-nums">{totals.total}</span>
                     </p>
                     {paymentRows.map((row, index) => (
-                        <p key={`${row.label}-${index}`} className="flex justify-between gap-2">
-                            <span>{row.label}</span>
-                            <span className="text-right whitespace-nowrap tabular-nums">{row.amount}</span>
-                        </p>
+                        row.detail ? (
+                            <div key={`${row.label}-${index}`}>
+                                <p>{row.label}</p>
+                                <p className="flex flex-wrap justify-between gap-2 pl-2 tabular-nums">
+                                    <span className="min-w-0">{row.detail}</span>
+                                    <span className="ml-auto text-right whitespace-nowrap tabular-nums">{row.amount}</span>
+                                </p>
+                            </div>
+                        ) : (
+                            <p key={`${row.label}-${index}`} className="flex justify-between gap-2">
+                                <span>{row.label}</span>
+                                <span className="text-right whitespace-nowrap tabular-nums">{row.amount}</span>
+                            </p>
+                        )
                     ))}
                     {paymentRows.length === 0 && invoice.status !== 3 ? <p>Belum ada pembayaran.</p> : null}
                     {Number(invoice.accounts_receivable) > 0 && invoice.status !== 3 ? (

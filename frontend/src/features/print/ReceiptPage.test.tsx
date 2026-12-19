@@ -154,6 +154,10 @@ function renderReceipt(overrides: Partial<Invoice> = {}): string {
     );
 }
 
+function receiptText(html: string): string {
+    return html.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&');
+}
+
 describe('TicketPage priority badge', () => {
     function renderTicket(overrides: Partial<Invoice> = {}): string {
         const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -205,17 +209,17 @@ describe('ReceiptPage', () => {
         expect(html).toContain('1. Spanduk Flexi China 280g');
         expect(html).toContain('Flexi China 280g · 2,5 × 2 m (5 m²) · 1 pcs');
         expect(html).toContain('· Cetak &amp; Bahan');
-        expect(html).toContain('5 m² × Rp 40.000');
+        expect(receiptText(html)).toContain('5 m² × Rp 40.000');
         expect(html).toContain('+ Laminating Glossy');
-        expect(html).toContain('2 pcs × Rp 465.000');
+        expect(receiptText(html)).toContain('2 pcs × Rp 465.000');
         expect(html).toContain('Rp 930.000');
         expect(html).toContain('Catatan: Cetak dua sisi');
         expect(html).toContain('Subtotal item');
         expect(html).toContain('Rp 1.130.000');
         expect(html).not.toContain('1 pcs (5 m²) x Rp 226.000');
         expect(html).not.toContain('Harga dasar (produk + bahan)');
-        expect(html.indexOf('5 m² × Rp 40.000')).toBeLessThan(html.indexOf('2 pcs × Rp 465.000'));
-        expect(html.indexOf('2 pcs × Rp 465.000')).toBeLessThan(html.indexOf('Catatan: Cetak dua sisi'));
+        expect(receiptText(html).indexOf('5 m² × Rp 40.000')).toBeLessThan(receiptText(html).indexOf('2 pcs × Rp 465.000'));
+        expect(receiptText(html).indexOf('2 pcs × Rp 465.000')).toBeLessThan(html.indexOf('Catatan: Cetak dua sisi'));
         expect(html.indexOf('Catatan: Cetak dua sisi')).toBeLessThan(html.indexOf('Subtotal item'));
     });
 
@@ -265,8 +269,74 @@ describe('ReceiptPage', () => {
         const html = renderReceipt({ orders: [pricedOrder] });
 
         expect(html).toContain('w-[80mm]');
-        expect(html).toMatch(/<p class="flex justify-between gap-2 pl-2 tabular-nums"><span>5 m² × Rp 40\.000<\/span><span class="text-right whitespace-nowrap">Rp 200\.000<\/span><\/p>/);
-        expect(html).toMatch(/<p class="flex justify-between gap-2 pl-2 tabular-nums"><span>2 pcs × Rp 465\.000<\/span><span class="text-right whitespace-nowrap">Rp 930\.000<\/span><\/p>/);
+        expect(html).toMatch(/<p class="flex flex-wrap justify-between gap-2 pl-2 tabular-nums"><span class="min-w-0">5 m² × <span class="whitespace-nowrap">Rp 40\.000<\/span><\/span><span class="ml-auto text-right whitespace-nowrap tabular-nums">Rp 200\.000<\/span><\/p>/);
+        expect(html).toMatch(/<p class="flex flex-wrap justify-between gap-2 pl-2 tabular-nums"><span class="min-w-0">2 pcs × <span class="whitespace-nowrap">Rp 465\.000<\/span><\/span><span class="ml-auto text-right whitespace-nowrap tabular-nums">Rp 930\.000<\/span><\/p>/);
+    });
+
+    it('protects long formula currency and grosir tokens from breaking at 58mm', () => {
+        const longPcs: Order = {
+            ...pricedOrder,
+            id: 'order-long',
+            product: 'Kartu Nama',
+            material: 'Art Carton',
+            width: null,
+            length: null,
+            area: '0.00',
+            quantity: '14',
+            subtotal: '510606.74',
+            pricing_breakdown: {
+                base_amount: '510606.74',
+                product_base_amount: '510606.74',
+                base_unit_price: '36471.91',
+                charge_multiplier: 14,
+                raw_units: 14,
+                charge_unit: 'pcs',
+                attributes: [],
+                line_total: '510606.74',
+            },
+        };
+        const grosir: Order = {
+            ...longPcs,
+            id: 'order-grosir',
+            product: 'Brosur A5',
+            quantity: '250',
+            subtotal: '700000.00',
+            pricing_breakdown: {
+                base_amount: '700000.00',
+                product_base_amount: '700000.00',
+                base_unit_price: '2800.00',
+                charge_multiplier: 250,
+                raw_units: 250,
+                charge_unit: 'pcs',
+                tier_pricing_mode: 'fixed_unit_price',
+                attributes: [],
+                line_total: '700000.00',
+            },
+        };
+        const html = renderReceipt({
+            orders: [longPcs, grosir],
+            branch: {
+                id: 'b-1',
+                name: 'Cabang Utama',
+                receipt_settings: {
+                    paper_width: '58mm',
+                    header_note: null,
+                    payment_info: null,
+                    terms: ['1. Pesanan ACC & DP tidak dapat dibatalkan.'],
+                    footer: 'Terima kasih atas pesanan Anda.',
+                },
+            },
+        });
+
+        expect(html).toContain('data-columns="32"');
+        expect(receiptText(html)).toContain('14 pcs × Rp 36.471,91');
+        expect(receiptText(html)).toContain('250 pcs × Rp 2.800 (Harga grosir)');
+        expect(html).toContain('<span class="whitespace-nowrap">Rp 36.471,91</span>');
+        expect(html).toContain('<span class="whitespace-nowrap">Rp 2.800 (Harga grosir)</span>');
+        expect(html).toMatch(/flex flex-wrap justify-between gap-2 pl-2 tabular-nums/);
+        expect(html).toMatch(/<span class="ml-auto text-right whitespace-nowrap tabular-nums">Rp 510\.606,74<\/span>/);
+        expect(html).toMatch(/<span class="ml-auto text-right whitespace-nowrap tabular-nums">Rp 700\.000<\/span>/);
+        expect(html).toContain('border-b border-dashed');
     });
 
     it('formats priced amounts from the backend strings', () => {
@@ -373,7 +443,7 @@ describe('ReceiptPage', () => {
         expect(html.indexOf('Diskon')).toBeLessThan(html.indexOf('TOTAL'));
         expect(html).toContain('<span>TOTAL</span>');
         expect(html).toContain('Rp 100.000');
-        expect(html).toContain('Rp 10.000');
+        expect(html).toMatch(/<span>Diskon<\/span><span class="text-right whitespace-nowrap tabular-nums">-Rp 10\.000<\/span>/);
         expect(html).toContain('Rp 90.000');
         expect(html).not.toContain('<span>DP</span>');
         expect(html).toContain('<span>Sisa Tagihan</span>');
@@ -451,7 +521,8 @@ describe('ReceiptPage', () => {
 
         expect(html).toMatch(/<span>Tunai<\/span><span[^>]*>Rp 150\.000/);
         expect(html).toMatch(/<span>Kembali<\/span><span[^>]*>Rp 50\.000/);
-        expect(html).toMatch(/DP \(Tunai ·/);
+        expect(html).toContain('<p>DP</p>');
+        expect(html).toMatch(/<span[^>]*>Tunai · 30 Nov, 10\.00<\/span>/);
         expect(html).not.toContain('Pembayaran: Tunai - DP');
         expect(html).toContain('Kasir: Siti');
     });
@@ -484,7 +555,8 @@ describe('ReceiptPage', () => {
 
         expect(html).not.toContain('<span>Tunai</span>');
         expect(html).not.toContain('<span>Kembali</span>');
-        expect(html).toMatch(/Pelunasan \(Transfer ·/);
+        expect(html).toContain('<p>Pelunasan</p>');
+        expect(html).toMatch(/Transfer · 30 Nov/);
         expect(html).not.toContain('Pembayaran: Transfer - Pelunasan');
     });
 
@@ -502,7 +574,8 @@ describe('ReceiptPage', () => {
 
         expect(html).not.toContain('<span>Tunai</span>');
         expect(html).not.toContain('<span>Kembali</span>');
-        expect(html).toMatch(/Pelunasan \(Transfer ·/);
+        expect(html).toContain('<p>Pelunasan</p>');
+        expect(html).toMatch(/Transfer · 30 Nov/);
         expect(html).not.toContain('Pembayaran: Transfer - Pelunasan');
     });
 
@@ -512,7 +585,8 @@ describe('ReceiptPage', () => {
             payments: [{ ...basePayment, payment_method: 'QRIS' }],
         });
 
-        expect(single).toMatch(/DP \(QRIS ·/);
+        expect(single).toContain('<p>DP</p>');
+        expect(single).toMatch(/QRIS · 30 Nov/);
         expect(single).not.toContain('<span>Tunai</span>');
         expect(single).not.toContain('Pembayaran: QRIS - DP');
         expect(single).toContain('STATUS: BELUM DIBAYAR');
@@ -526,9 +600,9 @@ describe('ReceiptPage', () => {
             ],
         });
 
-        expect(mixed).toMatch(/DP \(QRIS ·/);
-        expect(mixed).toMatch(/DP \(Tunai ·/);
-        expect(mixed.indexOf('DP (QRIS ·')).toBeLessThan(mixed.indexOf('DP (Tunai ·'));
+        expect(mixed).toMatch(/QRIS · 30 Nov, 10\.00/);
+        expect(mixed).toMatch(/Tunai · 30 Nov, 11\.00/);
+        expect(mixed.indexOf('QRIS · 30 Nov')).toBeLessThan(mixed.indexOf('Tunai · 30 Nov'));
         expect(mixed).not.toContain('Pembayaran: Tunai - DP');
     });
 
@@ -597,7 +671,9 @@ describe('ReceiptPage', () => {
 
         expect(html).not.toContain('Waktu Bayar');
         expect(html).not.toContain('Pembayaran:');
-        expect(html).toMatch(/DP \(Tunai · 30 Nov, 11\.00\)/);
+        expect(html).toContain('<p>DP</p>');
+        expect(html).toMatch(/Tunai · 30 Nov, 11\.00/);
+        expect(html).not.toContain('DP (Tunai');
         expect(html).toContain('Kasir: Siti');
     });
 
@@ -1087,9 +1163,9 @@ describe('ReceiptPage', () => {
 
         expect(html).toMatch(/<span>Tunai<\/span><span[^>]*>Rp 200\.000/);
         expect(html).toMatch(/<span>Kembali<\/span><span[^>]*>Rp 100\.000/);
-        expect(html).toMatch(/DP \(Transfer ·/);
-        expect(html).toMatch(/DP \(Tunai ·/);
-        expect(html.indexOf('DP (Transfer ·')).toBeLessThan(html.indexOf('DP (Tunai ·'));
+        expect(html).toMatch(/Transfer · 30 Nov/);
+        expect(html).toMatch(/Tunai · 30 Nov/);
+        expect(html.indexOf('Transfer · 30 Nov')).toBeLessThan(html.indexOf('Tunai · 30 Nov'));
         expect(html).not.toContain('Pembayaran: Tunai - DP');
     });
 
@@ -1116,7 +1192,7 @@ describe('ReceiptPage', () => {
         });
 
         expect(html).toContain('+ Plastik Packing');
-        expect(html).toContain('100 pcs × Rp 100');
+        expect(receiptText(html)).toContain('100 pcs × Rp 100');
         expect(html).toContain('+ Biaya setup');
         expect(html).toContain('- Diskon Grosir (10%)');
         expect(html).toContain('-Rp 18.000');
@@ -1147,7 +1223,7 @@ describe('ReceiptPage', () => {
         });
 
         expect(html).toContain('Harga khusus');
-        expect(html).toContain('2 pcs × Rp 50.000');
+        expect(receiptText(html)).toContain('2 pcs × Rp 50.000');
         expect(html).toContain('Finishing: Laminating');
         expect(html).not.toContain('+ Laminating');
     });
@@ -1164,7 +1240,7 @@ describe('ReceiptPage', () => {
         });
 
         expect(html).toContain('Harga sesuai transaksi saat pemesanan');
-        expect(html).not.toContain('× Rp');
+        expect(receiptText(html)).not.toContain('× Rp');
     });
 
     it('prints a numbered heading with the item count', () => {
