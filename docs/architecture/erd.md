@@ -886,7 +886,7 @@ Every non-voided expense row is summed into `expenses_total` and subtracted from
 ## Key Constraints
 
 - **Inline tier write (2026-11-28):** `product_quantity_discounts` keeps the same columns and the unique `(product_id, min_qty)` index; no migration was added. Product POST/PUT write tier rows inside the product transaction: deletes of omitted ids run before updates of retained ids and inserts of id-less rows. Swapping `min_qty` between two retained ids still hits the unique index and is a known limit recorded in `docs/requirements/implementation-gaps.md`.
-- **Branch-scoped catalog (2026-11-28, tightened 2026-12-04):** `products.branch_id` and `attributes.branch_id` are NOT NULL and indexed, with partial unique indexes on `(branch_id, name)` `WHERE deleted_at IS NULL` (note 39), so the copy endpoints cannot create a same-branch duplicate; a same-branch copy returns 422. An Owner may move a product to another branch only while it has no orders. `material_branch_stock` keeps its unique `(material_id, branch_id)` constraint and its `price`/`cost` overrides are nullable.
+- **Branch-scoped catalog (2026-11-28, tightened 2026-12-04):** `products.branch_id` is NOT NULL with a foreign key to `branches` (constraint canonically named `products_branch_id_foreign` after the 2026-12-19 repair migration `2026_12_19_000001_rename_products_branch_id_foreign_key.php`; the original `->index()` in the FK chain was swallowed when it overwrote the FK command name, so no standalone `products_branch_id` index exists or was added) and is leftmost in the partial unique indexes `(branch_id, name)` and `(branch_id, sku)`. `attributes.branch_id` is NOT NULL and leftmost in the partial unique index `(branch_id, name)` `WHERE deleted_at IS NULL` (note 39), so the copy endpoints cannot create a same-branch duplicate; a same-branch copy returns 422. An Owner may move a product to another branch only while it has no orders. `material_branch_stock` keeps its unique `(material_id, branch_id)` constraint and its `price`/`cost` overrides are nullable.
 
 | Table | Constraint |
 | :--- | :--- |
@@ -894,7 +894,7 @@ Every non-voided expense row is summed into `expenses_total` and subtracted from
 | `users` | `username` unique; `must_change_password`, `session_version`, and `last_login_at` added 2026-12-15 (note 46) |
 | `activity_logs` | Indexes `activity_logs_branch_id_index`, `activity_logs_action_index`, `activity_logs_model_type_index`; `ip_address`/`user_agent` nullable (note 23) |
 | `material_branch_stock` | `(material_id, branch_id)` unique |
-| `products` | Partial unique `products_branch_id_name_unique` on `(branch_id, name)` where `deleted_at IS NULL`; partial unique `products_branch_id_sku_unique` on `(branch_id, sku)` where `sku IS NOT NULL AND deleted_at IS NULL` |
+| `products` | `branch_id` NOT NULL, FK to `branches` canonically named `products_branch_id_foreign` after the 2026-12-19 repair migration (no standalone `products_branch_id` index); partial unique `products_branch_id_name_unique` on `(branch_id, name)` where `deleted_at IS NULL`; partial unique `products_branch_id_sku_unique` on `(branch_id, sku)` where `sku IS NOT NULL AND deleted_at IS NULL` |
 | `attributes` | Partial unique `attributes_branch_id_name_unique` on `(branch_id, name)` where `deleted_at IS NULL`; `branch_id` NOT NULL |
 | `product_bom_items` | Unique `(product_id, material_id)`; `product_id` cascades, `material_id` restricts |
 | `product_variants` | Unique `(product_id, name)`; `product_id` cascades, `material_id` is `nullOnDelete` |

@@ -42,6 +42,16 @@ final class BranchScopedCatalogMigrationTest extends TestCase
         $this->assertTrue(Schema::hasColumn('material_branch_stock', 'cost'));
         $this->assertTrue($stock['price']['nullable']);
         $this->assertTrue($stock['cost']['nullable']);
+
+        $foreignKey = collect(Schema::getForeignKeys('products'))
+            ->first(static fn (array $foreign): bool => ($foreign['columns'] ?? null) === ['branch_id']);
+
+        $this->assertNotNull($foreignKey, 'Expected a foreign key on products.branch_id.');
+        $this->assertSame('branches', $foreignKey['foreign_table']);
+
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            $this->assertSame('products_branch_id_foreign', $foreignKey['name']);
+        }
     }
 
     public function test_catalog_builder_copies_products_and_stock_per_branch(): void

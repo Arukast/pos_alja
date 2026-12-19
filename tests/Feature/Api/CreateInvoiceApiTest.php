@@ -22,6 +22,7 @@ use App\Models\User;
 use App\Modules\Sales\Actions\UpdateInvoiceItems;
 use App\Support\Decimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 use Tests\Traits\CreatesBranchesAndUsers;
@@ -847,7 +848,7 @@ class CreateInvoiceApiTest extends TestCase
         $this->assertSame(1, (int) $locked->status);
         $this->assertSame($this->cashier->id, $locked->operator_id);
         $this->assertSame(1, (int) $locked->pickup_status);
-        $this->assertSame('2026-12-20', (string) $locked->pickup_date);
+        $this->assertSame('2026-12-20', Carbon::parse((string) $locked->pickup_date)->toDateString());
         $this->assertSame('12345.00', Decimal::money($locked->unit_price));
         $this->assertSame('24690.00', Decimal::money($locked->subtotal));
         $this->assertSame('9999.00', Decimal::money($locked->cost));

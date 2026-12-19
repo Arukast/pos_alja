@@ -380,11 +380,11 @@ class SeedersTest extends TestCase
                 ->join('invoices', 'invoices.id', '=', 'orders.invoice_id')
                 ->whereNotNull('orders.width')
                 ->whereNotNull('orders.length')
-                ->where('orders.selected_attributes', '!=', '[]')
+                ->whereNotNull('orders.selected_attributes')
                 ->whereHas('product', fn (Builder $query) => $query->where('uses_attributes', true))
                 ->orderBy('invoices.invoice_number')
                 ->get(['orders.*'])
-                ->first();
+                ->first(static fn (Order $order): bool => is_array($order->selected_attributes) && $order->selected_attributes !== []);
             $this->assertNotNull($selectedOrder);
             $this->assertIsArray($selectedOrder->selected_attributes);
             $this->assertNotEmpty($selectedOrder->selected_attributes);
@@ -1095,7 +1095,7 @@ class SeedersTest extends TestCase
 
         // Daily/showcase invoices sit on the anchor; only the aged
         // receivable showcases predate it.
-        $this->assertSame($anchor->toDateString(), Invoice::query()->max('created_date'));
+        $this->assertSame($anchor->toDateString(), Carbon::parse((string) Invoice::query()->max('created_date'))->toDateString());
         $anchorInvoice = Invoice::query()
             ->where('created_date', $anchor->toDateString())
             ->where('invoice_number', 'like', 'INV-%')
@@ -1139,12 +1139,12 @@ class SeedersTest extends TestCase
         // Every seeded transaction date shifts with the anchor: nothing is
         // after it, daily invoices/expenses sit on it, and the aged
         // receivable showcases reach back exactly 68 days.
-        $this->assertSame($anchor, Invoice::query()->max('created_date'));
+        $this->assertSame($anchor, Carbon::parse((string) Invoice::query()->max('created_date'))->toDateString());
         $this->assertSame(
             $anchorDate->copy()->subDays(68)->toDateString(),
-            Invoice::query()->min('created_date'),
+            Carbon::parse((string) Invoice::query()->min('created_date'))->toDateString(),
         );
-        $this->assertSame($anchor, Expense::query()->max('incurred_at'));
+        $this->assertSame($anchor, Carbon::parse((string) Expense::query()->max('incurred_at'))->toDateString());
         $this->assertStringContainsString(
             '20240615',
             Invoice::query()
