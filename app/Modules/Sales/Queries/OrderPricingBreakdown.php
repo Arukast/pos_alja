@@ -115,13 +115,15 @@ final class OrderPricingBreakdown
             }
         }
 
+        $materialIdList = array_keys($materialIds);
         $yields = [];
-        foreach ($materialIds as $materialId) {
+
+        if ($materialIdList !== [] && $productIds !== []) {
             foreach (DB::table('material_product')
                 ->whereIn('product_id', $productIds)
-                ->where('material_id', $materialId)
-                ->get(['product_id', 'yield_quantity']) as $pivot) {
-                $yields[$pivot->product_id][$materialId] = $pivot->yield_quantity;
+                ->whereIn('material_id', $materialIdList)
+                ->get(['product_id', 'material_id', 'yield_quantity']) as $pivot) {
+                $yields[$pivot->product_id][strtolower((string) $pivot->material_id)] = $pivot->yield_quantity;
             }
         }
 
@@ -176,25 +178,27 @@ final class OrderPricingBreakdown
                 $linkedMaterialId = $attribute->material_id;
 
                 if (is_string($linkedMaterialId) && $linkedMaterialId !== '') {
-                    if (! array_key_exists($linkedMaterialId, $materialMoney)) {
+                    $linkedMaterialKey = strtolower($linkedMaterialId);
+
+                    if (! array_key_exists($linkedMaterialKey, $materialMoney)) {
                         try {
-                            $materialMoney[$linkedMaterialId] = MaterialPricing::effective(
-                                $linkedMaterialId,
+                            $materialMoney[$linkedMaterialKey] = MaterialPricing::effective(
+                                $linkedMaterialKey,
                                 $branchId,
                                 true
                             );
                         } catch (ModelNotFoundException $exception) {
                             Log::error('Pricing breakdown could not resolve a linked material.', [
                                 'branch_id' => $branchId,
-                                'material_id' => $linkedMaterialId,
+                                'material_id' => $linkedMaterialKey,
                                 'attribute_id' => $attribute->id,
                                 'user_id' => auth()->id(),
                             ]);
-                            $materialMoney[$linkedMaterialId] = ['price' => 0.0, 'cost' => 0.0];
+                            $materialMoney[$linkedMaterialKey] = ['price' => 0.0, 'cost' => 0.0];
                         }
                     }
 
-                    $attributeMaterialCosts[$attributeId] = $materialMoney[$linkedMaterialId]['cost'];
+                    $attributeMaterialCosts[$attributeId] = $materialMoney[$linkedMaterialKey]['cost'];
                 }
             }
 

@@ -16,6 +16,7 @@ use App\Models\ProductQuantityDiscount;
 use App\Models\ProductVariant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -136,6 +137,46 @@ final class ReceiptPricingBreakdownApiTest extends TestCase
         $this->actingAs($this->designer)
             ->getJson("/api/v1/invoices/{$this->invoiceId}/receipt")
             ->assertForbidden();
+    }
+
+    public function test_receipt_yield_query_binds_material_uuids_and_applies_yield_quantity(): void
+    {
+        $this->product->materials()->sync([
+            $this->material->id => ['yield_quantity' => '4.0000'],
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item([
+                    'attribute_quantities' => [$this->attribute->id => 3],
+                ])],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.orders.0.subtotal', '6000.00');
+
+        $invoiceId = (string) $created->json('invoice.id');
+
+        $yieldQueries = [];
+        DB::listen(static function ($query) use (&$yieldQueries): void {
+            if (str_contains($query->sql, 'material_product')) {
+                $yieldQueries[] = $query;
+            }
+        });
+
+        $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$invoiceId}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.base_amount', '1500.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.line_total', '6000.00');
+
+        $this->assertCount(1, $yieldQueries);
+
+        $bindings = $yieldQueries[0]->bindings;
+        foreach ($bindings as $binding) {
+            $this->assertIsString($binding);
+            $this->assertNotTrue($binding);
+        }
+        $this->assertContains(strtolower($this->material->id), $bindings);
     }
 
     public function test_owner_manager_and_designer_detail_include_breakdown(): void
