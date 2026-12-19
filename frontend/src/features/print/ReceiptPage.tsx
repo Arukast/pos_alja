@@ -28,7 +28,7 @@ import {
 import { Code128Barcode } from './Code128Barcode';
 
 const articleWidthClasses: Record<ReceiptSettings['paper_width'], string> = {
-    '80mm': 'w-[80mm] text-[11px]',
+    '80mm': 'w-[80mm] text-[11px] leading-snug',
     '58mm': 'w-[58mm] text-[10.5px] leading-tight',
 };
 
@@ -123,7 +123,7 @@ export function ReceiptPage() {
 
             <article
                 data-columns={RECEIPT_COLUMNS[paperWidth]}
-                className={`receipt-sheet ${paperWidth === '58mm' ? 'receipt-thermal-58mm receipt-58mm' : 'receipt-thermal-80mm'} mx-auto ${articleWidthClasses[paperWidth]} break-words bg-white ${paperWidth === '58mm' ? 'p-1.5' : 'p-2'} font-mono leading-snug text-black shadow-2xl print-color-exact print:shadow-none`}
+                className={`receipt-sheet ${paperWidth === '58mm' ? 'receipt-thermal-58mm receipt-58mm' : 'receipt-thermal-80mm'} mx-auto ${articleWidthClasses[paperWidth]} break-words bg-white ${paperWidth === '58mm' ? 'p-1.5' : 'p-2'} font-mono text-black shadow-2xl print-color-exact print:shadow-none`}
             >
                 <style>{`@media print { @page { size: ${paperWidth} auto; margin: 2mm; } }`}</style>
                 <header className="text-center">

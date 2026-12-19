@@ -811,13 +811,19 @@ describe('receiptItemRows standard mode', () => {
             },
         });
 
-        expect(receiptItemRows(order)).toEqual([
+        const rows = receiptItemRows(order);
+
+        expect(rows).toEqual([
             { label: '· Cetak & Bahan', formula: '5 m² × Rp 25.000', amount: 'Rp 125.000' },
             { label: '+ Laminating Glossy', formula: '5 m² × Rp 15.000', amount: 'Rp 75.000' },
             { label: '+ Mata Ayam', formula: '4 pcs × Rp 2.500', amount: 'Rp 10.000' },
             { label: '+ Jasa desain', amount: 'Rp 25.000' },
         ]);
-        expect(125000 + 75000 + 10000 + 25000).toBe(235000);
+        const parseAmount = (amount: string): number =>
+            Number(amount.replace('Rp ', '').replace(/\./g, '').replace(',', '.'));
+        const displayedTotal = rows.reduce((sum, row) => sum + parseAmount(row.amount ?? 'Rp 0'), 0);
+
+        expect(displayedTotal).toBe(Number(order.pricing_breakdown?.line_total));
     });
 
     it('renders the per_m2 quantity factor only above one', () => {

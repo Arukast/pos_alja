@@ -824,6 +824,8 @@ describe('ReceiptPage', () => {
         expect(html).toContain('data-columns="44"');
         expect(html).toContain('print-color-exact');
         expect(html).toMatch(/<article[^>]*class="[^"]*\bp-2\b/);
+        expect(html).toContain('leading-snug');
+        expect(html).not.toContain('leading-tight');
         expect(html).toContain('border-dashed border-black');
         expect(html).not.toContain('receipt-58mm');
         expect(html).not.toContain('receipt-thermal-58mm');
@@ -851,6 +853,7 @@ describe('ReceiptPage', () => {
         expect(html).toContain('w-[58mm]');
         expect(html).toContain('text-[10.5px]');
         expect(html).toContain('leading-tight');
+        expect(html).not.toContain('leading-snug');
         expect(html).toContain('w-[40mm]');
         expect(html).toContain('@page { size: 58mm auto; margin: 2mm; }');
         expect(html).toContain('receipt-sheet');
@@ -1237,7 +1240,7 @@ describe('ReceiptPage live interactions', () => {
         return buttons.find((button) => (button.textContent ?? '').trim() === text);
     }
 
-    async function mountReceipt(invoice: Invoice): Promise<void> {
+    async function mountReceipt(): Promise<void> {
         const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
         await act(async () => {
@@ -1253,7 +1256,6 @@ describe('ReceiptPage live interactions', () => {
         });
         mounted = true;
         await flushQueries();
-        void invoice;
     }
 
     async function flushQueries(): Promise<void> {
@@ -1271,7 +1273,7 @@ describe('ReceiptPage live interactions', () => {
         receiptMock
             .mockRejectedValueOnce(new Error('Network Error'))
             .mockResolvedValueOnce({ invoice: { ...baseInvoice, orders: [] } });
-        await mountReceipt(baseInvoice);
+        await mountReceipt();
 
         expect(container.textContent).toContain('Tidak dapat memuat nota.');
         expect(container.textContent).toContain('Network Error');
@@ -1296,7 +1298,7 @@ describe('ReceiptPage live interactions', () => {
 
     it('toggles preview width between 80mm and 58mm without persisting settings', async () => {
         receiptMock.mockResolvedValue({ invoice: { ...baseInvoice, orders: [pricedOrder] } });
-        await mountReceipt(baseInvoice);
+        await mountReceipt();
 
         expect(container.textContent).toContain('Kertas 80mm');
         const preview80 = buttonsByLabel('Pratinjau 80mm')[0];
@@ -1309,6 +1311,14 @@ describe('ReceiptPage live interactions', () => {
         await act(async () => {
             fireEvent(preview58!, 'click');
         });
+
+        const preview80After = buttonsByLabel('Pratinjau 80mm')[0];
+        const preview58After = buttonsByLabel('Pratinjau 58mm')[0];
+
+        expect(preview58After).toBeDefined();
+        expect(preview80After).toBeDefined();
+        expect(preview58After!.getAttribute('aria-pressed')).toBe('true');
+        expect(preview80After!.getAttribute('aria-pressed')).toBe('false');
 
         const articles = container.querySelectorAll('article') as MiniElement[];
         const article = articles[0];
