@@ -37,11 +37,6 @@ const logoWidthClasses: Record<ReceiptSettings['paper_width'], string> = {
     '58mm': 'w-[40mm]',
 };
 
-const headerWidthClasses: Record<ReceiptSettings['paper_width'], string> = {
-    '80mm': 'max-w-[80mm]',
-    '58mm': 'max-w-[58mm]',
-};
-
 function renderFormula(formula: string): ReactNode {
     const tokens = formula.split(' ');
     const groups: Array<{ text: string; nowrap: boolean }> = [];
@@ -128,7 +123,7 @@ export function ReceiptPage() {
         <main className="print-backdrop min-h-screen p-4 text-white sm:p-6 print:min-h-0 print:p-0">
             <h1 className="sr-only">Nota</h1>
             <div
-                className={`no-print mx-auto mb-4 flex ${headerWidthClasses[paperWidth]} flex-wrap items-center justify-between gap-2`}
+                className="no-print mx-auto mb-4 flex max-w-[80mm] flex-wrap items-center justify-between gap-2"
             >
                 <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex min-h-10 items-center rounded-button border border-control-border bg-surface px-3 text-label-md font-semibold text-on-surface">

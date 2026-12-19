@@ -960,7 +960,9 @@ describe('ReceiptPage', () => {
         expect(html).toContain('p-1.5');
         expect(html).toContain('data-columns="32"');
         expect(html).toContain('print-color-exact');
-        expect(html).not.toContain('w-[80mm]');
+        expect(html).toContain('max-w-[80mm]');
+        expect(html).not.toContain('max-w-[58mm]');
+        expect(html).not.toContain('w-[80mm] text-[11px]');
         expect(html).not.toContain('w-[55mm]');
         expect(html).not.toContain('receipt-thermal-80mm');
         expect(html).not.toContain('data-columns="44"');
@@ -1427,6 +1429,12 @@ describe('ReceiptPage live interactions', () => {
         expect(article!.getAttribute('data-columns')).toBe('32');
         expect(article!.className).toContain('receipt-58mm');
         expect(container.textContent).toContain('Kertas 58mm');
+
+        const divs = container.querySelectorAll('div') as MiniElement[];
+        const toolbar = divs.find((div) => div.className.includes('no-print'));
+        expect(toolbar).toBeDefined();
+        expect(toolbar!.className).toContain('max-w-[80mm]');
+        expect(toolbar!.className).not.toContain('max-w-[58mm]');
         // The @page rule is rendered as a <style> child of the article.
         const styles = container.querySelectorAll('style') as MiniElement[];
         const styleText = styles.map((s) => s.textContent ?? '').join('\n');
