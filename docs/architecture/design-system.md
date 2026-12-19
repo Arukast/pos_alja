@@ -452,11 +452,12 @@ cannot state a design-source pattern truthfully, the pattern is adapted or parke
   - `Esc` precedence is unchanged and modal-first: native `<dialog>` cancel closes modals, and
     `MobileDrawer` ignores Escape while any modal dialog is open (`shouldCloseMobileDrawerOnEscape`).
     No right drawer exists in Unit 2, so there is no drawer step. No `Esc` badge is rendered.
-- Parked shortcuts (documented, never stubbed): `F9` (`Simpan & Cetak Struk`) conflicts with role/print
-  policy — the new-order page is designer-only, designers cannot print receipts, and submit creates an
-  invoice and navigates to the designer order list with no receipt step. Queue `↑`/`↓` + `Enter` row
-  navigation is parked because queues have no shared selected-row/focus state or detail/drawer target;
-  existing buttons/links and native tab order remain the keyboard path.
+- `F9` is active inside `CheckoutDialog` as `Bayar & Cetak Nota` (2026-12-19): it runs the same
+  payment validation/mutation as `Konfirmasi`, then navigates to the thermal receipt; it is not bound
+  on the designer-only new-order page, where designers cannot print receipts. Parked shortcut (documented,
+  never stubbed): queue `↑`/`↓` + `Enter` row navigation is parked because queues have no shared
+  selected-row/focus state or detail/drawer target; existing buttons/links and native tab order remain
+  the keyboard path.
 
 ### Unit 2 parked and deferred items
 
@@ -517,11 +518,13 @@ are deliberately different and never reach print.
 
 - Owner/manager/cashier only, same-branch; designer and production are denied. Query key
   `['invoice','receipt',id]` and `api.receipt(id)` are unchanged. Preserved copy/logic (logo, meta,
-  item lines, priced rows, totals order, latest-payment block, cancellation, terms/footer, `Kembali` /
-  `Cetak nota` toolbar) is specified in `docs/architecture/frontend-architecture.md` §5.
+  item lines, priced rows, totals order, chronological payment history with latest-Cash `Tunai`/`Kembali`,
+  cancellation, terms/footer, `Kembali` / `Cetak nota` toolbar) is specified in
+  `docs/architecture/frontend-architecture.md` §5.
 - Sheet classes: `receipt-sheet receipt-thermal-80mm` for 80mm; `receipt-sheet receipt-thermal-58mm
   receipt-58mm` for 58mm (80mm never carries `receipt-58mm`). `font-mono` (self-hosted Spline Sans
-  Mono) at `text-[11px]` on both widths, black on white, `print-color-exact`; screen preview keeps
+  Mono) at `text-[11px]` (80mm) / `text-[10.5px] leading-tight` (58mm), black on white,
+  `print-color-exact`; screen preview keeps
   `w-[80mm]`/`w-[58mm]` and `p-2`. Route-local `@page { size: 80mm auto; margin: 2mm; }` or the
   `58mm` equivalent. `RECEIPT_COLUMNS` is `{ '80mm': 44, '58mm': 32 }`, exposed as `data-columns`
   (44 inside DESIGN's 42-48 budget; 32 for 58mm). Dividers are 1px black dashed (`border-dashed

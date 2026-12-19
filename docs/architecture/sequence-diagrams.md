@@ -775,7 +775,7 @@ sequenceDiagram
             API->>R: OrderUpdated
             SPA->>API: GET /api/v1/invoices/{id}/receipt
             API->>DB: Load order product/material withTrashed, resolve attribute_names in one query
-            API-->>SPA: Product-first nota payload: totals, latest payment block, conditional DP/Kembali labels, attribute names, status incl. DIBATALKAN
+            API-->>SPA: Product-first nota payload: totals, chronological payment history with Tunai/Kembali for the latest Cash payment, attribute names, status stamp incl. STATUS: DIBATALKAN
         end
     end
 ```
@@ -784,12 +784,13 @@ A non-zero `discount` on the settlement request returns 422 `Diskon manual hanya
 
 `cash_received` is required and persisted for every method: Cash keeps the tendered value, while
 `Transfer`/`QRIS` store the nominal with `change_amount` `0.00`; a legacy null row still returns null/null.
-The nota prints only the latest payment (greatest `created_at`, `id` tie-break) in its payment block;
-there is no tender row, and `Kembali` appears only when that payment's derived `change_amount` is
-positive. The DP line uses a shared down-payment method (`DP (QRIS)`, `DP (Tunai)`, `DP (Transfer)`) or
-plain `DP` for mixed methods; `Diskon` is printed only when positive, and item file names are omitted.
-Older DPs are no longer listed in the payment block. Cashier receives per-line `unit_price`/`subtotal` on
-this endpoint only, and the footer maps status `3` to `DIBATALKAN`. The design-before-DP production gate
+The nota prints the full chronological payment history (one two-line `{label, detail, amount}` row
+per payment, detail being `method · date`); `Tunai` prints for the latest Cash payment with positive
+`cash_received`, and `Kembali` appears only when that payment's derived `change_amount` is positive.
+The legacy `DP`/`Pelunasan` summary rows print only as the empty-payments fallback; `Diskon` is printed
+only when positive, and item file names are omitted. Older DPs remain listed in the chronological history.
+Cashier receives per-line `unit_price`/`subtotal` on this endpoint only, and the status stamp box prints
+`STATUS: DIBATALKAN` for status `3` (no footer status). The design-before-DP production gate
 is unchanged by these print and payment changes.
 
 ### 4.3 Pickup With Order Propagation
