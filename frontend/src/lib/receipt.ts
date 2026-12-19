@@ -404,10 +404,10 @@ export function receiptItemSpec(order: Order): string {
         parts.push(
             `${formatQuantity(width)} × ${formatQuantity(length)} m (${formatQuantity(width * length)} m²${minSuffix('m²')})`
         );
-    } else if (area !== null) {
-        parts.push(`${formatQuantity(area)} m²${minSuffix('m²')}`);
     } else if (order.selling_unit === 'meter_lari' && length !== null) {
         parts.push(`${formatQuantity(length)} m${minSuffix('m')}`);
+    } else if (area !== null) {
+        parts.push(`${formatQuantity(area)} m²${minSuffix('m²')}`);
     }
 
     const variantName = order.variant_name?.trim();

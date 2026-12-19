@@ -765,6 +765,58 @@ describe('receiptItemSpec', () => {
         }))).toContain('3 m · 2 pcs');
     });
 
+    it('shows metres for a plain meter_lari item with zero area', () => {
+        const spec = receiptItemSpec(orderFixture({
+            product: 'Banner',
+            material: 'Vinyl 440g',
+            length: '3',
+            area: '0.00',
+            quantity: '2',
+            selling_unit: 'meter_lari',
+        }));
+
+        expect(spec).toContain('3 m ·');
+        expect(spec).not.toContain('m²');
+    });
+
+    it('shows metres for a meter_lari item with fixed-roll width area', () => {
+        const spec = receiptItemSpec(orderFixture({
+            product: 'Banner',
+            material: 'Vinyl 440g',
+            width: null,
+            length: '3.6',
+            area: '3.60',
+            quantity: '1',
+            selling_unit: 'meter_lari',
+        }));
+
+        expect(spec).toContain('3,6 m');
+        expect(spec).not.toContain('3,6 m²');
+    });
+
+    it('uses the metre unit for the min-charge suffix of a meter_lari item with roll area', () => {
+        const spec = receiptItemSpec(orderFixture({
+            product: 'Banner',
+            material: 'Vinyl 440g',
+            width: null,
+            length: '3.6',
+            area: '3.60',
+            quantity: '1',
+            selling_unit: 'meter_lari',
+            pricing_breakdown: {
+                base_amount: '10000.00',
+                charge_multiplier: 1,
+                raw_units: 0.36,
+                charge_unit: 'meter_lari',
+                attributes: [],
+                line_total: '10000.00',
+            },
+        }));
+
+        expect(spec).toContain(', min. 1 m');
+        expect(spec).not.toContain('min. 1 m²');
+    });
+
     it('omits the material when it matches the product name', () => {
         expect(receiptItemSpec(orderFixture({
             product: 'Flexi China 280g',
