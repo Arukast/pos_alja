@@ -139,7 +139,9 @@ describe('ResourceTable responsive layout', () => {
 
         expect(html).toContain('bg-surface-container');
         expect(html).toContain('text-on-surface-variant');
-        expect(html).toContain('bg-brand-reference-cyan');
+        expect(html).toContain('<h1 class="text-headline-md text-on-surface">');
+        expect(html).not.toContain('bg-brand-reference-cyan');
+        expect(html).not.toContain('bg-info-container');
         expect(html).toContain('border-outline-variant');
         expect(html).toContain('bg-surface');
         expect(html).not.toContain('shadow-[');
@@ -204,7 +206,7 @@ describe('ResourceTable responsive layout', () => {
         });
 
         expect(html).not.toContain('<h1');
-        expect(html).not.toContain('text-headline-lg');
+        expect(html).not.toContain('text-headline-md');
         expect(html).toContain('Ringkasan pembelian');
         expect(html).toMatch(/<table[^>]*aria-label="Unit"/);
         expect(html).toContain('>Daftar Unit</h2>');

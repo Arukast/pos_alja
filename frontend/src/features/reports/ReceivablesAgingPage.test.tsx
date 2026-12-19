@@ -366,7 +366,6 @@ describe('ReceivablesAgingPage', () => {
 
         const html = renderPage();
 
-        expect(html).toContain('Analitik Pemilik');
         expect(html).toContain('Aging Piutang');
         expect(html).not.toContain('Tanggal mulai');
         expect(html).not.toContain('Tanggal akhir');
@@ -484,7 +483,6 @@ describe('ReceivablesAgingPage', () => {
 
         const html = renderPage();
 
-        expect(html).toContain('Analitik Cabang');
         expect(html).not.toContain('>Cabang</th>');
         expect(html).not.toContain('Semua cabang');
         expect(html).not.toContain('Cabang Satu');

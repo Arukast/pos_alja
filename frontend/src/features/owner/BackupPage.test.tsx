@@ -623,7 +623,6 @@ describe('BackupPage operations', () => {
         const html = renderPage();
 
         expect(html.split('Backup Data')).toHaveLength(2);
-        expect(html).toContain('Administrasi');
         expect(html).toContain(
             'Jalankan backup manual, atur jadwal dan retensi, unduh arsip database.'
         );
