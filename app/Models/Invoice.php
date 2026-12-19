@@ -141,7 +141,7 @@ class Invoice extends Model
                 : Carbon::instance($value))
             : Carbon::parse((string) $value);
 
-        return $carbon->setTimezone((string) config('app.timezone'))->toDateString();
+        return $carbon->copy()->setTimezone((string) config('app.timezone'))->toDateString();
     }
 
     /**
