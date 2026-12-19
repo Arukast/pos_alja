@@ -22,7 +22,9 @@ final class SpreadsheetExporter
             return $value;
         }
 
-        if ($value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+        $trimmedValue = ltrim($value, " \t\r\n\0\x0B");
+
+        if ($value !== '' && (in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true) || ($trimmedValue !== '' && in_array($trimmedValue[0], ['=', '+', '-', '@', "\t", "\r"], true)))) {
             return "'".$value;
         }
 
