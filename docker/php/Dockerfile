@@ -20,13 +20,14 @@ FROM composer:2 AS vendor
 
 WORKDIR /app
 COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-interaction --prefer-dist --no-scripts --no-autoloader
 COPY app/ ./app/
 COPY bootstrap/ ./bootstrap/
 COPY config/ ./config/
 COPY database/ ./database/
 COPY routes/ ./routes/
 COPY artisan ./artisan
-RUN composer install --no-dev --no-interaction --prefer-dist --no-scripts --optimize-autoloader
+RUN composer dump-autoload --optimize --no-dev --no-scripts
 
 FROM php:8.5-fpm-bookworm AS app
 

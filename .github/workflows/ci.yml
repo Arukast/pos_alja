@@ -146,11 +146,6 @@ jobs:
           cp .env.example .env
           php artisan key:generate
 
-      - name: Install PostgreSQL client
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y postgresql-client
-
       - name: Run migrations
         run: php artisan migrate --force
 
@@ -222,6 +217,23 @@ jobs:
       - name: Validate web image configuration
         run: docker run --rm --add-host app:127.0.0.1 --add-host reverb:127.0.0.1 pos-alja-web:ci nginx -t
 
+      - name: Smoke boot web image read-only
+        run: |
+          docker run -d --name web-smoke --read-only --cap-drop ALL \
+            --tmpfs /tmp --tmpfs /var/cache/nginx --tmpfs /var/run \
+            --add-host app:127.0.0.1 --add-host reverb:127.0.0.1 \
+            -p 18080:8080 pos-alja-web:ci
+          trap 'docker rm -f web-smoke' EXIT
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if wget -qO- http://127.0.0.1:18080/ >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          wget -qO- http://127.0.0.1:18080/ >/dev/null
+          docker rm -f web-smoke
+          trap - EXIT
+
       - name: Validate Compose configuration
         run: |
           cp .env.example .env
@@ -233,13 +245,19 @@ jobs:
           fi
           DB_PASSWORD=ci-dummy REVERB_APP_KEY=ci-dummy docker compose config --quiet
 
-      # Trivy is report-only initially (exit-code '0'): flip to '1' (blocking)
-      # once the CI baseline scan is clean with zero HIGH/CRITICAL findings.
+      # App image scan is BLOCKING (`exit-code: '1'`): baseline
+      # `pos-alja-app:ci` scanned CLEAN (0 HIGH/CRITICAL) in run
+      # 50496110576 job 155809141489. Web image stays report-only
+      # (`exit-code: '0'`): `pos-alja-web:ci` carries 78 HIGH/CRITICAL
+      # findings from its Alpine 3.21.3 base. Flip web to '1' only
+      # after a base-image upgrade brings it to zero — tracked as
+      # debt in docs/requirements/implementation-gaps.md, out of
+      # scope for this change.
       - name: Scan app image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: pos-alja-app:ci
-          exit-code: '0'
+          exit-code: '1'
           severity: 'HIGH,CRITICAL'
           ignore-unfixed: true
 

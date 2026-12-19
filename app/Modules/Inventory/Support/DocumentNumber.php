@@ -77,11 +77,12 @@ final class DocumentNumber
         $needles = [
             'transfer_number',
             'opname_number',
-            'stock_transfers',
-            'stock_opnames',
         ];
 
-        for ($current = $exception; $current instanceof Throwable; $current = $current->getPrevious()) {
+        // Inspect only the underlying driver PDOExceptions: the wrapper's own
+        // message embeds the full SQL (which always names the number column
+        // on a real insert), so matching it would retry unrelated uniques.
+        for ($current = $exception->getPrevious(); $current instanceof Throwable; $current = $current->getPrevious()) {
             if (! $current instanceof PDOException) {
                 continue;
             }
@@ -92,7 +93,7 @@ final class DocumentNumber
                 continue;
             }
 
-            $message = $current->getMessage().' '.$exception->getMessage();
+            $message = $current->getMessage();
 
             foreach ($needles as $needle) {
                 if (str_contains($message, $needle)) {
