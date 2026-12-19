@@ -110,6 +110,38 @@ class DocumentNumberTest extends TestCase
         }
     }
 
+    public function test_transaction_with_retry_does_not_retry_unrelated_unique_on_stock_transfers_pgsql(): void
+    {
+        $attempts = 0;
+
+        try {
+            DocumentNumber::transactionWithRetry(function () use (&$attempts): string {
+                $attempts++;
+
+                throw $this->unrelatedTransferCollisionPgsql();
+            });
+            $this->fail('Expected the unrelated unique violation to propagate without retry.');
+        } catch (UniqueConstraintViolationException $error) {
+            $this->assertSame(1, $attempts);
+        }
+    }
+
+    public function test_transaction_with_retry_does_not_retry_unrelated_unique_on_stock_transfers_sqlite(): void
+    {
+        $attempts = 0;
+
+        try {
+            DocumentNumber::transactionWithRetry(function () use (&$attempts): string {
+                $attempts++;
+
+                throw $this->unrelatedTransferCollisionSqlite();
+            });
+            $this->fail('Expected the unrelated unique violation to propagate without retry.');
+        } catch (UniqueConstraintViolationException $error) {
+            $this->assertSame(1, $attempts);
+        }
+    }
+
     private function transferCollision(): UniqueConstraintViolationException
     {
         $today = now()->format('Ymd');
@@ -121,6 +153,32 @@ class DocumentNumberTest extends TestCase
             new PDOException(
                 'SQLSTATE[23505]: Unique violation: 7 ERROR: duplicate key value violates unique constraint "stock_transfers_transfer_number_unique" DETAIL: Key (transfer_number)=('."TRF-{$today}-0001".') already exists.',
                 23505
+            )
+        );
+    }
+
+    private function unrelatedTransferCollisionPgsql(): UniqueConstraintViolationException
+    {
+        return new UniqueConstraintViolationException(
+            'pgsql',
+            'insert into "stock_transfers" ("source_branch_id", "destination_branch_id") values (?, ?)',
+            ['source-branch', 'destination-branch'],
+            new PDOException(
+                'SQLSTATE[23505]: Unique violation: 7 ERROR: duplicate key value violates unique constraint "stock_transfers_source_branch_id_destination_branch_id_key"',
+                23505
+            )
+        );
+    }
+
+    private function unrelatedTransferCollisionSqlite(): UniqueConstraintViolationException
+    {
+        return new UniqueConstraintViolationException(
+            'sqlite',
+            'insert into "stock_transfers" ("source_branch_id", "destination_branch_id") values (?, ?)',
+            ['source-branch', 'destination-branch'],
+            new PDOException(
+                'UNIQUE constraint failed: stock_transfers.source_branch_id, stock_transfers.destination_branch_id',
+                23000
             )
         );
     }

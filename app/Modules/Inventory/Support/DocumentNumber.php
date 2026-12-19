@@ -77,8 +77,6 @@ final class DocumentNumber
         $needles = [
             'transfer_number',
             'opname_number',
-            'stock_transfers',
-            'stock_opnames',
         ];
 
         for ($current = $exception; $current instanceof Throwable; $current = $current->getPrevious()) {
