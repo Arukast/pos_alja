@@ -16,6 +16,7 @@ use App\Modules\Identity\Http\Requests\LoginRequest;
 use App\Modules\Identity\Http\Requests\UpdatePasswordRequest;
 use App\Modules\Identity\Http\Requests\UpdateProfileRequest;
 use App\Modules\Identity\Http\Resources\UserResource;
+use App\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -30,14 +31,28 @@ final class AuthController extends Controller
         $user = $action->execute($request->validated());
 
         $request->session()->regenerate();
+        $request->session()->put('auth_session_version', (int) $user->session_version);
 
         return response()->json([
             'user' => new UserResource($user->loadMissing('branch')),
         ]);
     }
 
-    public function logout(Request $request): Response
+    public function logout(Request $request, AuditLogger $audit): Response
     {
+        $user = $request->user();
+
+        if ($user instanceof User) {
+            $audit->record(
+                $user,
+                AuditLogger::LOGOUT,
+                "Keluar dari sistem: {$user->username}",
+                $user,
+                [],
+                branchId: $user->branch_id,
+            );
+        }
+
         Auth::guard('web')->logout();
 
         $request->session()->invalidate();
@@ -86,7 +101,9 @@ final class AuthController extends Controller
             abort(401);
         }
 
-        $action->execute($user, $request->validated());
+        $updated = $action->execute($user, $request->validated());
+
+        $request->session()->put('auth_session_version', (int) $updated->session_version);
 
         return response()->noContent();
     }

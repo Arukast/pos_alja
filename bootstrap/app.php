@@ -27,7 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withBroadcasting(
         __DIR__.'/../routes/channels.php',
-        ['middleware' => ['web', 'auth']],
+        ['middleware' => ['web', 'auth', 'active']],
     )
     ->withMiddleware(function (Middleware $middleware): void {
         // This tells Laravel to trust the Tailscale Funnel headers

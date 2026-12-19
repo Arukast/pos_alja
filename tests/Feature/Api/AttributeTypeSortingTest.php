@@ -176,4 +176,99 @@ class AttributeTypeSortingTest extends TestCase
 
         $this->assertSame('Invalid sort direction.', $response->json('errors.direction.0'));
     }
+
+    public function test_attribute_types_return_paginated_envelope_with_default_per_page_twenty(): void
+    {
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/attribute-types')
+            ->assertOk()
+            ->assertJsonStructure([
+                'data',
+                'links' => ['first', 'last', 'prev', 'next'],
+                'meta' => ['current_page', 'last_page', 'per_page', 'total'],
+            ])
+            ->assertJsonPath('meta.per_page', 20)
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.last_page', 1)
+            ->assertJsonPath('meta.total', 3);
+    }
+
+    public function test_attribute_types_reject_out_of_bounds_pagination_params(): void
+    {
+        foreach (['page=0' => 'page', 'page=abc' => 'page', 'per_page=0' => 'per_page', 'per_page=101' => 'per_page', 'per_page=abc' => 'per_page'] as $query => $key) {
+            $this->actingAs($this->owner)
+                ->getJson('/api/v1/attribute-types?'.$query)
+                ->assertStatus(422)
+                ->assertJsonValidationErrors($key);
+        }
+    }
+
+    public function test_attribute_type_pages_are_disjoint_and_together_follow_default_sort_order(): void
+    {
+        $pageOne = $this->actingAs($this->owner)
+            ->getJson('/api/v1/attribute-types?per_page=2&page=1')
+            ->assertOk()
+            ->assertJsonPath('meta.per_page', 2)
+            ->assertJsonPath('meta.total', 3)
+            ->assertJsonPath('meta.last_page', 2);
+
+        $pageTwo = $this->actingAs($this->owner)
+            ->getJson('/api/v1/attribute-types?per_page=2&page=2')
+            ->assertOk()
+            ->assertJsonPath('meta.current_page', 2);
+
+        $this->assertSame(
+            ['Alpha', 'Beta'],
+            collect($pageOne->json('data'))->pluck('name')->all()
+        );
+        $this->assertSame(
+            ['Zebra'],
+            collect($pageTwo->json('data'))->pluck('name')->all()
+        );
+
+        $this->assertEmpty(array_intersect(
+            collect($pageOne->json('data'))->pluck('id')->all(),
+            collect($pageTwo->json('data'))->pluck('id')->all()
+        ));
+    }
+
+    public function test_attribute_type_custom_sort_ties_break_by_id_across_pages(): void
+    {
+        $expectedIds = AttributeType::query()->pluck('id')->sort()->values()->all();
+
+        $pageOne = $this->actingAs($this->owner)
+            ->getJson('/api/v1/attribute-types?sort=is_active&direction=asc&per_page=2&page=1')
+            ->assertOk();
+
+        $pageTwo = $this->actingAs($this->owner)
+            ->getJson('/api/v1/attribute-types?sort=is_active&direction=asc&per_page=2&page=2')
+            ->assertOk();
+
+        $this->assertSame($expectedIds, [
+            ...collect($pageOne->json('data'))->pluck('id')->all(),
+            ...collect($pageTwo->json('data'))->pluck('id')->all(),
+        ]);
+    }
+
+    public function test_production_and_branchless_manager_cannot_list_attribute_types(): void
+    {
+        $branch = Branch::create(['name' => 'Type Branch']);
+
+        $production = User::factory()->create([
+            'role' => 'production',
+            'branch_id' => $branch->id,
+        ]);
+        $branchlessManager = User::factory()->create([
+            'role' => 'manager',
+            'branch_id' => null,
+        ]);
+
+        $this->actingAs($production)
+            ->getJson('/api/v1/attribute-types')
+            ->assertForbidden();
+
+        $this->actingAs($branchlessManager)
+            ->getJson('/api/v1/attribute-types')
+            ->assertForbidden();
+    }
 }

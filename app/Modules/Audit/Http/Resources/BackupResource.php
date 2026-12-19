@@ -40,6 +40,8 @@ final class BackupResource extends JsonResource
             'status' => $this->status,
             'filename' => $this->filename,
             'size_bytes' => $this->size_bytes,
+            'sha256' => $this->sha256,
+            'verified_at' => $this->verified_at,
             'local_available' => $localAvailable,
             'remote_available' => $this->remote_path !== null,
             'is_pinned' => (bool) $this->is_pinned,

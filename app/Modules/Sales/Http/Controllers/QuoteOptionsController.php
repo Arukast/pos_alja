@@ -6,6 +6,7 @@ namespace App\Modules\Sales\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\Attribute;
+use App\Models\Branch;
 use App\Models\Invoice;
 use App\Models\Material;
 use App\Models\Product;
@@ -16,6 +17,7 @@ use App\Modules\Catalog\Http\Resources\AttributeTypeResource;
 use App\Modules\Catalog\Http\Resources\CategoryResource;
 use App\Modules\Catalog\Http\Resources\ProductResource;
 use App\Modules\Catalog\Queries\CatalogQueries;
+use App\Support\Decimal;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Gate;
@@ -32,7 +34,13 @@ final class QuoteOptionsController extends Controller
             abort(403, 'Desainer harus ditugaskan ke cabang.');
         }
 
-        $branchId = $actor->branch_id;
+        $branch = $actor->branch;
+
+        if (! $branch instanceof Branch) {
+            abort(403, 'Desainer harus ditugaskan ke cabang.');
+        }
+
+        $branchId = $branch->id;
         $includeInactiveAttributes = request()->boolean('include_inactive_attributes');
 
         $materials = Material::query()
@@ -57,14 +65,12 @@ final class QuoteOptionsController extends Controller
             ->values();
 
         $attributes = Attribute::query()
-            ->with('typeInfo')
+            ->with(['branch', 'typeInfo'])
             ->when(
                 ! $includeInactiveAttributes,
                 fn (Builder $query) => $query->where('is_active', true)
             )
-            ->where(function (Builder $query) use ($branchId): void {
-                $query->where('branch_id', $branchId)->orWhereNull('branch_id');
-            })
+            ->where('branch_id', $branchId)
             ->orderBy('name')
             ->get();
 
@@ -90,13 +96,31 @@ final class QuoteOptionsController extends Controller
                         'attributeTypes',
                         'compatibleAttributes.typeInfo',
                         'quantityDiscounts',
+                        'variants',
+                        'bomItems',
                     ])
                     ->orderBy('name')
                     ->get()
             ),
             'materials' => $materials,
             'attributes' => AttributeResource::collection($attributes),
-            'attribute_types' => AttributeTypeResource::collection($queries->attributeTypes()),
+            'attribute_types' => AttributeTypeResource::collection($queries->allAttributeTypes()),
+            'priority_surcharges' => [
+                'high' => $this->surcharge($branch->getPrioritySurcharge(2)),
+                'urgent' => $this->surcharge($branch->getPrioritySurcharge(3)),
+            ],
         ]);
+    }
+
+    /**
+     * @param  array{type: string, value: float}  $surcharge
+     * @return array{type: string, value: string}
+     */
+    private function surcharge(array $surcharge): array
+    {
+        return [
+            'type' => $surcharge['type'],
+            'value' => Decimal::money($surcharge['value']),
+        ];
     }
 }

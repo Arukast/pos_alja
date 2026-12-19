@@ -23,7 +23,7 @@ final class AdjustStock
      */
     public function execute(Material $material, array $data, User $actor): Material
     {
-        $branchId = BranchScope::writeBranchId($actor, $data['branch_id'] ?? null);
+        $branchId = BranchScope::authorizeWriteBranchId($actor, $data['branch_id'] ?? null);
         $reason = (string) $data['reason'];
         $absolute = ($data['new_quantity'] ?? null) !== null;
         $quantity = (float) ($absolute ? $data['new_quantity'] : $data['delta']);

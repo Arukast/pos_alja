@@ -11,7 +11,8 @@ final class ExpensePolicy
 {
     public function viewAny(User $user): bool
     {
-        return in_array($user->role, ['owner', 'manager', 'cashier'], true);
+        return $user->role === 'owner'
+            || (in_array($user->role, ['manager', 'cashier'], true) && $user->branch_id !== null);
     }
 
     public function create(User $user): bool

@@ -26,6 +26,7 @@ final class DeleteProduct
                     "Menghapus sementara produk: {$product->name}",
                     $product,
                     $product->toArray(),
+                    branchId: $product->branch_id,
                 );
 
                 $product->delete();
@@ -40,6 +41,6 @@ final class DeleteProduct
             throw $exception;
         }
 
-        SafeBroadcast::orderUpdated($actor->branch_id, $actor);
+        SafeBroadcast::orderUpdated($product->branch_id, $actor);
     }
 }

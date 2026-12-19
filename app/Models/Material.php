@@ -10,8 +10,12 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/**
+ * @property-read Pivot $pivot
+ */
 class Material extends Model
 {
     use HasFactory, HasUuids, SoftDeletes;
@@ -22,9 +26,18 @@ class Material extends Model
         'type',
         'dimensions',
         'unit',
+        'purchase_unit',
+        'conversion_factor',
         'cost',
         'price',
         'is_active',
+    ];
+
+    /**
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'conversion_factor' => '1.0000',
     ];
 
     /**
@@ -32,6 +45,7 @@ class Material extends Model
      */
     protected $casts = [
         'is_active' => 'boolean',
+        'conversion_factor' => 'decimal:4',
     ];
 
     /**

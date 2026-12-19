@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -22,6 +24,8 @@ class ActivityLog extends Model
         'model_type',
         'model_id',
         'payload',
+        'ip_address',
+        'user_agent',
     ];
 
     protected $casts = [

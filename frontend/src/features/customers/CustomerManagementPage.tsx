@@ -1,103 +1,246 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Archive, Eye, RotateCcw } from 'lucide-react';
+import { useState } from 'react';
+
 import { api } from '../../api/queries';
-import { CUSTOMER_INSTITUTIONS, type Customer } from '../../api/types';
+import type { Customer } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
-import { CrudPage, type CrudField, type FormValues } from '../../components/admin/CrudPage';
+import { CrudPage } from '../../components/admin/CrudPage';
+import { Badge } from '../../components/ui/Badge';
+import { Card, CardBody } from '../../components/ui/Card';
+import { Checkbox } from '../../components/ui/Checkbox';
+import { FilterBar, FilterCheck } from '../../components/ui/FilterBar';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { SearchInput } from '../../components/ui/SearchInput';
+import { Select } from '../../components/ui/Select';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
+import { errorMessage } from '../../lib/errors';
 import { canEditCustomer } from './customerAccess';
+import { CustomerDetailModal } from './CustomerDetailModal';
+import { CUSTOMER_FIELDS, createCustomerWithDuplicateCheck } from './customerForm';
 
-const DUPLICATE_CONFIRMATION = 'Pelanggan dengan nama atau telepon ini sudah ada. Tetap simpan sebagai pelanggan baru?';
-
-async function createCustomerWithDuplicateCheck(values: FormValues): Promise<unknown> {
-    const name = String(values.name ?? '');
-    const phone = String(values.phone ?? '');
-    let rows: Customer[] = [];
-
-    try {
-        const [byName, byPhone] = await Promise.all([
-            api.customers({ search: name }),
-            phone !== ''
-                ? api.customers({ search: phone })
-                : Promise.resolve({ data: [] as Customer[] }),
-        ]);
-
-        rows = Array.from(
-            new Map<string, Customer>(
-                [...byName.data, ...byPhone.data].map((row): [string, Customer] => [row.id, row])
-            ).values()
-        );
-    } catch {
-        // A failed advisory lookup must not block saving the customer.
-    }
-
-    const suspected = rows.some(
-        (row) => row.name.toLowerCase() === name.toLowerCase() || (phone !== '' && row.phone === phone)
-    );
-
-    if (suspected && !window.confirm(DUPLICATE_CONFIRMATION)) {
-        throw new Error(DUPLICATE_CONFIRMATION);
-    }
-
-    return api.createCustomer(values);
+export interface CustomerFilterState {
+    search: string;
+    type: string;
+    includeArchived: boolean;
 }
 
-const DEFAULT_INSTITUTION = 'Masyarakat/Retail';
-const KNOWN_INSTITUTIONS = new Set<string>(CUSTOMER_INSTITUTIONS);
+// oxlint-disable-next-line react/only-export-components
+export function customerFilterParams(
+    filters: CustomerFilterState,
+    isOwner: boolean
+): { search?: string; type?: string; include_archived?: number } {
+    const search = filters.search.trim();
 
-/** Drop legacy labels the API rejects on write, keeping at least one valid label. */
-function institutionValues(customer: Customer): string[] {
-    const known = customer.institutions.filter((label) => KNOWN_INSTITUTIONS.has(label));
-
-    return known.length > 0 ? known : [DEFAULT_INSTITUTION];
+    return {
+        ...(search !== '' ? { search } : {}),
+        ...(filters.type !== '' ? { type: filters.type } : {}),
+        ...(isOwner && filters.includeArchived ? { include_archived: 1 } : {}),
+    };
 }
 
 export function CustomerManagementPage() {
     const { user } = useAuth();
+    const isOwner = user?.role === 'owner';
     const editable = canEditCustomer(user?.role);
+    const queryClient = useQueryClient();
+    const [searchInput, setSearchInput] = useState('');
+    const debouncedSearch = useDebouncedValue(searchInput, 300);
+    const [type, setType] = useState('');
+    const [includeArchived, setIncludeArchived] = useState(false);
+    const [notice, setNotice] = useState<{
+        message: string;
+        tone: 'success' | 'error';
+    } | null>(null);
+    const [detailCustomer, setDetailCustomer] = useState<Customer | null>(null);
+    const [archiveTarget, setArchiveTarget] = useState<Customer | null>(null);
 
-    const fields: Array<CrudField<Customer>> = [
-        { key: 'name', label: 'Nama', required: true },
-        {
-            key: 'institutions',
-            label: 'Institusi',
-            type: 'multiselect',
-            required: true,
-            defaultValue: [DEFAULT_INSTITUTION],
-            options: CUSTOMER_INSTITUTIONS.map((label) => ({ value: label, label })),
-            getValue: institutionValues,
+    const archive = useMutation({
+        mutationFn: (id: string) => api.archiveCustomer(id),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['customers'] });
+            setNotice({
+                message: 'Pelanggan berhasil diarsipkan.',
+                tone: 'success',
+            });
         },
-        {
-            key: 'type',
-            label: 'Tipe',
-            type: 'select',
-            defaultValue: 'Reguler',
-            options: [
-                { value: 'Reguler', label: 'Reguler' },
-                { value: 'Reseller', label: 'Reseller' },
-            ],
-            getValue: (customer) => customer.type ?? '',
+        onError: (error) => setNotice({ message: errorMessage(error), tone: 'error' }),
+    });
+
+    const restore = useMutation({
+        mutationFn: (id: string) => api.restoreCustomer(id),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['customers'] });
+            setNotice({
+                message: 'Pelanggan berhasil dipulihkan.',
+                tone: 'success',
+            });
         },
-        { key: 'phone', label: 'Telepon', getValue: (customer) => customer.phone ?? '' },
-        { key: 'email', label: 'Email', type: 'email', getValue: (customer) => customer.email ?? '' },
-        { key: 'address', label: 'Alamat', getValue: (customer) => customer.address ?? '' },
-    ];
+        onError: (error) => setNotice({ message: errorMessage(error), tone: 'error' }),
+    });
+
+    const filterParams = customerFilterParams(
+        { search: debouncedSearch, type, includeArchived },
+        isOwner
+    );
+    const filtersSignature = JSON.stringify(filterParams);
 
     return (
-        <CrudPage<Customer>
-            eyebrow="Manajemen"
-            title="Manajemen Pelanggan"
-            description="Daftar pelanggan dan institusinya."
-            queryKey={['customers']}
-            queryFn={({ page, sort, direction }) => api.customers({ page, sort, direction })}
-            columns={[
-                { header: 'Nama', sortKey: 'name', cell: (customer) => customer.name },
-                { header: 'Institusi', sortKey: 'institution', cell: (customer) => customer.institutions.join(', ') },
-                { header: 'Tipe', sortKey: 'type', cell: (customer) => customer.type ?? '-' },
-                { header: 'Telepon', sortKey: 'phone', cell: (customer) => customer.phone ?? '-' },
-            ]}
-            fields={fields}
-            create={editable ? createCustomerWithDuplicateCheck : undefined}
-            update={editable ? (id, values) => api.updateCustomer(id, values) : undefined}
-            canEditRow={() => editable}
-            createLabel="Tambah Pelanggan"
-        />
+        <div className="space-y-6">
+            <CrudPage<Customer>
+                eyebrow="Manajemen"
+                title="Manajemen Pelanggan"
+                description="Daftar pelanggan dan institusinya."
+                queryKey={['customers', filtersSignature]}
+                pageResetKey={filtersSignature}
+                queryFn={({ page, sort, direction }) =>
+                    api.customers({
+                        ...filterParams,
+                        page,
+                        sort,
+                        direction,
+                    })
+                }
+                toolbar={
+                    <Card>
+                        <CardBody>
+                            <FilterBar>
+                                <div className="w-full min-w-0 sm:max-w-xs">
+                                    <SearchInput
+                                        label="Cari"
+                                        type="search"
+                                        placeholder="Nama, telepon, email"
+                                        value={searchInput}
+                                        onChange={(event) => setSearchInput(event.target.value)}
+                                    />
+                                </div>
+                                <div className="w-full sm:w-44">
+                                    <Select
+                                        label="Tipe"
+                                        value={type}
+                                        onChange={(event) => setType(event.target.value)}
+                                    >
+                                        <option value="">Semua</option>
+                                        <option value="Reguler">Reguler</option>
+                                        <option value="Reseller">Reseller</option>
+                                    </Select>
+                                </div>
+                                {isOwner ? (
+                                    <FilterCheck>
+                                        <Checkbox
+                                            label="Tampilkan arsip"
+                                            checked={includeArchived}
+                                            onChange={(event) =>
+                                                setIncludeArchived(event.target.checked)
+                                            }
+                                        />
+                                    </FilterCheck>
+                                ) : null}
+                            </FilterBar>
+                        </CardBody>
+                    </Card>
+                }
+                columns={[
+                    {
+                        header: 'Nama',
+                        sortKey: 'name',
+                        cell: (customer) => (
+                            <span className="flex flex-wrap items-center gap-1.5">
+                                <span className="block font-medium break-words">
+                                    {customer.name}
+                                </span>
+                                {customer.is_archived ? (
+                                    <Badge tone="warning">Diarsipkan</Badge>
+                                ) : null}
+                            </span>
+                        ),
+                    },
+                    {
+                        header: 'Institusi',
+                        sortKey: 'institution',
+                        cell: (customer) => customer.institutions.join(', '),
+                    },
+                    { header: 'Tipe', sortKey: 'type', cell: (customer) => customer.type ?? '-' },
+                    { header: 'Telepon', sortKey: 'phone', cell: (customer) => customer.phone ?? '-' },
+                ]}
+                fields={CUSTOMER_FIELDS}
+                create={editable ? createCustomerWithDuplicateCheck : undefined}
+                update={editable ? (id, values) => api.updateCustomer(id, values) : undefined}
+                canEditRow={(customer) => editable && !(customer.is_archived ?? false)}
+                rowActions={(customer) => {
+                    const archived = customer.is_archived ?? false;
+
+                    return [
+                        {
+                            key: 'detail',
+                            label: 'Detail',
+                            ariaLabel: `Detail ${customer.name}`,
+                            icon: Eye,
+                            onSelect: () => setDetailCustomer(customer),
+                        },
+                        ...(isOwner && !archived
+                            ? [
+                                  {
+                                      key: 'arsipkan',
+                                      label: 'Arsipkan',
+                                      ariaLabel: `Arsipkan ${customer.name}`,
+                                      icon: Archive,
+                                      destructive: true,
+                                      loading: archive.isPending,
+                                      disabled: archive.isPending,
+                                      onSelect: () => setArchiveTarget(customer),
+                                  },
+                              ]
+                            : []),
+                        ...(isOwner && archived
+                            ? [
+                                  {
+                                      key: 'pulihkan',
+                                      label: 'Pulihkan',
+                                      ariaLabel: `Pulihkan ${customer.name}`,
+                                      icon: RotateCcw,
+                                      loading: restore.isPending,
+                                      disabled: restore.isPending,
+                                      onSelect: () => restore.mutate(customer.id),
+                                  },
+                              ]
+                            : []),
+                    ];
+                }}
+                createLabel="Tambah Pelanggan"
+                notice={notice}
+                onNoticeChange={setNotice}
+            />
+
+            <ConfirmDialog
+                open={archiveTarget !== null}
+                onClose={() => {
+                    if (!archive.isPending) {
+                        setArchiveTarget(null);
+                    }
+                }}
+                onConfirm={() => {
+                    const target = archiveTarget;
+
+                    setArchiveTarget(null);
+
+                    if (target) {
+                        archive.mutate(target.id);
+                    }
+                }}
+                title={`Arsipkan ${archiveTarget?.name ?? ''}?`}
+                description="Pelanggan yang masih memiliki piutang belum lunas tidak dapat diarsipkan. Data historis tetap tersimpan."
+                confirmLabel="Arsipkan"
+                loading={archive.isPending}
+            />
+
+            {detailCustomer ? (
+                <CustomerDetailModal
+                    customer={detailCustomer}
+                    open
+                    onClose={() => setDetailCustomer(null)}
+                />
+            ) : null}
+        </div>
     );
 }

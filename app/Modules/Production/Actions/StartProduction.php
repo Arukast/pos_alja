@@ -28,10 +28,12 @@ final class StartProduction
     {
         $updated = DB::transaction(function () use ($order, $operator): Order {
             $locked = Order::query()
-                ->with(['invoice', 'material', 'product'])
+                ->with(['invoice', 'material', 'product.bomItems', 'product.compatibleAttributes', 'variant'])
                 ->whereKey($order->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            $this->eligibility->assertNotOutsourced($locked);
 
             if ($locked->status !== 0) {
                 throw ValidationException::withMessages([
@@ -53,11 +55,12 @@ final class StartProduction
             $material = $locked->material;
 
             // A null material is valid only for a no-material product or a legacy order
-            // with no product identity; a soft-deleted material stays rejected.
-            if ($material === null && (
-                $locked->material_id !== null
-                || ($locked->product !== null && $locked->product->requires_material === true)
-            )) {
+            // with no product identity; a stored material is resolved with-trashed by
+            // usageLines(), which owns the availability error and its key.
+            if ($material === null
+                && $locked->material_id === null
+                && $locked->product !== null
+                && $locked->product->requires_material === true) {
                 throw ValidationException::withMessages([
                     'material' => 'Bahan untuk pesanan ini tidak ditemukan.',
                 ]);
@@ -66,7 +69,10 @@ final class StartProduction
             $unit = $material?->unit;
             $area = (float) $locked->area;
 
-            if ($unit === 'm2' && $area <= 0) {
+            // A pcs product with an m2 material (e.g. X-Banner) consumes pieces, not area.
+            $areaProduct = $locked->product === null || $locked->product->selling_unit === 'm2';
+
+            if ($unit === 'm2' && $area <= 0 && $areaProduct) {
                 throw ValidationException::withMessages([
                     'area' => 'Luas pesanan harus lebih dari 0 untuk bahan bersatuan m².',
                 ]);

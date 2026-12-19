@@ -1,4 +1,4 @@
-import { useId, type InputHTMLAttributes } from 'react';
+import { useId, type InputHTMLAttributes, type ReactNode } from 'react';
 
 import { cn } from '../../lib/cn';
 
@@ -6,50 +6,73 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
     label?: string;
     error?: string;
     hint?: string;
+    endAdornment?: ReactNode;
+    labelAccessory?: ReactNode;
 }
 
-export function Input({ label, error, hint, className, id, required, ...props }: InputProps) {
+export function Input({
+    label,
+    error,
+    hint,
+    endAdornment,
+    labelAccessory,
+    className,
+    id,
+    required,
+    ...props
+}: InputProps) {
     const generatedId = useId();
     const inputId = id ?? generatedId;
     const describedBy = error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined;
 
     return (
-        <div className="space-y-1.5">
+        <div className="min-w-0 space-y-1.5">
             {label ? (
                 <label
                     htmlFor={inputId}
-                    className="text-light-muted block text-[10px] font-semibold uppercase tracking-wider dark:text-gray-400"
+                    className={
+                        labelAccessory
+                            ? 'min-h-5 flex items-center gap-2 text-label-md text-on-surface'
+                            : 'min-h-5 flex items-center text-label-md text-on-surface'
+                    }
                 >
                     {label}
                     {required ? (
-                        <span aria-hidden="true" className="ml-0.5 text-red-600 dark:text-red-400">
+                        <span aria-hidden="true" className="ml-0.5 text-error">
                             *
                         </span>
                     ) : null}
+                    {labelAccessory}
                 </label>
             ) : null}
-            <input
-                id={inputId}
-                required={required}
-                aria-required={required || undefined}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={describedBy}
-                className={cn(
-                    'text-light-text block h-10 w-full rounded-xl border bg-light-surface px-3 text-sm shadow-none transition placeholder:text-gray-400 focus:outline-none focus:ring-2 dark:bg-surface-700 dark:text-gray-100',
-                    error
-                        ? 'border-red-500 focus:border-red-500 focus:ring-red-500/30'
-                        : 'border-light-muted focus:border-brand-fill focus:ring-brand-fill/40',
-                    className
-                )}
-                {...props}
-            />
+            <div className="relative">
+                <input
+                    id={inputId}
+                    required={required}
+                    aria-required={required || undefined}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={describedBy}
+                    className={cn(
+                        'block h-10 w-full rounded-control border border-control-border bg-surface px-3 text-body-md text-on-surface shadow-none transition duration-100 ease-state placeholder:text-on-surface-variant/60 coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none disabled:cursor-not-allowed disabled:border-disabled-border disabled:bg-disabled-surface disabled:text-disabled-text',
+                        endAdornment ? 'pr-11' : null,
+                        error ? 'border-error' : null,
+                        className
+                    )}
+                    {...props}
+                />
+                {endAdornment ? (
+                    <div className="absolute inset-y-0 right-0 flex items-center justify-center">
+                        {endAdornment}
+                    </div>
+                ) : null}
+            </div>
             {hint && !error ? (
-                <p id={`${inputId}-hint`} className="text-light-muted text-xs dark:text-gray-400">
+                <p id={`${inputId}-hint`} className="text-body-sm text-on-surface-variant">
                     {hint}
                 </p>
             ) : null}
             {error ? (
-                <p id={`${inputId}-error`} className="text-xs text-red-600 dark:text-red-400">
+                <p id={`${inputId}-error`} role="alert" className="text-body-sm text-error">
                     {error}
                 </p>
             ) : null}

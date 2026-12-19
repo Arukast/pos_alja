@@ -12,34 +12,95 @@ import { Modal } from '../../components/ui/Modal';
 import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { Textarea } from '../../components/ui/Textarea';
+import { useBranches } from '../../hooks/useBranches';
 import { todayIso } from '../../lib/dates';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
+import { paymentMethodLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
-import { purchaseLineSubtotal, purchaseTotal } from '../../lib/purchase';
-import { unitLabel } from '../../lib/units';
+import { purchaseBaseQuantity, purchaseLineSubtotal, purchaseTotal } from '../../lib/purchase';
+import { purchaseUnitOptions, quantityWithUnit } from '../../lib/units';
 
 const MAX_LINES = 50;
 
 interface PurchaseLine {
     material_id: string;
-    quantity: string;
-    unit_cost: string;
+    purchase_unit: string;
+    purchase_quantity: string;
+    purchase_unit_cost: string;
+    conversion_factor: string;
 }
 
 function emptyLine(): PurchaseLine {
-    return { material_id: '', quantity: '1', unit_cost: '' };
+    return {
+        material_id: '',
+        purchase_unit: '',
+        purchase_quantity: '1',
+        purchase_unit_cost: '',
+        conversion_factor: '1.0000',
+    };
+}
+
+function materialDefaults(
+    material: Material | undefined
+): Pick<PurchaseLine, 'purchase_unit' | 'conversion_factor'> {
+    if (!material) {
+        return { purchase_unit: '', conversion_factor: '1.0000' };
+    }
+
+    if (material.purchase_unit) {
+        return {
+            purchase_unit: material.purchase_unit,
+            conversion_factor: material.conversion_factor || '1.0000',
+        };
+    }
+
+    return { purchase_unit: material.unit, conversion_factor: '1.0000' };
 }
 
 function lineSubtotal(line: PurchaseLine): string | null {
-    if (!line.material_id || line.quantity === '' || line.unit_cost === '') {
+    if (
+        !line.material_id ||
+        line.purchase_quantity === '' ||
+        line.purchase_unit_cost === ''
+    ) {
         return null;
     }
 
     try {
-        return purchaseLineSubtotal(line.quantity, line.unit_cost);
+        return purchaseLineSubtotal(line.purchase_quantity, line.purchase_unit_cost);
     } catch {
         return null;
     }
+}
+
+function lineBaseQuantity(line: PurchaseLine): string | null {
+    if (
+        !line.material_id ||
+        line.purchase_quantity === '' ||
+        line.conversion_factor === ''
+    ) {
+        return null;
+    }
+
+    try {
+        const base = purchaseBaseQuantity(line.purchase_quantity, line.conversion_factor);
+
+        return Number.parseFloat(base) > 0 ? base : null;
+    } catch {
+        return null;
+    }
+}
+
+function lineReady(line: PurchaseLine): boolean {
+    return (
+        line.material_id !== '' &&
+        line.purchase_unit !== '' &&
+        line.purchase_quantity !== '' &&
+        line.purchase_unit_cost !== '' &&
+        line.conversion_factor !== '' &&
+        lineSubtotal(line) !== null &&
+        lineBaseQuantity(line) !== null
+    );
 }
 
 export function PurchaseModal({ onClose }: { onClose: () => void }) {
@@ -50,28 +111,32 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
     const [form, setForm] = useState({
         branch_id: '',
         purchased_at: todayIso(),
+        supplier_id: '',
         supplier: '',
+        invoice_number: '',
+        payment_method: 'Cash',
+        due_date: '',
         notes: '',
     });
     const [lines, setLines] = useState<PurchaseLine[]>([emptyLine()]);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [notice, setNotice] = useState<string | null>(null);
 
-    const branchesQuery = useQuery({
-        queryKey: ['branches', 'selector'],
-        queryFn: () => api.branches(),
-        // BranchPolicy::viewAny is owner-only, so managers must not list branches.
-        enabled: isOwner,
+    const branchesQuery = useBranches(isOwner);
+
+    const suppliersQuery = useQuery({
+        queryKey: ['suppliers', 'purchase-options'],
+        queryFn: () => api.suppliers({ per_page: 100 }),
     });
 
     const materialsQuery = useQuery({
         queryKey: ['materials', 'purchase-options', isOwner ? 'all' : user?.branch?.id ?? 'none'],
         queryFn: async () => {
             const params = isOwner ? { branch_id: 'all' } : {};
-            const first = await api.materials({ page: 1, ...params });
+            const first = await api.materials({ page: 1, per_page: 100, ...params });
             const rest = await Promise.all(
                 Array.from({ length: Math.max(first.meta.last_page - 1, 0) }, (_, index) =>
-                    api.materials({ page: index + 2, ...params })
+                    api.materials({ page: index + 2, per_page: 100, ...params })
                 )
             );
 
@@ -79,20 +144,33 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
         },
     });
 
+    const suppliers = suppliersQuery.data?.data ?? [];
     const materials: Material[] = materialsQuery.data ?? [];
     const completedLines = lines.filter((line) => lineSubtotal(line) !== null);
     const total = purchaseTotal(
-        completedLines.map((line) => ({ quantity: line.quantity, unit_cost: line.unit_cost }))
+        completedLines.map((line) => ({
+            quantity: line.purchase_quantity,
+            unit_cost: line.purchase_unit_cost,
+        }))
     );
     const canSubmit =
         lines.length > 0 &&
-        lines.every((line) => lineSubtotal(line) !== null) &&
+        lines.every((line) => lineReady(line)) &&
         (!isOwner || form.branch_id !== '');
 
     const updateLine = (index: number, patch: Partial<PurchaseLine>) => {
         setLines((current) =>
             current.map((line, lineIndex) => (lineIndex === index ? { ...line, ...patch } : line))
         );
+    };
+
+    const selectMaterial = (index: number, materialId: string) => {
+        const material = materials.find((option) => option.id === materialId);
+
+        updateLine(index, {
+            material_id: materialId,
+            ...materialDefaults(material),
+        });
     };
 
     const addLine = () => {
@@ -112,13 +190,20 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
             api.createPurchase({
                 ...(isOwner ? { branch_id: form.branch_id } : {}),
                 purchased_at: form.purchased_at || null,
-                supplier: form.supplier.trim() || null,
+                supplier_id: form.supplier_id || null,
+                supplier: form.supplier_id ? null : form.supplier.trim() || null,
+                invoice_number: form.invoice_number.trim() || null,
+                payment_method: form.payment_method,
+                due_date:
+                    form.payment_method === 'Tempo' && form.due_date ? form.due_date : null,
                 notes: form.notes.trim() || null,
                 idempotency_key: idempotencyKey,
                 items: lines.map((line) => ({
                     material_id: line.material_id,
-                    quantity: line.quantity,
-                    unit_cost: line.unit_cost,
+                    purchase_unit: line.purchase_unit,
+                    purchase_quantity: line.purchase_quantity,
+                    purchase_unit_cost: line.purchase_unit_cost,
+                    conversion_factor: line.conversion_factor,
                 })),
             }),
         onSuccess: () => {
@@ -126,9 +211,11 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
             void queryClient.invalidateQueries({ queryKey: ['materials'] });
             void queryClient.invalidateQueries({ queryKey: ['owner', 'materials'] });
             void queryClient.invalidateQueries({ queryKey: ['manager', 'materials'] });
-            void queryClient.invalidateQueries({ queryKey: ['manager', 'materials', 'ledgers'] });
+            void queryClient.invalidateQueries({ queryKey: ['owner', 'ledgers'] });
             void queryClient.invalidateQueries({ queryKey: ['manager', 'ledgers'] });
             void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            void queryClient.invalidateQueries({ queryKey: ['suppliers'] });
+            void queryClient.invalidateQueries({ queryKey: ['inventory-valuation'] });
             void queryClient.invalidateQueries({ queryKey: ['production'] });
             setIdempotencyKey(crypto.randomUUID());
             onClose();
@@ -171,7 +258,7 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
                 {notice ? (
                     <p
                         role="alert"
-                        className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-300"
+                        className="rounded-button border border-error/20 bg-error-container px-3 py-2 text-body-sm text-on-error-container"
                     >
                         {notice}
                     </p>
@@ -179,7 +266,7 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
 
                 {materialsQuery.isLoading ? (
                     <div role="status" className="flex justify-center py-10">
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 ) : materialsQuery.isError ? (
                     <EmptyState
@@ -214,6 +301,7 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
                                     label="Cabang"
                                     value={form.branch_id}
                                     error={errors.branch_id}
+                                    required
                                     disabled={branchesQuery.isLoading}
                                     onChange={(event) =>
                                         setForm({ ...form, branch_id: event.target.value })
@@ -229,17 +317,70 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
                                     ))}
                                 </Select>
                             ) : null}
-                            <Input
+                            <Select
                                 label="Pemasok"
-                                value={form.supplier}
-                                error={errors.supplier}
+                                value={form.supplier_id}
+                                error={errors.supplier_id}
                                 onChange={(event) =>
-                                    setForm({ ...form, supplier: event.target.value })
+                                    setForm({ ...form, supplier_id: event.target.value })
+                                }
+                            >
+                                <option value="">Pilih pemasok (opsional)</option>
+                                {suppliers.map((supplier) => (
+                                    <option key={supplier.id} value={supplier.id}>
+                                        {supplier.name}
+                                    </option>
+                                ))}
+                            </Select>
+                            {form.supplier_id === '' ? (
+                                <Input
+                                    label="Nama pemasok (manual)"
+                                    value={form.supplier}
+                                    error={errors.supplier}
+                                    onChange={(event) =>
+                                        setForm({ ...form, supplier: event.target.value })
+                                    }
+                                />
+                            ) : null}
+                            <Input
+                                label="No. Invoice"
+                                maxLength={100}
+                                value={form.invoice_number}
+                                error={errors.invoice_number}
+                                onChange={(event) =>
+                                    setForm({ ...form, invoice_number: event.target.value })
                                 }
                             />
+                            <Select
+                                label="Metode Pembayaran"
+                                value={form.payment_method}
+                                error={errors.payment_method}
+                                onChange={(event) =>
+                                    setForm({ ...form, payment_method: event.target.value })
+                                }
+                            >
+                                {(['Cash', 'Transfer', 'QRIS', 'Tempo'] as const).map((method) => (
+                                    <option key={method} value={method}>
+                                        {paymentMethodLabel(method)}
+                                    </option>
+                                ))}
+                            </Select>
+                            {form.payment_method === 'Tempo' ? (
+                                <Input
+                                    label="Jatuh Tempo"
+                                    type="date"
+                                    min={form.purchased_at || undefined}
+                                    value={form.due_date}
+                                    error={errors.due_date}
+                                    hint="Kosongkan untuk mengikuti termin pembayaran pemasok."
+                                    onChange={(event) =>
+                                        setForm({ ...form, due_date: event.target.value })
+                                    }
+                                />
+                            ) : null}
                         </div>
                         {isOwner && branchesQuery.isError ? (
-                            <div className="flex flex-wrap items-center gap-2 text-xs text-red-600 dark:text-red-400">
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-error">
                                 <span>Cabang gagal dimuat.</span>
                                 <Button
                                     variant="secondary"
@@ -272,13 +413,14 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
                             </div>
 
                             {errors.items ? (
-                                <p className="text-xs text-red-600 dark:text-red-400">
+                                <p className="text-xs text-error">
                                     {errors.items}
                                 </p>
                             ) : null}
 
                             {lines.map((line, index) => {
                                 const subtotal = lineSubtotal(line);
+                                const baseQuantity = lineBaseQuantity(line);
                                 const material = materials.find(
                                     (option) => option.id === line.material_id
                                 );
@@ -286,7 +428,7 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
                                 return (
                                     <div
                                         key={index}
-                                        className="space-y-3 rounded-xl border border-light-border p-3 dark:border-surface-300"
+                                        className="space-y-3 rounded-xl border border-outline-variant p-3"
                                     >
                                         <div className="flex items-center justify-between gap-2">
                                             <p className="text-xs font-semibold">
@@ -311,51 +453,93 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
                                                         errors[`items.${index}.material_id`]
                                                     }
                                                     onChange={(event) =>
-                                                        updateLine(index, {
-                                                            material_id: event.target.value,
-                                                        })
+                                                        selectMaterial(index, event.target.value)
                                                     }
                                                 >
                                                     <option value="">Pilih bahan</option>
-                                                    {materials.map((material) => (
-                                                        <option key={material.id} value={material.id}>
-                                                            {material.name}
+                                                    {materials.map((materialOption) => (
+                                                        <option
+                                                            key={materialOption.id}
+                                                            value={materialOption.id}
+                                                        >
+                                                            {materialOption.name}
                                                         </option>
                                                     ))}
                                                 </Select>
                                             </div>
+                                            <Select
+                                                label="Satuan Beli"
+                                                value={line.purchase_unit}
+                                                error={errors[`items.${index}.purchase_unit`]}
+                                                onChange={(event) =>
+                                                    updateLine(index, {
+                                                        purchase_unit: event.target.value,
+                                                    })
+                                                }
+                                            >
+                                                <option value="">Pilih satuan</option>
+                                                {purchaseUnitOptions.map((option) => (
+                                                    <option key={option.value} value={option.value}>
+                                                        {option.label}
+                                                    </option>
+                                                ))}
+                                            </Select>
                                             <Input
-                                                label={material ? `Jumlah (${unitLabel(material.unit)})` : 'Jumlah'}
+                                                label="Jumlah Beli"
                                                 type="number"
                                                 min="0.01"
                                                 max="999999.99"
                                                 step="0.01"
-                                                value={line.quantity}
-                                                error={errors[`items.${index}.quantity`]}
+                                                value={line.purchase_quantity}
+                                                error={errors[`items.${index}.purchase_quantity`]}
                                                 onChange={(event) =>
                                                     updateLine(index, {
-                                                        quantity: event.target.value,
+                                                        purchase_quantity: event.target.value,
                                                     })
                                                 }
                                             />
                                             <Input
-                                                label="Harga Satuan"
+                                                label="Harga Satuan Beli"
                                                 type="number"
                                                 min="0"
                                                 max="9999999.99"
                                                 step="0.01"
-                                                value={line.unit_cost}
-                                                error={errors[`items.${index}.unit_cost`]}
+                                                value={line.purchase_unit_cost}
+                                                error={
+                                                    errors[`items.${index}.purchase_unit_cost`]
+                                                }
                                                 onChange={(event) =>
                                                     updateLine(index, {
-                                                        unit_cost: event.target.value,
+                                                        purchase_unit_cost: event.target.value,
+                                                    })
+                                                }
+                                            />
+                                            <Input
+                                                label="Konversi"
+                                                type="number"
+                                                min="0.0001"
+                                                max="99999999.9999"
+                                                step="0.0001"
+                                                value={line.conversion_factor}
+                                                error={errors[`items.${index}.conversion_factor`]}
+                                                onChange={(event) =>
+                                                    updateLine(index, {
+                                                        conversion_factor: event.target.value,
                                                     })
                                                 }
                                             />
                                         </div>
-                                        <p className="text-light-muted text-right text-sm dark:text-gray-400">
+                                        {material && baseQuantity !== null ? (
+                                            <p className="text-on-surface-variant text-xs">
+                                                Konversi stok:{' '}
+                                                <span className="text-on-surface font-medium tabular-nums">
+                                                    {quantityWithUnit(baseQuantity, material.unit)}
+                                                </span>
+                                            </p>
+                                        ) : null}
+                                        <p className="text-on-surface-variant text-right text-sm">
                                             Subtotal{' '}
-                                            <span className="text-light-text tabular-nums dark:text-gray-100">
+                                            <span className="text-on-surface tabular-nums">
                                                 {subtotal ? formatMoney(subtotal) : '-'}
                                             </span>
                                         </p>
@@ -363,7 +547,7 @@ export function PurchaseModal({ onClose }: { onClose: () => void }) {
                                 );
                             })}
 
-                            <div className="flex items-center justify-between border-t border-light-border pt-3 font-semibold dark:border-surface-300">
+                            <div className="flex items-center justify-between border-t border-outline-variant pt-3 font-semibold">
                                 <span>Total</span>
                                 <span className="tabular-nums">{formatMoney(total)}</span>
                             </div>

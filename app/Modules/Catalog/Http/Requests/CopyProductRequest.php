@@ -6,6 +6,7 @@ namespace App\Modules\Catalog\Http\Requests;
 
 use App\Models\Product;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 final class CopyProductRequest extends FormRequest
 {
@@ -20,7 +21,7 @@ final class CopyProductRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'branch_id' => ['required', 'uuid', 'exists:branches,id'],
+            'branch_id' => ['required', 'uuid', Rule::exists('branches', 'id')->whereNull('deleted_at')],
         ];
     }
 }

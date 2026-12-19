@@ -41,12 +41,43 @@ final class InvoicePolicy
 
     public function cancel(User $user, Invoice $invoice): bool
     {
-        return $this->manageOrders($user, $invoice);
+        if ($this->manageOrders($user, $invoice)) {
+            return true;
+        }
+
+        return $user->role === 'designer'
+            && $user->branch_id !== null
+            && $invoice->branch_id === $user->branch_id
+            && $invoice->designer_id === $user->id;
     }
 
     public function followUp(User $user, Invoice $invoice): bool
     {
         return $this->manageOrders($user, $invoice);
+    }
+
+    /** Owner and Manager may authorize a commercial DP override before the first payment. */
+    public function overrideDp(User $user, Invoice $invoice): bool
+    {
+        return $this->manageOrders($user, $invoice);
+    }
+
+    /** Owner and Manager may grant an audited manual discount before the invoice is settled. */
+    public function applyDiscount(User $user, Invoice $invoice): bool
+    {
+        return $this->manageOrders($user, $invoice);
+    }
+
+    /** Owner, own-branch Manager, and own-branch Cashier may update delivery logistics. */
+    public function updateDelivery(User $user, Invoice $invoice): bool
+    {
+        if ($user->role === 'owner') {
+            return true;
+        }
+
+        return in_array($user->role, ['manager', 'cashier'], true)
+            && $user->branch_id !== null
+            && $invoice->branch_id === $user->branch_id;
     }
 
     public function createQuote(User $user): bool
@@ -71,7 +102,7 @@ final class InvoicePolicy
 
     public function receipt(User $user, Invoice $invoice): bool
     {
-        return in_array($user->role, ['owner', 'manager', 'cashier', 'designer'], true)
+        return in_array($user->role, ['owner', 'manager', 'cashier'], true)
             && $this->sameBranch($user, $invoice);
     }
 

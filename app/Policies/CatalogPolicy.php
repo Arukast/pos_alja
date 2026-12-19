@@ -66,7 +66,8 @@ final class CatalogPolicy
 
     public function viewStockLedgers(User $user): bool
     {
-        return in_array($user->role, ['owner', 'manager'], true);
+        return $user->role === 'owner'
+            || ($user->role === 'manager' && filled($user->branch_id));
     }
 
     public function manageCategories(User $user): bool
@@ -88,13 +89,28 @@ final class CatalogPolicy
                 && $attribute->branch_id === $user->branch_id);
     }
 
-    public function manageProductQuantityDiscounts(User $user): bool
+    public function manageProductQuantityDiscounts(User $user, ?Product $product = null): bool
     {
-        return $user->role === 'owner';
+        if ($user->role === 'owner') {
+            return true;
+        }
+
+        return $user->role === 'manager'
+            && $user->branch_id !== null
+            && ($product === null || $product->branch_id === $user->branch_id);
     }
 
     public function copy(User $user): bool
     {
         return $user->role === 'owner';
+    }
+
+    public function bulkUpdatePrices(User $user): bool
+    {
+        if ($user->role === 'owner') {
+            return true;
+        }
+
+        return $user->role === 'manager' && $user->branch_id !== null;
     }
 }

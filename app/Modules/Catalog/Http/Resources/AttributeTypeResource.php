@@ -22,6 +22,7 @@ final class AttributeTypeResource extends JsonResource
             'slug' => $this->slug,
             'sort_order' => (int) $this->sort_order,
             'is_active' => (bool) $this->is_active,
+            'allow_multiple' => (bool) $this->allow_multiple,
         ];
     }
 }

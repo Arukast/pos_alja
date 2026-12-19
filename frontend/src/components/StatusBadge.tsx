@@ -26,11 +26,14 @@ export function InvoiceStatusBadge({ status }: { status: number }) {
 }
 
 export function PickupStatusBadge({ status }: { status: number }) {
-    return status === 1 ? (
-        <Badge tone="success">Sudah Diambil</Badge>
-    ) : (
-        <Badge tone="warning">Belum Diambil</Badge>
-    );
+    const map: Record<number, { label: string; tone: BadgeTone }> = {
+        0: { label: 'Belum Diambil', tone: 'warning' },
+        1: { label: 'Sudah Diambil', tone: 'success' },
+        2: { label: 'Diambil Sebagian', tone: 'info' },
+    };
+    const value = map[status] ?? { label: 'Belum Diambil', tone: 'warning' as BadgeTone };
+
+    return <Badge tone={value.tone}>{value.label}</Badge>;
 }
 
 export function OrderStatusBadge({ status }: { status: number }) {

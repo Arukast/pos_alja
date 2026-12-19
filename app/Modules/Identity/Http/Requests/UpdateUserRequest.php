@@ -7,6 +7,7 @@ namespace App\Modules\Identity\Http\Requests;
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 
@@ -17,6 +18,19 @@ final class UpdateUserRequest extends FormRequest
         return $this->user()?->can('update', $this->route('user')) === true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $email = $this->input('email');
+
+        if (is_string($email)) {
+            $this->merge(['email' => Str::lower(trim($email))]);
+        }
+
+        if ($this->input('role') === 'owner') {
+            $this->merge(['branch_id' => null]);
+        }
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -24,6 +38,7 @@ final class UpdateUserRequest extends FormRequest
     {
         $target = $this->route('user');
         $targetId = $target instanceof User ? $target->id : null;
+        $currentBranchId = $target instanceof User ? $target->branch_id : null;
 
         return [
             'name' => ['required', 'string', 'max:255'],
@@ -35,8 +50,16 @@ final class UpdateUserRequest extends FormRequest
                 'nullable',
                 'uuid',
                 Rule::exists('branches', 'id')->where(
-                    function (Builder $query): void {
-                        $query->whereNull('deleted_at');
+                    function (Builder $query) use ($currentBranchId): void {
+                        $query->whereNull('deleted_at')->where(
+                            function (Builder $query) use ($currentBranchId): void {
+                                $query->where('is_active', true);
+
+                                if ($currentBranchId !== null) {
+                                    $query->orWhere('id', $currentBranchId);
+                                }
+                            }
+                        );
                     }
                 ),
             ],

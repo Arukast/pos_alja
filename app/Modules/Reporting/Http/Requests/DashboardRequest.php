@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Reporting\Http\Requests;
 
 use App\Models\User;
+use App\Rules\BranchFilter;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
@@ -19,16 +20,12 @@ final class DashboardRequest extends FormRequest
             return false;
         }
 
-        if ($actor->role !== 'owner') {
-            if ($actor->branch_id === null) {
-                return false;
-            }
+        if ($actor->role !== 'owner' && $actor->branch_id === null) {
+            return false;
+        }
 
-            if ($this->filled('branch_id')) {
-                $requested = $this->query('branch_id');
-
-                return is_string($requested) && $requested === $actor->branch_id;
-            }
+        if ($this->filled('branch_id')) {
+            return BranchFilter::allowsRequest($actor, $this->query('branch_id'));
         }
 
         return true;
@@ -41,7 +38,7 @@ final class DashboardRequest extends FormRequest
     {
         return [
             'period' => ['sometimes', 'string', Rule::in(['daily', 'weekly', 'monthly'])],
-            'branch_id' => ['sometimes', 'string'],
+            'branch_id' => ['sometimes', 'nullable', 'string', new BranchFilter($this->user())],
         ];
     }
 

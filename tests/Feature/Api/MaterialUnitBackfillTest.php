@@ -85,10 +85,10 @@ class MaterialUnitBackfillTest extends TestCase
 
     private function material(string $name, string $categoryName, string $archetype): Material
     {
-        $category = ProductCategory::create([
-            'name' => $categoryName,
-            'calculation_archetype' => $archetype,
-        ]);
+        $category = ProductCategory::firstOrCreate(
+            ['name' => $categoryName],
+            ['calculation_archetype' => $archetype],
+        );
 
         return Material::create([
             'name' => $name,

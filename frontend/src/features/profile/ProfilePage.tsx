@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { roleHome } from '../../auth/roleHome';
 import { useAuth } from '../../auth/useAuth';
 import { PageBanner } from '../../components/PageBanner';
+import { ThemeToggle } from '../../components/ThemeToggle';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
@@ -31,6 +33,9 @@ export function ProfilePage() {
     const [notice, setNotice] = useState('');
 
     const canEditProfile = user ? ['owner', 'manager'].includes(user.role) : false;
+    const forcedPasswordChange = Boolean(user?.must_change_password);
+    const forcedPasswordNotice =
+        'Kata sandi Anda telah direset. Ganti kata sandi Anda sekarang untuk melanjutkan.';
 
     if (!user) {
         return null;
@@ -69,6 +74,11 @@ export function ProfilePage() {
 
             setPassword({ current_password: '', password: '', password_confirmation: '' });
             setNotice('Kata sandi diperbarui.');
+            await refresh();
+
+            if (forcedPasswordChange) {
+                navigate(roleHome(user.role), { replace: true });
+            }
         } catch (caught) {
             setPasswordErrors(caught instanceof ApiError ? mapApiErrors(caught.payload) : {});
             setNotice(errorMessage(caught));
@@ -108,50 +118,64 @@ export function ProfilePage() {
 
             {notice ? <Toast message={notice} onClose={() => setNotice('')} /> : null}
 
-            <Card>
-                <CardHeader>
-                    <div>
-                        <h2 className="font-semibold">Informasi profil</h2>
-                        <p className="text-light-muted text-sm dark:text-gray-400">
-                            Nama pengguna Anda tetap: {user.username}
-                        </p>
-                    </div>
-                </CardHeader>
-                <CardBody className="space-y-4">
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <Input
-                            label="Nama lengkap"
-                            value={profile.name}
-                            disabled={!canEditProfile}
-                            onChange={(event) =>
-                                setProfile((current) => ({ ...current, name: event.target.value }))
-                            }
-                            error={profileErrors.name}
-                        />
-                        <Input
-                            label="Email"
-                            type="email"
-                            value={profile.email}
-                            disabled={!canEditProfile}
-                            onChange={(event) =>
-                                setProfile((current) => ({ ...current, email: event.target.value }))
-                            }
-                            error={profileErrors.email}
-                        />
-                    </div>
-                    {canEditProfile ? (
-                        <Button loading={profileLoading} onClick={() => void saveProfile()}>
-                            Simpan profil
-                        </Button>
-                    ) : null}
-                </CardBody>
-            </Card>
+            {forcedPasswordChange ? (
+                <div
+                    role="alert"
+                    className="rounded-button border border-warning/20 bg-warning-container px-4 py-3 text-body-sm font-medium text-on-warning-container"
+                >
+                    {forcedPasswordNotice}
+                </div>
+            ) : null}
+
+            {!forcedPasswordChange ? (
+                <Card>
+                    <CardHeader>
+                        <div>
+                            <h2 className="font-semibold">Informasi profil</h2>
+                            <p className="text-on-surface-variant text-sm">
+                                Nama pengguna Anda tetap: {user.username}
+                            </p>
+                        </div>
+                    </CardHeader>
+                    <CardBody className="space-y-4">
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <Input
+                                label="Nama lengkap"
+                                value={profile.name}
+                                disabled={!canEditProfile}
+                                onChange={(event) =>
+                                    setProfile((current) => ({ ...current, name: event.target.value }))
+                                }
+                                error={profileErrors.name}
+                            />
+                            <Input
+                                label="Email"
+                                type="email"
+                                value={profile.email}
+                                disabled={!canEditProfile}
+                                onChange={(event) =>
+                                    setProfile((current) => ({ ...current, email: event.target.value }))
+                                }
+                                error={profileErrors.email}
+                            />
+                        </div>
+                        {canEditProfile ? (
+                            <Button loading={profileLoading} onClick={() => void saveProfile()}>
+                                Simpan profil
+                            </Button>
+                        ) : null}
+                    </CardBody>
+                </Card>
+            ) : null}
 
             <Card>
                 <CardHeader>
                     <h2 className="font-semibold">Ubah kata sandi</h2>
                 </CardHeader>
                 <CardBody className="space-y-4">
+                    <p className="text-on-surface-variant text-sm">
+                        Kata sandi baru tidak boleh sama dengan kata sandi saat ini.
+                    </p>
                     <Input
                         label="Kata sandi saat ini"
                         type="password"
@@ -198,56 +222,67 @@ export function ProfilePage() {
                 </CardBody>
             </Card>
 
-            {canEditProfile ? (
-                <Card>
-                    <CardHeader>
-                        <div>
-                            <h2 className="font-semibold text-red-600 dark:text-red-300">
-                                Nonaktifkan akun
-                            </h2>
-                            <p className="text-light-muted text-sm dark:text-gray-400">
-                                Akun akan dinonaktifkan dan dapat diaktifkan kembali oleh pemilik.
-                            </p>
-                        </div>
-                    </CardHeader>
-                    <CardBody>
-                        <Button variant="danger" onClick={() => setDeleteOpen(true)}>
-                            Nonaktifkan akun saya
-                        </Button>
-                    </CardBody>
-                </Card>
-            ) : null}
+            <Card>
+                <CardHeader>
+                    <h2 className="font-semibold">Tampilan</h2>
+                </CardHeader>
+                <CardBody>
+                    <ThemeToggle />
+                </CardBody>
+            </Card>
 
-            <Modal
-                open={deleteOpen}
-                onClose={() => setDeleteOpen(false)}
-                title="Nonaktifkan akun"
-                description="Anda akan keluar dan akun Anda dinonaktifkan."
-                footer={
-                    <>
-                        <Button variant="secondary" onClick={() => setDeleteOpen(false)}>
-                            Batal
-                        </Button>
-                        <Button variant="danger" onClick={() => void deleteAccount()}>
-                            Nonaktifkan
-                        </Button>
-                    </>
-                }
-            >
-                <div className="space-y-3">
-                    <p className="text-light-muted text-sm dark:text-gray-400">
-                        Konfirmasi dengan kata sandi Anda saat ini.
-                    </p>
-                    <Input
-                        label="Kata Sandi"
-                        type="password"
-                        autoComplete="current-password"
-                        value={deletePassword}
-                        onChange={(event) => setDeletePassword(event.target.value)}
-                        error={deleteError}
-                    />
-                </div>
-            </Modal>
+            {canEditProfile && !forcedPasswordChange ? (
+                <>
+                    <Card>
+                        <CardHeader>
+                            <div>
+                                <h2 className="font-semibold text-error">
+                                    Nonaktifkan akun
+                                </h2>
+                                <p className="text-on-surface-variant text-sm">
+                                    Akun akan dinonaktifkan dan dapat diaktifkan kembali oleh pemilik.
+                                </p>
+                            </div>
+                        </CardHeader>
+                        <CardBody>
+                            <Button variant="danger" onClick={() => setDeleteOpen(true)}>
+                                Nonaktifkan akun saya
+                            </Button>
+                        </CardBody>
+                    </Card>
+
+                    <Modal
+                        open={deleteOpen}
+                        onClose={() => setDeleteOpen(false)}
+                        title="Nonaktifkan akun"
+                        description="Anda akan keluar dan akun Anda dinonaktifkan."
+                        footer={
+                            <>
+                                <Button variant="secondary" onClick={() => setDeleteOpen(false)}>
+                                    Batal
+                                </Button>
+                                <Button variant="danger" onClick={() => void deleteAccount()}>
+                                    Nonaktifkan
+                                </Button>
+                            </>
+                        }
+                    >
+                        <div className="space-y-3">
+                            <p className="text-on-surface-variant text-sm">
+                                Konfirmasi dengan kata sandi Anda saat ini.
+                            </p>
+                            <Input
+                                label="Kata Sandi"
+                                type="password"
+                                autoComplete="current-password"
+                                value={deletePassword}
+                                onChange={(event) => setDeletePassword(event.target.value)}
+                                error={deleteError}
+                            />
+                        </div>
+                    </Modal>
+                </>
+            ) : null}
         </div>
     );
 }

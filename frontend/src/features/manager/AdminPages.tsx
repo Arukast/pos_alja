@@ -1,45 +1,84 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { ArrowRight, KeyRound, LogOut, Tag } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 
-import { api } from '../../api/queries';
+import { api, fetchAllCategories } from '../../api/queries';
 import type { Material, UserRecord } from '../../api/types';
 import { useAuth } from '../../auth/useAuth';
-import { ActiveToggleButton } from '../../components/admin/ActiveToggleButton';
+import { ActiveToggleButton, activeToggleRowAction } from '../../components/admin/ActiveToggleButton';
+import type { RowAction } from '../../components/ui/RowActions';
 import { CrudPage, type CrudField } from '../../components/admin/CrudPage';
-import { PageBanner } from '../../components/PageBanner';
-import { ResourceTable } from '../../components/ResourceTable';
+import { ResetUserPasswordModal } from '../../components/admin/ResetUserPasswordModal';
 import { RoleBadge } from '../../components/RoleBadge';
 import { AttributesPage } from '../catalog/AttributesPage';
 import { CategoriesPage } from '../catalog/CategoriesPage';
 import { ProductsPage } from '../catalog/ProductsPage';
-import { AdjustMaterialModal } from '../catalog/AdjustMaterialModal';
-import { MaterialActiveToggle } from '../catalog/MaterialActiveToggle';
+import {
+    BulkPriceUpdateModal,
+    invalidateBulkPriceQueries,
+} from '../catalog/BulkPriceUpdateModal';
+import { AdjustMaterialModal, adjustMaterialRowAction } from '../catalog/AdjustMaterialModal';
+import { GlobalMaterialAdoptionModal } from '../catalog/GlobalMaterialAdoptionModal';
+import {
+    materialActiveToggleListRowAction,
+    useMaterialActiveToggleController,
+} from '../catalog/MaterialActiveToggle';
 import { MinimumStockInline } from '../catalog/MinimumStockInline';
-import { RestockMaterialButton } from '../catalog/RestockMaterialButton';
-import { MaterialBranchPriceModal } from '../owner/AdminPages';
+import { RestockMaterialButton, restockMaterialRowAction } from '../catalog/RestockMaterialButton';
+import {
+    MaterialBranchPriceModal,
+    initialMaterialFiltersFromWindow,
+    materialFields,
+    materialFilterParams,
+    materialPayload,
+    type MaterialFilterState,
+} from '../owner/AdminPages';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Checkbox } from '../../components/ui/Checkbox';
+import { FilterBar, FilterCheck, FilterGrid } from '../../components/ui/FilterBar';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { SearchInput } from '../../components/ui/SearchInput';
+import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { StatCard } from '../../components/ui/StatCard';
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeaderCell, TableRow } from '../../components/ui/Table';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { costNote } from '../../lib/costNote';
-import { ledgerTypeLabel, roleLabel } from '../../lib/labels';
-import { formatDate } from '../../lib/dates';
+import { roleLabel } from '../../lib/labels';
+import { formatDate, formatLocalDateTime } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { formatMoney } from '../../lib/money';
-import { ledgerQuantity, quantityWithUnit, unitLabel, unitOptions } from '../../lib/units';
+import { ledgerQuantity, quantityWithUnit, unitLabel } from '../../lib/units';
 
-const unitLabelFor = (values: Record<string, unknown>) => unitLabel(String(values.unit ?? ''));
+const managerRoleOptions = [
+    { value: 'cashier', label: roleLabel('cashier') },
+    { value: 'designer', label: roleLabel('designer') },
+    { value: 'production', label: roleLabel('production') },
+];
 
 export function ManagerUsersPage() {
     const { user: authUser } = useAuth();
     const queryClient = useQueryClient();
+    const [searchInput, setSearchInput] = useState('');
+    const [search, setSearch] = useState('');
+    const [role, setRole] = useState('');
+    const [status, setStatus] = useState('');
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
         null
     );
+    const [resetTarget, setResetTarget] = useState<UserRecord | null>(null);
+    const [revokeTarget, setRevokeTarget] = useState<UserRecord | null>(null);
+    const [toggleTarget, setToggleTarget] = useState<UserRecord | null>(null);
+
+    useEffect(() => {
+        const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
+
+        return () => window.clearTimeout(timer);
+    }, [searchInput]);
 
     const toggleStatus = useMutation({
         mutationFn: (id: string) => api.admin.toggleUser(id),
@@ -54,6 +93,20 @@ export function ManagerUsersPage() {
         onError: (error) => setNotice({ message: errorMessage(error), tone: 'error' }),
     });
 
+    const revokeSessions = useMutation({
+        mutationFn: (id: string) => api.admin.revokeUserSessions(id),
+        onSuccess: (response) => {
+            void queryClient.invalidateQueries({ queryKey: ['manager', 'users'] });
+            void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            setRevokeTarget(null);
+            setNotice({ message: response.message, tone: 'success' });
+        },
+        onError: (error) => {
+            setRevokeTarget(null);
+            setNotice({ message: errorMessage(error), tone: 'error' });
+        },
+    });
+
     const fields: Array<CrudField<UserRecord>> = [
         { key: 'name', label: 'Nama', required: true },
         { key: 'username', label: 'Nama Pengguna', required: true },
@@ -64,11 +117,7 @@ export function ManagerUsersPage() {
             key: 'role',
             label: 'Peran',
             type: 'select',
-            options: [
-                { value: 'cashier', label: roleLabel('cashier') },
-                { value: 'designer', label: roleLabel('designer') },
-                { value: 'production', label: roleLabel('production') },
-            ],
+            options: managerRoleOptions,
         },
         { key: 'phone', label: 'Telepon' },
         { key: 'address', label: 'Alamat' },
@@ -77,11 +126,57 @@ export function ManagerUsersPage() {
     return (
         <>
             <CrudPage
+                pageResetKey={`${search}:${role}:${status}`}
                 eyebrow="Administrasi"
                 title="Manajemen Pengguna"
                 description="Akun staf cabang dan penugasan peran."
-                queryKey={['manager', 'users']}
-                queryFn={({ page, sort, direction }) => api.users({ page, sort, direction })}
+                queryKey={['manager', 'users', search, role, status]}
+                queryFn={({ page, sort, direction }) =>
+                    api.users({
+                        page,
+                        search,
+                        role,
+                        is_active: status === '' ? undefined : status,
+                        sort,
+                        direction,
+                    })
+                }
+                summary={
+                    <Card>
+                        <CardBody>
+                            <FilterGrid className="sm:grid-cols-2 lg:grid-cols-3">
+                                <SearchInput
+                                    label="Cari pengguna"
+                                    type="search"
+                                    placeholder="Nama, username, email, telepon"
+                                    value={searchInput}
+                                    onChange={(event) => setSearchInput(event.target.value)}
+                                />
+                                <Select
+                                    label="Peran"
+                                    value={role}
+                                    onChange={(event) => setRole(event.target.value)}
+                                >
+                                    <option value="">Semua peran</option>
+                                    {managerRoleOptions.map((option) => (
+                                        <option key={option.value} value={option.value}>
+                                            {option.label}
+                                        </option>
+                                    ))}
+                                </Select>
+                                <Select
+                                    label="Status"
+                                    value={status}
+                                    onChange={(event) => setStatus(event.target.value)}
+                                >
+                                    <option value="">Semua</option>
+                                    <option value="1">Aktif</option>
+                                    <option value="0">Nonaktif</option>
+                                </Select>
+                            </FilterGrid>
+                        </CardBody>
+                    </Card>
+                }
                 columns={[
                     {
                         header: 'Nama',
@@ -94,7 +189,7 @@ export function ManagerUsersPage() {
                                     <RoleBadge role={user.role} />
                                 </span>
                                 {user.id === authUser?.id ? (
-                                    <span className="text-light-muted mt-1 block text-xs dark:text-gray-400">
+                                    <span className="text-on-surface-variant mt-1 block text-xs">
                                         Akun Anda — kelola dari Profil.
                                     </span>
                                 ) : null}
@@ -126,43 +221,143 @@ export function ManagerUsersPage() {
                             </Badge>
                         ),
                     },
+                    {
+                        header: 'Login Terakhir',
+                        sortKey: 'last_login_at',
+                        className: 'hidden lg:table-cell',
+                        cell: (user) =>
+                            user.last_login_at
+                                ? formatLocalDateTime(user.last_login_at)
+                                : 'Belum pernah',
+                    },
                 ]}
                 fields={fields}
                 rowLabel={(user) => user.name}
+                canEditRow={(user) => user.id !== authUser?.id}
                 create={(values) =>
                     api.admin.createUser({ ...values, branch_id: authUser?.branch?.id })
                 }
                 update={(id, values) =>
                     api.admin.updateUser(id, { ...values, branch_id: authUser?.branch?.id })
                 }
-                rowActions={(user) =>
-                    user.id === authUser?.id ? null : (
-                        <ActiveToggleButton
-                            active={user.is_active}
-                            pending={toggleStatus.isPending && toggleStatus.variables === user.id}
-                            confirmTitle={`Nonaktifkan ${user.name}?`}
-                            confirmDescription="Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali."
-                            ariaLabel={`${user.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${user.name}`}
-                            onClick={() => toggleStatus.mutate(user.id)}
-                        />
-                    )
+                rowActions={(user): RowAction[] =>
+                    user.id === authUser?.id
+                        ? []
+                        : [
+                              activeToggleRowAction({
+                                  active: user.is_active,
+                                  pending:
+                                      toggleStatus.isPending && toggleStatus.variables === user.id,
+                                  ariaLabel: `${user.is_active ? 'Nonaktifkan' : 'Aktifkan'} ${user.name}`,
+                                  onSelect: () => {
+                                      if (user.is_active) {
+                                          setToggleTarget(user);
+                                      } else {
+                                          toggleStatus.mutate(user.id);
+                                      }
+                                  },
+                              }),
+                              {
+                                  key: 'reset-sandi',
+                                  label: 'Reset Sandi',
+                                  ariaLabel: `Reset sandi ${user.name}`,
+                                  icon: KeyRound,
+                                  onSelect: () => {
+                                      setNotice(null);
+                                      setResetTarget(user);
+                                  },
+                              },
+                              {
+                                  key: 'keluar-paksa',
+                                  label: 'Keluar Paksa',
+                                  ariaLabel: `Keluar paksa ${user.name}`,
+                                  icon: LogOut,
+                                  destructive: true,
+                                  onSelect: () => {
+                                      setNotice(null);
+                                      setRevokeTarget(user);
+                                  },
+                              },
+                          ]
                 }
                 createLabel="Tambah akun staf"
                 notice={notice}
                 onNoticeChange={setNotice}
             />
+            <ActiveToggleButton
+                hideTrigger
+                active={toggleTarget?.is_active ?? false}
+                pending={
+                    toggleTarget !== null &&
+                    toggleStatus.isPending &&
+                    toggleStatus.variables === toggleTarget.id
+                }
+                confirmTitle={toggleTarget ? `Nonaktifkan ${toggleTarget.name}?` : 'Nonaktifkan pengguna?'}
+                confirmDescription="Pengguna akan langsung kehilangan akses pada permintaan berikutnya dan tidak dapat masuk sampai diaktifkan kembali."
+                ariaLabel={toggleTarget ? `Nonaktifkan ${toggleTarget.name}` : 'Nonaktifkan pengguna'}
+                confirmOpen={toggleTarget !== null}
+                onConfirmOpenChange={(open) => {
+                    if (!open) {
+                        setToggleTarget(null);
+                    }
+                }}
+                onClick={() => {
+                    if (toggleTarget) {
+                        toggleStatus.mutate(toggleTarget.id);
+                    }
+                }}
+            />
+            {resetTarget ? (
+                <ResetUserPasswordModal
+                    user={resetTarget}
+                    open
+                    onClose={() => setResetTarget(null)}
+                    onSuccess={(message) => {
+                        void queryClient.invalidateQueries({ queryKey: ['manager', 'users'] });
+                        void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+                        setResetTarget(null);
+                        setNotice({ message, tone: 'success' });
+                    }}
+                />
+            ) : null}
+            {revokeTarget ? (
+                <ConfirmDialog
+                    open
+                    onClose={() => setRevokeTarget(null)}
+                    onConfirm={() => revokeSessions.mutate(revokeTarget.id)}
+                    title={`Keluarkan paksa ${revokeTarget.name}?`}
+                    description="Pengguna akan dikeluarkan dari semua perangkat dan harus masuk kembali."
+                    confirmLabel="Keluar Paksa"
+                    loading={revokeSessions.isPending}
+                />
+            ) : null}
         </>
     );
 }
 
 export function ManagerMaterialsPage() {
     const { user: authUser } = useAuth();
-    const categories = useQuery({ queryKey: ['categories'], queryFn: () => api.categories() });
-    const [lowStock, setLowStock] = useState(false);
+    const queryClient = useQueryClient();
+    const categories = useQuery({
+        queryKey: ['categories'],
+        queryFn: () => fetchAllCategories(),
+    });
+    const filterDefaults = initialMaterialFiltersFromWindow();
+    const [searchInput, setSearchInput] = useState('');
+    const debouncedSearch = useDebouncedValue(searchInput, 300);
+    const [categoryId, setCategoryId] = useState('');
+    const [status, setStatus] = useState(filterDefaults.status);
+    const [lowStock, setLowStock] = useState(filterDefaults.lowStock);
     const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(
         null
     );
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [bulkOpen, setBulkOpen] = useState(false);
     const [priceTarget, setPriceTarget] = useState<Material | null>(null);
+    const [globalOpen, setGlobalOpen] = useState(false);
+    const [restockTarget, setRestockTarget] = useState<Material | null>(null);
+    const [adjustTarget, setAdjustTarget] = useState<Material | null>(null);
+    const materialToggle = useMaterialActiveToggleController();
     const materialCount = useQuery({
         queryKey: ['manager', 'materials', 'count'],
         queryFn: () => api.materials({ page: 1, per_page: 1 }),
@@ -172,42 +367,20 @@ export function ManagerMaterialsPage() {
         queryFn: () => api.stockLedgers({ page: 1 }),
     });
 
-    const options = (categories.data?.data ?? []).map((category) => ({
+    const options = (categories.data ?? []).map((category) => ({
         value: category.id,
         label: category.name,
     }));
-
-    const fields: Array<CrudField<Material>> = [
-        { key: 'name', label: 'Nama', required: true },
-        { key: 'product_category_id', label: 'Kategori', type: 'select', options, getValue: (material) => material.category?.id ?? '' },
-        { key: 'unit', label: 'Satuan', type: 'select', options: unitOptions, defaultValue: 'pcs' },
-        {
-            key: 'cost',
-            label: 'Biaya',
-            type: 'number',
-            labelFor: (values) => `Biaya per ${unitLabelFor(values)}`,
-        },
-        {
-            key: 'price',
-            label: 'Harga',
-            type: 'number',
-            labelFor: (values) => `Harga per ${unitLabelFor(values)}`,
-        },
-        {
-            key: 'base_cost_hint',
-            label: '',
-            type: 'custom',
-            render: (values) => {
-                const note = costNote(Number(values.cost), Number(values.price));
-
-                return note ? (
-                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{note}</p>
-                ) : null;
-            },
-        },
-        { key: 'initial_stock', label: 'Stok awal', type: 'number', hideOnEdit: true },
-        { key: 'min_stock', label: 'Stok minimum', type: 'number', hideOnEdit: true },
-    ];
+    const fields = materialFields(options);
+    const filterState: MaterialFilterState = {
+        search: debouncedSearch,
+        categoryId,
+        status,
+        branch: 'all',
+        lowStock,
+    };
+    const filterParams = materialFilterParams(filterState, false);
+    const filtersSignature = JSON.stringify(filterParams);
 
     const ledgerRows = ledgers.data?.data ?? [];
 
@@ -216,10 +389,18 @@ export function ManagerMaterialsPage() {
             eyebrow="Manajer Cabang"
             title="Bahan & Stok"
             description="Tingkat stok cabang, penambahan stok, dan aktivasi."
-            pageResetKey={lowStock}
-            queryKey={['manager', 'materials', lowStock]}
+            pageResetKey={filtersSignature}
+            selectable
+            selectedIds={selectedIds}
+            onSelectionChange={setSelectedIds}
+            queryKey={['manager', 'materials', filtersSignature]}
             queryFn={({ page, sort, direction }) =>
-                api.materials({ page, low_stock: lowStock ? 1 : undefined, sort, direction })
+                api.materials({
+                    page,
+                    ...filterParams,
+                    sort,
+                    direction,
+                })
             }
             summary={
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -233,24 +414,98 @@ export function ManagerMaterialsPage() {
                     />
                     <StatCard
                         label="Kategori"
-                        value={categories.isSuccess ? String(categories.data.data.length) : '—'}
+                        value={categories.isSuccess ? String(categories.data.length) : '—'}
                     />
                 </div>
             }
             toolbar={
                 <Card>
                     <CardBody>
-                        <Checkbox
-                            label="Hanya stok minimum"
-                            checked={lowStock}
-                            onChange={(event) => setLowStock(event.target.checked)}
-                        />
+                        <FilterBar
+                            actions={
+                                <>
+                                    <Link
+                                        to="/manager/inventory-valuation"
+                                        className="text-primary focus-visible:ring-focus-ring focus-visible:ring-offset-surface inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                                    >
+                                        Valuasi Stok
+                                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                                    </Link>
+                                    <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={() => {
+                                            setNotice(null);
+                                            setGlobalOpen(true);
+                                        }}
+                                    >
+                                        Aktifkan Bahan Global
+                                    </Button>
+                                    <span className="text-on-surface-variant text-xs">
+                                        {selectedIds.length} dipilih
+                                    </span>
+                                    <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        disabled={selectedIds.length === 0}
+                                        onClick={() => {
+                                            setNotice(null);
+                                            setBulkOpen(true);
+                                        }}
+                                    >
+                                        Ubah Harga Massal
+                                    </Button>
+                                </>
+                            }
+                        >
+                            <div className="w-full min-w-0 sm:max-w-xs">
+                                <SearchInput
+                                    label="Cari"
+                                    type="search"
+                                    placeholder="Cari bahan"
+                                    value={searchInput}
+                                    onChange={(event) => setSearchInput(event.target.value)}
+                                />
+                            </div>
+                            <div className="w-full sm:w-48">
+                                <Select
+                                    label="Kategori"
+                                    value={categoryId}
+                                    onChange={(event) => setCategoryId(event.target.value)}
+                                >
+                                    <option value="">Semua kategori</option>
+                                    {options.map((option) => (
+                                        <option key={option.value} value={option.value}>
+                                            {option.label}
+                                        </option>
+                                    ))}
+                                </Select>
+                            </div>
+                            <div className="w-full sm:w-40">
+                                <Select
+                                    label="Status"
+                                    value={status}
+                                    onChange={(event) => setStatus(event.target.value)}
+                                >
+                                    <option value="">Semua</option>
+                                    <option value="1">Aktif</option>
+                                    <option value="0">Nonaktif</option>
+                                </Select>
+                            </div>
+                            <FilterCheck>
+                                <Checkbox
+                                    label="Hanya stok minimum"
+                                    checked={lowStock}
+                                    onChange={(event) => setLowStock(event.target.checked)}
+                                />
+                            </FilterCheck>
+                        </FilterBar>
                     </CardBody>
                 </Card>
             }
             rowClassName={(material) =>
                 material.is_low_stock === true
-                    ? 'bg-amber-50/60 dark:bg-amber-500/10'
+                    ? 'bg-warning-container'
                     : undefined
             }
             columns={[
@@ -273,13 +528,13 @@ export function ManagerMaterialsPage() {
                                         Kategori nonaktif
                                     </Badge>
                                 ) : null}
-                                <p className="text-light-muted text-xs dark:text-gray-400">
+                                <p className="text-on-surface-variant text-xs">
                                     {[material.type, material.dimensions, unitLabel(material.unit)]
                                         .filter(Boolean)
                                         .join(' · ')}
                                 </p>
                                 {note ? (
-                                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300 lg:hidden">
+                                    <p className="mt-1 text-xs text-warning lg:hidden">
                                         {note}
                                     </p>
                                 ) : null}
@@ -288,8 +543,8 @@ export function ManagerMaterialsPage() {
                                         <Badge tone="danger">Nonaktif di cabang</Badge>
                                     </span>
                                 ) : null}
-                                <div className="text-light-muted mt-1 flex flex-wrap items-center gap-1 text-xs dark:text-gray-400 sm:hidden">
-                                    <span className="text-light-muted text-xs dark:text-gray-400">
+                                <div className="text-on-surface-variant mt-1 flex flex-wrap items-center gap-1 text-xs sm:hidden">
+                                    <span className="text-on-surface-variant text-xs">
                                         Min
                                     </span>
                                     <MinimumStockInline
@@ -337,7 +592,7 @@ export function ManagerMaterialsPage() {
                             <div>
                                 {formatMoney(material.cost)}
                                 {note ? (
-                                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                                    <p className="mt-1 text-xs text-warning">
                                         {note}
                                     </p>
                                 ) : null}
@@ -372,37 +627,72 @@ export function ManagerMaterialsPage() {
             rowLabel={(material) => material.name}
             notice={notice}
             onNoticeChange={setNotice}
-            create={(values) => api.admin.createMaterial(values)}
-            rowActions={(material) => (
-                <>
-                    <Button
-                        size="sm"
-                        variant="secondary"
-                        aria-label={`Atur harga ${material.name}`}
-                        onClick={() => {
-                            setNotice(null);
-                            setPriceTarget(material);
-                        }}
-                    >
-                        Atur harga
-                    </Button>
-                    {material.stocks.length > 0 ? (
-                        <MaterialActiveToggle
-                            scope="branch"
-                            materialId={material.id}
-                            isActive={material.stocks[0].is_active}
-                            branchId={material.stocks[0].branch_id}
-                            branchName={material.stocks[0].branch_name ?? 'cabang ini'}
-                            materialName={material.name}
-                        />
-                    ) : null}
-                    <RestockMaterialButton material={material} />
-                    <AdjustMaterialModal material={material} />
-                </>
-            )}
+            create={async (values) => {
+                const result = await api.admin.createMaterial(materialPayload(values));
+                await queryClient.invalidateQueries({ queryKey: ['materials'] });
+                await queryClient.invalidateQueries({ queryKey: ['manager', 'materials'] });
+                return result;
+            }}
+            rowActions={(material) => [
+                {
+                    key: 'atur-harga',
+                    label: 'Atur harga',
+                    ariaLabel: `Atur harga ${material.name}`,
+                    icon: Tag,
+                    onSelect: () => {
+                        setNotice(null);
+                        setPriceTarget(material);
+                    },
+                },
+                ...(material.stocks.length > 0
+                    ? [
+                          materialActiveToggleListRowAction(materialToggle, {
+                              materialId: material.id,
+                              scope: 'branch',
+                              isActive: material.stocks[0].is_active,
+                              branchId: material.stocks[0].branch_id,
+                              branchName: material.stocks[0].branch_name ?? 'cabang ini',
+                              materialName: material.name,
+                          }),
+                      ]
+                    : []),
+                restockMaterialRowAction({
+                    materialName: material.name,
+                    onSelect: () => setRestockTarget(material),
+                }),
+                adjustMaterialRowAction({
+                    materialName: material.name,
+                    onSelect: () => setAdjustTarget(material),
+                }),
+            ]}
             createLabel="Tambah bahan"
             footer={
                 <>
+                    {materialToggle.dialog}
+                    {restockTarget ? (
+                        <RestockMaterialButton
+                            material={restockTarget}
+                            hideTrigger
+                            open
+                            onOpenChange={(open) => {
+                                if (!open) {
+                                    setRestockTarget(null);
+                                }
+                            }}
+                        />
+                    ) : null}
+                    {adjustTarget ? (
+                        <AdjustMaterialModal
+                            material={adjustTarget}
+                            hideTrigger
+                            open
+                            onOpenChange={(open) => {
+                                if (!open) {
+                                    setAdjustTarget(null);
+                                }
+                            }}
+                        />
+                    ) : null}
                     <Card>
                         <CardHeader>
                             <h2 className="font-semibold">Pergerakan stok terbaru</h2>
@@ -410,7 +700,7 @@ export function ManagerMaterialsPage() {
                         <CardBody>
                             {ledgers.isLoading ? (
                                 <div role="status" className="flex items-center justify-center py-6">
-                                    <Spinner className="text-brand-primary h-5 w-5" />
+                                    <Spinner className="text-primary h-5 w-5" />
                                 </div>
                             ) : ledgers.isError ? (
                                 <EmptyState
@@ -465,55 +755,36 @@ export function ManagerMaterialsPage() {
                             onNotice={setNotice}
                         />
                     ) : null}
+                    {globalOpen ? (
+                        <GlobalMaterialAdoptionModal
+                            onClose={() => setGlobalOpen(false)}
+                            onNotice={setNotice}
+                        />
+                    ) : null}
+                    {bulkOpen ? (
+                        <BulkPriceUpdateModal
+                            targetType="materials"
+                            ids={selectedIds}
+                            isOwner={false}
+                            defaultBranchId={authUser?.branch?.id ?? ''}
+                            onClose={() => setBulkOpen(false)}
+                            onDone={() => {
+                                void invalidateBulkPriceQueries(
+                                    queryClient,
+                                    'materials',
+                                    'manager'
+                                );
+                                setSelectedIds([]);
+                                setBulkOpen(false);
+                                setNotice({
+                                    message: 'Harga massal berhasil diperbarui.',
+                                    tone: 'success',
+                                });
+                            }}
+                        />
+                    ) : null}
                 </>
             }
-        />
-    );
-}
-
-export function ManagerLedgersPage() {
-    return (
-        <ResourceTable
-            eyebrow="Inventaris"
-            title="Buku Stok"
-            description="Riwayat pergerakan stok dan pengeluaran cabang terbaru."
-            queryKey={['manager', 'ledgers']}
-            queryFn={({ page, sort, direction }) => api.stockLedgers({ page, sort, direction })}
-            columns={[
-                { header: 'Tanggal', sortKey: 'logged_at', className: 'hidden whitespace-nowrap sm:table-cell', cell: (ledger) => formatDate(ledger.logged_at) },
-                {
-                    header: 'Bahan',
-                    cell: (ledger) => (
-                        <div>
-                            <span
-                                className="block max-w-[7rem] truncate font-medium sm:max-w-none"
-                                title={ledger.material?.name ?? undefined}
-                            >
-                                {ledger.material?.name ?? '-'}
-                            </span>
-                            <span className="text-light-muted text-xs whitespace-nowrap sm:hidden">
-                                {formatDate(ledger.logged_at)}
-                            </span>
-                        </div>
-                    ),
-                },
-                { header: 'Tipe', sortKey: 'type', cell: (ledger) => ledgerTypeLabel(ledger.type) },
-                {
-                    header: 'Alasan',
-                    sortKey: 'reason',
-                    className: 'hidden md:table-cell',
-                    cell: (ledger) => (
-                        <span className="block max-w-[9rem] truncate" title={ledger.reason ?? undefined}>
-                            {ledger.reason ?? '-'}
-                        </span>
-                    ),
-                },
-                { header: 'Pengguna', className: 'hidden whitespace-nowrap sm:table-cell', cell: (ledger) => ledger.user?.name ?? '-' },
-                { header: 'Ditambahkan', className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell', cell: (ledger) => ledgerQuantity(ledger.added_stock, ledger.material?.unit) },
-                { header: 'Digunakan', className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell', cell: (ledger) => ledgerQuantity(ledger.used_stock, ledger.material?.unit) },
-                { header: 'Bahan Terbuang', className: 'hidden text-right tabular-nums whitespace-nowrap lg:table-cell', cell: (ledger) => ledgerQuantity(ledger.wasted_stock, ledger.material?.unit) },
-                { header: 'Tersisa', className: 'text-right tabular-nums sm:whitespace-nowrap', cell: (ledger) => quantityWithUnit(ledger.remaining_stock, ledger.material?.unit) },
-            ]}
         />
     );
 }
@@ -528,72 +799,4 @@ export function ManagerFinishingPage() {
 
 export function ManagerProductsPage() {
     return <ProductsPage eyebrow="Konfigurasi" queryKeyPrefix="manager" />;
-}
-
-export function ManagerLeaderboardPage() {
-    const query = useQuery({
-        queryKey: ['manager', 'leaderboard'],
-        queryFn: () => api.report.leaderboard(),
-    });
-
-    return (
-        <div className="space-y-6">
-            <PageBanner
-                eyebrow="Ringkasan"
-                title="Papan Peringkat Desainer"
-                description="Pendapatan, jumlah pesanan, dan akurasi bahan terbuang bulan ini."
-            />
-            <Card>
-                <CardBody>
-                    <h2 className="font-semibold">Papan Peringkat</h2>
-                    {query.isLoading ? (
-                        <div role="status" className="flex items-center justify-center py-6">
-                            <Spinner className="text-brand-primary h-5 w-5" />
-                        </div>
-                    ) : query.isError ? (
-                        <EmptyState
-                            title="Papan peringkat gagal dimuat"
-                            description="Periksa koneksi lalu coba lagi."
-                            action={
-                                <Button variant="secondary" onClick={() => query.refetch()}>
-                                    Coba lagi
-                                </Button>
-                            }
-                        />
-                    ) : query.data ? (
-                        <Table>
-                            <TableHead>
-                                <TableRow>
-                                    <TableHeaderCell>Desainer</TableHeaderCell>
-                                    <TableHeaderCell>Pesanan</TableHeaderCell>
-                                    <TableHeaderCell className="text-right whitespace-nowrap">Pendapatan</TableHeaderCell>
-                                    <TableHeaderCell className="text-right whitespace-nowrap">Rata-rata pesanan</TableHeaderCell>
-                                    <TableHeaderCell>Catatan bahan terbuang</TableHeaderCell>
-                                </TableRow>
-                            </TableHead>
-                            <TableBody>
-                                {query.data.leaders.length === 0 ? (
-                                    <TableEmpty colSpan={5}>Belum ada aktivitas desainer bulan ini.</TableEmpty>
-                                ) : (
-                                    query.data.leaders.map((leader) => (
-                                        <TableRow key={leader.id}>
-                                            <TableCell>{leader.name}</TableCell>
-                                            <TableCell>{leader.order_count}</TableCell>
-                                            <TableCell className="text-right tabular-nums whitespace-nowrap">
-                                                {formatMoney(leader.revenue)}
-                                            </TableCell>
-                                            <TableCell className="text-right tabular-nums whitespace-nowrap">
-                                                {formatMoney(leader.average_order_value)}
-                                            </TableCell>
-                                            <TableCell>{leader.waste_count}</TableCell>
-                                        </TableRow>
-                                    ))
-                                )}
-                            </TableBody>
-                        </Table>
-                    ) : null}
-                </CardBody>
-            </Card>
-        </div>
-    );
 }

@@ -14,11 +14,17 @@ use Illuminate\Pagination\LengthAwarePaginator;
 final class InvoiceList
 {
     /**
-     * @param  array{branch_id?: string|null, status?: int|null, pickup_status?: int|null, unpaid?: bool|null, follow_up?: bool|null, search?: string|null, sort?: string|null, direction?: string|null}  $filters
+     * @param  array{branch_id?: string|null, status?: int|null, pickup_status?: int|string|null, unpaid?: bool|null, follow_up?: bool|null, search?: string|null, sort?: string|null, direction?: string|null}  $filters
      */
     public function paginate(User $actor, array $filters): LengthAwarePaginator
     {
-        $query = Invoice::query()->with(['customer', 'designer', 'branch', 'orders']);
+        $relations = ['customer', 'designer', 'branch', 'orders.invoice'];
+
+        if ($actor->role === 'production') {
+            $relations['orders.product'] = fn ($query) => $query->withTrashed();
+        }
+
+        $query = Invoice::query()->with($relations);
 
         if ($actor->role === 'owner') {
             $branchId = $filters['branch_id'] ?? null;
@@ -34,8 +40,14 @@ final class InvoiceList
             $query->where('status', $filters['status']);
         }
 
-        if (($filters['pickup_status'] ?? null) !== null) {
-            $query->where('pickup_status', $filters['pickup_status']);
+        $pickupStatus = $filters['pickup_status'] ?? null;
+
+        if ($pickupStatus !== null) {
+            if ($pickupStatus === 'pending') {
+                $query->whereIn('pickup_status', [0, 2]);
+            } else {
+                $query->where('pickup_status', (int) $pickupStatus);
+            }
         }
 
         // `unpaid` and `status` are applied together, so a conflicting pair intersects to no rows.
@@ -82,7 +94,7 @@ final class InvoiceList
             $direction = $sort['direction'];
 
             $query->orderByRaw(
-                'coalesce((select max(orders.priority) from orders where orders.invoice_id = invoices.id), 1) '.$direction
+                'coalesce((select max(orders.priority) from orders where orders.invoice_id = invoices.id), invoices.priority) '.$direction
             )
                 ->orderBy('created_date', $direction)
                 ->orderBy('created_at', $direction)

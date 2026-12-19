@@ -18,6 +18,9 @@ class ProductQuantityDiscount extends Model
         'product_id',
         'min_qty',
         'discount_percent',
+        'tier_basis',
+        'pricing_mode',
+        'unit_price',
     ];
 
     /**
@@ -26,6 +29,7 @@ class ProductQuantityDiscount extends Model
     protected $casts = [
         'min_qty' => 'integer',
         'discount_percent' => 'decimal:2',
+        'unit_price' => 'decimal:2',
     ];
 
     /**

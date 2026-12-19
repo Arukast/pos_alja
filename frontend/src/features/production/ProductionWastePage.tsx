@@ -41,7 +41,7 @@ export function ProductionWastePage() {
                     </span>
                     {waste.notes ? (
                         <p
-                            className="text-light-muted max-w-[9rem] truncate text-xs sm:max-w-[16rem] dark:text-gray-400"
+                            className="text-on-surface-variant max-w-[9rem] truncate text-xs sm:max-w-[16rem]"
                             title={waste.notes}
                         >
                             {waste.notes}
@@ -80,7 +80,7 @@ export function ProductionWastePage() {
                 queryFn={({ page, sort, direction }) => api.waste({ page, sort, direction })}
                 columns={columns}
                 cardActions={list.data ? (
-                    <span className="bg-light-surface-2 text-light-muted-strong rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums dark:bg-surface-600 dark:text-gray-300">
+                    <span className="bg-surface-container text-on-surface-variant rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums">
                         {list.data.meta.total} catatan
                     </span>
                 ) : null}
@@ -90,7 +90,7 @@ export function ProductionWastePage() {
             <div className="grid gap-4 sm:max-w-xs">
                 {summary.isLoading ? (
                     <div className="flex justify-center py-10">
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 ) : summary.isError ? (
                     <EmptyState

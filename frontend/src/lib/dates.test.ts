@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatDate, formatDateTime, periodRange, toInputDate } from './dates';
+import {
+    formatDate,
+    formatDateTime,
+    formatLocalDateTime,
+    periodRange,
+    toInputDate,
+} from './dates';
 
 describe('periodRange', () => {
     const reference = new Date(2026, 10, 20, 12, 0, 0);
@@ -51,6 +57,39 @@ describe('formatDateTime', () => {
     it('returns a dash for empty or unparseable values', () => {
         expect(formatDateTime('')).toBe('-');
         expect(formatDateTime('not a date')).toBe('-');
+    });
+});
+
+describe('formatLocalDateTime', () => {
+    const options: Intl.DateTimeFormatOptions = {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    };
+
+    it('converts an ISO UTC timestamp into browser local time', () => {
+        const value = '2026-11-30T10:00:00Z';
+
+        expect(formatLocalDateTime(value)).toBe(
+            new Intl.DateTimeFormat('id-ID', options).format(new Date(value))
+        );
+    });
+
+    it('accepts Date instances', () => {
+        const value = new Date('2026-11-30T10:00:00Z');
+
+        expect(formatLocalDateTime(value)).toBe(
+            new Intl.DateTimeFormat('id-ID', options).format(value)
+        );
+    });
+
+    it('returns a dash for null, undefined, empty, and invalid values', () => {
+        expect(formatLocalDateTime(null)).toBe('-');
+        expect(formatLocalDateTime(undefined)).toBe('-');
+        expect(formatLocalDateTime('')).toBe('-');
+        expect(formatLocalDateTime('not a date')).toBe('-');
     });
 });
 

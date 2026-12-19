@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace App\Modules\Reporting\Queries;
 
-use App\Models\Invoice;
-use App\Models\Payment;
 use Carbon\CarbonInterface;
-use Illuminate\Database\Eloquent\Builder;
 
 final class SparklineQuery
 {
+    public function __construct(private readonly NetProfitQuery $netProfit) {}
+
     /**
      * @return array{points: array<int, float>, labels: array<int, string>}
      */
@@ -69,22 +68,6 @@ final class SparklineQuery
 
     private function profitBetween(CarbonInterface $start, CarbonInterface $end, ?string $branchId): float
     {
-        $paymentQuery = Payment::query()->whereBetween('created_at', [$start, $end]);
-        $invoiceQuery = Invoice::query()
-            ->whereIn('status', [0, 1, 2])
-            ->whereBetween('created_date', [$start, $end]);
-
-        $this->scopeBranch($paymentQuery, $branchId);
-        $this->scopeBranch($invoiceQuery, $branchId);
-
-        return (float) (clone $paymentQuery)->sum('amount')
-            - (float) (clone $invoiceQuery)->sum('total_cost');
-    }
-
-    private function scopeBranch(Builder $query, ?string $branchId): void
-    {
-        if ($branchId !== null && $branchId !== '' && $branchId !== 'all') {
-            $query->where('branch_id', $branchId);
-        }
+        return $this->netProfit->totals($branchId, $start, $end)['net_profit'];
     }
 }

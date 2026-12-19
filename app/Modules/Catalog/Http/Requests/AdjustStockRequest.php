@@ -6,6 +6,7 @@ namespace App\Modules\Catalog\Http\Requests;
 
 use App\Models\Material;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 final class AdjustStockRequest extends FormRequest
@@ -24,7 +25,7 @@ final class AdjustStockRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'branch_id' => ['nullable', 'uuid', 'exists:branches,id'],
+            'branch_id' => ['nullable', 'uuid', Rule::exists('branches', 'id')->whereNull('deleted_at')],
             'new_quantity' => ['nullable', 'decimal:0,2', 'regex:/^\d+(\.\d{1,2})?$/', 'min:0', 'max:99999999.99'],
             'delta' => ['nullable', 'decimal:0,2', 'regex:/^-?\d+(\.\d{1,2})?$/', 'min:-99999999.99', 'max:99999999.99'],
             'reason' => ['required', 'string', 'min:3', 'max:255'],

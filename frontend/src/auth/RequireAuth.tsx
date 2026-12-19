@@ -11,13 +11,17 @@ export function RequireAuth() {
     if (loading) {
         return (
             <div className="flex min-h-screen items-center justify-center">
-                <Spinner className="text-brand-primary h-6 w-6" />
+                <Spinner className="text-primary h-6 w-6" />
             </div>
         );
     }
 
     if (!user) {
         return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    }
+
+    if (user.must_change_password && location.pathname !== '/profile') {
+        return <Navigate to="/profile?force_password=1" replace />;
     }
 
     return <Outlet />;
@@ -43,7 +47,7 @@ export function RoleRedirect() {
     if (loading) {
         return (
             <div className="flex min-h-screen items-center justify-center">
-                <Spinner className="text-brand-primary h-6 w-6" />
+                <Spinner className="text-primary h-6 w-6" />
             </div>
         );
     }

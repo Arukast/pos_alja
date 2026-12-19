@@ -159,6 +159,13 @@ class InvoiceApiTest extends TestCase
      */
     public function test_invoice_list_includes_orders_without_leaking_money_to_production(): void
     {
+        $product = Product::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Banner Produksi',
+        ]);
+        $this->invoiceOne->orders()->first()->update(['product_id' => $product->id]);
+        $product->delete();
+
         $designer = $this->actingAs($this->designer)
             ->getJson('/api/v1/invoices')
             ->assertOk()
@@ -172,11 +179,17 @@ class InvoiceApiTest extends TestCase
             ->getJson('/api/v1/invoices')
             ->assertOk()
             ->assertJsonPath('data.0.orders.0.file_name', 'banner.pdf')
+            ->assertJsonPath('data.0.orders.0.product', 'Banner Produksi')
             ->assertJsonMissingPath('data.0.orders.0.unit_price')
             ->assertJsonMissingPath('data.0.orders.0.subtotal')
             ->assertJsonMissingPath('data.0.orders.0.cost')
             ->assertJsonMissingPath('data.0.orders.0.profit')
             ->assertJsonMissingPath('data.0.grand_total');
+
+        $this->actingAs($this->production)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.product', 'Banner Produksi');
     }
 
     /**
@@ -273,12 +286,16 @@ class InvoiceApiTest extends TestCase
      */
     public function test_invoice_detail_includes_customer_orders_and_payments(): void
     {
+        $this->invoiceOne->orders()->first()->update(['designer_id' => $this->designer->id]);
+
         $this->actingAs($this->cashier)
             ->getJson("/api/v1/invoices/{$this->invoiceOne->id}")
             ->assertOk()
             ->assertJsonPath('invoice.id', $this->invoiceOne->id)
             ->assertJsonPath('invoice.customer.id', $this->customer->id)
             ->assertJsonPath('invoice.orders.0.file_name', 'banner.pdf')
+            ->assertJsonPath('invoice.orders.0.designer_id', $this->designer->id)
+            ->assertJsonPath('invoice.orders.0.designer.name', $this->designer->name)
             ->assertJsonPath('invoice.payments.0.amount', '50000.00')
             ->assertJsonPath('invoice.grand_total', '100000.00')
             ->assertJsonMissingPath('invoice.total_cost')
@@ -329,6 +346,43 @@ class InvoiceApiTest extends TestCase
                 ->assertJsonPath('invoice.orders.0.cost', '60000.00')
                 ->assertJsonPath('invoice.orders.0.profit', '40000.00');
         }
+    }
+
+    /**
+     * Memastikan detail invoice menampilkan minimal DP efektif hanya untuk owner, manajer, dan kasir.
+     */
+    public function test_invoice_detail_exposes_effective_min_dp_to_non_production_roles_only(): void
+    {
+        foreach ([$this->owner, $this->manager, $this->cashier] as $user) {
+            $this->actingAs($user)
+                ->getJson("/api/v1/invoices/{$this->invoiceOne->id}")
+                ->assertOk()
+                ->assertJsonPath('invoice.effective_min_dp_percent', '70.00')
+                ->assertJsonPath('invoice.min_dp_override_percent', null)
+                ->assertJsonPath('invoice.min_dp_override_reason', null);
+        }
+
+        $this->invoiceOne->update([
+            'min_dp_override_percent' => 0,
+            'min_dp_override_reason' => 'Pelanggan langganan',
+            'min_dp_override_by' => $this->manager->id,
+        ]);
+
+        foreach ([$this->owner, $this->manager, $this->cashier] as $user) {
+            $this->actingAs($user)
+                ->getJson("/api/v1/invoices/{$this->invoiceOne->id}")
+                ->assertOk()
+                ->assertJsonPath('invoice.effective_min_dp_percent', '0.00')
+                ->assertJsonPath('invoice.min_dp_override_percent', '0.00')
+                ->assertJsonPath('invoice.min_dp_override_reason', 'Pelanggan langganan');
+        }
+
+        $this->actingAs($this->production)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}")
+            ->assertOk()
+            ->assertJsonMissingPath('invoice.effective_min_dp_percent')
+            ->assertJsonMissingPath('invoice.min_dp_override_percent')
+            ->assertJsonMissingPath('invoice.min_dp_override_reason');
     }
 
     /**
@@ -437,10 +491,19 @@ class InvoiceApiTest extends TestCase
      */
     public function test_production_invoice_detail_redacts_every_money_field(): void
     {
+        $product = Product::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Banner Produksi',
+        ]);
+        $this->invoiceOne->orders()->first()->update(['product_id' => $product->id]);
+
         $this->actingAs($this->production)
             ->getJson("/api/v1/invoices/{$this->invoiceOne->id}")
             ->assertOk()
             ->assertJsonPath('invoice.orders.0.file_name', 'banner.pdf')
+            ->assertJsonPath('invoice.orders.0.product', 'Banner Produksi')
+            ->assertJsonMissingPath('invoice.orders.0.designer')
+            ->assertJsonMissingPath('invoice.orders.0.designer_id')
             ->assertJsonMissingPath('invoice.grand_total')
             ->assertJsonMissingPath('invoice.total_cost')
             ->assertJsonMissingPath('invoice.total_profit')
@@ -448,10 +511,19 @@ class InvoiceApiTest extends TestCase
             ->assertJsonMissingPath('invoice.dp_amount')
             ->assertJsonMissingPath('invoice.accounts_receivable')
             ->assertJsonMissingPath('invoice.payments')
+            ->assertJsonMissingPath('invoice.payments.0.cash_received')
+            ->assertJsonMissingPath('invoice.payments.0.change_amount')
             ->assertJsonMissingPath('invoice.orders.0.unit_price')
             ->assertJsonMissingPath('invoice.orders.0.subtotal')
             ->assertJsonMissingPath('invoice.orders.0.cost')
-            ->assertJsonMissingPath('invoice.orders.0.profit');
+            ->assertJsonMissingPath('invoice.orders.0.profit')
+            ->assertJsonMissingPath('invoice.orders.0.attribute_names')
+            ->assertJsonMissingPath('invoice.orders.0.material')
+            ->assertJsonMissingPath('invoice.orders.0.width')
+            ->assertJsonMissingPath('invoice.orders.0.length')
+            ->assertJsonMissingPath('invoice.orders.0.selected_attributes')
+            ->assertJsonMissingPath('invoice.orders.0.attribute_quantities')
+            ->assertJsonMissingPath('invoice.orders.0.operator');
     }
 
     /**
@@ -465,22 +537,28 @@ class InvoiceApiTest extends TestCase
     }
 
     /**
-     * Memastikan nota pembayaran dapat dibuka owner, manajer, kasir, dan desainer di cabang yang sama.
+     * Memastikan nota pembayaran hanya dapat dibuka owner, manajer, dan kasir di cabang yang sama.
      */
-    public function test_receipt_is_allowed_for_owner_manager_cashier_and_designer_in_branch(): void
+    public function test_receipt_is_allowed_for_owner_manager_and_cashier_only(): void
     {
-        foreach ([$this->owner, $this->manager, $this->cashier, $this->designer] as $user) {
+        foreach ([$this->owner, $this->manager, $this->cashier] as $user) {
             $this->actingAs($user)
                 ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/receipt")
                 ->assertOk()
                 ->assertJsonPath('invoice.id', $this->invoiceOne->id);
         }
 
-        foreach ([$this->manager, $this->designer] as $user) {
-            $this->actingAs($user)
-                ->getJson("/api/v1/invoices/{$this->invoiceTwo->id}/receipt")
-                ->assertForbidden();
-        }
+        $this->actingAs($this->designer)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/receipt")
+            ->assertForbidden();
+
+        $this->actingAs($this->designer)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/ticket")
+            ->assertOk();
+
+        $this->actingAs($this->manager)
+            ->getJson("/api/v1/invoices/{$this->invoiceTwo->id}/receipt")
+            ->assertForbidden();
     }
 
     /**
@@ -488,10 +566,134 @@ class InvoiceApiTest extends TestCase
      */
     public function test_production_ticket_is_allowed_and_has_no_money(): void
     {
+        $fixture = $this->catalogFixture($this->branchOne);
+        $this->invoiceOne->orders()->first()->update([
+            'product_id' => $fixture['product']->id,
+            'material_id' => $fixture['material']->id,
+            'width' => 3,
+            'length' => 1,
+            'selected_attributes' => [$fixture['finishing']->id],
+            'attribute_quantities' => [$fixture['finishing']->id => 2],
+            'operator_id' => $this->production->id,
+        ]);
+
         $this->actingAs($this->production)
             ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/ticket")
             ->assertOk()
             ->assertJsonPath('invoice.id', $this->invoiceOne->id)
+            ->assertJsonPath('invoice.orders.0.product', 'Spanduk Flexy')
+            ->assertJsonPath('invoice.orders.0.material', 'Flexy 340gr')
+            ->assertJsonPath('invoice.orders.0.width', '3.00')
+            ->assertJsonPath('invoice.orders.0.length', '1.00')
+            ->assertJsonPath('invoice.orders.0.selected_attributes', [$fixture['finishing']->id])
+            ->assertJsonPath('invoice.orders.0.attribute_names', ['Mata Ayam'])
+            ->assertJsonPath('invoice.orders.0.attribute_quantities', [$fixture['finishing']->id => 2])
+            ->assertJsonPath('invoice.orders.0.operator.id', $this->production->id)
+            ->assertJsonPath('invoice.orders.0.operator.name', $this->production->name)
+            ->assertJsonMissingPath('invoice.orders.0.designer')
+            ->assertJsonMissingPath('invoice.orders.0.designer_id')
+            ->assertJsonMissingPath('invoice.grand_total')
+            ->assertJsonMissingPath('invoice.total_cost')
+            ->assertJsonMissingPath('invoice.total_profit')
+            ->assertJsonMissingPath('invoice.discount')
+            ->assertJsonMissingPath('invoice.dp_amount')
+            ->assertJsonMissingPath('invoice.accounts_receivable')
+            ->assertJsonMissingPath('invoice.payments')
+            ->assertJsonMissingPath('invoice.payments.0.cash_received')
+            ->assertJsonMissingPath('invoice.payments.0.change_amount')
+            ->assertJsonMissingPath('invoice.orders.0.unit_price')
+            ->assertJsonMissingPath('invoice.orders.0.subtotal')
+            ->assertJsonMissingPath('invoice.orders.0.cost')
+            ->assertJsonMissingPath('invoice.orders.0.profit')
+            ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown');
+    }
+
+    /**
+     * Memastikan pengayaan tiket hanya muncul di tiket, bebas uang, dan tanggal saja.
+     */
+    public function test_ticket_enrichment_is_ticket_only_money_free_and_date_only(): void
+    {
+        $fixture = $this->catalogFixture($this->branchOne);
+        $deletedAttribute = Attribute::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Finishing Dihapus',
+            'type' => 'finishing',
+        ]);
+
+        $unknownAttributeId = (string) Str::uuid();
+
+        $this->invoiceOne->update(['deadline' => '2026-12-22']);
+        $this->order($this->invoiceOne, 2);
+
+        $firstOrder = Order::query()
+            ->where('invoice_id', $this->invoiceOne->id)
+            ->where('priority', 1)
+            ->firstOrFail();
+        $firstOrder->update([
+            'material_id' => $fixture['material']->id,
+            'width' => 3,
+            'length' => 1,
+            'deadline' => '2026-12-20',
+            'selected_attributes' => [
+                strtoupper($fixture['finishing']->id),
+                $deletedAttribute->id,
+                $unknownAttributeId,
+                strtoupper($fixture['finishing']->id),
+            ],
+            'attribute_quantities' => [$fixture['finishing']->id => 2],
+            'operator_id' => $this->production->id,
+        ]);
+
+        $secondOrder = Order::query()
+            ->where('invoice_id', $this->invoiceOne->id)
+            ->where('priority', 2)
+            ->firstOrFail();
+        $secondOrder->update([
+            'selected_attributes' => [$fixture['display']->id, $deletedAttribute->id],
+            'attribute_quantities' => [$fixture['display']->id => 1],
+            'operator_id' => null,
+        ]);
+
+        $fixture['material']->delete();
+        $deletedAttribute->delete();
+
+        foreach ([$this->owner, $this->manager, $this->cashier, $this->designer, $this->production] as $user) {
+            $this->actingAs($user)
+                ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/ticket")
+                ->assertOk()
+                ->assertJsonPath('invoice.orders.0.material', 'Flexy 340gr')
+                ->assertJsonPath('invoice.orders.0.operator.id', $this->production->id)
+                ->assertJsonPath('invoice.orders.0.operator.name', $this->production->name)
+                ->assertJsonPath('invoice.orders.1.operator', null);
+        }
+
+        $response = $this->actingAs($this->production)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/ticket")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.width', '3.00')
+            ->assertJsonPath('invoice.orders.0.length', '1.00')
+            ->assertJsonPath('invoice.orders.0.selected_attributes', [
+                strtoupper($fixture['finishing']->id),
+                $deletedAttribute->id,
+                $unknownAttributeId,
+                strtoupper($fixture['finishing']->id),
+            ])
+            ->assertJsonPath('invoice.orders.0.attribute_names', [
+                'Mata Ayam',
+                'Finishing Dihapus',
+            ])
+            ->assertJsonPath('invoice.orders.0.attribute_quantities', [$fixture['finishing']->id => 2])
+            ->assertJsonPath('invoice.orders.1.attribute_names', [
+                'X-Banner',
+                'Finishing Dihapus',
+            ])
+            ->assertJsonPath('invoice.orders.1.attribute_quantities', [$fixture['display']->id => 1])
+            ->assertJsonPath('invoice.orders.1.material', null)
+            ->assertJsonPath('invoice.orders.1.width', null)
+            ->assertJsonPath('invoice.orders.1.length', null)
+            ->assertJsonPath('invoice.orders.0.deadline', '2026-12-20')
+            ->assertJsonPath('invoice.orders.0.effective_deadline', '2026-12-20')
+            ->assertJsonPath('invoice.orders.1.effective_deadline', '2026-12-22')
             ->assertJsonMissingPath('invoice.grand_total')
             ->assertJsonMissingPath('invoice.total_cost')
             ->assertJsonMissingPath('invoice.total_profit')
@@ -502,7 +704,33 @@ class InvoiceApiTest extends TestCase
             ->assertJsonMissingPath('invoice.orders.0.unit_price')
             ->assertJsonMissingPath('invoice.orders.0.subtotal')
             ->assertJsonMissingPath('invoice.orders.0.cost')
-            ->assertJsonMissingPath('invoice.orders.0.profit');
+            ->assertJsonMissingPath('invoice.orders.0.profit')
+            ->assertJsonMissingPath('invoice.orders.0.design_fee')
+            ->assertJsonMissingPath('invoice.orders.0.setup_fee')
+            ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown')
+            ->assertJsonMissingPath('invoice.orders.0.outsource_vendor_name')
+            ->assertJsonMissingPath('invoice.orders.0.outsource_cost')
+            ->assertJsonMissingPath('invoice.orders.0.outsource_supplier_id')
+            ->assertJsonMissingPath('invoice.orders.0.outsource_original_cost')
+            ->assertJsonMissingPath('invoice.orders.1.unit_price')
+            ->assertJsonMissingPath('invoice.orders.1.pricing_breakdown');
+
+        $this->assertMatchesRegularExpression(
+            '/^\d{4}-\d{2}-\d{2}$/',
+            (string) $response->json('invoice.orders.0.deadline')
+        );
+        $this->assertMatchesRegularExpression(
+            '/^\d{4}-\d{2}-\d{2}$/',
+            (string) $response->json('invoice.orders.0.effective_deadline')
+        );
+        $this->assertMatchesRegularExpression(
+            '/^\d{4}-\d{2}-\d{2}$/',
+            (string) $response->json('invoice.orders.1.effective_deadline')
+        );
+        $this->assertMatchesRegularExpression(
+            '/^\d{4}-\d{2}-\d{2}$/',
+            (string) $response->json('invoice.deadline')
+        );
     }
 
     /**
@@ -517,6 +745,173 @@ class InvoiceApiTest extends TestCase
         $this->actingAs($this->cashier)
             ->getJson("/api/v1/invoices/{$this->invoiceTwo->id}/receipt")
             ->assertForbidden();
+    }
+
+    /**
+     * Memastikan nota mencantumkan nama atribut sesuai urutan pilihan, termasuk yang dihapus lunak.
+     */
+    public function test_receipt_resolves_attribute_names_in_selection_order(): void
+    {
+        $fixture = $this->catalogFixture($this->branchOne);
+        $deleted = Attribute::create([
+            'branch_id' => $this->branchOne->id,
+            'name' => 'Finishing Dihapus',
+            'type' => 'finishing',
+        ]);
+
+        $order = Order::query()->where('invoice_id', $this->invoiceOne->id)->firstOrFail();
+        $order->update([
+            'selected_attributes' => [
+                strtoupper($fixture['finishing']->id),
+                $deleted->id,
+                (string) Str::uuid(),
+                strtoupper($fixture['finishing']->id),
+            ],
+        ]);
+
+        $this->order($this->invoiceOne, 2);
+        $secondOrder = Order::query()
+            ->where('invoice_id', $this->invoiceOne->id)
+            ->where('priority', 2)
+            ->firstOrFail();
+        $secondOrder->update([
+            'selected_attributes' => [$fixture['display']->id, $deleted->id],
+        ]);
+
+        $deleted->delete();
+
+        foreach ([$this->owner, $this->manager, $this->cashier] as $user) {
+            $this->actingAs($user)
+                ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/receipt")
+                ->assertOk()
+                ->assertJsonPath('invoice.orders.0.attribute_names', [
+                    'Mata Ayam',
+                    'Finishing Dihapus',
+                ])
+                ->assertJsonPath('invoice.orders.1.attribute_names', [
+                    'X-Banner',
+                    'Finishing Dihapus',
+                ]);
+        }
+    }
+
+    /**
+     * Memastikan harga per baris hanya terbuka bagi kasir di nota, bukan di detail maupun daftar.
+     */
+    public function test_cashier_receipt_line_money_does_not_widen_invoice_detail(): void
+    {
+        $this->order($this->invoiceOne, 2);
+
+        $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.unit_price', '50000.00')
+            ->assertJsonPath('invoice.orders.0.subtotal', '100000.00')
+            ->assertJsonPath('invoice.orders.1.unit_price', '50000.00')
+            ->assertJsonPath('invoice.orders.1.subtotal', '100000.00')
+            ->assertJsonMissingPath('invoice.orders.0.quantity_discount_percent')
+            ->assertJsonMissingPath('invoice.orders.0.discount_amount')
+            ->assertJsonMissingPath('invoice.orders.0.cost')
+            ->assertJsonMissingPath('invoice.orders.0.profit');
+
+        $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}")
+            ->assertOk()
+            ->assertJsonMissingPath('invoice.orders.0.unit_price')
+            ->assertJsonMissingPath('invoice.orders.0.subtotal')
+            ->assertJsonMissingPath('invoice.orders.1.unit_price')
+            ->assertJsonMissingPath('invoice.orders.1.subtotal');
+
+        $this->actingAs($this->cashier)
+            ->getJson('/api/v1/invoices')
+            ->assertOk()
+            ->assertJsonMissingPath('data.0.orders.0.unit_price')
+            ->assertJsonMissingPath('data.0.orders.0.subtotal')
+            ->assertJsonMissingPath('data.0.orders.1.unit_price')
+            ->assertJsonMissingPath('data.0.orders.1.subtotal');
+    }
+
+    /**
+     * Memastikan nota menampilkan uang diterima dan kembalian dari pembayaran.
+     */
+    public function test_receipt_payments_expose_cash_received_and_change_amount(): void
+    {
+        $payment = Payment::query()->where('invoice_id', $this->invoiceOne->id)->firstOrFail();
+        $payment->update(['cash_received' => 75000]);
+
+        $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.payments.0.cash_received', '75000.00')
+            ->assertJsonPath('invoice.payments.0.change_amount', '25000.00');
+
+        $payment->update(['cash_received' => null]);
+
+        $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.payments.0.cash_received', null)
+            ->assertJsonPath('invoice.payments.0.change_amount', null);
+    }
+
+    /**
+     * Memastikan nota memuat nama produk dan bahan, termasuk bahan yang dihapus lunak.
+     */
+    public function test_receipt_resolves_product_and_material_names_including_soft_deleted_master(): void
+    {
+        $fixture = $this->catalogFixture($this->branchOne);
+
+        Order::query()
+            ->where('invoice_id', $this->invoiceOne->id)
+            ->update([
+                'product_id' => $fixture['product']->id,
+                'material_id' => $fixture['material']->id,
+            ]);
+
+        $fixture['material']->delete();
+
+        $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.product', 'Spanduk Flexy')
+            ->assertJsonPath('invoice.orders.0.material', 'Flexy 340gr');
+    }
+
+    /**
+     * Memastikan nota invoice yang dibatalkan tetap dapat dicetak dengan statusnya.
+     */
+    public function test_receipt_of_cancelled_invoice_still_returns_payload(): void
+    {
+        $this->invoiceOne->update(['status' => 3]);
+
+        $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.id', $this->invoiceOne->id)
+            ->assertJsonPath('invoice.status', 3)
+            ->assertJsonCount(1, 'invoice.orders')
+            ->assertJsonCount(1, 'invoice.payments');
+    }
+
+    /**
+     * Memastikan nota mengekspos satuan jual, id kasir, dan desainer pesanan.
+     */
+    public function test_receipt_exposes_selling_unit_cashier_id_and_order_designer(): void
+    {
+        $fixture = $this->catalogFixture($this->branchOne);
+        $order = Order::query()->where('invoice_id', $this->invoiceOne->id)->firstOrFail();
+        $order->update([
+            'product_id' => $fixture['product']->id,
+            'designer_id' => $this->designer->id,
+        ]);
+
+        $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$this->invoiceOne->id}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.selling_unit', $fixture['product']->selling_unit)
+            ->assertJsonPath('invoice.orders.0.designer.id', $this->designer->id)
+            ->assertJsonPath('invoice.orders.0.designer.name', $this->designer->name)
+            ->assertJsonPath('invoice.payments.0.cashier_id', $this->cashier->id);
     }
 
     /**
@@ -624,7 +1019,7 @@ class InvoiceApiTest extends TestCase
                 ->assertForbidden();
         }
 
-        // Base (material 25000 + finishing 5000 + display 10000) = 40000; area 2 * 1.5 = 3; qty 2 => 240000.00.
+        // Product/material (25000 x 6) plus per-pcs finishing (5000 x 2) and display (10000 x 2) => 180000.00.
         $this->actingAs($this->designer)
             ->postJson('/api/v1/quotes', [
                 'product_id' => $fixture['product']->id,
@@ -635,8 +1030,8 @@ class InvoiceApiTest extends TestCase
                 'length' => 1.5,
             ])
             ->assertOk()
-            ->assertJsonPath('quote.unit_price', '40000.00')
-            ->assertJsonPath('quote.subtotal', '240000.00');
+            ->assertJsonPath('quote.unit_price', '30000.00')
+            ->assertJsonPath('quote.subtotal', '180000.00');
 
         $extraFinishing = Attribute::create([
             'branch_id' => $this->branchOne->id,
@@ -672,7 +1067,7 @@ class InvoiceApiTest extends TestCase
                 'length' => 1,
             ])
             ->assertStatus(422)
-            ->assertJsonValidationErrors('quote');
+            ->assertJsonValidationErrors('selected_attributes');
     }
 
     /**
@@ -682,7 +1077,7 @@ class InvoiceApiTest extends TestCase
     {
         $this->branchOne->update([
             'code' => '---',
-            'settings' => ['reseller_discount_percent' => 10],
+            'reseller_discount_percent' => 10,
         ]);
 
         $fixture = $this->catalogFixture($this->branchOne);
@@ -693,7 +1088,7 @@ class InvoiceApiTest extends TestCase
             'type' => 'Reseller',
         ]);
 
-        // Base (material 25000 + finishing 5000) with 10% reseller = 27000; area 2*1 = 2; qty 1 => 54000.00.
+        // Product/material 25000 x 2 plus per-pcs finishing 5000 = 55000; 10% reseller => 49500.00.
         $response = $this->actingAs($this->designer)
             ->postJson('/api/v1/invoices', [
                 'customer_id' => $reseller->id,
@@ -715,7 +1110,7 @@ class InvoiceApiTest extends TestCase
             ])
             ->assertCreated()
             ->assertJsonPath('invoice.source', 1)
-            ->assertJsonPath('invoice.grand_total', '54000.00')
+            ->assertJsonPath('invoice.grand_total', '49500.00')
             ->assertJsonPath('invoice.orders.0.file_name', 'spanduk-final.pdf')
             ->assertJsonPath('invoice.orders.0.notes', null);
 
@@ -959,19 +1354,19 @@ class InvoiceApiTest extends TestCase
     public function test_invoice_list_sorts_by_max_order_priority_across_orders(): void
     {
         $mid = $this->invoice($this->branchOne, [
-            'invoice_number' => 'INV-PRIORITY-3',
+            'invoice_number' => 'INV-PRIORITY-MID',
             'created_date' => '2026-01-01',
             'created_at' => '2026-01-01 08:00:00',
         ]);
-        $this->order($mid, 3);
+        $this->order($mid, 2);
 
         $high = $this->invoice($this->branchOne, [
-            'invoice_number' => 'INV-PRIORITY-5',
+            'invoice_number' => 'INV-PRIORITY-HIGH',
             'created_date' => '2026-01-02',
             'created_at' => '2026-01-02 08:00:00',
         ]);
-        $this->order($high, 2);
-        $this->order($high, 5);
+        $this->order($high, 1);
+        $this->order($high, 3);
 
         $low = $this->invoice($this->branchOne, [
             'invoice_number' => 'INV-PRIORITY-1',
@@ -993,8 +1388,8 @@ class InvoiceApiTest extends TestCase
             ->getJson($uri.'&direction=desc')
             ->assertOk()
             ->assertJsonPath('data.*.invoice_number', [
-                'INV-PRIORITY-5',
-                'INV-PRIORITY-3',
+                'INV-PRIORITY-HIGH',
+                'INV-PRIORITY-MID',
                 'INV-PRIORITY-0',
                 'INV-PRIORITY-1',
             ]);
@@ -1005,8 +1400,8 @@ class InvoiceApiTest extends TestCase
             ->assertJsonPath('data.*.invoice_number', [
                 'INV-PRIORITY-1',
                 'INV-PRIORITY-0',
-                'INV-PRIORITY-3',
-                'INV-PRIORITY-5',
+                'INV-PRIORITY-MID',
+                'INV-PRIORITY-HIGH',
             ]);
 
         $pageIds = [];
@@ -1015,7 +1410,7 @@ class InvoiceApiTest extends TestCase
                 'invoice_number' => sprintf('INV-PRIORITY-PAGE-%02d', $index),
                 'created_date' => '2026-02-01',
             ]);
-            $this->order($invoice, 5);
+            $this->order($invoice, 3);
             $pageIds[] = $invoice->id;
         }
 
@@ -1081,7 +1476,7 @@ class InvoiceApiTest extends TestCase
             'invoice_number' => 'INV-PRIORITY-ASC-HIGH',
             'created_date' => '2026-03-02',
         ]);
-        $this->order($high, 5);
+        $this->order($high, 3);
 
         $this->actingAs($this->owner)
             ->getJson('/api/v1/invoices?search=INV-PRIORITY-ASC&sort=priority')

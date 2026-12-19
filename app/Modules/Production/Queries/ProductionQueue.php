@@ -6,6 +6,7 @@ namespace App\Modules\Production\Queries;
 
 use App\Models\Order;
 use App\Models\User;
+use App\Support\BranchScope;
 use App\Support\OrderDeadlineSort;
 use App\Support\Sorting;
 use Illuminate\Database\Eloquent\Builder;
@@ -22,22 +23,23 @@ final class ProductionQueue
         $blocked = (bool) ($filters['blocked'] ?? false);
 
         $query = Order::query()
-            ->with(['invoice.customer', 'invoice.designer', 'operator'])
+            ->with(['invoice.branch', 'invoice.customer', 'invoice.designer', 'operator', 'material'])
             ->withExists('wastedMaterials')
+            ->where('orders.is_outsourced', false)
             ->whereIn('status', [0, 1, 3])
             ->whereHas('invoice', fn (Builder $query) => $query->where('status', '!=', 3));
 
         if ($blocked) {
             $query->where(function (Builder $query): void {
-                $query->whereHas('invoice', fn (Builder $query) => $query->where('status', 0))
+                $query->whereHas('invoice', fn (Builder $query) => $query->waitingPaymentForProduction())
                     ->orWhere(function (Builder $query): void {
                         $query->where('requires_design', true)
                             ->where('design_status', '!=', 2)
-                            ->whereHas('invoice', fn (Builder $query) => $query->whereIn('status', [1, 2]));
+                            ->whereHas('invoice', fn (Builder $query) => $query->paymentClearedForProduction());
                     });
             });
         } else {
-            $query->whereHas('invoice', fn (Builder $query) => $query->whereIn('status', [1, 2]))
+            $query->whereHas('invoice', fn (Builder $query) => $query->paymentClearedForProduction())
                 ->where(function (Builder $query): void {
                     $query->where('requires_design', false)->orWhere('design_status', 2);
                 });
@@ -63,22 +65,12 @@ final class ProductionQueue
             });
         }
 
-        if ($actor->role === 'owner') {
-            $branchId = $filters['branch_id'] ?? null;
+        $query->whereHas('invoice', fn (Builder $query) => BranchScope::apply($query, $actor));
 
-            if (is_string($branchId) && $branchId !== '' && $branchId !== 'all') {
-                $query->whereHas(
-                    'invoice',
-                    fn (Builder $query) => $query->where('branch_id', $branchId)
-                );
-            }
-        } elseif ($actor->branch_id === null) {
-            $query->whereRaw('1 = 0');
-        } else {
-            $query->whereHas(
-                'invoice',
-                fn (Builder $query) => $query->where('branch_id', $actor->branch_id)
-            );
+        $branchId = $filters['branch_id'] ?? null;
+
+        if ($actor->role === 'owner' && is_string($branchId) && $branchId !== '' && $branchId !== 'all') {
+            $query->whereHas('invoice', fn (Builder $query) => $query->where('branch_id', $branchId));
         }
 
         $sort = Sorting::resolve(

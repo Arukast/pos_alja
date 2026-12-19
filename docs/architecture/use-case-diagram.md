@@ -171,7 +171,7 @@ Notes:
 - **Production `Data Stok`** is read plus usage/waste updates.
 - **Invoice and receipt print** are denied to Production because both contain money. Production uses the queue.
 - **Machine management** is removed; there is no machine selection or machine cost in the current build.
-- **Minimum stock** is edited per branch by the Owner or the branch's Manager on the existing branch-stock row; it writes no stock movement and no audit row. Category quantity-discount tiers are removed.
+- **Minimum stock** is edited per branch by the Owner or the branch's Manager on the existing branch-stock row; it writes no stock movement/ledger row, but it records an `UPDATE` Audit Trail row scoped to the branch (`branch_id` with before/after `min_stock`). Category quantity-discount tiers are removed.
 
 ## Notes
 

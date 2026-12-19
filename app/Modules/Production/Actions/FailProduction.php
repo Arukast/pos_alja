@@ -22,14 +22,23 @@ final class FailProduction
         private readonly ProductionEligibility $eligibility,
     ) {}
 
-    public function execute(Order $order, User $operator, string $note): Order
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function execute(Order $order, User $operator, array $data): Order
     {
-        $updated = DB::transaction(function () use ($order, $operator, $note): Order {
+        $note = (string) $data['note'];
+        $wasteMode = (string) ($data['waste_mode'] ?? 'none');
+        $designerId = $data['designer_id'] ?? null;
+
+        $updated = DB::transaction(function () use ($order, $operator, $note, $wasteMode, $designerId, $data): Order {
             $locked = Order::query()
                 ->with('invoice')
                 ->whereKey($order->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            $this->eligibility->assertNotOutsourced($locked);
 
             if ($locked->status !== 1) {
                 throw ValidationException::withMessages([
@@ -41,6 +50,16 @@ final class FailProduction
 
             $statusBefore = $locked->status;
             $operatorBefore = $locked->operator_id;
+
+            // PostgreSQL rejects FOR UPDATE on a grouped aggregate, so lock the
+            // matching rows first (SQLite treats this as a no-op).
+            DB::table('stock_ledgers')
+                ->where('reference_type', 'order')
+                ->where('reference_id', $locked->id)
+                ->whereIn('type', ['usage', 'usage_reversal'])
+                ->select('id')
+                ->lockForUpdate()
+                ->get();
 
             $netUsages = DB::table('stock_ledgers')
                 ->where('reference_type', 'order')
@@ -57,6 +76,8 @@ final class FailProduction
                 ->get();
 
             $materialUsage = [];
+            $netByMaterial = [];
+            $wasteBranchId = null;
 
             foreach ($netUsages as $usage) {
                 $net = round((float) $usage->net_usage, 2);
@@ -65,8 +86,12 @@ final class FailProduction
                     continue;
                 }
 
+                $materialId = (string) $usage->material_id;
+                $netByMaterial[$materialId] = round(($netByMaterial[$materialId] ?? 0) + $net, 2);
+                $wasteBranchId ??= (string) $usage->branch_id;
+
                 $movement = $this->inventory->applyMovement(
-                    (string) $usage->material_id,
+                    $materialId,
                     (string) $usage->branch_id,
                     'usage_reversal',
                     $net,
@@ -77,12 +102,49 @@ final class FailProduction
                 );
 
                 $materialUsage[] = [
-                    'material_id' => (string) $usage->material_id,
+                    'material_id' => $materialId,
                     'quantity' => $net,
                     'stock_before' => $movement['old_stock'],
                     'stock_after' => $movement['new_stock'],
                     'ledger_id' => $movement['ledger_id'],
                     'direction' => 'reversal',
+                ];
+            }
+
+            if ($designerId !== null) {
+                $designerInBranch = User::query()
+                    ->whereKey($designerId)
+                    ->where('role', 'designer')
+                    ->where('is_active', true)
+                    ->where('branch_id', $operator->branch_id)
+                    ->exists();
+
+                if (! $designerInBranch) {
+                    throw ValidationException::withMessages([
+                        'designer_id' => 'Desainer ini tidak aktif atau bukan milik cabang Anda.',
+                    ]);
+                }
+            }
+
+            $wasteRecords = [];
+
+            foreach ($this->wasteQuantities($wasteMode, $data, $netByMaterial) as $item) {
+                $result = $this->inventory->logWaste([
+                    'branch_id' => $wasteBranchId,
+                    'material_id' => $item['material_id'],
+                    'quantity' => $item['quantity'],
+                    'operator_id' => $operator->id,
+                    'designer_id' => $designerId,
+                    'order_id' => $locked->id,
+                    'notes' => $note,
+                    'actor' => $operator,
+                ]);
+
+                $wasteRecords[] = [
+                    'waste_id' => $result['waste']->id,
+                    'material_id' => $item['material_id'],
+                    'quantity' => $item['quantity'],
+                    'ledger_id' => $result['ledger_id'],
                 ];
             }
 
@@ -108,7 +170,9 @@ final class FailProduction
                     'operator_before' => $operatorBefore,
                     'operator_after' => $locked->operator_id,
                     'note' => $note,
+                    'waste_mode' => $wasteMode,
                     'material_usage' => $materialUsage,
+                    'waste_records' => $wasteRecords,
                 ],
             );
 
@@ -117,6 +181,52 @@ final class FailProduction
 
         SafeBroadcast::orderUpdated($updated->invoice?->branch_id, $operator);
 
-        return $updated->load(['invoice.customer', 'invoice.designer', 'operator']);
+        return $updated->load(['invoice.customer', 'invoice.designer', 'operator', 'material']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<string, float>  $netByMaterial
+     * @return list<array{material_id: string, quantity: float}>
+     */
+    private function wasteQuantities(string $wasteMode, array $data, array $netByMaterial): array
+    {
+        if ($wasteMode === 'full') {
+            $items = [];
+
+            foreach ($netByMaterial as $materialId => $net) {
+                $items[] = ['material_id' => $materialId, 'quantity' => $net];
+            }
+
+            return $items;
+        }
+
+        if ($wasteMode !== 'partial') {
+            return [];
+        }
+
+        $items = [];
+
+        foreach (array_values($data['waste_items'] ?? []) as $index => $row) {
+            $materialId = (string) $row['material_id'];
+
+            if (! isset($netByMaterial[$materialId])) {
+                throw ValidationException::withMessages([
+                    'waste_items.'.$index.'.material_id' => 'Bahan ini tidak digunakan pada pesanan ini.',
+                ]);
+            }
+
+            $quantity = round((float) $row['quantity'], 2);
+
+            if ($quantity > $netByMaterial[$materialId] + 0.001) {
+                throw ValidationException::withMessages([
+                    'waste_items.'.$index.'.quantity' => 'Jumlah limbah melebihi pemakaian bahan pesanan ini.',
+                ]);
+            }
+
+            $items[] = ['material_id' => $materialId, 'quantity' => $quantity];
+        }
+
+        return $items;
     }
 }

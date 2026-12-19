@@ -57,7 +57,13 @@ return [
 
     'timeout' => (int) env('BACKUP_TIMEOUT', 600),
 
+    'stale_minutes' => (int) env('BACKUP_STALE_MINUTES', 30),
+
+    'verify_dump' => (bool) env('BACKUP_VERIFY_DUMP', true),
+
     'pg_dump' => (string) (env('BACKUP_PG_DUMP') ?: 'pg_dump'),
+
+    'pg_restore_binary' => (string) (env('BACKUP_PG_RESTORE') ?: 'pg_restore'),
 
     'remote_quota_bytes' => ((int) env('BACKUP_REMOTE_QUOTA_MB', 10240)) * 1024 * 1024,
 

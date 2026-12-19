@@ -46,6 +46,24 @@ describe('api design and invoice operations', () => {
         });
     });
 
+    it('posts a design claim', async () => {
+        await api.claimDesign('order-1');
+
+        expect(mockedApiFetch).toHaveBeenCalledWith('/orders/order-1/design-claim', {
+            method: 'POST',
+            body: undefined,
+        });
+    });
+
+    it('deletes a design claim', async () => {
+        await api.releaseDesign('order-1');
+
+        expect(mockedApiFetch).toHaveBeenCalledWith('/orders/order-1/design-claim', {
+            method: 'DELETE',
+            body: undefined,
+        });
+    });
+
     it('patches the order priority', async () => {
         await api.updateOrderPriority('order-1', { priority: 1 });
 

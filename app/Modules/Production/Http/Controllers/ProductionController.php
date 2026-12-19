@@ -15,6 +15,7 @@ use App\Modules\Production\Http\Requests\FailProductionRequest;
 use App\Modules\Production\Http\Resources\ProductionQueueResource;
 use App\Modules\Production\Queries\ProductionQueue;
 use App\Modules\Production\Queries\WasteByUnit;
+use App\Rules\BranchFilter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -36,14 +37,14 @@ final class ProductionController extends Controller
         Gate::authorize('viewQueue', Order::class);
 
         $validated = $request->validate([
+            'branch_id' => ['sometimes', 'nullable', 'string', new BranchFilter($actor)],
             'status' => ['nullable', 'integer', 'in:0,1,3'],
             'search' => ['nullable', 'string', 'max:255'],
             'blocked' => ['nullable', 'boolean'],
         ]);
-        $branchId = $request->query('branch_id');
 
         return ProductionQueueResource::collection($queue->paginate($actor, [
-            'branch_id' => is_string($branchId) ? $branchId : null,
+            'branch_id' => $validated['branch_id'] ?? null,
             'status' => isset($validated['status']) ? (int) $validated['status'] : null,
             'search' => $validated['search'] ?? null,
             'sort' => $request->query('sort'),
@@ -99,9 +100,12 @@ final class ProductionController extends Controller
             abort(401);
         }
 
+        $data = $request->validated();
+        $data['note'] = (string) ($data['note'] ?? '');
+
         return response()->json([
             'order' => new ProductionQueueResource(
-                $action->execute($order, $actor, (string) $request->validated('note'))
+                $action->execute($order, $actor, $data)
             ),
         ]);
     }
@@ -137,6 +141,7 @@ final class ProductionController extends Controller
         $branchId = $actor->branch_id;
 
         $orders = Order::query()
+            ->where('orders.is_outsourced', false)
             ->whereHas('invoice', fn (Builder $query) => $query->where('status', '!=', 3));
 
         if ($branchId === null) {
@@ -145,10 +150,10 @@ final class ProductionController extends Controller
             $orders->whereHas('invoice', fn (Builder $query) => $query->where('branch_id', $branchId));
         }
 
-        $paidOrders = (clone $orders)
-            ->whereHas('invoice', fn (Builder $query) => $query->whereIn('status', [1, 2]));
+        $clearedOrders = (clone $orders)
+            ->whereHas('invoice', fn (Builder $query) => $query->paymentClearedForProduction());
 
-        $queued = (clone $paidOrders)
+        $queued = (clone $clearedOrders)
             ->where('status', 0)
             ->where(function (Builder $query): void {
                 $query->where('requires_design', false)->orWhere('design_status', 2);
@@ -156,19 +161,19 @@ final class ProductionController extends Controller
             ->count();
         $waitingPayment = (clone $orders)
             ->where('status', 0)
-            ->whereHas('invoice', fn (Builder $query) => $query->where('status', 0))
+            ->whereHas('invoice', fn (Builder $query) => $query->waitingPaymentForProduction())
             ->count();
-        $waitingDesign = (clone $paidOrders)
+        $waitingDesign = (clone $clearedOrders)
             ->where('status', 0)
             ->where('requires_design', true)
             ->where('design_status', '!=', 2)
             ->count();
-        $processing = (clone $paidOrders)->where('status', 1)->count();
-        $completedToday = (clone $paidOrders)
+        $processing = (clone $clearedOrders)->where('status', 1)->count();
+        $completedToday = (clone $clearedOrders)
             ->where('status', 2)
             ->whereDate('updated_at', now()->toDateString())
             ->count();
-        $failed = (clone $paidOrders)->where('status', 3)->count();
+        $failed = (clone $clearedOrders)->where('status', 3)->count();
 
         return response()->json([
             'queued' => $queued,

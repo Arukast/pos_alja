@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pin, PinOff } from 'lucide-react';
+import { Download, Pin, PinOff, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { api } from '../../api/queries';
 import type { Backup, BackupSettings } from '../../api/types';
+import { PageBanner } from '../../components/PageBanner';
 import { ResourceTable, type ResourceColumn } from '../../components/ResourceTable';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -12,15 +13,21 @@ import { Checkbox } from '../../components/ui/Checkbox';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
+import { FilterGrid } from '../../components/ui/FilterBar';
 import { Modal } from '../../components/ui/Modal';
+import type { RowAction } from '../../components/ui/RowActions';
+import { Select } from '../../components/ui/Select';
 import { Spinner } from '../../components/ui/Spinner';
 import { Toast, type ToastTone } from '../../components/ui/Toast';
+import { apiDownload } from '../../lib/api';
 import {
     backupDestinationLabel,
     backupDisplayName,
     backupStatusLabel,
     backupStatusTone,
     backupTriggerLabel,
+    canDeleteBackup,
+    canPinBackup,
     formatBackupTime,
     formatBytes,
     isBackupActive,
@@ -36,15 +43,32 @@ import {
 import { cn } from '../../lib/cn';
 import { errorMessage, mapApiErrors } from '../../lib/errors';
 
-const downloadLinkClass =
-    'focus-visible:ring-brand-fill focus-visible:ring-offset-light-bg dark:focus-visible:ring-offset-surface-900 inline-flex h-8 items-center justify-center rounded-xl border border-light-muted bg-light-surface px-3 text-xs font-semibold whitespace-nowrap text-light-text transition hover:bg-light-surface-2 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none dark:bg-surface-600 dark:text-gray-100 dark:hover:bg-surface-500';
-
 function percentLabel(value: number): string {
     return `${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 }).format(value)}%`;
 }
 
 function pinActionLabel(backup: Backup): string {
     return `${backup.is_pinned ? 'Lepas sematan' : 'Sematkan'} backup ${backupDisplayName(backup.filename, backup.created_at)}`;
+}
+
+function shortSha256(value: string): string {
+    return `${value.slice(0, 12)}…`;
+}
+
+function pruneErrorDetails(errors: Record<string, string>): string {
+    return Object.entries(errors)
+        .filter(([, message]) => message.trim() !== '')
+        .map(([destination, message]) => {
+            const label =
+                destination === 'local'
+                    ? 'Lokal'
+                    : destination === 'remote'
+                      ? 'R2'
+                      : destination;
+
+            return `${label}: ${message}`;
+        })
+        .join(' ');
 }
 
 interface SettingsForm {
@@ -114,11 +138,18 @@ function SettingsCard({
 }) {
     const queryClient = useQueryClient();
     const [form, setForm] = useState<SettingsForm>(() => formFromSettings(settings));
+    const [dirty, setDirty] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [pendingSave, setPendingSave] = useState<(() => void) | null>(null);
+    const [pruneOpen, setPruneOpen] = useState(false);
+    const activeForm = dirty ? form : formFromSettings(settings);
 
     const update = <K extends keyof SettingsForm>(key: K, value: SettingsForm[K]): void => {
-        setForm((current) => ({ ...current, [key]: value }));
+        setForm((current) => ({
+            ...(dirty ? current : formFromSettings(settings)),
+            [key]: value,
+        }));
+        setDirty(true);
         setErrors((current) => {
             if (!(key in current)) {
                 return current;
@@ -134,20 +165,21 @@ function SettingsCard({
     const save = useMutation({
         mutationFn: () =>
             api.updateBackupSettings({
-                local_enabled: form.local_enabled,
-                local_time: form.local_time,
-                remote_enabled: form.remote_enabled,
-                remote_time: form.remote_time,
-                local_daily_days: Number(form.local_daily_days),
-                local_weekly_weeks: Number(form.local_weekly_weeks),
-                local_monthly_months: Number(form.local_monthly_months),
-                local_yearly_years: Number(form.local_yearly_years),
-                remote_daily_days: Number(form.remote_daily_days),
-                remote_weekly_weeks: Number(form.remote_weekly_weeks),
-                remote_monthly_months: Number(form.remote_monthly_months),
-                remote_yearly_years: Number(form.remote_yearly_years),
+                local_enabled: activeForm.local_enabled,
+                local_time: activeForm.local_time,
+                remote_enabled: activeForm.remote_enabled,
+                remote_time: activeForm.remote_time,
+                local_daily_days: Number(activeForm.local_daily_days),
+                local_weekly_weeks: Number(activeForm.local_weekly_weeks),
+                local_monthly_months: Number(activeForm.local_monthly_months),
+                local_yearly_years: Number(activeForm.local_yearly_years),
+                remote_daily_days: Number(activeForm.remote_daily_days),
+                remote_weekly_weeks: Number(activeForm.remote_weekly_weeks),
+                remote_monthly_months: Number(activeForm.remote_monthly_months),
+                remote_yearly_years: Number(activeForm.remote_yearly_years),
             }),
         onSuccess: () => {
+            setDirty(false);
             void queryClient.invalidateQueries({ queryKey: ['backups'] });
             void queryClient.invalidateQueries({ queryKey: ['backup-settings'] });
             setErrors({});
@@ -163,15 +195,37 @@ function SettingsCard({
         },
     });
 
+    const testR2 = useMutation({
+        mutationFn: () => api.testR2(),
+        onSuccess: (data) => onNotice(data.message, data.ok ? 'success' : 'error'),
+        onError: (error) => onNotice(errorMessage(error), 'error'),
+    });
+
+    const prune = useMutation({
+        mutationFn: () => api.pruneBackups(),
+        onSuccess: (data) => {
+            void queryClient.invalidateQueries({ queryKey: ['backups'] });
+            void queryClient.invalidateQueries({ queryKey: ['backup-settings'] });
+            const details = pruneErrorDetails(data.errors);
+
+            if (details !== '') {
+                onNotice(`${data.message} ${details}`, 'error');
+            } else {
+                onNotice(data.message, 'success');
+            }
+        },
+        onError: (error) => onNotice(errorMessage(error), 'error'),
+    });
+
     const submit = (): void => {
-        const fieldErrors = validateRetention(form);
+        const fieldErrors = validateRetention(activeForm);
         setErrors(fieldErrors);
 
         if (Object.keys(fieldErrors).length > 0) {
             return;
         }
 
-        if (lowersRetention(form, settings)) {
+        if (lowersRetention(activeForm, settings)) {
             setPendingSave(() => () => save.mutate());
 
             return;
@@ -182,19 +236,19 @@ function SettingsCard({
 
     const usageTone =
         settings.remote_usage_percent >= 100
-            ? 'text-red-700 dark:text-red-300'
+            ? 'text-error'
             : settings.remote_usage_percent >= 80
-              ? 'text-amber-700 dark:text-amber-300'
-              : 'text-light-text dark:text-gray-100';
+              ? 'text-warning'
+              : 'text-on-surface';
 
     return (
         <Card>
             <CardHeader className="flex-col gap-3 sm:flex-row">
                 <div className="min-w-0">
-                    <h2 className="text-light-text text-sm font-semibold dark:text-gray-100">
+                    <h2 className="text-on-surface text-sm font-semibold">
                         Pengaturan Backup
                     </h2>
-                    <p className="text-light-muted mt-0.5 text-xs dark:text-gray-400">
+                    <p className="text-on-surface-variant mt-0.5 text-xs">
                         Jadwal baru berlaku pada pemeriksaan berikutnya. Retensi diterapkan setelah
                         backup berikutnya berhasil; menurunkan retensi menghapus arsip yang lebih
                         lama dan tidak dapat dibatalkan.
@@ -209,20 +263,23 @@ function SettingsCard({
                         {formatBytes(settings.remote_quota_bytes)} (
                         {percentLabel(settings.remote_usage_percent)})
                     </p>
-                    <p className="text-light-muted text-xs dark:text-gray-400">
+                    <p className="text-on-surface text-sm font-semibold">
+                        Penggunaan Lokal: {formatBytes(settings.local_usage_bytes)}
+                    </p>
+                    <p className="text-on-surface-variant text-xs">
                         Perkiraan dari baris backup yang tercatat. {settings.pinned_count} backup
                         disematkan.
                     </p>
                 </div>
 
                 {!settings.remote_enabled ? (
-                    <p className="rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:bg-sky-500/10 dark:text-sky-300">
+                    <p className="rounded-button border border-info/20 bg-info-container px-3 py-2 text-body-sm text-on-info-container">
                         R2 nonaktif, backup lokal saja.
                     </p>
                 ) : !settings.remote_configured ? (
                     <p
                         role="status"
-                        className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
+                        className="rounded-button border border-warning/20 bg-warning-container px-3 py-2 text-body-sm text-on-warning-container"
                     >
                         R2 belum dikonfigurasi. Backup R2 akan gagal sampai kredensial diatur
                         operator.
@@ -231,19 +288,19 @@ function SettingsCard({
 
                 <div className="grid gap-6 sm:grid-cols-2">
                     <fieldset className="min-w-0 space-y-3">
-                        <legend className="text-light-text text-xs font-semibold uppercase tracking-wider dark:text-gray-200">
+                        <legend className="text-on-surface text-xs font-semibold uppercase tracking-wider">
                             Backup Lokal
                         </legend>
                         <Checkbox
                             label="Aktifkan backup lokal harian"
-                            checked={form.local_enabled}
+                            checked={activeForm.local_enabled}
                             error={errors.local_enabled}
                             onChange={(event) => update('local_enabled', event.target.checked)}
                         />
                         <Input
                             label="Waktu lokal"
                             type="time"
-                            value={form.local_time}
+                            value={activeForm.local_time}
                             error={errors.local_time}
                             onChange={(event) => update('local_time', event.target.value)}
                         />
@@ -253,7 +310,7 @@ function SettingsCard({
                                 type="number"
                                 min="7"
                                 max="90"
-                                value={form.local_daily_days}
+                                value={activeForm.local_daily_days}
                                 error={errors.local_daily_days}
                                 onChange={(event) =>
                                     update('local_daily_days', event.target.value)
@@ -264,7 +321,7 @@ function SettingsCard({
                                 type="number"
                                 min="4"
                                 max="52"
-                                value={form.local_weekly_weeks}
+                                value={activeForm.local_weekly_weeks}
                                 error={errors.local_weekly_weeks}
                                 onChange={(event) =>
                                     update('local_weekly_weeks', event.target.value)
@@ -275,7 +332,7 @@ function SettingsCard({
                                 type="number"
                                 min="6"
                                 max="24"
-                                value={form.local_monthly_months}
+                                value={activeForm.local_monthly_months}
                                 error={errors.local_monthly_months}
                                 onChange={(event) =>
                                     update('local_monthly_months', event.target.value)
@@ -286,7 +343,7 @@ function SettingsCard({
                                 type="number"
                                 min="1"
                                 max="10"
-                                value={form.local_yearly_years}
+                                value={activeForm.local_yearly_years}
                                 error={errors.local_yearly_years}
                                 onChange={(event) =>
                                     update('local_yearly_years', event.target.value)
@@ -296,19 +353,19 @@ function SettingsCard({
                     </fieldset>
 
                     <fieldset className="min-w-0 space-y-3">
-                        <legend className="text-light-text text-xs font-semibold uppercase tracking-wider dark:text-gray-200">
+                        <legend className="text-on-surface text-xs font-semibold uppercase tracking-wider">
                             Backup R2
                         </legend>
                         <Checkbox
                             label="Aktifkan backup R2 harian"
-                            checked={form.remote_enabled}
+                            checked={activeForm.remote_enabled}
                             error={errors.remote_enabled}
                             onChange={(event) => update('remote_enabled', event.target.checked)}
                         />
                         <Input
                             label="Waktu R2"
                             type="time"
-                            value={form.remote_time}
+                            value={activeForm.remote_time}
                             error={errors.remote_time}
                             onChange={(event) => update('remote_time', event.target.value)}
                         />
@@ -318,7 +375,7 @@ function SettingsCard({
                                 type="number"
                                 min="7"
                                 max="90"
-                                value={form.remote_daily_days}
+                                value={activeForm.remote_daily_days}
                                 error={errors.remote_daily_days}
                                 onChange={(event) =>
                                     update('remote_daily_days', event.target.value)
@@ -329,7 +386,7 @@ function SettingsCard({
                                 type="number"
                                 min="4"
                                 max="52"
-                                value={form.remote_weekly_weeks}
+                                value={activeForm.remote_weekly_weeks}
                                 error={errors.remote_weekly_weeks}
                                 onChange={(event) =>
                                     update('remote_weekly_weeks', event.target.value)
@@ -340,7 +397,7 @@ function SettingsCard({
                                 type="number"
                                 min="6"
                                 max="24"
-                                value={form.remote_monthly_months}
+                                value={activeForm.remote_monthly_months}
                                 error={errors.remote_monthly_months}
                                 onChange={(event) =>
                                     update('remote_monthly_months', event.target.value)
@@ -351,7 +408,7 @@ function SettingsCard({
                                 type="number"
                                 min="1"
                                 max="10"
-                                value={form.remote_yearly_years}
+                                value={activeForm.remote_yearly_years}
                                 error={errors.remote_yearly_years}
                                 onChange={(event) =>
                                     update('remote_yearly_years', event.target.value)
@@ -361,13 +418,32 @@ function SettingsCard({
                     </fieldset>
                 </div>
 
-                <div className="flex flex-col gap-3 border-t border-light-border pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-surface-300">
-                    <p className="text-light-muted text-xs dark:text-gray-400">
+                <div className="flex flex-col gap-3 border-t border-outline-variant pt-4 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-on-surface-variant text-xs">
                         Kredensial R2 diatur operator melalui .env.
                     </p>
-                    <Button loading={save.isPending} onClick={submit}>
-                        Simpan Pengaturan
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={!settings.remote_configured}
+                            loading={testR2.isPending}
+                            onClick={() => testR2.mutate()}
+                        >
+                            Uji Koneksi R2
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            loading={prune.isPending}
+                            onClick={() => setPruneOpen(true)}
+                        >
+                            Terapkan Retensi Sekarang
+                        </Button>
+                        <Button loading={save.isPending} onClick={submit}>
+                            Simpan Pengaturan
+                        </Button>
+                    </div>
                 </div>
             </CardBody>
             <ConfirmDialog
@@ -379,16 +455,28 @@ function SettingsCard({
                     saveNow?.();
                 }}
                 title="Turunkan retensi backup?"
-                description={`Retensi turun: ${retentionChanges(form, settings)}. Arsip backup lama akan dihapus permanen dan tidak dapat dikembalikan.`}
+                description={`Retensi turun: ${retentionChanges(activeForm, settings)}. Arsip backup lama akan dihapus permanen dan tidak dapat dikembalikan.`}
                 confirmLabel="Hapus arsip lama"
                 loading={save.isPending}
+            />
+            <ConfirmDialog
+                open={pruneOpen}
+                onClose={() => setPruneOpen(false)}
+                onConfirm={() => {
+                    setPruneOpen(false);
+                    prune.mutate();
+                }}
+                title="Terapkan retensi sekarang?"
+                description="Arsip backup yang melewati batas retensi akan dihapus permanen dan tidak dapat dikembalikan."
+                confirmLabel="Terapkan Retensi"
+                loading={prune.isPending}
             />
         </Card>
     );
 }
 
 function StatusCell({ backup }: { backup: Backup }) {
-    const runningStale = isBackupStale(backup);
+    const stale = isBackupStale(backup);
 
     return (
         <>
@@ -396,16 +484,36 @@ function StatusCell({ backup }: { backup: Backup }) {
                 <Badge tone={backupStatusTone(backup.status)}>
                     {backupStatusLabel(backup.status)}
                 </Badge>
-                {runningStale ? <Badge tone="warning">Mungkin macet</Badge> : null}
+                {stale ? <Badge tone="warning">Mungkin macet</Badge> : null}
                 {backup.meta?.remote_skipped ? <Badge tone="info">R2 dilewati</Badge> : null}
             </div>
+            {backup.sha256 || backup.verified_at ? (
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    {backup.sha256 ? (
+                        <span
+                            title={backup.sha256}
+                            className="text-on-surface-variant font-mono text-[11px] select-all"
+                        >
+                            {shortSha256(backup.sha256)}
+                        </span>
+                    ) : null}
+                    {backup.verified_at ? (
+                        <Badge
+                            tone="success"
+                            title={`Terverifikasi ${formatBackupTime(backup.verified_at)}`}
+                        >
+                            Terverifikasi
+                        </Badge>
+                    ) : null}
+                </div>
+            ) : null}
             {backup.meta?.retention_error ? (
-                <p className="mt-1 max-w-[18rem] text-xs break-words text-amber-700 dark:text-amber-300">
+                <p className="mt-1 max-w-[18rem] text-xs break-words text-warning">
                     Retensi gagal: {backup.meta.retention_error}
                 </p>
             ) : null}
             {backup.error ? (
-                <p className="mt-1 max-w-[18rem] text-xs break-words text-red-600 dark:text-red-400">
+                <p className="mt-1 max-w-[18rem] text-xs break-words text-error">
                     {backup.error}
                 </p>
             ) : null}
@@ -417,13 +525,35 @@ export function BackupPage() {
     const queryClient = useQueryClient();
     const [notice, setNotice] = useState<{ message: string; tone: ToastTone } | null>(null);
     const [unpinTarget, setUnpinTarget] = useState<Backup | null>(null);
+    const [deleteTarget, setDeleteTarget] = useState<Backup | null>(null);
+    const [downloadingId, setDownloadingId] = useState<string | null>(null);
+    const [statusFilter, setStatusFilter] = useState('');
+    const [triggerFilter, setTriggerFilter] = useState('');
+    const [pinnedFilter, setPinnedFilter] = useState('');
 
-    // Shares ResourceTable's default sort/page cache entry so polling also refreshes the list.
-    const backups = useQuery({
-        queryKey: ['backups', '', '', 1],
+    const filterParams = {
+        status: statusFilter || undefined,
+        trigger: triggerFilter || undefined,
+        is_pinned: pinnedFilter === '' ? undefined : pinnedFilter === 'true',
+    };
+
+    // Guard, monitoring, and active -> idle state use an unfiltered snapshot so list filters
+    // cannot hide running backups. Its key stays under ['backups'] for shared invalidation.
+    const monitor = useQuery({
+        queryKey: ['backups', 'monitor'],
         queryFn: () => api.backups({ page: 1 }),
         refetchInterval: (query) =>
             shouldPoll(query.state.data?.data ?? []) ? POLL_INTERVAL_MS : false,
+    });
+
+    const rows = monitor.data?.data ?? [];
+    const monitorPolling = shouldPoll(rows);
+
+    // Shares ResourceTable's filtered default sort/page cache entry for filtered list updates.
+    useQuery({
+        queryKey: ['backups', statusFilter, triggerFilter, pinnedFilter, '', '', 1],
+        queryFn: () => api.backups({ page: 1, ...filterParams }),
+        refetchInterval: monitorPolling ? POLL_INTERVAL_MS : false,
     });
 
     const settings = useQuery({
@@ -431,14 +561,14 @@ export function BackupPage() {
         queryFn: () => api.backupSettings(),
     });
 
-    const rows = backups.data?.data ?? [];
     const activeRows = rows.filter((row) => isBackupActive(row.status));
     const hasActiveRows = activeRows.length > 0;
     const previousHasActiveRows = useRef(false);
 
-    // A finished run changes R2 usage, so refresh settings on the active -> idle transition.
+    // A finished run changes usage and list state, so refresh both on the active -> idle transition.
     useEffect(() => {
         if (previousHasActiveRows.current && !hasActiveRows) {
+            void queryClient.invalidateQueries({ queryKey: ['backups'] });
             void queryClient.invalidateQueries({ queryKey: ['backup-settings'] });
         }
 
@@ -446,6 +576,27 @@ export function BackupPage() {
     }, [hasActiveRows, queryClient]);
 
     const notify = (message: string, tone: ToastTone): void => setNotice({ message, tone });
+
+    const download = async (backup: Backup): Promise<void> => {
+        if (downloadingId !== null) {
+            return;
+        }
+
+        setDownloadingId(backup.id);
+        setNotice(null);
+
+        try {
+            const filename = await apiDownload(
+                `/backups/${backup.id}/download`,
+                backup.filename ?? `backup-${backup.id}.dump`
+            );
+            notify(`Backup berhasil diunduh: ${filename}`, 'success');
+        } catch (error) {
+            notify(errorMessage(error), 'error');
+        } finally {
+            setDownloadingId(null);
+        }
+    };
 
     const create = useMutation({
         mutationFn: () => api.createBackup(),
@@ -471,8 +622,22 @@ export function BackupPage() {
         onError: (error) => notify(errorMessage(error), 'error'),
     });
 
+    const deleteBackup = useMutation({
+        mutationFn: (id: string) => api.deleteBackup(id),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['backups'] });
+            void queryClient.invalidateQueries({ queryKey: ['backup-settings'] });
+            notify('Backup dihapus.', 'success');
+        },
+        onError: (error) => notify(errorMessage(error), 'error'),
+    });
+
     const blocked = manualBlocked(rows);
     const overdue = workerOverdue(rows);
+    const settingsData = settings.data?.settings;
+    const remoteUnconfigured = Boolean(
+        settingsData && settingsData.remote_enabled && !settingsData.remote_configured
+    );
 
     const confirmUnpin = (): void => {
         if (unpinTarget === null) {
@@ -481,6 +646,16 @@ export function BackupPage() {
 
         pin.mutate({ id: unpinTarget.id, pinned: false });
         setUnpinTarget(null);
+    };
+
+    const confirmDelete = (): void => {
+        if (deleteTarget === null) {
+            return;
+        }
+
+        const id = deleteTarget.id;
+        setDeleteTarget(null);
+        deleteBackup.mutate(id);
     };
 
     const columns: Array<ResourceColumn<Backup>> = [
@@ -499,60 +674,84 @@ export function BackupPage() {
         { header: 'Status', sortKey: 'status', cell: (backup) => <StatusCell backup={backup} /> },
         {
             header: 'Ukuran',
+            sortKey: 'size_bytes',
             className: 'whitespace-nowrap',
             cell: (backup) => formatBytes(backup.size_bytes),
         },
-        {
-            header: 'Aksi',
-            cell: (backup) => (
-                <div className="flex flex-wrap items-center gap-2">
-                    {backup.local_available || backup.remote_available ? (
-                        <a
-                            href={api.backupDownloadUrl(backup.id)}
-                            aria-label={`Unduh backup ${backupDisplayName(backup.filename, backup.created_at)}`}
-                            className={downloadLinkClass}
-                        >
-                            Unduh
-                        </a>
-                    ) : (
-                        <span className="text-light-muted text-xs whitespace-nowrap dark:text-gray-400">
-                            Tidak tersedia
-                        </span>
-                    )}
-                    <Button
-                        size="sm"
-                        variant="secondary"
-                        aria-label={pinActionLabel(backup)}
-                        aria-pressed={backup.is_pinned}
-                        title={pinActionLabel(backup)}
-                        loading={pin.isPending && pin.variables?.id === backup.id}
-                        onClick={() => {
-                            if (backup.is_pinned) {
-                                setUnpinTarget(backup);
-
-                                return;
-                            }
-
-                            pin.mutate({ id: backup.id, pinned: true });
-                        }}
-                    >
-                        {backup.is_pinned ? (
-                            <PinOff className="h-4 w-4" aria-hidden="true" />
-                        ) : (
-                            <Pin className="h-4 w-4" aria-hidden="true" />
-                        )}
-                    </Button>
-                </div>
-            ),
-        },
     ];
+
+    const rowActions = (backup: Backup): RowAction[] => {
+        const displayName = backupDisplayName(backup.filename, backup.created_at);
+        const pinable = canPinBackup(backup);
+
+        return [
+            backup.local_available || backup.remote_available
+                ? {
+                      key: 'unduh',
+                      label: 'Unduh',
+                      ariaLabel: `Unduh backup ${displayName}`,
+                      icon: Download,
+                      loading: downloadingId === backup.id,
+                      disabled: downloadingId !== null && downloadingId !== backup.id,
+                      onSelect: () => download(backup),
+                  }
+                : {
+                      key: 'unduh',
+                      label: 'Tidak tersedia',
+                      ariaLabel: 'Tidak tersedia',
+                      tooltip: 'Tidak tersedia',
+                      icon: Download,
+                      disabled: true,
+                  },
+            {
+                key: backup.is_pinned ? 'lepas-sematan' : 'sematkan',
+                label: backup.is_pinned ? 'Lepas sematan' : 'Sematkan',
+                ariaLabel: pinActionLabel(backup),
+                tooltip: pinable
+                    ? pinActionLabel(backup)
+                    : 'Hanya backup berhasil dan tersedia yang dapat disematkan.',
+                icon: backup.is_pinned ? PinOff : Pin,
+                pressed: backup.is_pinned,
+                destructive: backup.is_pinned || undefined,
+                disabled: !pinable,
+                loading: pin.isPending && pin.variables?.id === backup.id,
+                onSelect: () => {
+                    if (backup.is_pinned) {
+                        setUnpinTarget(backup);
+
+                        return;
+                    }
+
+                    pin.mutate({ id: backup.id, pinned: true });
+                },
+            },
+            ...(canDeleteBackup(backup)
+                ? [
+                      {
+                          key: 'hapus-backup',
+                          label: 'Hapus',
+                          ariaLabel: `Hapus backup ${displayName}`,
+                          icon: Trash2,
+                          destructive: true,
+                          onSelect: () => setDeleteTarget(backup),
+                      },
+                  ]
+                : []),
+        ];
+    };
 
     return (
         <div className="space-y-6">
+            <PageBanner
+                eyebrow="Administrasi"
+                title="Backup Data"
+                description="Jalankan backup manual, atur jadwal dan retensi, unduh arsip database."
+            />
+
             {settings.isLoading ? (
                 <Card>
                     <div role="status" className="flex items-center justify-center px-5 py-12">
-                        <Spinner className="text-brand-primary h-6 w-6" />
+                        <Spinner className="text-primary h-6 w-6" />
                     </div>
                 </Card>
             ) : settings.isError ? (
@@ -570,44 +769,97 @@ export function BackupPage() {
                     settings={settings.data.settings}
                     onNotice={notify}
                     action={
-                        <Button
-                            loading={create.isPending}
-                            disabled={blocked}
-                            onClick={() => create.mutate()}
-                        >
-                            Jalankan Backup
-                        </Button>
+                        <div className="flex flex-col items-end gap-1">
+                            <Button
+                                loading={create.isPending}
+                                disabled={blocked || remoteUnconfigured}
+                                onClick={() => create.mutate()}
+                            >
+                                Jalankan Backup
+                            </Button>
+                            {remoteUnconfigured ? (
+                                <p
+                                    role="status"
+                                    className="max-w-xs text-right text-xs text-warning"
+                                >
+                                    R2 belum dikonfigurasi. Nonaktifkan backup R2 atau atur
+                                    kredensial operator untuk menjalankan backup manual.
+                                </p>
+                            ) : null}
+                        </div>
                     }
                 />
             ) : null}
 
             <ResourceTable
-                eyebrow="Administrasi"
                 title="Backup Data"
-                description="Jalankan backup manual, atur jadwal dan retensi, unduh arsip database."
-                queryKey={['backups']}
-                queryFn={({ page, sort, direction }) => api.backups({ page, sort, direction })}
+                hideBanner
+                queryKey={['backups', statusFilter, triggerFilter, pinnedFilter]}
+                queryFn={({ page, sort, direction }) =>
+                    api.backups({ page, sort, direction, ...filterParams })
+                }
                 columns={columns}
+                actions={rowActions}
+                rowLabel={(backup) =>
+                    backupDisplayName(backup.filename, backup.created_at)
+                }
                 cardActions={
                     <>
                         <div className="min-w-0">
-                            <p className="text-light-text text-sm font-semibold dark:text-gray-100">
+                            <p className="text-on-surface text-sm font-semibold">
                                 Riwayat Backup
                             </p>
-                            <p className="text-light-muted mt-0.5 max-w-xl text-xs dark:text-gray-400">
+                            <p className="text-on-surface-variant mt-0.5 max-w-xl text-xs">
                                 Backup yang disematkan tidak dihapus oleh retensi. Melepas sematan
                                 membuat backup ini dapat dihapus pada backup berikutnya.
                             </p>
                         </div>
+                        <FilterGrid className="gap-2 sm:grid-cols-3">
+                            <Select
+                                label="Status"
+                                value={statusFilter}
+                                onChange={(event) => setStatusFilter(event.target.value)}
+                            >
+                                <option value="">Semua status</option>
+                                {(
+                                    ['queued', 'running', 'success', 'partial', 'failed'] as const
+                                ).map((value) => (
+                                    <option key={value} value={value}>
+                                        {backupStatusLabel(value)}
+                                    </option>
+                                ))}
+                            </Select>
+                            <Select
+                                label="Jenis"
+                                value={triggerFilter}
+                                onChange={(event) => setTriggerFilter(event.target.value)}
+                            >
+                                <option value="">Semua jenis</option>
+                                {(['manual', 'scheduled'] as const).map((value) => (
+                                    <option key={value} value={value}>
+                                        {backupTriggerLabel(value)}
+                                    </option>
+                                ))}
+                            </Select>
+                            <Select
+                                label="Disematkan"
+                                value={pinnedFilter}
+                                onChange={(event) => setPinnedFilter(event.target.value)}
+                            >
+                                <option value="">Semua</option>
+                                <option value="true">Disematkan</option>
+                                <option value="false">Tidak disematkan</option>
+                            </Select>
+                        </FilterGrid>
                         {activeRows.length > 0 ? (
-                            <p className="text-light-muted text-xs dark:text-gray-400">
+                            <p className="text-on-surface-variant text-xs">
                                 Memantau {activeRows.length} backup aktif.
                             </p>
                         ) : null}
                         {overdue ? (
                             <p
                                 role="status"
-                                className="w-full rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
+                                className="w-full rounded-button border border-warning/20 bg-warning-container px-3 py-2 text-body-sm text-on-warning-container"
                             >
                                 Belum ada hasil. Periksa worker.
                             </p>
@@ -640,6 +892,20 @@ export function BackupPage() {
                     </p>
                 ) : null}
             </Modal>
+
+            <ConfirmDialog
+                open={deleteTarget !== null}
+                onClose={() => setDeleteTarget(null)}
+                onConfirm={confirmDelete}
+                title="Hapus data backup?"
+                description={
+                    deleteTarget
+                        ? `Baris backup ${backupDisplayName(deleteTarget.filename, deleteTarget.created_at)} akan dihapus permanen dari riwayat.`
+                        : undefined
+                }
+                confirmLabel="Hapus"
+                loading={deleteBackup.isPending}
+            />
 
             {notice ? (
                 <Toast

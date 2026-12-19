@@ -7,6 +7,7 @@ namespace App\Modules\Catalog\Actions;
 use App\Models\ProductCategory;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Support\CatalogNameConflict;
 use App\Support\SafeBroadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -31,8 +32,6 @@ final class CreateCategory
                     'name' => $data['name'],
                     'description' => $data['description'] ?? null,
                     'is_active' => (bool) ($data['is_active'] ?? true),
-                    'calculation_archetype' => 'per_piece',
-                    'allowed_attribute_types' => null,
                 ]);
 
                 $this->audit->record(
@@ -51,7 +50,11 @@ final class CreateCategory
                 'branch_id' => $actor->branch_id,
                 'exception' => $exception->getMessage(),
             ]);
-            throw $exception;
+            CatalogNameConflict::rethrow(
+                $exception,
+                'name',
+                'Nama kategori sudah digunakan.'
+            );
         }
 
         SafeBroadcast::orderUpdated($actor->branch_id, $actor);

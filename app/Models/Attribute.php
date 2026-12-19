@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
@@ -18,7 +19,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string|float $price
  * @property string|float $cost
  * @property string|null $material_id
+ * @property string $pricing_unit
+ * @property string|null $material_usage_per_unit
  * @property bool $is_active
+ * @property-read Pivot $pivot
  * @property-read Branch|null $branch
  * @property-read AttributeType|null $typeInfo
  * @property-read Material|null $material
@@ -34,6 +38,8 @@ class Attribute extends Model
         'price',
         'cost',
         'material_id',
+        'pricing_unit',
+        'material_usage_per_unit',
         'is_active',
     ];
 
@@ -43,6 +49,8 @@ class Attribute extends Model
     protected $casts = [
         'price' => 'decimal:2',
         'cost' => 'decimal:2',
+        'pricing_unit' => 'string',
+        'material_usage_per_unit' => 'decimal:4',
         'is_active' => 'boolean',
     ];
 

@@ -26,13 +26,13 @@ export function CashierExpensesPage() {
                             <Badge tone="danger">Dibatalkan</Badge>
                         ) : null}
                     </span>
-                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
                         {expenseCategoryLabel(expense.category)}
                     </span>
-                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
                         {paymentMethodLabel(expense.payment_method)}
                     </span>
-                    <span className="text-light-muted mt-1 block text-xs lg:hidden">
+                    <span className="text-on-surface-variant mt-1 block text-xs lg:hidden">
                         {expense.description ?? '-'}
                     </span>
                 </>

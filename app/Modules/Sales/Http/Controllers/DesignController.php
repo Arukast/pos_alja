@@ -7,6 +7,8 @@ namespace App\Modules\Sales\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\User;
+use App\Modules\Sales\Actions\ClaimDesign;
+use App\Modules\Sales\Actions\ReleaseDesign;
 use App\Modules\Sales\Actions\UpdateDesignStatus;
 use App\Modules\Sales\Http\Requests\UpdateDesignStatusRequest;
 use App\Modules\Sales\Http\Resources\DesignOrderResource;
@@ -67,6 +69,36 @@ final class DesignController extends Controller
             'order' => new OrderResource(
                 $action->execute($order, $actor, (int) $validated['status'], $validated['note'] ?? null)
             ),
+        ]);
+    }
+
+    public function claim(Request $request, Order $order, ClaimDesign $action): JsonResponse
+    {
+        Gate::authorize('claimDesign', $order);
+
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        return response()->json([
+            'order' => new OrderResource($action->execute($order, $actor)),
+        ]);
+    }
+
+    public function release(Request $request, Order $order, ReleaseDesign $action): JsonResponse
+    {
+        Gate::authorize('releaseDesign', $order);
+
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        return response()->json([
+            'order' => new OrderResource($action->execute($order, $actor)),
         ]);
     }
 }

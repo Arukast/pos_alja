@@ -5,6 +5,7 @@ import { api } from '../../api/queries';
 import { InvoiceStatusBadge } from '../../components/StatusBadge';
 import { PageBanner } from '../../components/PageBanner';
 import { Button } from '../../components/ui/Button';
+import { Kbd } from '../../components/ui/Kbd';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Spinner } from '../../components/ui/Spinner';
@@ -30,12 +31,15 @@ export function DesignerDashboardPage() {
             />
 
             <div className="flex justify-end">
-                <Button onClick={() => navigate('/designer/new-order')}>Pesanan Baru</Button>
+                <span className="inline-flex items-center gap-2">
+                    <Button aria-keyshortcuts="F2" onClick={() => navigate('/designer/new-order')}>Pesanan Baru</Button>
+                    <Kbd label="Pintasan F2">F2</Kbd>
+                </span>
             </div>
 
             {query.isLoading ? (
                 <div className="flex justify-center py-16">
-                    <Spinner className="text-brand-primary h-6 w-6" />
+                    <Spinner className="text-primary h-6 w-6" />
                 </div>
             ) : null}
 

@@ -6,6 +6,7 @@ namespace App\Modules\Catalog\Actions;
 
 use App\Models\AttributeType;
 use App\Models\User;
+use App\Services\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -14,8 +15,10 @@ use Throwable;
 
 final class CreateAttributeType
 {
+    public function __construct(private readonly AuditLogger $audit) {}
+
     /**
-     * @param  array{name: string, sort_order?: int|null, is_active?: bool}  $data
+     * @param  array{name: string, sort_order?: int|null, is_active?: bool, allow_multiple?: bool}  $data
      */
     public function execute(array $data, User $actor): AttributeType
     {
@@ -32,7 +35,7 @@ final class CreateAttributeType
             : min((int) AttributeType::max('sort_order') + 1, 2147483647);
 
         try {
-            $type = DB::transaction(function () use ($base, $data, $sortOrder): AttributeType {
+            $type = DB::transaction(function () use ($base, $data, $sortOrder, $actor): AttributeType {
                 $slug = $base;
                 $suffix = 2;
 
@@ -42,12 +45,24 @@ final class CreateAttributeType
                     $suffix++;
                 }
 
-                return AttributeType::create([
+                $type = AttributeType::create([
                     'name' => $data['name'],
                     'slug' => $slug,
                     'sort_order' => $sortOrder,
                     'is_active' => (bool) ($data['is_active'] ?? true),
+                    'allow_multiple' => (bool) ($data['allow_multiple'] ?? false),
                 ]);
+
+                $this->audit->record(
+                    $actor,
+                    AuditLogger::CREATE,
+                    "Membuat jenis atribut: {$type->name}",
+                    $type,
+                    $type->toArray(),
+                    null,
+                );
+
+                return $type;
             });
         } catch (Throwable $exception) {
             Log::error('Attribute type creation failed.', [

@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace App\Modules\Catalog\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\Product;
 use App\Models\ProductQuantityDiscount;
 use App\Models\User;
+use App\Modules\Catalog\Actions\CreateProductQuantityDiscount;
+use App\Modules\Catalog\Actions\DeleteProductQuantityDiscount;
+use App\Modules\Catalog\Actions\UpdateProductQuantityDiscount;
 use App\Modules\Catalog\Http\Requests\StoreProductQuantityDiscountRequest;
 use App\Modules\Catalog\Http\Requests\UpdateProductQuantityDiscountRequest;
 use App\Modules\Catalog\Http\Resources\ProductQuantityDiscountResource;
@@ -38,6 +42,10 @@ final class ProductQuantityDiscountController extends Controller
 
         $query = ProductQuantityDiscount::query()->with('product');
 
+        if ($actor->role !== 'owner') {
+            $query->whereHas('product', static fn ($productQuery) => $productQuery->where('branch_id', $actor->branch_id));
+        }
+
         if ($sort === null) {
             $query->orderBy('product_id')->orderBy('min_qty');
         } else {
@@ -47,28 +55,61 @@ final class ProductQuantityDiscountController extends Controller
         return ProductQuantityDiscountResource::collection($query->paginate(20)->withQueryString());
     }
 
-    public function store(StoreProductQuantityDiscountRequest $request): JsonResponse
-    {
-        $tier = ProductQuantityDiscount::query()->create($request->validated());
+    public function store(
+        StoreProductQuantityDiscountRequest $request,
+        CreateProductQuantityDiscount $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $tier = $action->execute($request->validated(), $actor);
 
         return response()->json([
             'tier' => new ProductQuantityDiscountResource($tier),
         ], 201);
     }
 
-    public function update(UpdateProductQuantityDiscountRequest $request, ProductQuantityDiscount $tier): JsonResponse
-    {
-        $tier->update($request->validated());
+    public function update(
+        UpdateProductQuantityDiscountRequest $request,
+        ProductQuantityDiscount $tier,
+        UpdateProductQuantityDiscount $action
+    ): JsonResponse {
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $updated = $action->execute($tier, $request->validated(), $actor);
 
         return response()->json([
-            'tier' => new ProductQuantityDiscountResource($tier->fresh(['product'])),
+            'tier' => new ProductQuantityDiscountResource($updated),
         ]);
     }
 
-    public function destroy(ProductQuantityDiscount $tier): Response
-    {
-        Gate::authorize('manageProductQuantityDiscounts', ProductQuantityDiscount::class);
-        $tier->delete();
+    public function destroy(
+        Request $request,
+        ProductQuantityDiscount $tier,
+        DeleteProductQuantityDiscount $action
+    ): Response {
+        $product = Product::withTrashed()->find($tier->product_id);
+
+        if ($product === null) {
+            abort(403);
+        }
+
+        Gate::authorize('manageProductQuantityDiscounts', $product);
+
+        $actor = $request->user();
+
+        if (! $actor instanceof User) {
+            abort(401);
+        }
+
+        $action->execute($tier, $actor);
 
         return response()->noContent();
     }

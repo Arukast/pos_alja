@@ -1,7 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -35,8 +38,23 @@ class Invoice extends Model
         'cancelled_at',
         'cancelled_by',
         'cancel_reason',
+        'cancel_fault',
+        'forfeited_amount',
+        'refunded_amount',
+        'delivery_method',
+        'delivery_fee',
+        'delivery_address',
+        'delivery_courier',
+        'delivery_tracking_number',
         'follow_up',
         'follow_up_note',
+        'min_dp_override_percent',
+        'min_dp_override_reason',
+        'min_dp_override_by',
+        'priority',
+        'priority_fee_type',
+        'priority_fee_value',
+        'priority_fee',
     ];
 
     /**
@@ -45,6 +63,18 @@ class Invoice extends Model
     protected $casts = [
         'cancelled_at' => 'datetime',
         'follow_up' => 'boolean',
+        'min_dp_override_percent' => 'decimal:2',
+        'priority' => 'integer',
+        'priority_fee_value' => 'decimal:2',
+        'priority_fee' => 'decimal:2',
+        'cancel_fault' => 'string',
+        'forfeited_amount' => 'decimal:2',
+        'refunded_amount' => 'decimal:2',
+        'delivery_method' => 'string',
+        'delivery_fee' => 'decimal:2',
+        'delivery_address' => 'string',
+        'delivery_courier' => 'string',
+        'delivery_tracking_number' => 'string',
     ];
 
     /**
@@ -52,7 +82,7 @@ class Invoice extends Model
      */
     public function customer(): BelongsTo
     {
-        return $this->belongsTo(Customer::class);
+        return $this->belongsTo(Customer::class)->withTrashed();
     }
 
     /**
@@ -85,6 +115,91 @@ class Invoice extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    /**
+     * @return HasMany<InvoiceRefund, $this>
+     */
+    public function refunds(): HasMany
+    {
+        return $this->hasMany(InvoiceRefund::class);
+    }
+
+    /**
+     * The minimum down payment rate that applies to this invoice, in percent.
+     */
+    public function effectiveMinDpPercent(): float
+    {
+        if ($this->min_dp_override_percent !== null) {
+            return (float) $this->min_dp_override_percent;
+        }
+
+        return $this->defaultMinDpPercent();
+    }
+
+    /**
+     * The branch rate used when no override applies, defaulting to 70 percent.
+     */
+    public function defaultMinDpPercent(): float
+    {
+        $branch = $this->branch;
+
+        return $branch !== null ? (float) ($branch->min_dp_percent ?? 70.0) : 70.0;
+    }
+
+    /**
+     * Production may write when the invoice is paid, or when its effective minimum DP is zero.
+     */
+    public function isPaymentClearedForProduction(): bool
+    {
+        $status = (int) $this->status;
+
+        if (in_array($status, [1, 2], true)) {
+            return true;
+        }
+
+        return $status === 0 && $this->effectiveMinDpPercent() === 0.0;
+    }
+
+    /**
+     * @param  Builder<*>  $query
+     * @return Builder<*>
+     */
+    public function scopePaymentClearedForProduction(Builder $query): Builder
+    {
+        return $query->where(function (Builder $query): void {
+            $query->whereIn('status', [1, 2])
+                ->orWhere(function (Builder $query): void {
+                    $query->where('status', 0)
+                        ->where(function (Builder $query): void {
+                            $query->where('min_dp_override_percent', 0)
+                                ->orWhere(function (Builder $query): void {
+                                    $query->whereNull('min_dp_override_percent')
+                                        ->whereHas('branch', fn (Builder $branch) => $branch->where('min_dp_percent', 0));
+                                });
+                        });
+                });
+        });
+    }
+
+    /**
+     * Unpaid invoices whose effective minimum DP is above zero.
+     *
+     * @param  Builder<*>  $query
+     * @return Builder<*>
+     */
+    public function scopeWaitingPaymentForProduction(Builder $query): Builder
+    {
+        return $query->where('status', 0)
+            ->where(function (Builder $query): void {
+                $query->where(function (Builder $query): void {
+                    $query->whereNull('min_dp_override_percent')
+                        ->where(function (Builder $query): void {
+                            $query->whereDoesntHave('branch')
+                                ->orWhereHas('branch', fn (Builder $branch) => $branch->where('min_dp_percent', '!=', 0));
+                        });
+                })->orWhere('min_dp_override_percent', '!=', 0);
+            });
     }
 
     /**

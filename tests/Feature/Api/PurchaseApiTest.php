@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\Material;
 use App\Models\MaterialBranchStock;
@@ -168,30 +169,62 @@ class PurchaseApiTest extends TestCase
             ->assertOk();
     }
 
-    public function test_manager_branch_is_forced_when_recording_a_purchase(): void
+    public function test_manager_cannot_record_a_purchase_for_another_branch(): void
     {
         $payload = $this->payload(['branch_id' => $this->branchTwo->id]);
 
-        $response = $this->actingAs($this->manager)
+        $this->actingAs($this->manager)
             ->postJson('/api/v1/purchases', $payload)
-            ->assertCreated();
+            ->assertForbidden();
 
-        $response->assertJsonPath('purchase.branch.id', $this->branchOne->id);
-
-        $this->assertDatabaseHas('purchases', [
-            'id' => $response->json('purchase.id'),
-            'branch_id' => $this->branchOne->id,
-            'user_id' => $this->manager->id,
-        ]);
+        $this->assertDatabaseCount('purchases', 0);
+        $this->assertDatabaseCount('purchase_items', 0);
+        $this->assertDatabaseCount('stock_ledgers', 0);
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->materialA->id,
             'branch_id' => $this->branchOne->id,
-            'current_stock' => 8,
+            'current_stock' => 5,
         ]);
         $this->assertDatabaseMissing('material_branch_stock', [
             'material_id' => $this->materialA->id,
             'branch_id' => $this->branchTwo->id,
         ]);
+    }
+
+    public function test_manager_without_branch_cannot_record_a_purchase(): void
+    {
+        $this->actingAs($this->managerWithoutBranch)
+            ->postJson('/api/v1/purchases', $this->payload())
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('purchases', 0);
+        $this->assertDatabaseCount('stock_ledgers', 0);
+    }
+
+    public function test_purchase_rejects_a_soft_deleted_branch(): void
+    {
+        $this->branchOne->delete();
+
+        $this->actingAs($this->owner)
+            ->postJson('/api/v1/purchases', $this->payload())
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['branch_id']);
+
+        $this->assertDatabaseCount('purchases', 0);
+        $this->assertDatabaseCount('stock_ledgers', 0);
+    }
+
+    public function test_purchase_rejects_a_globally_inactive_material(): void
+    {
+        $this->materialA->update(['is_active' => false]);
+
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $this->payload())
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['items.0.material_id']);
+
+        $this->assertDatabaseCount('purchases', 0);
+        $this->assertDatabaseCount('stock_ledgers', 0);
     }
 
     public function test_owner_must_send_a_branch_when_recording_a_purchase(): void
@@ -349,6 +382,62 @@ class PurchaseApiTest extends TestCase
         ]);
     }
 
+    public function test_purchase_audit_records_items_and_cost_changes(): void
+    {
+        MaterialBranchStock::query()
+            ->where('material_id', $this->materialA->id)
+            ->where('branch_id', $this->branchOne->id)
+            ->update(['cost' => 900]);
+
+        $payload = $this->payload([
+            'items' => [
+                ['material_id' => $this->materialA->id, 'quantity' => 3, 'unit_cost' => '1500'],
+                ['material_id' => $this->materialB->id, 'quantity' => 1.5, 'unit_cost' => '2000.50'],
+            ],
+        ]);
+
+        $response = $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $payload)
+            ->assertCreated();
+
+        $log = ActivityLog::query()
+            ->where('action', 'CREATE')
+            ->where('model_type', Purchase::class)
+            ->where('model_id', $response->json('purchase.id'))
+            ->firstOrFail();
+
+        $this->assertSame($this->branchOne->id, $log->branch_id);
+
+        $items = $log->payload['items'];
+        $this->assertCount(2, $items);
+        $this->assertSame($this->materialA->id, $items[0]['material_id']);
+        $this->assertSame(3.0, (float) $items[0]['quantity']);
+        $this->assertSame('1500', $items[0]['unit_cost']);
+        $this->assertSame('4500.00', $items[0]['subtotal']);
+        $this->assertSame($this->materialB->id, $items[1]['material_id']);
+        $this->assertSame(1.5, (float) $items[1]['quantity']);
+        $this->assertSame('2000.50', $items[1]['unit_cost']);
+        $this->assertSame('3000.75', $items[1]['subtotal']);
+        $this->assertSame('lembar', $items[0]['purchase_unit']);
+        $this->assertSame('1.0000', $items[0]['conversion_factor']);
+
+        $this->assertNull($log->payload['supplier_id']);
+        $this->assertSame('Supplier A', $log->payload['supplier']);
+        $this->assertNull($log->payload['invoice_number']);
+        $this->assertSame('Cash', $log->payload['payment_method']);
+        $this->assertNull($log->payload['due_date']);
+        $this->assertSame('7500.75', $log->payload['total_amount']);
+
+        $changes = $log->payload['cost_changes'];
+        $this->assertCount(2, $changes);
+        $this->assertSame($this->materialA->id, $changes[0]['material_id']);
+        $this->assertSame('900.00', $changes[0]['before']);
+        $this->assertSame('1125.00', $changes[0]['after']);
+        $this->assertSame($this->materialB->id, $changes[1]['material_id']);
+        $this->assertNull($changes[1]['before']);
+        $this->assertSame('2000.50', $changes[1]['after']);
+    }
+
     public function test_purchased_at_is_returned_as_its_purchase_date(): void
     {
         $this->actingAs($this->manager)
@@ -491,7 +580,7 @@ class PurchaseApiTest extends TestCase
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->materialA->id,
             'branch_id' => $this->branchOne->id,
-            'cost' => 8750,
+            'cost' => '6166.67',
         ]);
         $this->assertDatabaseHas('materials', [
             'id' => $this->materialA->id,
@@ -516,12 +605,12 @@ class PurchaseApiTest extends TestCase
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->materialA->id,
             'branch_id' => $this->branchOne->id,
-            'cost' => 1500,
+            'cost' => '1083.33',
         ]);
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->materialB->id,
             'branch_id' => $this->branchOne->id,
-            'cost' => 2500,
+            'cost' => '2500.00',
         ]);
         $this->assertDatabaseHas('materials', [
             'id' => $this->materialA->id,
@@ -533,7 +622,7 @@ class PurchaseApiTest extends TestCase
         ]);
     }
 
-    public function test_duplicate_material_lines_use_last_positive_unit_cost(): void
+    public function test_duplicate_material_lines_blend_sequentially_in_request_order(): void
     {
         $payload = $this->payload([
             'items' => [
@@ -549,7 +638,7 @@ class PurchaseApiTest extends TestCase
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->materialA->id,
             'branch_id' => $this->branchOne->id,
-            'cost' => 1500,
+            'cost' => '1218.75',
         ]);
         $this->assertDatabaseHas('materials', [
             'id' => $this->materialA->id,
@@ -602,7 +691,7 @@ class PurchaseApiTest extends TestCase
         $this->assertDatabaseHas('material_branch_stock', [
             'material_id' => $this->materialA->id,
             'branch_id' => $this->branchOne->id,
-            'cost' => 1500,
+            'cost' => '1083.33',
         ]);
         $this->assertDatabaseHas('materials', [
             'id' => $this->materialA->id,
@@ -724,6 +813,38 @@ class PurchaseApiTest extends TestCase
 
         $this->assertDatabaseCount('purchases', 2);
         $this->assertDatabaseCount('stock_ledgers', 2);
+    }
+
+    public function test_purchase_list_resolves_soft_deleted_branch_and_user(): void
+    {
+        $this->actingAs($this->manager)
+            ->postJson('/api/v1/purchases', $this->payload())
+            ->assertCreated();
+
+        $this->manager->delete();
+        $this->branchOne->delete();
+
+        $this->actingAs($this->owner)
+            ->getJson('/api/v1/purchases')
+            ->assertOk()
+            ->assertJsonPath('data.0.branch.name', 'Branch One')
+            ->assertJsonPath('data.0.user.name', $this->manager->name);
+    }
+
+    public function test_purchase_list_eager_loads_voiding_user_for_voided_purchases(): void
+    {
+        $purchase = $this->seedPurchase($this->branchOne, $this->manager, 'Voided Supplier');
+        $purchase->update([
+            'voided_at' => now(),
+            'voided_by' => $this->owner->id,
+            'void_reason' => 'Kesalahan input',
+        ]);
+
+        $page = app(PurchaseList::class)->paginate($this->owner, null, ['status' => 'voided']);
+        $row = $page->items()[0];
+
+        $this->assertTrue($row->relationLoaded('voidedByUser'));
+        $this->assertSame($this->owner->name, $row->voidedByUser?->name);
     }
 
     public function test_purchase_history_keeps_a_soft_deleted_material_name_and_unit(): void

@@ -30,6 +30,11 @@ final class BranchController extends Controller
             abort(401);
         }
 
+        $validated = $request->validate([
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+        $perPage = (int) ($validated['per_page'] ?? 20);
+
         $search = trim($request->string('search')->toString());
 
         return BranchResource::collection(
@@ -37,7 +42,8 @@ final class BranchController extends Controller
                 $search === '' ? null : $search,
                 $request->boolean('include_deleted'),
                 $actor->role,
-                $request->only(['sort', 'direction'])
+                $request->only(['sort', 'direction']),
+                $perPage
             )
         );
     }
