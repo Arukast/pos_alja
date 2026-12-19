@@ -18,9 +18,21 @@ use Tests\TestCase;
  * SQLite then honours PRAGMA foreign_keys = 0, so the invoices rebuild must not
  * duplicate children that were never cascaded. RefreshDatabase's transaction hides
  * that path, so this class deliberately does not use it.
+ *
+ * Skipped on PostgreSQL, where tables alter in place and the fixtures would
+ * persist without a transaction to roll them back.
  */
 class OperationsMigrationSqliteTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        if (DB::connection()->getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('SQLite PRAGMA foreign-key table rebuild behavior is SQLite-only.');
+        }
+    }
+
     public function test_invoice_rebuild_outside_a_transaction_preserves_children(): void
     {
         Artisan::call('migrate');

@@ -162,8 +162,9 @@ Rules that hold across them:
   `ProfilePage`): a `role="group"` labelled `Tampilan` with two `aria-pressed` buttons, `Terang`
   (Sun, `title="Mode Terang"`) and `Gelap` (Moon, `title="Mode Gelap"`), 40px/44px-coarse. Selecting
   one toggles `.dark` on `<html>` and writes `localStorage.theme` (`dark`/`light`) — the same key/class
-  contract as before, with the `frontend/index.html` boot script (stored theme + `prefers-color-scheme`)
-  untouched. No shell, sidebar, mobile-topbar, or mobile-drawer copy remains (the mobile topbar keeps an
+  contract as before, with the synchronous classic boot script at `frontend/public/theme-init.js`
+  (served as `/theme-init.js`, loaded from `frontend/index.html`; stored theme + `prefers-color-scheme`)
+  applying the theme pre-paint. No shell, sidebar, mobile-topbar, or mobile-drawer copy remains (the mobile topbar keeps an
   `aria-hidden` 40px spacer). The card renders for every role, including `must_change_password`.
 - Row actions (`RowActions`): callers pass `RowAction` descriptors (`key`, `label`, `icon` required;
   optional `ariaLabel`, `tooltip`, `onSelect` or link `href`/`external`, `disabled`, `loading`,
@@ -484,7 +485,7 @@ Same components, token pairs only: `surface` `#0F172A`, `surface-dim` `#020617`,
 `outline-variant` `#334155`, primary `#FF83B5` with dark on-primary/container pairs, `control-border`
 still `#6B7280`. Filled primary/danger controls keep their semantic pairs. Dark mode never changes
 composition, only colour. The mode is chosen only from the profile `Tampilan` card (`Terang`/`Gelap`);
-the `index.html` boot script still applies the stored theme (or `prefers-color-scheme`) before paint,
+the synchronous classic boot script at `frontend/public/theme-init.js` (served as `/theme-init.js`, loaded from `index.html`) still applies the stored theme (or `prefers-color-scheme`) before paint,
 and no shell surface renders a second toggle. The print backdrop is forced white under `@media print`.
 
 ## Print

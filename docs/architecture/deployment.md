@@ -6,8 +6,8 @@
 - PostgreSQL 16.
 - `postgresql-client-16` from the PGDG apt repository, so `pg_dump` and `pg_restore` match the server major version. Debian bookworm's default client is 15, which refuses a PostgreSQL 16 server.
 - A queue `worker` and a `scheduler` run the same app image as `app`. Scheduled backups need the scheduler, and every queued run needs the worker.
-- Nginx serves `frontend/dist` and proxies `/api`, `/sanctum`, `/broadcasting`, and `/up` to PHP-FPM, with 600-second FastCGI timeouts on `/api` and `/sanctum` for large backup downloads. An exact location serves `/site.webmanifest` with `application/manifest+json`; `try_files $uri =404` keeps a missing manifest a 404, and the generic `location /` still provides the SPA fallback for client routes.
-- Laravel Reverb runs on container port 8080 and host port 8084.
+- Nginx serves `frontend/dist` and proxies `/api`, `/sanctum`, `/broadcasting`, and `/up` to PHP-FPM, with 600-second FastCGI timeouts on `/api` and `/sanctum` for large backup downloads. An exact location serves `/site.webmanifest` with `application/manifest+json`; `try_files $uri =404` keeps a missing manifest a 404, and the generic `location /` still provides the SPA fallback for client routes. The web image is the non-root `nginxinc/nginx-unprivileged:1.27-alpine`, listening on container port 8080 (host `80` by default, bound to `127.0.0.1`); see section 4.1 for the shared security-headers snippet, login rate limit, `/app` WebSocket proxy, and cache locations.
+- Laravel Reverb runs on container port 8080 and host port 8084 by default (host bind `127.0.0.1`).
 
 ## 2. Deployment Modes
 
@@ -48,7 +48,7 @@ flowchart LR
         TLS["TLS reverse proxy<br/>or Cloudflare Tunnel<br/>HTTPS/WSS :443"]
     end
     subgraph HOST["Central Docker Compose host"]
-        Nginx["nginx :80"]
+        Nginx["nginx :8080 (host 80)"]
         App["app :9000<br/>Laravel API"]
         Worker["worker<br/>queue:work + pg_dump"]
         Scheduler["scheduler<br/>schedule:work"]
@@ -88,7 +88,7 @@ This is the primary deployment for integration between Cabang A and Cabang B:
 | Edge option | Public IP | Inbound ports | TLS/WSS | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | VPS + Caddy/Nginx + Let's Encrypt | Yes | 443 | Yes | Most self-contained; proxy `/api`, `/sanctum`, `/broadcasting` and `/app` WebSocket to the app/Reverb |
-| Cloudflare Tunnel | No | None | Cloudflare edge | `cloudflared` makes outbound connections; route `app.example.com` to `nginx:80` and `ws.example.com` to `reverb:8080` |
+| Cloudflare Tunnel | No | None | Cloudflare edge | `cloudflared` makes outbound connections. On the host: route `app.example.com` to `127.0.0.1:80` (host port for Nginx container port 8080) and `ws.example.com` to `127.0.0.1:80/app` via the Nginx `/app` WebSocket proxy, or directly to `127.0.0.1:8084` (published Reverb port). On the `edge` Docker network: route to `nginx:8080` / `reverb:8080` by service name |
 | Local development | No | None | No | Browser, Vite, PHP, and Reverb on one machine; not for two-branch integration |
 
 Cloudflare Tunnel notes:
@@ -112,11 +112,13 @@ Set these in the production `.env` before starting Compose:
 | `APP_LOCALE=id`, `APP_FALLBACK_LOCALE=en` | Indonesian messages; `en` supplies fallback keys |
 | `DB_CONNECTION=pgsql`, `DB_HOST=db`, `DB_PORT=5432` | PostgreSQL connection |
 | `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | Database credentials |
-| `SESSION_DRIVER=database`, `SESSION_SECURE_COOKIE=true` | HTTPS session cookie |
+| `SESSION_DRIVER=database`, `SESSION_SECURE_COOKIE=true`, `SESSION_ENCRYPT=true` | HTTPS session cookie; `SESSION_ENCRYPT=true` is required in production (`.env.example` comments it and ships `false` for local development) |
 | `SESSION_DOMAIN`, `SANCTUM_STATEFUL_DOMAINS` | Same-origin SPA domains |
 | `BROADCAST_CONNECTION=reverb` | Realtime driver |
 | `REVERB_APP_ID`, `REVERB_APP_KEY`, `REVERB_APP_SECRET` | Reverb credentials |
 | `REVERB_HOST`, `REVERB_PORT`, `REVERB_SCHEME` | Server-side Reverb target |
+| `REVERB_ALLOWED_ORIGINS` | Comma-separated allowed WebSocket origins (trimmed, empties filtered). `.env.example` ships `*` for local development; production must set the exact public hostnames |
+| `REVERB_APP_RATE_LIMITING_ENABLED=true`, `REVERB_APP_MAX_CONNECTIONS` | Production Reverb hardening: enable per-app rate limiting and set a connection cap sized to the deployment (no default cap in `config/reverb.php`) |
 | `VITE_REVERB_APP_KEY`, `VITE_REVERB_HOST`, `VITE_REVERB_PORT`, `VITE_REVERB_SCHEME` | SPA build-time Reverb values |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | R2/S3 token (operator-only; never shown to the owner UI) |
 | `AWS_DEFAULT_REGION` | `auto` for R2; confirm with the operator |
@@ -133,6 +135,8 @@ Set these in the production `.env` before starting Compose:
 | `BACKUP_VERIFY_DUMP` | Enable `pg_restore --list` dump verification after `pg_dump` (default `true`). Read via Laravel `env()` casting, so set an explicit boolean-safe value `true` or `false`; an arbitrary non-empty string casts truthy |
 | `BACKUP_STALE_MINUTES` | Active-backup stale threshold in minutes (default `30`) used by the 409 lock, the reaper, and the dashboard alert |
 | `TRUSTED_PROXIES` | Exact proxy CIDRs, never `*` unless the proxy is fully trusted |
+| `APP_IMAGE`, `WEB_IMAGE` | Shared image tags (`pos-alja-app:latest` / `pos-alja-web:latest` defaults); commented in `.env.example` |
+| `NGINX_BIND_HOST`, `NGINX_PORT`, `REVERB_BIND_HOST`, `REVERB_EXTERNAL_PORT` | Host bind/port overrides; defaults are `127.0.0.1`/`80` for Nginx and `127.0.0.1`/`8084` for Reverb (commented in `.env.example`) |
 
 The SPA is built during the Docker image build. Rebuild the `nginx` target whenever the `VITE_REVERB_*` values change.
 
@@ -160,6 +164,35 @@ Named volumes: `pgdata` for PostgreSQL and `backupdata` mounted at `/var/www/htm
 
 The Compose file reads `.env` through `env_file`. `DB_PASSWORD` is required; there is no default. Do not run `docker compose config` on a production `.env`, because it prints interpolated secrets; use `docker compose config --services` or `--quiet` for validation.
 
+### 4.1 Infrastructure Hardening (2026-12-19)
+
+Branch `feat/infra-security-cicd-hardening` (base `staging` `f5ff693`; Tasks 2-9 commits `b1e1333`..`1edec74`), documented in this change under Task 10. Current-state runtime facts:
+
+- **Images.** `APP_IMAGE`/`WEB_IMAGE` are the shared `pos-alja-app`/`pos-alja-web` images; only `app` and `nginx` carry build blocks, the other services reuse `APP_IMAGE`. The `vendor` stage in `docker/php/Dockerfile` builds an optimized autoloader with Composer (`composer install --no-dev --optimize-autoloader`) and the Composer binary is never copied to the app stage; the app stage does not install `git`/`unzip`, keeps `postgresql-client-16`, and runs no `docker-php-ext-install opcache` (PHP 8.5 ships Zend OPcache built-in; it is configured via `docker/php/opcache.ini`). The app stage copies `docker/php/php.ini`, `opcache.ini`, `zz-fpm.conf`, and `entrypoint.sh`, and runs as `www-data` (non-root). The web stage copies the Nginx config and snippet as root, normalizes permissions, then drops to `USER 101`.
+- **Entrypoint and OPcache.** `entrypoint.sh` runs `config:cache`, `route:cache`, and `event:cache` only when the command is `php-fpm` and `APP_ENV=production`; it never runs migrations (`migrate --force` remains an explicit operator/CD step after a verified backup). `opcache.validate_timestamps=0` means a deploy must recreate containers for new code to take effect; editing mounted files in a running container does not reload PHP code.
+- **Build context.** `.dockerignore` excludes `.env` and `.env.*` (except `.env.example`), `database/*.sqlite*`, `bootstrap/cache/*.php`, and the storage framework/testing/private contents, so local state and secrets stay out of images.
+- **Logging.** `LOG_CHANNEL=stderr` with `LOG_LEVEL=${LOG_LEVEL:-warning}`; all six services share the `x-logging` json-file rotation (`max-size: 10m`, `max-file: 5`).
+- **Networks.** `edge` and `internal` (bridge; `internal` has no external route). `nginx` is edge-only; `app`, `worker`, and `reverb` attach to edge+internal; `scheduler` and `db` are internal-only, so the database is unreachable from Nginx.
+- **Healthchecks and startup order.** All six services have healthchecks: `app` probes FPM TCP 9000; `nginx` probes `/up` on 8080 and depends on a healthy `app`; `reverb` probes TCP 8080; `worker`/`scheduler` check the PID-1 command line; `db` uses `pg_isready`.
+- **Hardening flags.** Every service sets `security_opt: no-new-privileges:true`. `cap_drop: [ALL]` applies to `app`, `nginx`, `reverb`, `worker`, and `scheduler`; `db` drops ALL then adds back only `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`. Nginx is `read_only` with tmpfs at `/tmp`, `/var/cache/nginx`, and `/var/run`. Memory limits: `nginx` 128m, `reverb` 256m, `scheduler` 256m, `app`/`worker`/`db` 1g. The `worker` stop grace period is 10m so queued backup jobs outlive `BACKUP_TIMEOUT=600` on shutdown.
+- **Host ports.** Published ports default to loopback: `${NGINX_BIND_HOST:-127.0.0.1}:${NGINX_PORT:-80}:8080` and `${REVERB_BIND_HOST:-127.0.0.1}:${REVERB_EXTERNAL_PORT:-8084}:8080`. Behind a host TLS reverse proxy the operator note applies: `$binary_remote_addr` is the proxy/gateway IP, so the Nginx login rate limit collapses to one bucket unless trusted `real_ip`/proxy protocol is configured at the edge (parked operator follow-up from RG1). HSTS belongs at the TLS edge, not on this internal HTTP listener.
+- **Nginx edge.** `docker/nginx/security-headers.conf` is included at server level and in every location that adds headers (headers do not inherit into a location that sets its own `add_header`): `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and a strict CSP (`default-src 'self'`, `script-src 'self'`, `style-src 'self' 'unsafe-inline'`, `connect-src 'self' ws: wss:`). `server_tokens off` and gzip are on. `POST /api/v1/auth/login` has an exact-match rate limit of `10r/m` with burst 10 (`limit_req_status 429`). `/app` proxies WebSocket upgrades to `reverb:8080` through Nginx, so `443` WSS at the edge can terminate here instead of publishing Reverb directly. Cache locations: `/assets/` is immutable (`max-age=31536000`), `/site.webmanifest` and `/theme-init.js` are `no-cache`, and `/index.html` is `no-cache, no-store, must-revalidate`.
+- **Theme boot.** The dark-mode boot script is extracted to `frontend/public/theme-init.js` and loaded synchronously with `<script src="/theme-init.js"></script>` in `frontend/index.html`, so the saved theme applies pre-paint (no FOUC) while satisfying the strict CSP `script-src 'self'`; it is served `no-cache` so stale theme logic cannot pin users. The persistence contract is unchanged.
+
+PostgreSQL tuning is passed as `-c` flags on the `db` service `command:` (no config file is mounted):
+
+| Flag | Value |
+| :--- | :--- |
+| `shared_buffers` | `256MB` |
+| `effective_cache_size` | `768MB` |
+| `work_mem` | `8MB` |
+| `max_connections` | `100` |
+| `log_min_duration_statement` | `500` |
+| `log_checkpoints` | `on` |
+| `log_lock_waits` | `on` |
+
+Verification limit (unchanged): this environment has no Docker CLI/daemon and no PostgreSQL/`pg_dump`, so nothing Docker/PostgreSQL was executed locally and PR CI results are the authoritative PostgreSQL/Docker verification (the local environment cannot run them); the local gate is the native `./init.sh` suite. In PR CI (section 6) the `docker` job builds both images, smoke-checks `php -m`, runs `nginx -t`, and validates Compose with `docker compose config --quiet` only — it never runs `docker compose up`, so Compose runtime behavior (healthchecks, read-only/tmpfs enforcement, network reachability) is **not** CI-verified and remains a live-operator follow-up; the `backend-pgsql` job does execute PostgreSQL 16 migrations/seed/tests in CI.
+
 ## 5. Native Development
 
 ```bash
@@ -176,9 +209,15 @@ The SPA runs on `http://localhost:5173`; Vite proxies `/api`, `/sanctum`, and `/
 `.github/workflows/ci.yml` runs on `main`, `staging`, and pull requests:
 
 - Backend: Composer install, tests, Pint `--test`, PHPStan, Composer audit on PHP 8.5.
-- Frontend: Node 26, typecheck, lint, Vitest, production build.
+- Frontend: Node 26, `npm audit --omit=dev --audit-level=high`, typecheck, lint, Vitest, production build.
+- `backend-pgsql`: the full test suite against a PostgreSQL 16-alpine service (migrate, seed with `SEED_MODE=minimal`, `migrate:fresh`, then `php artisan test` with pgsql env overrides; the SQLite-PRAGMA-only `OperationsMigrationSqliteTest` is intentionally skipped on PostgreSQL because it asserts SQLite in-place rebuild behavior while PostgreSQL alters tables in place). The local suite still runs on SQLite; this job is the PostgreSQL execution proof.
+- `docker`: builds the `app` and `web` image targets, smoke-checks `php -v` and `php -m` (including `Zend OPcache`), asserts `pg_dump`/`pg_restore` are on PATH and the container user is non-root `www-data`, runs `nginx -t` with `app`/`reverb` added as hosts, and validates Compose with `docker compose config --quiet` using a temporary dummy `.env` (`DB_PASSWORD=ci-dummy`, `REVERB_APP_KEY=ci-dummy`; the file is never printed). Trivy scans both images for HIGH/CRITICAL (unfixed ignored) but is report-only initially (`exit-code: '0'`) until a clean baseline with zero HIGH/CRITICAL findings exists; then flip it to blocking (`exit-code: '1'`).
 
-CI does not auto-commit formatting changes.
+Workflow hygiene: a concurrency group keyed on the workflow ref cancels superseded runs (`cancel-in-progress: true`); all actions are SHA-pinned with version comments (checkout v4, cache v4, setup-node v4, setup-php v2, setup-buildx v4.4.1, build-push v7.4.0, trivy v0.36.0); `permissions: contents: read`; Composer dependencies are cached keyed on `composer.lock` in the backend jobs. Dependabot tracks Docker images weekly against `staging` for `/docker/php` and `/` (parked verification: if Compose-referenced image updates do not appear from the root `docker` ecosystem, switch that entry to the `docker-compose` ecosystem in GitHub).
+
+CI does not auto-commit formatting changes. Local Task 11 pre-merge verification passed (`./init.sh`: backend 2417 tests / 42134 assertions; frontend 1713 tests / 163 files; typecheck/lint/build pass); after merging staging (#152/#153), the first test-side PostgreSQL portability fixes, and the second fix batch (the one 2026-12-19 repair migration plus `Invoice` date accessors), the local follow-up gate also passed (`./init.sh`: backend 2425 tests / 42388 assertions; frontend 1764 tests / 163 files; typecheck PASS; lint PASS with 0 errors / 68 warnings; build PASS; Pint, PHPStan 0, and composer audit PASS). PR CI results for `backend-pgsql`, `docker`, Trivy, and `npm audit` are the authoritative PostgreSQL/Docker verification because this environment has no Docker or PostgreSQL and cannot run them locally. Browser smoke was not run locally (tooling/server not started), and the Vite >500kB chunk warning is pre-existing.
+
+**2026-12-19 repair migration (current state):** `2026_12_19_000001_rename_products_branch_id_foreign_key.php` is additive and idempotent — constraint rename only (`"1"` to `products_branch_id_foreign` on the `products.branch_id` FK), no data or column change, and `down()` is a documented no-op (FK semantics unchanged). It deploys before app traffic as part of the normal `php artisan migrate --force` step; no backup gate is required for this rename. The PostgreSQL-specific escaped `ALTER TABLE ... RENAME CONSTRAINT` is a documented explicit exception to the no-platform-raw-SQL rule because Laravel has no portable constraint-rename API; the migration no-ops off PostgreSQL (SQLite does not preserve/enforce FK constraint names) and adds no standalone `products.branch_id` index.
 
 ## 7. Backups
 

@@ -380,11 +380,11 @@ class SeedersTest extends TestCase
                 ->join('invoices', 'invoices.id', '=', 'orders.invoice_id')
                 ->whereNotNull('orders.width')
                 ->whereNotNull('orders.length')
-                ->where('orders.selected_attributes', '!=', '[]')
+                ->whereNotNull('orders.selected_attributes')
                 ->whereHas('product', fn (Builder $query) => $query->where('uses_attributes', true))
                 ->orderBy('invoices.invoice_number')
                 ->get(['orders.*'])
-                ->first();
+                ->first(static fn (Order $order): bool => is_array($order->selected_attributes) && $order->selected_attributes !== []);
             $this->assertNotNull($selectedOrder);
             $this->assertIsArray($selectedOrder->selected_attributes);
             $this->assertNotEmpty($selectedOrder->selected_attributes);
@@ -1095,7 +1095,7 @@ class SeedersTest extends TestCase
 
         // Daily/showcase invoices sit on the anchor; only the aged
         // receivable showcases predate it.
-        $this->assertSame($anchor->toDateString(), Invoice::query()->max('created_date'));
+        $this->assertSame($anchor->toDateString(), Carbon::parse((string) Invoice::query()->max('created_date'))->toDateString());
         $anchorInvoice = Invoice::query()
             ->where('created_date', $anchor->toDateString())
             ->where('invoice_number', 'like', 'INV-%')
@@ -1139,12 +1139,12 @@ class SeedersTest extends TestCase
         // Every seeded transaction date shifts with the anchor: nothing is
         // after it, daily invoices/expenses sit on it, and the aged
         // receivable showcases reach back exactly 68 days.
-        $this->assertSame($anchor, Invoice::query()->max('created_date'));
+        $this->assertSame($anchor, Carbon::parse((string) Invoice::query()->max('created_date'))->toDateString());
         $this->assertSame(
             $anchorDate->copy()->subDays(68)->toDateString(),
-            Invoice::query()->min('created_date'),
+            Carbon::parse((string) Invoice::query()->min('created_date'))->toDateString(),
         );
-        $this->assertSame($anchor, Expense::query()->max('incurred_at'));
+        $this->assertSame($anchor, Carbon::parse((string) Expense::query()->max('incurred_at'))->toDateString());
         $this->assertStringContainsString(
             '20240615',
             Invoice::query()
@@ -2281,11 +2281,18 @@ class SeedersTest extends TestCase
     public function test_huge_soft_delete_and_its_audit_commit_together(): void
     {
         $simulation = new SeedSimulation(2, HugeDatasetSeeder::ANCHOR_DATE, HugeDatasetSeeder::DEFAULT_SEED);
-        DB::statement(
-            'CREATE TRIGGER fail_product_delete_audit BEFORE INSERT ON activity_logs '
-            ."WHEN NEW.description LIKE 'Produk dihapus:%' "
-            ."BEGIN SELECT RAISE(ABORT, 'audit failure'); END"
-        );
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            DB::statement(<<<'SQL'
+CREATE OR REPLACE FUNCTION fail_product_delete_audit() RETURNS trigger AS $$ BEGIN IF NEW.description LIKE 'Produk dihapus:%' THEN RAISE EXCEPTION 'audit failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql
+SQL);
+            DB::statement('CREATE TRIGGER fail_product_delete_audit BEFORE INSERT ON activity_logs FOR EACH ROW EXECUTE FUNCTION fail_product_delete_audit()');
+        } else {
+            DB::statement(
+                'CREATE TRIGGER fail_product_delete_audit BEFORE INSERT ON activity_logs '
+                ."WHEN NEW.description LIKE 'Produk dihapus:%' "
+                ."BEGIN SELECT RAISE(ABORT, 'audit failure'); END"
+            );
+        }
 
         try {
             (new HugeDatasetSeeder(days: 2, anchorDate: HugeDatasetSeeder::ANCHOR_DATE, seed: HugeDatasetSeeder::DEFAULT_SEED))->run();
@@ -2740,7 +2747,9 @@ class SeedersTest extends TestCase
             $this->assertContains($method, $methods);
         }
         $this->assertSame(1, Expense::query()->whereNotNull('voided_at')->count());
-        $yesterdayExpense = $bdgExpenses->firstWhere('incurred_at', $yesterday->toDateString());
+        $yesterdayExpense = $bdgExpenses->first(
+            static fn (Expense $expense): bool => Carbon::parse((string) $expense->incurred_at)->toDateString() === $yesterday->toDateString()
+        );
         $this->assertNotNull($yesterdayExpense);
         $this->assertSame($yesterday->toDateString(), Carbon::parse($yesterdayExpense->created_at)->toDateString());
 

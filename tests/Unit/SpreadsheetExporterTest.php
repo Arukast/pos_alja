@@ -19,6 +19,24 @@ class SpreadsheetExporterTest extends TestCase
         $this->assertSame("'\rfoo", SpreadsheetExporter::neutralizeCell("\rfoo"));
     }
 
+    public function test_neutralize_cell_prefixes_formulas_after_leading_whitespace(): void
+    {
+        $this->assertSame("' =SUM(A1)", SpreadsheetExporter::neutralizeCell(' =SUM(A1)'));
+        $this->assertSame("'  +cmd", SpreadsheetExporter::neutralizeCell('  +cmd'));
+        $this->assertSame("'\n@SUM(1,2)", SpreadsheetExporter::neutralizeCell("\n@SUM(1,2)"));
+        $this->assertSame("'\t=1+1", SpreadsheetExporter::neutralizeCell("\t=1+1"));
+        $this->assertSame("' -cmd", SpreadsheetExporter::neutralizeCell(' -cmd'));
+        // Intentional safe false-positive: leading whitespace + numeric-looking text is neutralized.
+        $this->assertSame("' -125.50", SpreadsheetExporter::neutralizeCell(' -125.50'));
+    }
+
+    public function test_neutralize_cell_preserves_whitespace_only_and_raw_numeric_strings(): void
+    {
+        $this->assertSame('-125.50', SpreadsheetExporter::neutralizeCell('-125.50'));
+        $this->assertSame('100', SpreadsheetExporter::neutralizeCell('100'));
+        $this->assertSame('   ', SpreadsheetExporter::neutralizeCell('   '));
+    }
+
     public function test_neutralize_cell_preserves_numeric_strings_numbers_and_plain_text(): void
     {
         $this->assertSame('-3.00', SpreadsheetExporter::neutralizeCell('-3.00'));

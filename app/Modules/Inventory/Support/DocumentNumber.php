@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Modules\Inventory\Support;
 
+use Closure;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use PDOException;
+use Throwable;
 
 final class DocumentNumber
 {
@@ -15,10 +19,18 @@ final class DocumentNumber
     {
         $base = sprintf('%s-%s-', $prefix, now()->format('Ymd'));
 
-        $latest = DB::table($table)
+        $query = DB::table($table)
             ->whereLike($column, $base.'%', false)
-            ->orderByDesc($column)
-            ->value($column);
+            ->orderByDesc($column);
+
+        // The lock serializes readers of the latest row inside a transaction;
+        // when no row exists yet there is nothing to lock, which is exactly
+        // what the retry helper covers.
+        if (DB::transactionLevel() > 0) {
+            $query->lockForUpdate();
+        }
+
+        $latest = $query->value($column);
 
         $sequence = 1;
 
@@ -34,5 +46,61 @@ final class DocumentNumber
         }
 
         return $candidate;
+    }
+
+    /**
+     * Run $callback inside a transaction, re-running the whole callback
+     * after a document-number unique collision, bounded to $attempts
+     * total tries. Non-collision failures and exhaustion rethrow the
+     * original exception untouched.
+     */
+    public static function transactionWithRetry(Closure $callback, int $attempts = 3): mixed
+    {
+        $maxAttempts = max(1, $attempts);
+        $attempt = 0;
+
+        while (true) {
+            $attempt++;
+
+            try {
+                return DB::transaction($callback);
+            } catch (UniqueConstraintViolationException $exception) {
+                if ($attempt >= $maxAttempts || ! self::isDocumentNumberCollision($exception)) {
+                    throw $exception;
+                }
+            }
+        }
+    }
+
+    private static function isDocumentNumberCollision(UniqueConstraintViolationException $exception): bool
+    {
+        $needles = [
+            'transfer_number',
+            'opname_number',
+            'stock_transfers',
+            'stock_opnames',
+        ];
+
+        for ($current = $exception; $current instanceof Throwable; $current = $current->getPrevious()) {
+            if (! $current instanceof PDOException) {
+                continue;
+            }
+
+            $code = (string) $current->getCode();
+
+            if (! in_array($code, ['23000', '23505'], true)) {
+                continue;
+            }
+
+            $message = $current->getMessage().' '.$exception->getMessage();
+
+            foreach ($needles as $needle) {
+                if (str_contains($message, $needle)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 }

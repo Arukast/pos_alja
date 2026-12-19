@@ -111,27 +111,35 @@ class PerItemDeadlineApiTest extends TestCase
                     $this->item(),
                 ],
             ]))
-            ->assertCreated()
-            ->assertJsonPath('invoice.orders.0.deadline', '2026-12-18')
-            ->assertJsonPath('invoice.orders.0.effective_deadline', '2026-12-18')
-            ->assertJsonPath('invoice.orders.1.deadline', '2026-12-19')
-            ->assertJsonPath('invoice.orders.1.effective_deadline', '2026-12-19')
-            ->assertJsonPath('invoice.orders.2.deadline', null)
-            ->assertJsonPath('invoice.orders.2.effective_deadline', '2026-12-20');
+            ->assertCreated();
 
-        $orders = Order::query()
+        $responseOrders = $response->json('invoice.orders');
+        $this->assertCount(3, $responseOrders);
+
+        $byDeadline = collect($responseOrders)
+            ->keyBy(static fn (array $order): string => $order['deadline'] ?? 'null');
+
+        $this->assertArrayHasKey('2026-12-18', $byDeadline);
+        $this->assertSame('2026-12-18', $byDeadline['2026-12-18']['deadline']);
+        $this->assertSame('2026-12-18', $byDeadline['2026-12-18']['effective_deadline']);
+        $this->assertArrayHasKey('2026-12-19', $byDeadline);
+        $this->assertSame('2026-12-19', $byDeadline['2026-12-19']['deadline']);
+        $this->assertSame('2026-12-19', $byDeadline['2026-12-19']['effective_deadline']);
+        $this->assertArrayHasKey('null', $byDeadline);
+        $this->assertNull($byDeadline['null']['deadline']);
+        $this->assertSame('2026-12-20', $byDeadline['null']['effective_deadline']);
+
+        $dbByDeadline = Order::query()
             ->where('invoice_id', $response->json('invoice.id'))
-            ->orderBy('ordered_at')
             ->get()
-            ->keyBy('id');
+            ->keyBy(static fn (Order $order): string => $order->deadline ?? 'null');
 
-        $first = $orders->get($response->json('invoice.orders.0.id'));
-        $second = $orders->get($response->json('invoice.orders.1.id'));
-        $third = $orders->get($response->json('invoice.orders.2.id'));
-
-        $this->assertSame('2026-12-18', $first?->deadline);
-        $this->assertSame('2026-12-19', $second?->deadline);
-        $this->assertNull($third?->deadline);
+        $this->assertArrayHasKey('2026-12-18', $dbByDeadline);
+        $this->assertSame('2026-12-18', $dbByDeadline['2026-12-18']->deadline);
+        $this->assertArrayHasKey('2026-12-19', $dbByDeadline);
+        $this->assertSame('2026-12-19', $dbByDeadline['2026-12-19']->deadline);
+        $this->assertArrayHasKey('null', $dbByDeadline);
+        $this->assertNull($dbByDeadline['null']->deadline);
     }
 
     public function test_invalid_per_item_deadline_returns_422_on_create_and_update(): void
@@ -274,8 +282,10 @@ class PerItemDeadlineApiTest extends TestCase
             ]))
             ->assertCreated();
         $invoiceId = (string) $created->json('invoice.id');
-        $overrideId = (string) $created->json('invoice.orders.0.id');
-        $fallbackId = (string) $created->json('invoice.orders.1.id');
+        $overrideOrder = Order::query()->where('invoice_id', $invoiceId)->whereNotNull('deadline')->sole();
+        $fallbackOrder = Order::query()->where('invoice_id', $invoiceId)->whereNull('deadline')->sole();
+        $overrideId = (string) $overrideOrder->id;
+        $fallbackId = (string) $fallbackOrder->id;
 
         $ownerOrders = collect($this->actingAs($this->owner)
             ->getJson("/api/v1/invoices/{$invoiceId}")
@@ -313,8 +323,11 @@ class PerItemDeadlineApiTest extends TestCase
                 ],
             ]))
             ->assertCreated();
-        $overrideId = (string) $created->json('invoice.orders.0.id');
-        $fallbackId = (string) $created->json('invoice.orders.1.id');
+        $invoiceId = (string) $created->json('invoice.id');
+        $overrideOrder = Order::query()->where('invoice_id', $invoiceId)->whereNotNull('deadline')->sole();
+        $fallbackOrder = Order::query()->where('invoice_id', $invoiceId)->whereNull('deadline')->sole();
+        $overrideId = (string) $overrideOrder->id;
+        $fallbackId = (string) $fallbackOrder->id;
 
         $rows = collect($this->actingAs($this->designer)
             ->getJson('/api/v1/design/queue')
