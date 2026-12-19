@@ -107,6 +107,7 @@ export function CheckoutDialog({
     };
 
     const handleApiError = (error: unknown) => {
+        postSubmitActionRef.current = 'close';
         const mapped = mapApiErrors(error);
         const visibleError = visibleFieldError(mode, method, mapped);
 
@@ -152,11 +153,11 @@ export function CheckoutDialog({
     });
 
     const submit = (action: 'close' | 'receipt') => {
-        postSubmitActionRef.current = action;
-
         if (downPayment.isPending || settle.isPending) {
             return;
         }
+
+        postSubmitActionRef.current = action;
 
         setErrors({});
         setNotice(null);
