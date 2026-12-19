@@ -1,6 +1,6 @@
 import type { Invoice, Order, Payment } from '../api/types';
 import { formatDateTime } from './dates';
-import { paymentMethodLabel, priorityLabel } from './labels';
+import { paymentMethodLabel, paymentTypeLabel, priorityLabel } from './labels';
 import { formatMoney, formatQuantity } from './money';
 
 function priorityFeeLabel(invoice: Invoice): string | null {
@@ -190,7 +190,9 @@ export function basePriceRow(order: Order): { label: string; amount: string } | 
         return null;
     }
 
-    const hasV2Base = Number(breakdown.setup_fee ?? 0) > 0 || Number(breakdown.bom_sell ?? 0) > 0;
+    const hasV2Base = Number(breakdown.setup_fee ?? 0) > 0
+        || Number(breakdown.bom_sell ?? 0) > 0
+        || Number(breakdown.design_fee ?? 0) > 0;
 
     if (breakdown.attributes.length === 0 && !hasV2Base) {
         return null;
@@ -233,7 +235,7 @@ function attributePriceLabel(entry: NonNullable<Order['pricing_breakdown']>['att
 }
 
 export function designFeeRow(order: Order): { label: string; amount: string } | null {
-    const fee = Number(order.pricing_breakdown?.design_fee ?? 0);
+    const fee = Number(order.pricing_breakdown?.design_fee ?? order.design_fee ?? 0);
 
     return Number.isFinite(fee) && fee > 0
         ? { label: 'Jasa desain', amount: formatMoney(fee) }
@@ -338,6 +340,365 @@ export function billingLine(order: Order): string | null {
     const sellingUnit = order.selling_unit?.trim() ? order.selling_unit : 'pcs';
 
     return `${quantity} ${sellingUnit} x ${formatMoney(order.unit_price)}`;
+}
+
+function finiteMoneyValue(value: string | number | null | undefined): number | null {
+    if (value === null || value === undefined) {
+        return null;
+    }
+
+    if (typeof value === 'string' && value.trim() === '') {
+        return null;
+    }
+
+    const numeric = typeof value === 'number' ? value : Number(value);
+
+    return Number.isFinite(numeric) ? numeric : null;
+}
+
+function positiveFeeValue(value: string | number | null | undefined): number {
+    const numeric = finiteMoneyValue(value);
+
+    return numeric !== null && numeric > 0 ? numeric : 0;
+}
+
+function shortDateTime(value: string): string {
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return value;
+    }
+
+    return new Intl.DateTimeFormat('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+    }).format(date);
+}
+
+export function unitLabel(sellingUnit?: string | null): string {
+    switch (sellingUnit) {
+        case 'm2':
+            return 'm²';
+        case 'meter_lari':
+            return 'm';
+        case 'lembar':
+            return 'lbr';
+        case 'pcs':
+        case 'roll':
+        case 'kg':
+        case 'liter':
+        case 'batang':
+            return sellingUnit;
+        default:
+            return 'pcs';
+    }
+}
+
+export function receiptItemSpec(order: Order): string {
+    const parts: string[] = [];
+    const breakdown = order.pricing_breakdown;
+    const material = order.material;
+
+    if (order.product && material && material.trim() !== '' && material !== order.product) {
+        parts.push(material);
+    }
+
+    const { width, length, area } = dimensionParts(order);
+    const chargeMultiplier = finiteMoneyValue(breakdown?.charge_multiplier);
+    const rawUnits = finiteMoneyValue(breakdown?.raw_units);
+    const hasMinChargeFloor = chargeMultiplier !== null
+        && rawUnits !== null
+        && chargeMultiplier > rawUnits;
+    const minSuffix = (unit: string): string => (
+        hasMinChargeFloor ? `, min. ${formatQuantity(chargeMultiplier)} ${unit}` : ''
+    );
+
+    if (width !== null && length !== null) {
+        parts.push(
+            `${formatQuantity(width)} × ${formatQuantity(length)} m (${formatQuantity(width * length)} m²${minSuffix('m²')})`
+        );
+    } else if (area !== null) {
+        parts.push(`${formatQuantity(area)} m²${minSuffix('m²')}`);
+    } else if (order.selling_unit === 'meter_lari' && length !== null) {
+        parts.push(`${formatQuantity(length)} m${minSuffix('m')}`);
+    }
+
+    const variantName = order.variant_name?.trim();
+
+    if (variantName) {
+        parts.push(variantName);
+    }
+
+    if (Number(order.sides) === 2) {
+        parts.push('2 Sisi');
+    }
+
+    const pages = Number(order.page_count);
+
+    if (Number.isFinite(pages) && pages > 1) {
+        parts.push(`${pages} hal`);
+    }
+
+    const isDimensional = width !== null || length !== null || area !== null;
+    const pieceUnit = isDimensional ? 'pcs' : unitLabel(order.selling_unit ?? 'pcs');
+
+    parts.push(`${formatQuantity(order.quantity)} ${pieceUnit}`);
+
+    if (order.is_manual_price || breakdown?.is_manual_price) {
+        parts.push('Harga khusus');
+    }
+
+    return parts.filter((part) => part.trim() !== '').join(' · ');
+}
+
+export type ReceiptItemRow = { label: string; formula?: string; amount?: string };
+
+function fallbackReceiptItemRows(order: Order): ReceiptItemRow[] {
+    const breakdown = order.pricing_breakdown;
+    const rows: ReceiptItemRow[] = [];
+
+    if (breakdown?.historical_drift === true && (breakdown.attributes?.length ?? 0) > 0) {
+        for (const entry of breakdown.attributes) {
+            rows.push({ label: entry.name, amount: formatMoney(entry.amount) });
+        }
+    } else {
+        const finishing = attributeLine(order);
+
+        if (finishing) {
+            rows.push({ label: finishing });
+        }
+    }
+
+    const designFee = positiveFeeValue(breakdown?.design_fee ?? order.design_fee ?? 0);
+
+    if (designFee > 0) {
+        rows.push({ label: 'Jasa desain', amount: formatMoney(designFee) });
+    }
+
+    const setupFee = positiveFeeValue(breakdown?.setup_fee ?? order.setup_fee ?? 0);
+
+    if (setupFee > 0) {
+        rows.push({ label: 'Biaya setup', amount: formatMoney(setupFee) });
+    }
+
+    if (breakdown?.historical_drift === true) {
+        rows.push({ label: 'Harga sesuai transaksi saat pemesanan' });
+    }
+
+    return rows;
+}
+
+export function receiptItemRows(order: Order): ReceiptItemRow[] {
+    const breakdown = order.pricing_breakdown;
+
+    if (!breakdown || breakdown.historical_drift === true) {
+        return fallbackReceiptItemRows(order);
+    }
+
+    const rows: ReceiptItemRow[] = [];
+
+    if (breakdown.is_manual_price === true) {
+        const chargeMultiplier = finiteMoneyValue(breakdown.charge_multiplier);
+        const baseUnitPrice = finiteMoneyValue(breakdown.base_unit_price);
+        const formula = chargeMultiplier !== null && baseUnitPrice !== null
+            ? `${formatQuantity(chargeMultiplier)} ${unitLabel(breakdown.charge_unit)} × ${formatMoney(baseUnitPrice)}`
+            : undefined;
+        const amount = finiteMoneyValue(breakdown.product_base_amount ?? breakdown.base_amount) ?? 0;
+
+        rows.push({
+            label: 'Harga khusus',
+            ...(formula ? { formula } : {}),
+            amount: formatMoney(amount),
+        });
+
+        const finishing = attributeLine(order);
+
+        if (finishing) {
+            rows.push({ label: `Finishing: ${finishing}` });
+        }
+
+        const designFee = positiveFeeValue(breakdown.design_fee ?? order.design_fee ?? 0);
+
+        if (designFee > 0) {
+            rows.push({ label: '+ Jasa desain', amount: formatMoney(designFee) });
+        }
+
+        const setupFee = positiveFeeValue(breakdown.setup_fee ?? order.setup_fee ?? 0);
+
+        if (setupFee > 0) {
+            rows.push({ label: '+ Biaya setup', amount: formatMoney(setupFee) });
+        }
+
+        return rows;
+    }
+
+    const bomItems = breakdown.bom_items ?? [];
+    const attributes = breakdown.attributes ?? [];
+    const productBaseAmount = finiteMoneyValue(breakdown.product_base_amount ?? breakdown.base_amount) ?? 0;
+    const hasPositiveSubRow = bomItems.some((item) => positiveFeeValue(item.amount) > 0)
+        || attributes.some((entry) => positiveFeeValue(entry.amount) > 0);
+
+    if (!(productBaseAmount === 0 && hasPositiveSubRow)) {
+        const chargeMultiplier = finiteMoneyValue(breakdown.charge_multiplier);
+        const baseUnitPrice = finiteMoneyValue(breakdown.base_unit_price);
+        const formula = chargeMultiplier !== null && baseUnitPrice !== null
+            ? `${formatQuantity(chargeMultiplier)} ${unitLabel(breakdown.charge_unit)} × ${formatMoney(baseUnitPrice)}`
+                + (breakdown.tier_pricing_mode === 'fixed_unit_price' ? ' (Harga grosir)' : '')
+            : undefined;
+
+        rows.push({
+            label: '· Cetak & Bahan',
+            ...(formula ? { formula } : {}),
+            amount: formatMoney(productBaseAmount),
+        });
+    }
+
+    for (const bom of bomItems) {
+        const unitPrice = finiteMoneyValue(bom.unit_price);
+        const quantity = finiteMoneyValue(bom.quantity);
+        const formula = unitPrice !== null && quantity !== null
+            ? `${formatQuantity(bom.quantity)} ${bom.unit} × ${formatMoney(bom.unit_price)}`
+            : undefined;
+
+        rows.push({
+            label: `+ ${bom.name}`,
+            ...(formula ? { formula } : {}),
+            amount: formatMoney(bom.amount),
+        });
+    }
+
+    if (attributes.length > 0) {
+        for (const entry of attributes) {
+            const unitPrice = finiteMoneyValue(entry.unit_price);
+            const billedUnits = finiteMoneyValue(entry.billed_units);
+
+            if (unitPrice === null || billedUnits === null) {
+                rows.push({ label: attributePriceLabel(entry), amount: formatMoney(entry.amount) });
+                continue;
+            }
+
+            switch (entry.pricing_unit) {
+                case 'flat':
+                    rows.push({ label: `+ ${entry.name}`, amount: formatMoney(entry.amount) });
+                    break;
+                case 'per_m2': {
+                    const multiplier = finiteMoneyValue(entry.multiplier);
+
+                    if (multiplier === null) {
+                        rows.push({ label: attributePriceLabel(entry), amount: formatMoney(entry.amount) });
+                        break;
+                    }
+
+                    const formula = entry.quantity > 1
+                        ? `${formatQuantity(multiplier)} m² × ${formatQuantity(entry.quantity)} × ${formatMoney(unitPrice)}`
+                        : `${formatQuantity(multiplier)} m² × ${formatMoney(unitPrice)}`;
+
+                    rows.push({ label: `+ ${entry.name}`, formula, amount: formatMoney(entry.amount) });
+                    break;
+                }
+                case 'per_sheet':
+                    rows.push({
+                        label: `+ ${entry.name}`,
+                        formula: `${formatQuantity(billedUnits)} lbr × ${formatMoney(unitPrice)}`,
+                        amount: formatMoney(entry.amount),
+                    });
+                    break;
+                case 'per_pcs':
+                default:
+                    rows.push({
+                        label: `+ ${entry.name}`,
+                        formula: `${formatQuantity(billedUnits)} pcs × ${formatMoney(unitPrice)}`,
+                        amount: formatMoney(entry.amount),
+                    });
+                    break;
+            }
+        }
+    } else {
+        const finishing = attributeLine(order);
+
+        if (finishing) {
+            rows.push({ label: `Finishing: ${finishing}` });
+        }
+    }
+
+    const designFee = positiveFeeValue(breakdown.design_fee ?? order.design_fee ?? 0);
+
+    if (designFee > 0) {
+        rows.push({ label: '+ Jasa desain', amount: formatMoney(designFee) });
+    }
+
+    const setupFee = positiveFeeValue(breakdown.setup_fee ?? order.setup_fee ?? 0);
+
+    if (setupFee > 0) {
+        rows.push({ label: '+ Biaya setup', amount: formatMoney(setupFee) });
+    }
+
+    for (const discount of breakdown.discounts ?? []) {
+        rows.push({
+            label: `- ${discount.label} (${formatQuantity(discount.percent)}%)`,
+            amount: `-${formatMoney(discount.amount)}`,
+        });
+    }
+
+    const minChargeAdjustment = positiveFeeValue(breakdown.min_charge_adjustment);
+
+    if (breakdown.min_charge_applied && minChargeAdjustment > 0) {
+        rows.push({ label: '+ Penyesuaian Min. Order', amount: formatMoney(minChargeAdjustment) });
+    }
+
+    return rows;
+}
+
+export function receiptPaymentRows(invoice: Invoice): Array<{ label: string; amount: string }> {
+    const payments = sortedPayments(invoice);
+
+    if (payments.length > 0) {
+        const rows = payments.map((payment) => ({
+            label: `${paymentTypeLabel(payment.type)} (${paymentMethodLabel(payment.payment_method)} · ${shortDateTime(payment.created_at)})`,
+            amount: formatMoney(payment.amount),
+        }));
+        const latest = payments[payments.length - 1];
+        const cashReceived = latest !== undefined ? finiteMoneyValue(latest.cash_received) : null;
+
+        if (latest?.payment_method === 'Cash' && cashReceived !== null && cashReceived > 0) {
+            rows.push({ label: 'Tunai', amount: formatMoney(cashReceived) });
+
+            const changeAmount = finiteMoneyValue(latest.change_amount);
+
+            if (changeAmount !== null && changeAmount > 0) {
+                rows.push({ label: 'Kembali', amount: formatMoney(changeAmount) });
+            }
+        }
+
+        return rows;
+    }
+
+    const dpAmount = finiteMoneyValue(invoice.dp_amount) ?? 0;
+    const accountsReceivable = finiteMoneyValue(invoice.accounts_receivable) ?? 0;
+
+    if (dpAmount > 0 && accountsReceivable === 0) {
+        return [
+            { label: 'DP', amount: formatMoney(invoice.dp_amount) },
+            { label: 'Pelunasan', amount: pelunasanAmount(invoice) },
+        ];
+    }
+
+    return [];
+}
+
+export function receiptStatusStamp(status: number): string {
+    switch (status) {
+        case 1:
+            return 'STATUS: DP (BELUM LUNAS)';
+        case 2:
+            return 'STATUS: LUNAS';
+        case 3:
+            return 'STATUS: DIBATALKAN';
+        default:
+            return 'STATUS: BELUM DIBAYAR';
+    }
 }
 
 export function showInputter(invoice: Invoice, payment: Payment | null): boolean {

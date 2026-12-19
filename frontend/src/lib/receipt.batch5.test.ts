@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Invoice, InvoiceRefund, Payment } from '../api/types';
-import { cancellationSummary, deliveryFeeRow, receiptTotals } from './receipt';
+import { cancellationSummary, deliveryFeeRow, receiptPaymentRows, receiptStatusStamp, receiptTotals } from './receipt';
 
 function payment(overrides: Partial<Payment> = {}): Payment {
     return {
@@ -186,5 +186,104 @@ describe('cancellationSummary', () => {
                 })
             )
         ).toEqual([]);
+    });
+});
+
+describe('receiptPaymentRows', () => {
+    it('renders chronological payments plus Tunai and Kembali for the latest cash payment', () => {
+        const rows = receiptPaymentRows(invoice({
+            payments: [
+                payment({
+                    id: 'pay-1',
+                    type: 'down_payment',
+                    payment_method: 'Transfer',
+                    amount: '320000.00',
+                    created_at: '2026-12-19T12:30:00',
+                }),
+                payment({
+                    id: 'pay-2',
+                    type: 'settlement',
+                    payment_method: 'Cash',
+                    amount: '138200.00',
+                    cash_received: '150000.00',
+                    change_amount: '11800.00',
+                    created_at: '2026-12-20T09:15:00',
+                }),
+            ],
+        }));
+
+        expect(rows).toHaveLength(4);
+        expect(rows[0]?.label).toMatch(/^DP \(Transfer · /);
+        expect(rows[0]?.amount).toBe('Rp 320.000');
+        expect(rows[1]?.label).toMatch(/^Pelunasan \(Tunai · /);
+        expect(rows[1]?.amount).toBe('Rp 138.200');
+        expect(rows[2]).toEqual({ label: 'Tunai', amount: 'Rp 150.000' });
+        expect(rows[3]).toEqual({ label: 'Kembali', amount: 'Rp 11.800' });
+    });
+
+    it('omits Tunai and Kembali when the latest payment is not cash', () => {
+        const rows = receiptPaymentRows(invoice({
+            payments: [
+                payment({ id: 'pay-1', payment_method: 'QRIS', created_at: '2026-12-19T10:00:00' }),
+                payment({
+                    id: 'pay-2',
+                    type: 'settlement',
+                    payment_method: 'Transfer',
+                    cash_received: '150000.00',
+                    change_amount: '50000.00',
+                    created_at: '2026-12-20T10:00:00',
+                }),
+            ],
+        }));
+
+        expect(rows).toHaveLength(2);
+        expect(rows.map((row) => row.label)).not.toContain('Tunai');
+        expect(rows.map((row) => row.label)).not.toContain('Kembali');
+    });
+
+    it('shows only the payment row when the latest cash payment has no tendered amount', () => {
+        const rows = receiptPaymentRows(invoice({
+            payments: [payment({
+                payment_method: 'Cash',
+                amount: '50000.00',
+                cash_received: null,
+                change_amount: null,
+            })],
+        }));
+
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.amount).toBe('Rp 50.000');
+    });
+
+    it('falls back to legacy DP and Pelunasan rows when no payments are recorded', () => {
+        expect(receiptPaymentRows(invoice({
+            payments: [],
+            dp_amount: '32000.00',
+            accounts_receivable: '0.00',
+            grand_total: '100000.00',
+        }))).toEqual([
+            { label: 'DP', amount: 'Rp 32.000' },
+            { label: 'Pelunasan', amount: 'Rp 68.000' },
+        ]);
+    });
+
+    it('returns no rows when there are no payments and no legacy fallback applies', () => {
+        expect(receiptPaymentRows(invoice({ payments: [] }))).toEqual([]);
+        expect(receiptPaymentRows(invoice({
+            payments: [],
+            dp_amount: '32000.00',
+            accounts_receivable: '68000.00',
+        }))).toEqual([]);
+        expect(receiptPaymentRows(invoice({ payments: undefined }))).toEqual([]);
+    });
+});
+
+describe('receiptStatusStamp', () => {
+    it('maps invoice statuses to stamp text and defaults unknown values', () => {
+        expect(receiptStatusStamp(0)).toBe('STATUS: BELUM DIBAYAR');
+        expect(receiptStatusStamp(1)).toBe('STATUS: DP (BELUM LUNAS)');
+        expect(receiptStatusStamp(2)).toBe('STATUS: LUNAS');
+        expect(receiptStatusStamp(3)).toBe('STATUS: DIBATALKAN');
+        expect(receiptStatusStamp(99)).toBe('STATUS: BELUM DIBAYAR');
     });
 });
