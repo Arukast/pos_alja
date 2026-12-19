@@ -200,6 +200,8 @@ describe('ReceiptPage', () => {
         expect(html).toContain('/images/logo-alja-print.png');
         expect(html).toContain('alt="Alja Digital Printing"');
         expect(html).toContain('Tgl. Pesan:');
+        expect(html).toContain('Tgl. Pesan: 30 Nov 2026</p>');
+        expect(html).not.toContain('Tgl. Pesan: 30 Nov 2026, 00.00');
         expect(html).not.toContain('Alja Digital Printing</span>');
     });
 
@@ -673,6 +675,8 @@ describe('ReceiptPage', () => {
 
         expect(html).not.toContain('Waktu Bayar');
         expect(html).not.toContain('Pembayaran:');
+        expect(html).toContain('Tgl. Pesan: 30 Nov 2026</p>');
+        expect(html).not.toContain('Tgl. Pesan: 30 Nov 2026, 10.00');
         expect(html).toContain('<p>DP</p>');
         expect(html).toMatch(/Tunai · 30 Nov, 11\.00/);
         expect(html).not.toContain('DP (Tunai');

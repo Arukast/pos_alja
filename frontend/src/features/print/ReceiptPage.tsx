@@ -5,7 +5,7 @@ import { useNavigate, useParams } from 'react-router';
 import { api } from '../../api/queries';
 import { Button } from '../../components/ui/Button';
 import { Spinner } from '../../components/ui/Spinner';
-import { formatDate, formatDateTime } from '../../lib/dates';
+import { formatDate } from '../../lib/dates';
 import { errorMessage } from '../../lib/errors';
 import { priorityLabel } from '../../lib/labels';
 import { formatMoney } from '../../lib/money';
@@ -175,7 +175,7 @@ export function ReceiptPage() {
 
                 <div className="my-2 border-y border-dashed border-black py-1.5">
                     <p>{`No. Nota  : ${invoice.invoice_number}`}</p>
-                    <p>{`Tgl. Pesan: ${formatDateTime(invoice.created_date)}`}</p>
+                    <p>{`Tgl. Pesan: ${formatDate(invoice.created_date)}`}</p>
                     <p>{`Pelanggan : ${invoice.customer?.name ?? '-'}${customerPhone ? ` (${customerPhone})` : ''}`}</p>
                     {invoice.deadline ? <p>{`Tenggat   : ${formatDate(invoice.deadline)}`}</p> : null}
                     {invoice.priority > 1 ? <p>{`Prioritas : ${priorityLabel(invoice.priority)}`}</p> : null}
