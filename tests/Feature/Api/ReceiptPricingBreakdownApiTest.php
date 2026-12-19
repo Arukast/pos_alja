@@ -851,6 +851,83 @@ final class ReceiptPricingBreakdownApiTest extends TestCase
         );
     }
 
+    public function test_receipt_breakdown_manual_m2_uses_area_times_quantity(): void
+    {
+        $product = Product::forceCreate([
+            'branch_id' => $this->branch->id,
+            'name' => 'Receipt Manual M2',
+            'selling_unit' => 'm2',
+            'product_category_id' => $this->product->product_category_id,
+            'price' => '10000.00',
+            'cost' => '4000.00',
+            'requires_material' => false,
+            'requires_design' => true,
+            'uses_attributes' => false,
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item([
+                    'product_id' => $product->id,
+                    'material_id' => null,
+                    'selected_attributes' => [],
+                    'attribute_quantities' => [],
+                    'is_manual_price' => true,
+                    'unit_price' => '20000.00',
+                    'cost' => '10000.00',
+                    'quantity' => 3,
+                    'width' => 2.5,
+                    'length' => 2,
+                    'design_mode' => 'design_service',
+                    'design_fee' => 5000,
+                ])],
+            ]))
+            ->assertCreated()
+            // 20000.00 x 3 x (2.5 x 2) m² = 300000.00, plus 5000.00 design fee.
+            ->assertJsonPath('invoice.orders.0.subtotal', '305000.00');
+
+        $invoiceId = (string) $created->json('invoice.id');
+
+        $response = $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$invoiceId}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.is_manual_price', true)
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.charge_unit', 'm2')
+            // Area 5 m² x quantity 3 = 15, above the 1 m² floor, so raw = charge.
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.charge_multiplier', 15)
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.raw_units', 15)
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.base_unit_price', '20000.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.product_base_amount', '300000.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.base_amount', '300000.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.design_fee', '5000.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.line_total', '305000.00');
+
+        $breakdown = $response->json('invoice.orders.0.pricing_breakdown');
+        $this->assertEqualsWithDelta(
+            15.0,
+            (float) $breakdown['charge_multiplier'],
+            0.001
+        );
+        $this->assertEqualsWithDelta(
+            (float) $breakdown['charge_multiplier'],
+            (float) $breakdown['raw_units'],
+            0.001
+        );
+        // product_base_amount (charge x unit price) + design fee reconciles to line_total.
+        $this->assertEqualsWithDelta(
+            (float) $breakdown['charge_multiplier'] * (float) $breakdown['base_unit_price'],
+            (float) $breakdown['product_base_amount'],
+            0.001
+        );
+        $this->assertEqualsWithDelta(
+            (float) $breakdown['line_total'],
+            (float) $breakdown['product_base_amount']
+                + (float) ($breakdown['setup_fee'] ?? 0)
+                + (float) $breakdown['design_fee'],
+            0.001
+        );
+    }
+
     public function test_receipt_breakdown_marks_historical_drift_after_catalog_price_change(): void
     {
         $this->attribute->update(['price' => 6000]);

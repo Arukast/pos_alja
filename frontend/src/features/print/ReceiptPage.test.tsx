@@ -249,9 +249,10 @@ describe('ReceiptPage', () => {
         expect(html).not.toContain('<p>Laminating Glossy x 2</p>');
     });
 
-    it('keeps the unpriced attribute line and prints no base row without priced attributes', () => {
+    it('keeps the unpriced attribute line without a breakdown and prints the · Cetak & Bahan base row and Subtotal item for an empty-attribute breakdown', () => {
         const unpriced = renderReceipt({ orders: [{ ...pricedOrder, pricing_breakdown: null }] });
         expect(unpriced).toContain('<p>Laminating Glossy x 2</p>');
+        expect(unpriced).not.toContain('· Cetak &amp; Bahan');
         expect(unpriced).not.toContain('Harga dasar (produk + bahan)');
 
         const empty = renderReceipt({
@@ -260,6 +261,7 @@ describe('ReceiptPage', () => {
                 pricing_breakdown: { base_amount: '200000.00', attributes: [], line_total: '1130000.00' },
             }],
         });
+        expect(empty).toContain('· Cetak &amp; Bahan');
         expect(empty).not.toContain('Harga dasar (produk + bahan)');
         expect(empty).toContain('Subtotal item');
         expect(empty).toContain('Rp 1.130.000');
