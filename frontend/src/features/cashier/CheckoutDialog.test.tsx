@@ -335,20 +335,27 @@ describe('CheckoutDialog Bayar & Cetak Nota', () => {
     });
 
     it('pays and navigates to the receipt only after a successful receipt-intent submit', () => {
-        renderDialog(0, { [MODE]: 'down_payment', [AMOUNT]: '70000' });
+        const invalidateSpy = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
 
-        clickReceiptButton();
+        try {
+            renderDialog(0, { [MODE]: 'down_payment', [AMOUNT]: '70000' });
 
-        expect(apiCalls.find((call) => call.method === 'downPayment')?.data).toMatchObject({
-            amount: 70000,
-        });
-        expect(navigateSpy).not.toHaveBeenCalled();
-        expect(onCloseSpy).not.toHaveBeenCalled();
+            clickReceiptButton();
 
-        mutations[0]?.onSuccess?.();
+            expect(apiCalls.find((call) => call.method === 'downPayment')?.data).toMatchObject({
+                amount: 70000,
+            });
+            expect(navigateSpy).not.toHaveBeenCalled();
+            expect(onCloseSpy).not.toHaveBeenCalled();
 
-        expect(onCloseSpy).toHaveBeenCalledTimes(1);
-        expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
+            mutations[0]?.onSuccess?.();
+
+            expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['invoice'] });
+            expect(onCloseSpy).toHaveBeenCalledTimes(1);
+            expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
+        } finally {
+            invalidateSpy.mockRestore();
+        }
     });
 
     it('does not call the API or navigate when the amount is below the minimum', () => {
@@ -391,6 +398,7 @@ describe('CheckoutDialog Bayar & Cetak Nota', () => {
             mutations[1]?.onSuccess?.();
 
             expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['invoices'] });
+            expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['invoice'] });
             expect(onCloseSpy).toHaveBeenCalledTimes(1);
             expect(navigateSpy).toHaveBeenCalledWith('/orders/inv-1/receipt');
         } finally {

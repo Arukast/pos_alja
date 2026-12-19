@@ -103,6 +103,7 @@ export function CheckoutDialog({
         void queryClient.invalidateQueries({ queryKey: ['designer', 'invoices'] });
         void queryClient.invalidateQueries({ queryKey: ['cashier', 'pickup'] });
         void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+        void queryClient.invalidateQueries({ queryKey: ['invoice'] });
     };
 
     const handleApiError = (error: unknown) => {
