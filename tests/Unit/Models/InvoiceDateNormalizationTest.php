@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Tests\Unit\Models;
 
 use App\Models\Invoice;
+use Carbon\CarbonImmutable;
+use DateTimeImmutable;
+use DateTimeZone;
 use Illuminate\Support\Carbon;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -51,6 +54,44 @@ class InvoiceDateNormalizationTest extends TestCase
     {
         $invoice = new Invoice;
         $invoice->deadline = Carbon::create(2026, 1, 1, 20, 0, 0, 'UTC');
+
+        $this->assertSame('2026-01-02', $invoice->deadline);
+    }
+
+    #[DataProvider('dateAccessors')]
+    public function test_date_accessor_normalizes_utc_datetime_immutable_to_app_timezone(string $attribute): void
+    {
+        $invoice = new Invoice;
+        $invoice->forceFill([
+            $attribute => new DateTimeImmutable('2026-01-01 20:00:00', new DateTimeZone('UTC')),
+        ]);
+
+        $this->assertSame('2026-01-02', $invoice->{$attribute});
+    }
+
+    #[DataProvider('dateAccessors')]
+    public function test_date_accessor_normalizes_utc_carbon_immutable_to_app_timezone(string $attribute): void
+    {
+        $invoice = new Invoice;
+        $invoice->forceFill([
+            $attribute => CarbonImmutable::create(2026, 1, 1, 20, 0, 0, 'UTC'),
+        ]);
+
+        $this->assertSame('2026-01-02', $invoice->{$attribute});
+    }
+
+    public function test_deadline_setter_normalizes_datetime_immutable_to_app_timezone(): void
+    {
+        $invoice = new Invoice;
+        $invoice->deadline = new DateTimeImmutable('2026-01-01 20:00:00', new DateTimeZone('UTC'));
+
+        $this->assertSame('2026-01-02', $invoice->deadline);
+    }
+
+    public function test_deadline_setter_normalizes_carbon_immutable_to_app_timezone(): void
+    {
+        $invoice = new Invoice;
+        $invoice->deadline = CarbonImmutable::create(2026, 1, 1, 20, 0, 0, 'UTC');
 
         $this->assertSame('2026-01-02', $invoice->deadline);
     }
