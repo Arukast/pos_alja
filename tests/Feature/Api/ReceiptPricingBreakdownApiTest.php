@@ -797,6 +797,60 @@ final class ReceiptPricingBreakdownApiTest extends TestCase
             ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown.discounts');
     }
 
+    public function test_receipt_breakdown_manual_meter_lari_bills_by_quantity_not_length(): void
+    {
+        $product = Product::forceCreate([
+            'branch_id' => $this->branch->id,
+            'name' => 'Receipt Manual Meter Lari',
+            'selling_unit' => 'meter_lari',
+            'product_category_id' => $this->product->product_category_id,
+            'price' => '10000.00',
+            'cost' => '4000.00',
+            'fixed_roll_width' => '0.6000',
+            'requires_material' => false,
+            'requires_design' => false,
+            'uses_attributes' => false,
+        ]);
+
+        $created = $this->actingAs($this->designer)
+            ->postJson('/api/v1/invoices', $this->payload([
+                'items' => [$this->item([
+                    'product_id' => $product->id,
+                    'material_id' => null,
+                    'selected_attributes' => [],
+                    'attribute_quantities' => [],
+                    'is_manual_price' => true,
+                    'unit_price' => '25000.00',
+                    'cost' => '10000.00',
+                    'quantity' => 2,
+                    'length' => 3,
+                ])],
+            ]))
+            ->assertCreated()
+            ->assertJsonPath('invoice.orders.0.subtotal', '50000.00');
+
+        $invoiceId = (string) $created->json('invoice.id');
+
+        $response = $this->actingAs($this->cashier)
+            ->getJson("/api/v1/invoices/{$invoiceId}/receipt")
+            ->assertOk()
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.is_manual_price', true)
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.charge_multiplier', 2)
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.raw_units', 2)
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.base_unit_price', '25000.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.charge_unit', 'meter_lari')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.design_fee', '0.00')
+            ->assertJsonPath('invoice.orders.0.pricing_breakdown.line_total', '50000.00');
+
+        $breakdown = $response->json('invoice.orders.0.pricing_breakdown');
+        $this->assertEqualsWithDelta(
+            (float) $breakdown['line_total'],
+            (float) $breakdown['charge_multiplier'] * (float) $breakdown['base_unit_price']
+                + (float) $breakdown['design_fee'],
+            0.001
+        );
+    }
+
     public function test_receipt_breakdown_marks_historical_drift_after_catalog_price_change(): void
     {
         $this->attribute->update(['price' => 6000]);
@@ -808,7 +862,14 @@ final class ReceiptPricingBreakdownApiTest extends TestCase
             ->assertJsonPath('invoice.orders.0.pricing_breakdown.line_total', '7500.00')
             ->assertJsonPath('invoice.orders.0.pricing_breakdown.base_amount', '0.00')
             ->assertJsonPath('invoice.orders.0.pricing_breakdown.attributes.0.amount', '18000.00')
-            ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown.product_base_amount');
+            ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown.product_base_amount')
+            ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown.base_unit_price')
+            ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown.charge_multiplier')
+            ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown.raw_units')
+            ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown.charge_unit')
+            ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown.bom_items')
+            ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown.discounts')
+            ->assertJsonMissingPath('invoice.orders.0.pricing_breakdown.min_charge_adjustment');
     }
 
     public function test_receipt_rejects_guest_and_cashier_receipt_has_no_cost_keys(): void

@@ -349,9 +349,9 @@ final class OrderPricingBreakdown
             $minChargeAdjustmentValue = 0.0;
 
             if ($isManualPrice) {
-                $manualChargeMultiplier = $legacyChargeMultiplier;
+                $manualChargeMultiplier = (float) $order->quantity;
 
-                if ($product instanceof Product) {
+                if ($product instanceof Product && $sellingUnit === 'm2') {
                     try {
                         $manualCharge = PrintingUnits::charge(
                             $product,
