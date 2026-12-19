@@ -394,6 +394,12 @@ export function DesignerOrdersPage() {
                                             .filter(Boolean)
                                             .join(' | ');
                                         const dimensions = modalDimensionLabel(order);
+                                        const hasQuantityTierDiscount = order.pricing_breakdown?.discounts?.some(
+                                            (discount) => discount.type === 'quantity_tier'
+                                        ) ?? false;
+                                        const quantityDiscount = hasQuantityTierDiscount
+                                            ? ''
+                                            : quantityDiscountLabel(order.quantity_discount_percent);
 
                                         return (
                                             <TableRow key={order.id}>
@@ -448,9 +454,9 @@ export function DesignerOrdersPage() {
                                                             Desainer: {order.designer.name}
                                                         </p>
                                                     ) : null}
-                                                    {quantityDiscountLabel(order.quantity_discount_percent) ? (
+                                                    {quantityDiscount ? (
                                                         <p className="text-on-surface-variant text-xs">
-                                                            {quantityDiscountLabel(order.quantity_discount_percent)}
+                                                            {quantityDiscount}
                                                         </p>
                                                     ) : null}
                                                     {order.notes ? (
